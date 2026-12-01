@@ -14,6 +14,8 @@ import os
 import tempfile
 import unittest
 
+import yaml
+
 try:
     import cv2
     import numpy as np
@@ -23,12 +25,16 @@ except ImportError:  # optional at import time, see treedet/detectors.py
 from treedet.detectors import (
     DEEPFOREST_GSD_CM,
     DEEPFOREST_SCALE_LIMITS,
+    DETECTORS,
+    _is_plausible_canopy,
     _rescaled_boxes,
     deepforest_detector,
     deepforest_scale,
 )
 from treedet.errors import PluginExecutionError
+from treedet.models import BBox
 
+PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HAS_DEEPFOREST = importlib.util.find_spec("deepforest") is not None
 
 
@@ -57,6 +63,22 @@ class DeepForestBoxesTest(unittest.TestCase):
     def test_no_predictions_is_no_boxes(self) -> None:
         self.assertEqual(_rescaled_boxes((), 0.5), ())
 
+    @unittest.skipIf(cv2 is None, "numpy is not installed")
+    def test_canopy_filter_rejects_bright_and_blue_roofs_but_keeps_trees(self) -> None:
+        box = BBox(x_min=0, y_min=0, x_max=20, y_max=20)
+        sliver = BBox(x_min=0, y_min=0, x_max=5, y_max=20)
+        green_tree = np.full((20, 20, 3), (70, 110, 95), np.uint8)  # BGR
+        dry_tree = np.full((20, 20, 3), (110, 130, 140), np.uint8)
+        bright_roof = np.full((20, 20, 3), (245, 233, 187), np.uint8)
+        blue_roof = np.full((20, 20, 3), (160, 110, 90), np.uint8)
+        orange_playground = np.full((20, 20, 3), (141, 145, 184), np.uint8)
+        self.assertTrue(_is_plausible_canopy(green_tree, box))
+        self.assertTrue(_is_plausible_canopy(dry_tree, box))
+        self.assertFalse(_is_plausible_canopy(green_tree, sliver))
+        self.assertFalse(_is_plausible_canopy(bright_roof, box))
+        self.assertFalse(_is_plausible_canopy(blue_roof, box))
+        self.assertFalse(_is_plausible_canopy(orange_playground, box))
+
 
 @unittest.skipIf(cv2 is None, "numpy and opencv-python-headless are not installed")
 class DeepForestFailureTest(unittest.TestCase):
@@ -81,3 +103,25 @@ class DeepForestFailureTest(unittest.TestCase):
     def test_missing_package_names_the_install_command(self) -> None:
         with self.assertRaisesRegex(PluginExecutionError, "pip install deepforest"):
             deepforest_detector(self.image, {})
+
+
+class DetectorContractTest(unittest.TestCase):
+    """The registry, parameters.json, and healthcheck must stay in sync."""
+
+    def test_every_registered_detector_is_offered_in_parameters(self) -> None:
+        with open(os.path.join(PLUGIN_DIR, "parameters.yaml"), encoding="utf-8") as handle:
+            parameters = yaml.safe_load(handle)["parameters"]
+        offered = next(p for p in parameters if p["name"] == "detector")
+        self.assertEqual(sorted(offered["options"]), sorted(DETECTORS))
+        self.assertEqual(offered["default"], "deepforest")
+
+    def test_healthcheck_reports_required_and_ml_dependencies(self) -> None:
+        import main
+
+        ok, statuses = main.check_dependencies()
+        optional = main.check_optional_dependencies()
+        self.assertTrue(ok, statuses)
+        self.assertIn("yaml", statuses)
+        self.assertIn("cv2", statuses)
+        self.assertIn("deepforest", optional)
+        self.assertIn("torch", optional)

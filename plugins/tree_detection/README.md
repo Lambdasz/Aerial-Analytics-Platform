@@ -9,42 +9,29 @@ and computes their density.
 - **Runtime:** Python ≥ 3.10
 - **Inter-module contract:** [CONTRACT.md](CONTRACT.md) (read this if you work on Module 2, 3, 9, 10, or 11)
 
-> **Status:** three real detectors are registered. `opencv_watershed` (the default) uses classic
-> image processing and runs right away without model weights. `deepforest` is a pre-trained crown
-> detection model that works without training your own; its fine-tuning lives in
-> [training/](training/README.md). `deeplabv3plus` is wired into the registry, but only works once
-> a trained checkpoint, torch, and segmentation-models-pytorch are available.
-> `stub` is still there, and its results get the `warning` status so they are not mistaken for
-> real results.
+> **Status:** `deepforest` (pre-trained RetinaNet for RGB tree crowns) is the default and primary
+> detector. It works out of the box with released weights and accepts an optional fine-tuned
+> checkpoint via `model_path` (see [training/](training/README.md)). `stub` remains available for
+> offline pipeline tests and emits a `warning` status. Each run produces an annotated
+> `detection_overlay.png` image (with WGS84 `bounds`), `tree_points.geojson`, and
+> `plugin_output.json`. Module defaults and overlay styling live in `config.yaml`.
 
 ## Structure
 
 ```text
 plugins/tree_detection/
-├── manifest.json            # Contract 1: plugin identity & runtime
-├── parameters.json          # Contract 2: user-adjustable parameters (Module 2 form)
-├── inputs.json              # Contract 3: required inputs (image formats, metadata, AOI)
-├── outputs.json             # Contract 4: produced metrics & artifacts
-├── execution_payload.json   # Fixture: sample payload from the host
-├── execution_result.json    # Fixture: sample result written by the plugin
-├── main.py                  # CLI entrypoint (I/O layer)
+├── manifest.yaml            # Contract 1: plugin identity & runtime
+├── parameters.yaml          # Contract 2: user-adjustable parameters (Module 2 form)
+├── inputs.yaml              # Contract 3: required inputs (image formats, metadata, AOI)
+├── outputs.yaml             # Contract 4: produced metrics & artifacts (including PNG overlay)
+├── config.yaml              # Module 7 detection & overlay defaults
+├── execution_payload.yaml   # Fixture: sample payload from the host
+├── execution_result.yaml    # Fixture: sample result written by the plugin
+├── main.py                  # CLI entrypoint (YAML I/O layer)
 ├── requirements.txt
 ├── CONTRACT.md              # Module 7 contract document for other modules
-├── treedet/                 # Core logic (pure functions)
-│   ├── models.py            # Shared data models (Pydantic v2, immutable)
-│   ├── errors.py            # PluginExecutionError and its subclasses
-│   ├── detectors.py         # Registry + opencv_watershed and deeplabv3plus detectors
-│   ├── detection.py         # Feature 1: detect_trees (+ cross-tile deduplication)
-│   ├── counting.py          # Feature 2: count_trees
-│   ├── filtering.py         # Feature 3: filter_by_confidence
-│   ├── location.py          # Feature 4: map_tree_locations
-│   ├── area.py              # Feature 5: count_trees_in_area (+ polygon area)
-│   ├── density.py           # Feature 6: calculate_tree_density
-│   ├── review.py            # Feature 7: apply_review
-│   ├── output.py            # Feature 8: build_plugin_output → execution_result
-│   ├── pipeline.py          # Payload → the features above
-│   └── integration.py       # M9/M10 connectors: per-plot summary, two-run comparison
-├── training/                # Fetch UAV-VisLoc, label, fine-tune deepforest (not installed by the platform)
+├── treedet/                 # Core logic (pure functions + PNG overlay renderer)
+├── training/                # Fetch UAV-VisLoc, label, fine-tune deepforest
 └── tests/                   # Unit & end-to-end tests (unittest)
 ```
 
@@ -53,13 +40,13 @@ plugins/tree_detection/
 Run from the repo root:
 
 ```powershell
-py -3.10 -m venv $HOME\.venvs\aerial-m7
+py -3.12 -m venv $HOME\.venvs\aerial-m7
 & $HOME\.venvs\aerial-m7\Scripts\Activate.ps1
 pip install -r plugins\tree_detection\requirements.txt
 pip install check-jsonschema   # for contract validation
 ```
 
-On Linux/macOS: `python3.10 -m venv ~/.venvs/aerial-m7 && source ~/.venvs/aerial-m7/bin/activate`.
+On Linux/macOS: `python3.12 -m venv ~/.venvs/aerial-m7 && source ~/.venvs/aerial-m7/bin/activate`.
 
 > Keep the virtual environment **outside the repo**. Prettier in the pre-commit hook
 > (`npm run format:check`) does not read `.gitignore` files in subfolders, so a venv inside
@@ -71,8 +58,8 @@ On Linux/macOS: `python3.10 -m venv ~/.venvs/aerial-m7 && source ~/.venvs/aerial
 # Healthcheck (called by Module 2 before showing the plugin as active)
 python plugins/tree_detection/main.py --healthcheck
 
-# Analysis
-python plugins/tree_detection/main.py --input <execution_payload.json> --output <result.json>
+# Analysis (YAML payload in -> YAML result + PNG overlay out)
+python plugins/tree_detection/main.py --input <execution_payload.yaml> --output <result.yaml>
 ```
 
 The `execution_payload.json` in this folder holds a placeholder image path (`/absolute/path/...`),
@@ -82,16 +69,13 @@ real image to try the success path.
 
 ## Detectors
 
-| `detector`         | Requires                                                        | When to use                                               |
-| :----------------- | :-------------------------------------------------------------- | :-------------------------------------------------------- |
-| `opencv_watershed` | numpy, opencv-python-headless                                   | default; ordinary RGB imagery, same output for same input |
-| `deepforest`       | deepforest (brings torch); optional `.pt` checkpoint            | deep-learning crown detection without training your own   |
-| `deeplabv3plus`    | torch, segmentation-models-pytorch, a trained `.pth` checkpoint | once weights are available; ResNet101 or Xception encoder |
-| `stub`             | -                                                               | testing the pipeline without detection                    |
+| `detector`   | Requires                                           | When to use                                                |
+| :----------- | :------------------------------------------------- | :--------------------------------------------------------- |
+| `deepforest` | `deepforest` (brings `torch`); optional `.pt` file | default; pre-trained RGB tree-crown detection (RetinaNet)  |
+| `stub`       | -                                                  | offline pipeline testing without loading model weights     |
 
-`--healthcheck` reports torch, deepforest, and segmentation-models-pytorch as
-`optional_dependencies`: if they are all missing the plugin is still healthy, because the default
-detector does not use them.
+`--healthcheck` checks `torch` and `deepforest` via `importlib.util.find_spec` (keeping healthcheck
+well under Module 2's 10-second timeout).
 
 `deepforest` downscales the photo to 10 cm/px (the model's training resolution) based on
 `gsd_cm`. Set `gsd_cm` correctly: on UAV-VisLoc flight 01 photos (about 5 cm/px), without

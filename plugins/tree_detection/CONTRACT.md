@@ -53,26 +53,18 @@ Follows `schemas/execution_payload.schema.json`. Fields used by Module 7:
 
 **Parameters** (`parameters.json`, rendered by Module 2 as a form):
 
-| `name`                  | Type        | Default            | Description                                               |
-| :---------------------- | :---------- | :----------------- | :-------------------------------------------------------- |
-| `confidence_threshold`  | number 0–1  | `0.5`              | detections below this value are discarded                 |
-| `density_unit`          | select      | `per_ha`           | `per_ha` or `per_m2`                                      |
-| `detector`              | select      | `opencv_watershed` | `opencv_watershed`, `deepforest`, `deeplabv3plus`, `stub` |
-| `model_path`            | string      | `""`               | required for `deeplabv3plus`; optional for `deepforest`   |
-| `backbone`              | select      | `resnet101`        | `resnet101` or `xception`; must match training            |
-| `probability_threshold` | number 0–1  | `0.5`              | pixels above this value count as crown (DeepLabV3+)       |
-| `iou_threshold`         | number 0–1  | `0.5`              | overlap limit for cross-tile deduplication                |
-| `tile_size`             | number (px) | `1024`             | inference tile size                                       |
-| `gsd_cm`                | number      | `3.0`              | fallback when the metadata has no `gsd_m`                 |
-
-`opencv_watershed` does not read `model_path`, `backbone`, or `probability_threshold`. The
-`deeplabv3plus` detector refuses to run without a checkpoint instead of returning 0 trees, so an
-empty result is not confused with a plantation that really is empty.
+| `name`                 | Type       | Default      | Description                                                |
+| :--------------------- | :--------- | :----------- | :--------------------------------------------------------- |
+| `confidence_threshold` | number 0–1 | `0.35`       | detections below this value are discarded                  |
+| `density_unit`         | select     | `per_ha`     | `per_ha` or `per_m2`                                       |
+| `detector`             | select     | `deepforest` | `deepforest` (primary) or `stub` (offline pipeline tests)  |
+| `model_path`           | string     | `""`         | optional fine-tuned DeepForest `.pt` checkpoint            |
+| `iou_threshold`        | number 0–1 | `0.5`        | overlap limit for cross-tile deduplication                 |
+| `gsd_cm`               | number     | `2.0`        | fallback when the metadata has no `gsd_m`                  |
 
 `deepforest` uses the released model when `model_path` is empty, or a checkpoint produced by
-`training/train_deepforest.py` when it is set. This detector downscales the photo by
-`gsd_cm / 10` to match the model's training resolution, and always uses 400 px patches (it does
-not read `tile_size`).
+`training/train_deepforest.py` when it is set. It downscales the photo by `gsd_cm / 10` (using
+`target.metadata.gsd_m` when provided) to match its 10 cm/px training resolution on 400 px patches.
 
 ## 3. Output
 
@@ -94,10 +86,11 @@ not read `tile_size`).
 
 **Artifacts** (`artifacts`):
 
-| Key             | Format                 | Contents                                 |
-| :-------------- | :--------------------- | :--------------------------------------- |
-| `tree_points`   | `application/geo+json` | one point per tree (see 3.2)             |
-| `plugin_output` | `application/json`     | the full `PluginOutput` result (see 3.3) |
+| Key                 | Format                 | Contents                                                            |
+| :------------------ | :--------------------- | :------------------------------------------------------------------ |
+| `detection_overlay` | `image/png`            | annotated RGB image with crown boxes, confidence scores, and AOI (+ WGS84 `bounds`) |
+| `tree_points`       | `application/geo+json` | one point per tree (see 3.2)                                        |
+| `plugin_output`     | `application/json`     | the full `PluginOutput` result (see 3.3)                            |
 
 ### 3.2 `tree_points`: GeoJSON FeatureCollection
 
@@ -220,7 +213,7 @@ Differences from the progress report, with the reasons:
 |  #  | Question                                                                                                                                                                             | With          | Module 7 proposal                                                                                                                  |
 | :-: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------ | :--------------------------------------------------------------------------------------------------------------------------------- |
 |  1  | Can M1 fill `gsd_m`, `rotation_deg`, and `image_id` in `target.metadata`? GSD can be computed from relative altitude + focal length + sensor size; rotation from `gimbal_yaw_degree` | M1, M2        | yes, with field names exactly as in the input table                                                                                |
-|  2  | Per-plot counting: aggregate points in M9, or have M2 run Module 7 per plot?                                                                                                         | M2, M9        | aggregate in M9 (one execution for all plots)                                                                                      |
+|  2  | Per-plot counting: aggregate points in M9, or have M2 run Module 7 per plot?                                                                                                         | M2, M9        | resolved per architecture diagram: M9 runs Module 7 per plot via M2 with `aoi` = plot boundary (`plot_summaries` remains available as an optional helper)          |
 |  3  | Detection Review needs a place to store user corrections and a way to send them to the plugin. This needs a new Tauri command in the core                                            | M2            | M2 adds a command to save corrections; Module 7 receives the correction file path through a parameter                              |
 |  4  | Who converts the GeoJSON to M3's `spatial_results` format?                                                                                                                           | M3            | M3 (the plugin keeps emitting standard GeoJSON)                                                                                    |
 |  5  | Which detection model to use (classic OpenCV or deep learning such as DeepLabV3+)?                                                                                                   | lecturer/team | decided on DeepLabV3+ with a ResNet101 or Xception encoder; `opencv_watershed` stays the default until a trained checkpoint exists |

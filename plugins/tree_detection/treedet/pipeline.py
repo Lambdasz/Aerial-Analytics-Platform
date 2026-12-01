@@ -35,15 +35,12 @@ class RunParameters(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
-    confidence_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    confidence_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
     density_unit: DensityUnit = "per_ha"
-    detector: str = "opencv_watershed"
+    detector: str = "deepforest"
     model_path: str = ""
-    backbone: str = "resnet101"
-    probability_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
-    iou_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
-    tile_size: int = Field(default=1024, gt=0)
-    gsd_cm: float = Field(default=3.0, gt=0.0)
+    iou_threshold: float = Field(default=0.35, ge=0.0, le=1.0)
+    gsd_cm: float = Field(default=2.0, gt=0.0)
 
 
 class RunRequest(BaseModel):
@@ -54,6 +51,13 @@ class RunRequest(BaseModel):
     parameters: RunParameters
     georef: ImageGeoreference
     aoi: dict[str, Any] | None = None
+
+
+def aoi_geometry_of(aoi: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    """Extract GeoJSON geometry from either ``{type, geometry}`` wrapper or raw GeoJSON."""
+    if not aoi:
+        return None
+    return aoi["geometry"] if "geometry" in aoi else aoi
 
 
 def parse_payload(payload: Mapping[str, Any]) -> RunRequest:
@@ -77,8 +81,9 @@ def parse_payload(payload: Mapping[str, Any]) -> RunRequest:
         rotation_deg=float(metadata.get("rotation_deg", 0.0)),
     )
     aoi = payload.get("aoi")
-    if aoi:
-        parse_polygons(aoi["geometry"])  # fail early on an invalid AOI
+    geometry = aoi_geometry_of(aoi)
+    if geometry is not None:
+        parse_polygons(geometry)  # fail early on an invalid AOI
 
     return RunRequest(
         execution_id=str(payload.get("execution_id", "exec_unknown")),
@@ -94,21 +99,13 @@ def parse_payload(payload: Mapping[str, Any]) -> RunRequest:
     )
 
 
-def model_config_of(parameters: RunParameters) -> dict[str, Any]:
-    """The ``model_config`` argument for ``detect_trees``.
-
-    Every parameter a detector needs must be listed here: a parameter that exists in
-    parameters.json but not in this dict reaches the user's form and is then silently
-    ignored, which looks like the model malfunctioning.
-    """
+def model_config_of(parameters: RunParameters, gsd_m: float | None = None) -> dict[str, Any]:
+    """Build ``model_config`` for ``detect_trees``; metadata ``gsd_m`` overrides fallback ``gsd_cm``."""
     return {
         "detector": parameters.detector,
-        "gsd_cm": parameters.gsd_cm,
+        "gsd_cm": gsd_m * 100.0 if gsd_m is not None else parameters.gsd_cm,
         "iou_threshold": parameters.iou_threshold,
-        "tile_size": parameters.tile_size,
         "model_path": parameters.model_path,
-        "backbone": parameters.backbone,
-        "probability_threshold": parameters.probability_threshold,
     }
 
 
@@ -123,8 +120,8 @@ def analyze(
     filtered = filter_by_confidence(detection.detections, params.confidence_threshold)
     located = locate_detections(filtered.kept, request.georef)
 
-    if request.aoi:
-        geometry = request.aoi["geometry"]
+    geometry = aoi_geometry_of(request.aoi)
+    if geometry is not None:
         boundary = {"type": "Feature", "properties": {"plot_id": "aoi"}, "geometry": geometry}
         polygons = parse_polygons(geometry)
         counted = tuple(

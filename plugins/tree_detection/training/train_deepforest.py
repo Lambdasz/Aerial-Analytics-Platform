@@ -168,7 +168,8 @@ def prelabel(
         if bgr is None:
             print(f"  skipped (unreadable): {path}", flush=True)
             continue
-        bgr = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        interpolation = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR
+        bgr = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=interpolation)
         stem = os.path.splitext(os.path.basename(path))[0]
         for tile in spread(grid(bgr.shape[1], bgr.shape[0], size), tiles_per_photo):
             crop = bgr[tile.y : tile.y + size, tile.x : tile.x + size]

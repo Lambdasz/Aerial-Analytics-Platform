@@ -23,7 +23,7 @@ has labelled masks.
 From the repo root, with the venv **outside** the repo (see the plugin README):
 
 ```powershell
-py -3.10 -m venv $HOME\.venvs\aerial-m7-train
+py -3.12 -m venv $HOME\.venvs\aerial-m7-train
 & $HOME\.venvs\aerial-m7-train\Scripts\Activate.ps1
 pip install -r plugins\tree_detection\training\requirements.txt
 ```

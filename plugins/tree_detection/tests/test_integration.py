@@ -66,12 +66,12 @@ class TreePointsTest(unittest.TestCase):
 
 class PlotSummaryTest(unittest.TestCase):
     def setUp(self):
-        self.plots = [square(0.0, "BLOK_A1"), square(0.01, "BLOK_A2")]
+        self.plots = [square(0.0, "BLOCK_A1"), square(0.01, "BLOCK_A2")]
         self.points = tree_points_of(collection((0.0005, 0.0005), (0.0008, 0.0005), (0.02, 0.02)))
 
     def test_counts_each_plot_separately(self):
         summaries = plot_summaries(self.points, self.plots)
-        self.assertEqual([s["plot_id"] for s in summaries], ["BLOK_A1", "BLOK_A2"])
+        self.assertEqual([s["plot_id"] for s in summaries], ["BLOCK_A1", "BLOCK_A2"])
         self.assertEqual([s["tree_count"] for s in summaries], [2, 0])
 
     def test_area_matches_a_hundred_meter_square(self):

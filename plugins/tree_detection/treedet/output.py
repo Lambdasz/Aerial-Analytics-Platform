@@ -56,14 +56,23 @@ def to_execution_result(
     execution_id: str,
     execution_time_ms: int,
     artifact_paths: Mapping[str, str],
+    artifact_bounds: Mapping[str, Sequence[float]] | None = None,
 ) -> dict[str, Any]:
-    """Translate ``PluginOutput`` into the platform's ``execution_result.json`` shape.
-
-    ``artifact_paths`` maps artifact keys from outputs.json to absolute file paths.
-    """
+    """Translate ``PluginOutput`` into the platform's ``execution_result.json`` shape."""
     stats = output.statistics
     warnings = output.metadata.get("warnings") or []
-    formats = {"tree_points": "application/geo+json", "plugin_output": "application/json"}
+    formats = {
+        "detection_overlay": "image/png",
+        "tree_points": "application/geo+json",
+        "plugin_output": "application/json",
+    }
+    bounds_map = artifact_bounds or {}
+    artifacts: dict[str, dict[str, Any]] = {}
+    for key, path in artifact_paths.items():
+        entry: dict[str, Any] = {"file_path": path, "format": formats[key]}
+        if key in bounds_map:
+            entry["bounds"] = [float(v) for v in bounds_map[key]]
+        artifacts[key] = entry
     return {
         "execution_id": execution_id,
         "status": EXECUTION_STATUS[output.status],
@@ -77,9 +86,6 @@ def to_execution_result(
             "tree_density": stats["density_value"],
             "tree_density_unit": stats["density_unit"],
         },
-        "artifacts": {
-            key: {"file_path": path, "format": formats[key]}
-            for key, path in artifact_paths.items()
-        },
+        "artifacts": artifacts,
         "error": "; ".join(warnings) if warnings else None,
     }

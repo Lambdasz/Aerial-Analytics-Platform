@@ -27,19 +27,38 @@ def iou(a: BBox, b: BBox) -> float:
     return inter / union if union > 0 else 0.0
 
 
-def deduplicate(boxes: Sequence[RawBox], iou_threshold: float) -> tuple[RawBox, ...]:
-    """Drop boxes that overlap a more confident box by more than ``iou_threshold``.
+def _inside_fraction(inner: BBox, outer: BBox) -> float:
+    """Fraction of ``inner`` box area covered by ``outer``."""
+    inter_w = max(0.0, min(inner.x_max, outer.x_max) - max(inner.x_min, outer.x_min))
+    inter_h = max(0.0, min(inner.y_max, outer.y_max) - max(inner.y_min, outer.y_min))
+    return (inter_w * inter_h) / inner.area_px if inner.area_px > 0 else 0.0
 
-    Needed because neighbouring tiles see the same tree twice.
-    """
 
-    def keep_if_new(kept: tuple[RawBox, ...], box: RawBox) -> tuple[RawBox, ...]:
+def deduplicate(
+    boxes: Sequence[RawBox], iou_threshold: float, containment_threshold: float = 0.60
+) -> tuple[RawBox, ...]:
+    """Drop IoU duplicates (highest confidence wins) and sub-boxes nested inside a whole crown."""
+
+    def keep_by_iou(kept: tuple[RawBox, ...], box: RawBox) -> tuple[RawBox, ...]:
         if any(iou(box[0], other[0]) > iou_threshold for other in kept):
             return kept
         return (*kept, box)
 
-    ordered = sorted(boxes, key=lambda box: box[1], reverse=True)
-    return reduce(keep_if_new, ordered, ())
+    by_conf = sorted(boxes, key=lambda box: box[1], reverse=True)
+    after_iou = reduce(keep_by_iou, by_conf, ())
+
+    # Prefer a whole-crown box over smaller branch sub-boxes nested inside it.
+    by_area = sorted(after_iou, key=lambda box: box[0].area_px, reverse=True)
+    kept_crowns: list[RawBox] = []
+    for candidate in by_area:
+        if any(
+            candidate[0].area_px < 0.70 * outer[0].area_px
+            and _inside_fraction(candidate[0], outer[0]) >= containment_threshold
+            for outer in kept_crowns
+        ):
+            continue
+        kept_crowns.append(candidate)
+    return tuple(sorted(kept_crowns, key=lambda box: box[1], reverse=True))
 
 
 def to_detections(

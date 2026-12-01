@@ -70,8 +70,9 @@ class DeduplicationTest(unittest.TestCase):
     def test_overlapping_boxes_keep_the_most_confident(self) -> None:
         box = BBox(x_min=0, y_min=0, x_max=10, y_max=10)
         shifted = BBox(x_min=1, y_min=1, x_max=11, y_max=11)
+        nested = BBox(x_min=2, y_min=2, x_max=5, y_max=5)
         far = BBox(x_min=100, y_min=100, x_max=110, y_max=110)
-        result = deduplicate([(box, 0.6), (shifted, 0.9), (far, 0.5)], 0.5)
+        result = deduplicate([(box, 0.6), (shifted, 0.9), (nested, 0.7), (far, 0.5)], 0.5)
         self.assertEqual([conf for _, conf in result], [0.9, 0.5])
 
 
@@ -106,9 +107,9 @@ class AreaBasedCountingTest(unittest.TestCase):
             GeoCoordinate(latitude=0.0005, longitude=0.0005),
             GeoCoordinate(latitude=0.002, longitude=0.002),
         ]
-        plot = {"type": "Feature", "properties": {"plot_id": "BLOK_A1"}, "geometry": SQUARE}
+        plot = {"type": "Feature", "properties": {"plot_id": "BLOCK_A1"}, "geometry": SQUARE}
         result = count_trees_in_area(points, plot)
-        self.assertEqual((result.plot_id, result.tree_count, result.outside_count), ("BLOK_A1", 1, 1))
+        self.assertEqual((result.plot_id, result.tree_count, result.outside_count), ("BLOCK_A1", 1, 1))
 
     def test_empty_plot_is_zero(self) -> None:
         self.assertEqual(count_trees_in_area([], SQUARE).tree_count, 0)

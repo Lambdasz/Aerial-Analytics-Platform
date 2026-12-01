@@ -37,6 +37,35 @@ def pixel_to_geo(x: float, y: float, georef: ImageGeoreference) -> GeoCoordinate
     )
 
 
+def geo_to_pixel(coord: GeoCoordinate, georef: ImageGeoreference) -> tuple[float, float]:
+    """Inverse of ``pixel_to_geo``: map WGS84 latitude/longitude back to image pixel (x, y)."""
+    lat0 = georef.center.latitude
+    meters_per_degree_lon = METERS_PER_DEGREE_LAT * math.cos(math.radians(lat0))
+    north_m = (coord.latitude - lat0) * METERS_PER_DEGREE_LAT
+    east_m = (coord.longitude - georef.center.longitude) * meters_per_degree_lon
+
+    theta = math.radians(georef.rotation_deg)
+    right_m = east_m * math.cos(theta) - north_m * math.sin(theta)
+    up_m = east_m * math.sin(theta) + north_m * math.cos(theta)
+    return (
+        georef.width_px / 2 + right_m / georef.gsd_m,
+        georef.height_px / 2 - up_m / georef.gsd_m,
+    )
+
+
+def image_bounds(georef: ImageGeoreference) -> tuple[float, float, float, float]:
+    """WGS84 bounding box ``(min_lon, min_lat, max_lon, max_lat)`` of the image corners."""
+    corners = (
+        pixel_to_geo(0.0, 0.0, georef),
+        pixel_to_geo(float(georef.width_px), 0.0, georef),
+        pixel_to_geo(0.0, float(georef.height_px), georef),
+        pixel_to_geo(float(georef.width_px), float(georef.height_px), georef),
+    )
+    lons = [c.longitude for c in corners]
+    lats = [c.latitude for c in corners]
+    return (min(lons), min(lats), max(lons), max(lats))
+
+
 def locate_detection(detection: TreeDetection, georef: ImageGeoreference) -> TreeDetection:
     """Return a copy of ``detection`` with ``center`` and ``area_m2`` filled in."""
     x, y = detection.bbox.center
