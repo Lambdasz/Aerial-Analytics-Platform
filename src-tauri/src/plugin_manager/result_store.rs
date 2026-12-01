@@ -57,6 +57,13 @@ pub fn migrate_result_schema(conn: &Connection) -> Result<(), rusqlite::Error> {
     Ok(())
 }
 
+/// Maps a `plugin_image_result` SQLite row into an [`ImagePluginResult`], parsing JSON metric and artifact maps.
+///
+/// # Purity
+/// Pure row-to-struct decoding; falls back to empty JSON objects on corrupt stored JSON strings.
+///
+/// # Complexity
+/// Time and Space: `O(m + a)` in the serialized byte length of stored `metrics` and `artifacts` JSON.
 fn row_to_result(row: &Row) -> rusqlite::Result<ImagePluginResult> {
     let metrics: String = row.get(5)?;
     let artifacts: String = row.get(6)?;
@@ -141,10 +148,11 @@ pub fn latest_metric(
     image_id: &str,
     keys: &[&str],
 ) -> Result<Option<(f64, String)>, rusqlite::Error> {
-    for result in latest_for_image(conn, image_id)? {
-        for key in keys {
+    let results = latest_for_image(conn, image_id)?;
+    for key in keys {
+        for result in &results {
             if let Some(value) = result.metrics.get(*key).and_then(Value::as_f64) {
-                return Ok(Some((value, result.plugin_id)));
+                return Ok(Some((value, result.plugin_id.clone())));
             }
         }
     }
@@ -158,8 +166,9 @@ pub fn latest_artifact(
     keys: &[&str],
     format_prefix: &str,
 ) -> Result<Option<String>, rusqlite::Error> {
-    for result in latest_for_image(conn, image_id)? {
-        for key in keys {
+    let results = latest_for_image(conn, image_id)?;
+    for key in keys {
+        for result in &results {
             let Some(artifact) = result.artifacts.get(*key) else {
                 continue;
             };
