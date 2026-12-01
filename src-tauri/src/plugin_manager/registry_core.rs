@@ -18,8 +18,9 @@ use rayon::prelude::*;
 
 use super::error::PluginError;
 use super::models::{
-    CachedHealthcheck, InputsSpec, PluginBundle, PluginDetailsDto, PluginManifest, PluginSource,
-    PluginStateRecord, PluginStateStore, PluginSummaryDto, TargetDescriptorDto,
+    extract_parameters_slice, CachedHealthcheck, InputsSpec, PluginBundle, PluginDetailsDto,
+    PluginManifest, PluginSource, PluginStateRecord, PluginStateStore, PluginSummaryDto,
+    TargetDescriptorDto, UnifiedPluginContract,
 };
 
 // ---------------------------------------------------------------------------
@@ -166,23 +167,29 @@ pub(crate) fn is_safe_relative_path(p: &str) -> bool {
     })
 }
 
-/// Parses and strictly validates manifest JSON string against `plugin.schema.json`.
+/// Validated components extracted from a unified single-file `plugin.yaml` contract.
+#[derive(Debug, Clone)]
+#[allow(dead_code)] // Wired into registry/lifecycle in Tasks 3–4
+pub(crate) struct ValidatedPluginContract {
+    pub manifest: PluginManifest,
+    pub parameters_raw: serde_json::Value,
+    pub inputs_spec: InputsSpec,
+    pub inputs_raw: serde_json::Value,
+    pub outputs_raw: serde_json::Value,
+}
+
+/// Validates manifest header fields (`manifest_version`, `metadata`, `runtime`) shared by
+/// legacy `manifest.json` and unified `plugin.yaml` contracts.
 ///
 /// # Purity
-/// Pure deterministic parser and validator; zero mutation, zero I/O, zero side effects.
-///
-/// # Complexity
-/// Time and Space: `O(s)` in manifest byte length `s` and declared path/ID lengths.
-pub(crate) fn parse_and_validate_manifest(raw_json: &str) -> Result<PluginManifest, PluginError> {
-    let manifest: PluginManifest =
-        serde_json::from_str(raw_json).map_err(|e| PluginError::ManifestInvalid {
-            path: "manifest.json".to_string(),
-            message: e.to_string(),
-        })?;
-
+/// Pure deterministic validator; zero mutation, zero I/O, zero side effects.
+fn validate_manifest_header(
+    manifest: &PluginManifest,
+    path_label: &str,
+) -> Result<(), PluginError> {
     if manifest.manifest_version < 1 {
         return Err(PluginError::ManifestInvalid {
-            path: "manifest.json".to_string(),
+            path: path_label.to_string(),
             message: "manifest_version must be >= 1".to_string(),
         });
     }
@@ -190,14 +197,14 @@ pub(crate) fn parse_and_validate_manifest(raw_json: &str) -> Result<PluginManife
     let id = &manifest.metadata.id;
     if !super::models::is_valid_plugin_id(id) {
         return Err(PluginError::ManifestInvalid {
-            path: "manifest.json".to_string(),
+            path: path_label.to_string(),
             message: format!("Plugin id '{}' must match ^[a-z0-9-_]+$", id),
         });
     }
 
     if manifest.metadata.name.trim().is_empty() {
         return Err(PluginError::ManifestInvalid {
-            path: "manifest.json".to_string(),
+            path: path_label.to_string(),
             message: "metadata.name must not be empty".to_string(),
         });
     }
@@ -212,7 +219,7 @@ pub(crate) fn parse_and_validate_manifest(raw_json: &str) -> Result<PluginManife
     }) == Some(3);
     if !valid_semver {
         return Err(PluginError::ManifestInvalid {
-            path: "manifest.json".to_string(),
+            path: path_label.to_string(),
             message: format!(
                 "Version '{}' does not conform to semver (\\d+\\.\\d+\\.\\d+)",
                 version
@@ -234,7 +241,7 @@ pub(crate) fn parse_and_validate_manifest(raw_json: &str) -> Result<PluginManife
     if let Some(ref cat) = manifest.metadata.category {
         if !VALID_CATEGORIES.contains(&cat.as_str()) {
             return Err(PluginError::ManifestInvalid {
-                path: "manifest.json".to_string(),
+                path: path_label.to_string(),
                 message: format!(
                     "Invalid category '{}', must be one of: {:?}",
                     cat, VALID_CATEGORIES
@@ -246,7 +253,7 @@ pub(crate) fn parse_and_validate_manifest(raw_json: &str) -> Result<PluginManife
     let rt = manifest.runtime.runtime_type.as_str();
     if rt != "python" && rt != "binary" && rt != "wasm" {
         return Err(PluginError::ManifestInvalid {
-            path: "manifest.json".to_string(),
+            path: path_label.to_string(),
             message: format!(
                 "Unsupported runtime type '{}', must be 'python', 'binary', or 'wasm'",
                 rt
@@ -258,13 +265,64 @@ pub(crate) fn parse_and_validate_manifest(raw_json: &str) -> Result<PluginManife
         || !is_safe_relative_path(&manifest.runtime.entrypoint)
     {
         return Err(PluginError::ManifestInvalid {
-            path: "manifest.json".to_string(),
+            path: path_label.to_string(),
             message: format!(
                 "runtime.entrypoint '{}' must be a safe non-empty relative path without parent traversal",
                 manifest.runtime.entrypoint
             ),
         });
     }
+
+    Ok(())
+}
+
+/// Parses and strictly validates a unified single-file `plugin.yaml` contract against `plugin.schema.yaml`.
+///
+/// # Purity
+/// Pure deterministic YAML parser and contract validator; zero mutation, zero I/O, zero side effects.
+///
+/// # Complexity
+/// Time and Space: `O(s)` in YAML byte length `s` across manifest, parameter, input, and output sections.
+#[allow(dead_code)] // Wired into registry/lifecycle in Tasks 3–4
+pub(crate) fn parse_and_validate_plugin_yaml(
+    raw_yaml: &str,
+) -> Result<ValidatedPluginContract, PluginError> {
+    let contract: UnifiedPluginContract =
+        serde_yaml::from_str(raw_yaml).map_err(|e| PluginError::ManifestInvalid {
+            path: "plugin.yaml".to_string(),
+            message: e.to_string(),
+        })?;
+
+    let manifest = PluginManifest::from_contract(&contract);
+    validate_manifest_header(&manifest, "plugin.yaml")?;
+    validate_parameters_value(&contract.parameters, "plugin.yaml")?;
+    let inputs_spec = validate_inputs_value(&contract.inputs, "plugin.yaml")?;
+    validate_outputs_value(&contract.outputs, "plugin.yaml")?;
+
+    Ok(ValidatedPluginContract {
+        manifest,
+        parameters_raw: contract.parameters,
+        inputs_spec,
+        inputs_raw: contract.inputs,
+        outputs_raw: contract.outputs,
+    })
+}
+
+/// Parses and strictly validates manifest JSON string against `plugin.schema.json`.
+///
+/// # Purity
+/// Pure deterministic parser and validator; zero mutation, zero I/O, zero side effects.
+///
+/// # Complexity
+/// Time and Space: `O(s)` in manifest byte length `s` and declared path/ID lengths.
+pub(crate) fn parse_and_validate_manifest(raw_json: &str) -> Result<PluginManifest, PluginError> {
+    let manifest: PluginManifest =
+        serde_json::from_str(raw_json).map_err(|e| PluginError::ManifestInvalid {
+            path: "manifest.json".to_string(),
+            message: e.to_string(),
+        })?;
+
+    validate_manifest_header(&manifest, "manifest.json")?;
 
     [
         ("parameters", &manifest.parameters),
@@ -288,33 +346,19 @@ pub(crate) fn parse_and_validate_manifest(raw_json: &str) -> Result<PluginManife
     Ok(manifest)
 }
 
-/// Parses and schema-validates parameters JSON from raw string content.
-///
-/// **Pre-condition**: `raw_json` is a valid UTF-8 JSON string.
-/// **Post-condition**: Deterministically validates that `parameters` array exists,
-/// each parameter satisfies identifier naming (`^[a-z0-9_]+$`), label, valid type, and default value.
+/// Validates a parsed parameters value (either a bare array `[...]` or `{ "parameters": [...] }`).
 ///
 /// # Purity
-/// Pure deterministic parser and validator; zero I/O, zero mutation.
-///
-/// # Complexity
-/// Time and Space: `O(s)` in JSON byte length `s` across declared parameter definitions.
-pub(crate) fn parse_and_validate_parameters(
-    raw_json: &str,
+/// Pure deterministic validator; zero I/O, zero mutation.
+pub(crate) fn validate_parameters_value(
+    params_val: &serde_json::Value,
     path_label: &str,
-) -> Result<serde_json::Value, PluginError> {
-    let params_val: serde_json::Value =
-        serde_json::from_str(raw_json).map_err(|e| PluginError::SubcontractInvalid {
+) -> Result<(), PluginError> {
+    let params_arr =
+        extract_parameters_slice(params_val).ok_or_else(|| PluginError::SubcontractInvalid {
             path: path_label.to_string(),
-            message: format!("Failed to parse parameters JSON: {}", e),
-        })?;
-
-    let params_arr = params_val
-        .get("parameters")
-        .and_then(|p| p.as_array())
-        .ok_or_else(|| PluginError::SubcontractInvalid {
-            path: path_label.to_string(),
-            message: "Parameters definition must contain a 'parameters' array".to_string(),
+            message: "Parameters definition must be an array or contain a 'parameters' array"
+                .to_string(),
         })?;
 
     const VALID_PARAM_TYPES: &[&str] = &["number", "boolean", "select", "string"];
@@ -386,29 +430,48 @@ pub(crate) fn parse_and_validate_parameters(
             Ok(())
         })?;
 
-    Ok(params_val)
+    Ok(())
 }
 
-/// Parses and schema-validates inputs JSON from raw string content.
+/// Parses and schema-validates parameters JSON from raw string content.
 ///
 /// **Pre-condition**: `raw_json` is a valid UTF-8 JSON string.
-/// **Post-condition**: Deterministically validates that `supported_mime_types` is non-empty,
-/// granularity is supported, and all MIME types are valid aerial imagery formats.
+/// **Post-condition**: Deterministically validates that `parameters` array exists,
+/// each parameter satisfies identifier naming (`^[a-z0-9_]+$`), label, valid type, and default value.
 ///
 /// # Purity
 /// Pure deterministic parser and validator; zero I/O, zero mutation.
 ///
 /// # Complexity
-/// Time and Space: `O(s + m)` in JSON byte length `s` and declared MIME type list length `m`.
-pub(crate) fn parse_and_validate_inputs(
+/// Time and Space: `O(s)` in JSON byte length `s` across declared parameter definitions.
+pub(crate) fn parse_and_validate_parameters(
     raw_json: &str,
     path_label: &str,
-) -> Result<InputsSpec, PluginError> {
-    let inputs_spec: InputsSpec =
+) -> Result<serde_json::Value, PluginError> {
+    let params_val: serde_json::Value =
         serde_json::from_str(raw_json).map_err(|e| PluginError::SubcontractInvalid {
             path: path_label.to_string(),
-            message: format!("Failed to parse inputs specification: {}", e),
+            message: format!("Failed to parse parameters JSON: {}", e),
         })?;
+
+    validate_parameters_value(&params_val, path_label)?;
+    Ok(params_val)
+}
+
+/// Validates a parsed inputs specification value and projects [`InputsSpec`].
+///
+/// # Purity
+/// Pure deterministic validator; zero I/O, zero mutation.
+pub(crate) fn validate_inputs_value(
+    inputs_val: &serde_json::Value,
+    path_label: &str,
+) -> Result<InputsSpec, PluginError> {
+    let inputs_spec: InputsSpec = serde_json::from_value(inputs_val.clone()).map_err(|e| {
+        PluginError::SubcontractInvalid {
+            path: path_label.to_string(),
+            message: format!("Failed to parse inputs specification: {}", e),
+        }
+    })?;
 
     if inputs_spec.supported_mime_types.is_empty() {
         return Err(PluginError::SubcontractInvalid {
@@ -458,26 +521,38 @@ pub(crate) fn parse_and_validate_inputs(
     Ok(inputs_spec)
 }
 
-/// Parses and schema-validates outputs JSON from raw string content.
+/// Parses and schema-validates inputs JSON from raw string content.
 ///
 /// **Pre-condition**: `raw_json` is a valid UTF-8 JSON string.
-/// **Post-condition**: Deterministically validates that output is a JSON object and any declared metrics
-/// contain valid keys and supported data types.
+/// **Post-condition**: Deterministically validates that `supported_mime_types` is non-empty,
+/// granularity is supported, and all MIME types are valid aerial imagery formats.
 ///
 /// # Purity
 /// Pure deterministic parser and validator; zero I/O, zero mutation.
 ///
 /// # Complexity
-/// Time and Space: `O(s)` in JSON byte length `s` across declared metrics/outputs.
-pub(crate) fn parse_and_validate_outputs(
+/// Time and Space: `O(s + m)` in JSON byte length `s` and declared MIME type list length `m`.
+pub(crate) fn parse_and_validate_inputs(
     raw_json: &str,
     path_label: &str,
-) -> Result<serde_json::Value, PluginError> {
-    let outputs_val: serde_json::Value =
+) -> Result<InputsSpec, PluginError> {
+    let inputs_val: serde_json::Value =
         serde_json::from_str(raw_json).map_err(|e| PluginError::SubcontractInvalid {
             path: path_label.to_string(),
-            message: format!("Failed to parse outputs JSON: {}", e),
+            message: format!("Failed to parse inputs specification: {}", e),
         })?;
+    validate_inputs_value(&inputs_val, path_label)
+}
+
+/// Validates a parsed outputs definition value (must be an object; optional `metrics` entries must
+/// have `key` and supported `type`).
+///
+/// # Purity
+/// Pure deterministic validator; zero I/O, zero mutation.
+pub(crate) fn validate_outputs_value(
+    outputs_val: &serde_json::Value,
+    path_label: &str,
+) -> Result<(), PluginError> {
     if !outputs_val.is_object() {
         return Err(PluginError::SubcontractInvalid {
             path: path_label.to_string(),
@@ -485,7 +560,14 @@ pub(crate) fn parse_and_validate_outputs(
         });
     }
 
-    if let Some(metrics_arr) = outputs_val.get("metrics").and_then(|m| m.as_array()) {
+    if let Some(metrics_val) = outputs_val.get("metrics").filter(|v| !v.is_null()) {
+        let metrics_arr =
+            metrics_val
+                .as_array()
+                .ok_or_else(|| PluginError::SubcontractInvalid {
+                    path: path_label.to_string(),
+                    message: "Outputs 'metrics' must be an array".to_string(),
+                })?;
         const VALID_METRIC_TYPES: &[&str] = &["float", "integer", "string", "boolean"];
         metrics_arr
             .iter()
@@ -522,6 +604,30 @@ pub(crate) fn parse_and_validate_outputs(
             })?;
     }
 
+    Ok(())
+}
+
+/// Parses and schema-validates outputs JSON from raw string content.
+///
+/// **Pre-condition**: `raw_json` is a valid UTF-8 JSON string.
+/// **Post-condition**: Deterministically validates that output is a JSON object and any declared metrics
+/// contain valid keys and supported data types.
+///
+/// # Purity
+/// Pure deterministic parser and validator; zero I/O, zero mutation.
+///
+/// # Complexity
+/// Time and Space: `O(s)` in JSON byte length `s` across declared metrics/outputs.
+pub(crate) fn parse_and_validate_outputs(
+    raw_json: &str,
+    path_label: &str,
+) -> Result<serde_json::Value, PluginError> {
+    let outputs_val: serde_json::Value =
+        serde_json::from_str(raw_json).map_err(|e| PluginError::SubcontractInvalid {
+            path: path_label.to_string(),
+            message: format!("Failed to parse outputs JSON: {}", e),
+        })?;
+    validate_outputs_value(&outputs_val, path_label)?;
     Ok(outputs_val)
 }
 
@@ -1688,5 +1794,131 @@ mod tests {
                 message: Some("missing numpy".to_string()),
             })
         );
+    }
+
+    #[test]
+    fn test_parse_and_validate_plugin_yaml_valid_with_inline_sections_and_examples() {
+        let yaml = r#"
+$schema: "https://aerial-analytics.local/schemas/plugin.v1.yaml"
+manifest_version: 1
+metadata:
+  id: "yaml-demo-plugin"
+  name: "YAML Demo Plugin"
+  version: "1.0.0"
+  description: "Demo plugin in unified YAML format"
+  category: "vegetation"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters:
+  - name: "threshold"
+    label: "Threshold"
+    type: "number"
+    default: 0.25
+inputs:
+  granularity: "single_image"
+  supported_mime_types:
+    - "image/jpeg"
+    - "image/png"
+  supports_aoi: true
+outputs:
+  metrics:
+    - key: "veg_pct"
+      label: "Vegetation Coverage"
+      type: "float"
+  artifacts: []
+examples:
+  payload:
+    output_dir: "/absolute/nonexistent"
+  result:
+    status: "success"
+    metrics:
+      veg_pct: 42.5
+"#;
+
+        let validated = parse_and_validate_plugin_yaml(yaml)
+            .expect("valid plugin.yaml must parse and validate");
+        assert_eq!(validated.manifest.metadata.id, "yaml-demo-plugin");
+        assert_eq!(validated.manifest.metadata.version, "1.0.0");
+        assert_eq!(validated.manifest.runtime.runtime_type, "python");
+        assert_eq!(validated.inputs_spec.granularity, "single_image");
+        assert!(extract_parameters_slice(&validated.parameters_raw).is_some());
+        assert_eq!(
+            extract_parameters_slice(&validated.parameters_raw)
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn test_parse_and_validate_plugin_yaml_rejects_unknown_top_level_key() {
+        let yaml = r#"
+manifest_version: 1
+metadata:
+  id: "yaml-unknown-key"
+  name: "Unknown Key"
+  version: "1.0.0"
+  description: "Should fail"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters: []
+inputs:
+  granularity: "single_image"
+  supported_mime_types: ["image/jpeg"]
+outputs:
+  metrics: []
+unexpected_field: true
+"#;
+
+        let err = parse_and_validate_plugin_yaml(yaml).unwrap_err();
+        match err {
+            PluginError::ManifestInvalid { path, .. } => assert_eq!(path, "plugin.yaml"),
+            other => panic!("Expected ManifestInvalid, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_parse_and_validate_plugin_yaml_empty_and_non_string_keys() {
+        for bad_yaml in ["# comment\n", "{1: bad}"] {
+            let err = parse_and_validate_plugin_yaml(bad_yaml).unwrap_err();
+            match err {
+                PluginError::ManifestInvalid { path, .. } => assert_eq!(path, "plugin.yaml"),
+                other => panic!(
+                    "Expected ManifestInvalid for {:?}, got {:?}",
+                    bad_yaml, other
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn test_validate_parameters_value_accepts_list_and_object_rejects_invalid() {
+        let bare_list = serde_json::json!([
+            { "name": "x", "label": "X", "type": "number", "default": 1 }
+        ]);
+        assert!(validate_parameters_value(&bare_list, "plugin.yaml").is_ok());
+
+        let wrapped_obj = serde_json::json!({
+            "parameters": [
+                { "name": "x", "label": "X", "type": "number", "default": 1 }
+            ]
+        });
+        assert!(validate_parameters_value(&wrapped_obj, "plugin.yaml").is_ok());
+
+        let non_array = serde_json::json!({ "parameters": "not-an-array" });
+        match validate_parameters_value(&non_array, "plugin.yaml").unwrap_err() {
+            PluginError::SubcontractInvalid { path, .. } => assert_eq!(path, "plugin.yaml"),
+            other => panic!("Expected SubcontractInvalid, got {:?}", other),
+        }
+
+        let bad_name = serde_json::json!([
+            { "name": "Bad-Name", "label": "X", "type": "number", "default": 1 }
+        ]);
+        match validate_parameters_value(&bad_name, "plugin.yaml").unwrap_err() {
+            PluginError::SubcontractInvalid { path, .. } => assert_eq!(path, "plugin.yaml"),
+            other => panic!("Expected SubcontractInvalid, got {:?}", other),
+        }
     }
 }

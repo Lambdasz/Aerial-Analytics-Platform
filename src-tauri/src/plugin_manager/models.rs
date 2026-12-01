@@ -91,11 +91,66 @@ pub struct PluginManifest {
     pub manifest_version: u32,
     pub metadata: PluginMetadata,
     pub runtime: PluginRuntime,
+    #[serde(default)]
     pub parameters: String, // relative path to parameters.json
-    pub inputs: String,     // relative path to inputs.json
-    pub outputs: String,    // relative path to outputs.json
+    #[serde(default)]
+    pub inputs: String, // relative path to inputs.json
+    #[serde(default)]
+    pub outputs: String, // relative path to outputs.json
     #[serde(default)]
     pub execution: Option<PluginExecutionConfig>,
+}
+
+/// Unified single-file plugin contract (`plugin.yaml`) conforming to `schemas/plugin.schema.yaml`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct UnifiedPluginContract {
+    #[serde(default, rename = "$schema")]
+    pub schema: Option<String>,
+    pub manifest_version: u32,
+    pub metadata: PluginMetadata,
+    pub runtime: PluginRuntime,
+    #[serde(default)]
+    pub execution: Option<PluginExecutionConfig>,
+    pub parameters: serde_json::Value,
+    pub inputs: serde_json::Value,
+    pub outputs: serde_json::Value,
+    #[serde(default)]
+    pub examples: Option<serde_json::Value>,
+}
+
+impl PluginManifest {
+    /// Projects a [`PluginManifest`] view from a parsed [`UnifiedPluginContract`].
+    ///
+    /// # Purity
+    /// Pure deterministic struct projection; zero I/O, zero side effects.
+    #[allow(dead_code)] // Wired into registry/lifecycle in Tasks 3–4
+    pub(crate) fn from_contract(contract: &UnifiedPluginContract) -> Self {
+        Self {
+            schema: contract.schema.clone(),
+            manifest_version: contract.manifest_version,
+            metadata: contract.metadata.clone(),
+            runtime: contract.runtime.clone(),
+            parameters: String::new(),
+            inputs: String::new(),
+            outputs: String::new(),
+            execution: contract.execution.clone(),
+        }
+    }
+}
+
+/// Extracts the parameter definition slice from either a bare array `[...]` (unified `plugin.yaml`)
+/// or a wrapped `{ "parameters": [...] }` object (legacy `parameters.json`).
+///
+/// # Purity
+/// Pure deterministic reference inspection; zero I/O, zero allocations.
+#[allow(dead_code)] // Wired into lifecycle_core/registry in Tasks 3–4
+pub(crate) fn extract_parameters_slice(raw: &serde_json::Value) -> Option<&[serde_json::Value]> {
+    if let Some(arr) = raw.as_array() {
+        Some(arr.as_slice())
+    } else {
+        raw.get("parameters")?.as_array().map(Vec::as_slice)
+    }
 }
 
 // ---------------------------------------------------------------------------
