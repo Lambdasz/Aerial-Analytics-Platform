@@ -424,11 +424,11 @@
 //! | Item | Value |
 //! |------|-------|
 //! | Architecture | Rust binary plugin (`plugins/rgb-vegetation-detection/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
+//! | Interface | `plugin.yaml` |
 //! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` or `--input <payload.json> --output <result.json>` |
+//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, result file on disk |
+//! | Progress | completion line on stdout, result YAML file on disk |
 //!
 //! Entrypoint:
 //!
@@ -437,7 +437,7 @@
 //! ```
 //!
 //! **Status**: Implemented (`rgb-vegetation-detection`). ExG/ExR/VARI with
-//! configurable threshold, mask + overlay artefacts, 7 unit tests. The build
+//! configurable threshold, mask + overlay artefacts, unit tests. The build
 //! step copying `target/release/main` to `bin/` is documented in the plugin
 //! README.
 //!
@@ -454,11 +454,11 @@
 //! | Item | Value |
 //! |------|-------|
 //! | Architecture | Rust binary plugin (`plugins/vegetation_coverage_analytics/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
+//! | Interface | `plugin.yaml` |
 //! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` or `--input <payload.json> --output <result.json>` |
+//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, artefacts on disk |
+//! | Progress | completion line on stdout, YAML result and GeoJSON/PNG artefacts on disk |
 //!
 //! Entrypoint:
 //!
@@ -469,7 +469,7 @@
 //! **Status**: Implemented (`vegetation-coverage-analytics`): modular functional
 //! architecture (`types`, `indices`, `coverage`, `geo`, `zonation`, `plots`, `pipeline`),
 //! mask source `auto` (ExG/ExR/VARI, default) or `file` (Module 4 mask), zonation GeoJSON, plot
-//! comparison, 24 unit tests. Artefacts carry WGS 84 bounds for the map.
+//! comparison, unit tests. Artefacts carry WGS 84 bounds for the map.
 //!
 //! ---
 //!
@@ -485,11 +485,11 @@
 //! | Item | Value |
 //! |------|-------|
 //! | Architecture | Rust binary plugin (`plugins/vegetation_condition_analysis/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
+//! | Interface | `plugin.yaml` |
 //! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` or `--input <payload.json> --output <result.json>` |
+//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, artefacts on disk |
+//! | Progress | completion line on stdout, YAML result and GeoJSON/PNG artefacts on disk |
 //!
 //! Entrypoint:
 //!
@@ -500,7 +500,7 @@
 //! **Status**: Implemented (`vegetation-condition-analysis`), ported from the
 //! Module 6 research implementation: canopy isolation, VARI, colour statistics,
 //! condition classes, yellowing/necrosis masks (tinted RGBA), zonation and plot
-//! summaries, 14 unit tests.
+//! summaries, unit tests.
 //!
 //! ---
 //!
@@ -512,30 +512,27 @@
 //!
 //! ### Plugin Contract
 //!
-//! Uses the Module 2 plugin template architecture (`plugins/template/`) —
-//! identical contract, runtime type is `binary` instead of `python`.
-//!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Module 2 plugin template (`plugins/template/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
-//! | Entrypoint | `plugins/mock_rust/src/main.rs` — `fn main()` (Rust binary) |
-//! | CLI | `--healthcheck` \| `--input <payload.json> --output <result.json>` |
-//! | Execution | isolated subprocess via Module 2 supervisor: `payload.json` in → `result.json` out |
-//! | Progress | stdout `PROGRESS: {json}` lines parsed by Module 2 |
-//! | Runtime | `binary` (`manifest.json` → `runtime.entrypoint = "bin/mock_rust"`) |
+//! | Architecture | Python plugin (`plugins/tree_detection/`) |
+//! | Interface | `plugin.yaml` |
+//! | Entrypoint | `plugins/tree_detection/main.py` — `def main() -> None` (`python`) |
+//! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` |
+//! | Execution | isolated subprocess via Module 2 supervisor: `payload.yaml` in → `result.yaml` out |
+//! | Runtime | `python` (`plugin.yaml` → `runtime.entrypoint = "main.py"`) |
 //!
-//! Entrypoint (`src/main.rs`, Rust binary):
+//! Entrypoint (`main.py`, Python):
 //!
-//! ```rust,ignore
-//! fn main() {
-//!     // --healthcheck
-//!     // --input <payload.json> --output <result.json>
-//! }
+//! ```python
+//! def main() -> None:
+//!     # --healthcheck
+//!     # --input <payload.yaml> --output <result.yaml>
 //! ```
 //!
-//! **Status**: Mock Rust plugin at `plugins/mock_rust/` (tree-canopy-density).
-//! No real CV model integrated.
+//! **Status**: Implemented (`tree-detection-counting`) at `plugins/tree_detection/`
+//! (`opencv_watershed` default detector plus `deepforest`, `deeplabv3plus`, and
+//! `stub` fallback); reference `mock_rust` binary (`tree-canopy-density`) lives
+//! at `plugins/mock_rust/`.
 //!
 //! ---
 //!
@@ -552,23 +549,23 @@
 //!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Module 2 plugin template (`plugins/template/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
-//! | Entrypoint | `plugins/rgb-landcover-classification/main.py` — `def main() -> None` (Python) |
-//! | CLI | `--healthcheck` \| `--input <payload.json> --output <result.json>` |
-//! | Execution | isolated subprocess via Module 2 supervisor: `payload.json` in → `result.json` out |
-//! | Progress | stdout `PROGRESS: {json}` lines parsed by Module 2 |
+//! | Architecture | Python plugin (`plugins/rgb-landcover-classification/`) |
+//! | Interface | `plugin.yaml` (plus internal `model.json`) |
+//! | Entrypoint | `plugins/rgb-landcover-classification/main.py` — `def main() -> int` (Python) |
+//! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` |
+//! | Execution | isolated subprocess via Module 2 supervisor: `payload.yaml` in → `result.yaml` out |
+//! | Progress | stdout `PROGRESS:{json}` lines parsed by Module 2 |
 //!
 //! Entrypoint (`main.py`, Python):
 //!
 //! ```python
-//! def main() -> None:
+//! def main() -> int:
 //!     # --healthcheck
-//!     # --input <payload.json> --output <result.json>
+//!     # --input <payload.yaml> --output <result.yaml>
 //! ```
 //!
 //! **Status**: Python plugin at `plugins/rgb-landcover-classification/` with
-//! Random Forest classifier. Model weights not yet trained.
+//! DeepLabV3+ classifier. Model weights not yet trained.
 //!
 //! ---
 //!
@@ -1221,16 +1218,20 @@ outputs:
     #[test]
     fn test_init_plugin_registry_discovers_builtin_plugins() {
         let registry = init_plugin_registry();
-        // Repository has plugins/ directory with real YAML-migrated plugins
-        // (Modules 4-8 remain on legacy JSON manifests and migrate in Phase 2).
-        assert!(
-            registry.plugins.contains_key("template-analysis-plugin"),
-            "Built-in template plugin should be discovered on startup"
-        );
-        assert!(
-            registry.plugins.contains_key("tree-canopy-density"),
-            "Built-in mock_rust plugin should be discovered on startup"
-        );
+        for expected_id in [
+            "template-analysis-plugin",
+            "tree-canopy-density",
+            "rgb-vegetation-detection",
+            "vegetation-coverage-analytics",
+            "vegetation-condition-analysis",
+            "tree-detection-counting",
+            "rgb-landcover-classification",
+        ] {
+            assert!(
+                registry.plugins.contains_key(expected_id),
+                "Built-in plugin '{expected_id}' should be discovered on startup"
+            );
+        }
     }
 
     #[test]
