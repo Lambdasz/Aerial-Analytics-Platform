@@ -9,6 +9,11 @@ import sys
 import time
 from pathlib import Path
 
+try:
+    import yaml
+except ImportError:  # pragma: no cover
+    yaml = None
+
 PLUGIN_DIR = Path(__file__).resolve().parent
 DEFAULT_CLASSES = [
     {"id": 1, "name": "vegetation", "color": "#2E7D32"},
@@ -22,7 +27,9 @@ SUPPORTED_MIME_TYPES = {"image/jpeg", "image/png", "image/tiff"}
 
 
 def load_manifest() -> dict:
-    return json.loads((PLUGIN_DIR / "manifest.json").read_text(encoding="utf-8"))
+    if yaml is None:
+        return {"metadata": {"id": "rgb-landcover-classification", "version": "1.0.0"}}
+    return yaml.safe_load((PLUGIN_DIR / "plugin.yaml").read_text(encoding="utf-8")) or {}
 
 
 def validate_parameters(raw: dict) -> dict:
@@ -188,7 +195,7 @@ def healthcheck() -> int:
     model_spec = json.loads((PLUGIN_DIR / "model.json").read_text(encoding="utf-8"))
     details = {"model_family": model_spec["family"], "supported_backbones": model_spec["supported_backbones"]}
     missing = []
-    for module in ("torch", "torchvision", "PIL"):
+    for module in ("yaml", "torch", "torchvision", "PIL"):
         try:
             __import__(module)
         except ImportError:
@@ -206,9 +213,26 @@ def healthcheck() -> int:
     return 0 if not missing else 1
 
 
+def _dump_yaml(data: dict) -> str:
+    if yaml is not None:
+        return yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+    err = json.dumps(str(data.get("error", "")))
+    return (
+        f'execution_id: "{data.get("execution_id", "unknown")}"\n'
+        f'status: "{data.get("status", "failure")}"\n'
+        f"execution_time_ms: {int(data.get('execution_time_ms', 0))}\n"
+        "metrics: {}\n"
+        "artifacts: {}\n"
+        f"error: {err}\n"
+    )
+
+
 def _write_failure(path: Path, execution_id: str, message: str) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"execution_id": execution_id, "status": "failure", "execution_time_ms": 0, "metrics": {}, "artifacts": {}, "error": message}, indent=2), encoding="utf-8")
+    path.write_text(
+        _dump_yaml({"execution_id": execution_id, "status": "failure", "execution_time_ms": 0, "metrics": {}, "artifacts": {}, "error": message}),
+        encoding="utf-8",
+    )
     print(message, file=sys.stderr)
     return 1
 
@@ -216,7 +240,11 @@ def _write_failure(path: Path, execution_id: str, message: str) -> int:
 def run(input_path: Path, output_path: Path) -> int:
     started = time.perf_counter()
     try:
-        payload = json.loads(input_path.read_text(encoding="utf-8"))
+        if yaml is None:
+            raise ImportError("PyYAML package is not installed")
+        payload = yaml.safe_load(input_path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("Input YAML payload must be a mapping")
         execution_id = str(payload.get("execution_id", "unknown"))
         report_progress(execution_id, 5, "validating_input")
         target = payload["target"]
@@ -302,7 +330,7 @@ def run(input_path: Path, output_path: Path) -> int:
             mask_artifact["bounds"] = georeference["bounds"]
         boundary_artifact = {"file_path": str(boundary_path.resolve()), "format": "application/geo+json"}
         result = {"execution_id": execution_id, "status": "success", "execution_time_ms": elapsed, "metrics": metrics, "artifacts": {"mask_raster": mask_artifact, "boundary_vector": boundary_artifact, "class_statistics": {"file_path": str(stats_path.resolve()), "format": "application/json"}}, "error": None}
-        output_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        output_path.write_text(_dump_yaml(result), encoding="utf-8")
         return 0
     except Exception as exc:
         return _write_failure(output_path, locals().get("execution_id", "unknown"), f"{type(exc).__name__}: {exc}")

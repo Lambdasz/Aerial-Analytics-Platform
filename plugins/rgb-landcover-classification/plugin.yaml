@@ -1,0 +1,143 @@
+manifest_version: 1
+metadata:
+  id: rgb-landcover-classification
+  name: RGB Land-Cover Classification (DeepLabV3+)
+  version: 1.0.0
+  author: Aerial Analytics Platform
+  description: Classify visible land-cover types from RGB aerial imagery.
+  category: land_cover
+  tags:
+    - rgb
+    - land-cover
+    - classification
+    - semantic-segmentation
+    - deeplabv3plus
+  min_core_version: 0.1.0
+runtime:
+  type: python
+  entrypoint: main.py
+  min_python_version: "3.10"
+  dependencies_file: requirements.txt
+  healthcheck_flag: --healthcheck
+execution:
+  timeout_seconds: 300
+  provides_output_dir_arg: true
+  concurrency: sequential
+  gpu:
+    support: optional
+    driver: cuda
+parameters:
+  - name: backbone
+    label: DeepLabV3+ Backbone
+    type: select
+    options:
+      - resnet101
+      - xception
+    default: resnet101
+  - name: weights_path
+    label: Model Weights
+    type: string
+    default: models/deeplabv3plus_resnet101.pt
+  - name: min_confidence
+    label: Minimum Confidence
+    type: number
+    default: 0.5
+    min: 0
+    max: 1
+    step: 0.05
+  - name: gsd_m_per_px
+    label: GSD (m/px)
+    type: number
+    default: 0
+    min: 0
+    step: 0.001
+  - name: classes_json
+    label: Custom Classes (JSON)
+    type: string
+    default: ""
+inputs:
+  granularity: single_image
+  supported_mime_types:
+    - image/jpeg
+    - image/png
+    - image/tiff
+  requires_metadata:
+    - resolution
+  optional_metadata:
+    - gps
+    - altitude
+    - timestamp
+  supports_aoi: true
+  aoi_format: geojson_polygon
+outputs:
+  metrics:
+    - key: vegetation_pct
+      label: Vegetation Coverage
+      type: float
+      unit: "%"
+    - key: vegetation_area_m2
+      label: Vegetation Area
+      type: float
+      unit: m2
+    - key: bare_soil_pct
+      label: Bare Soil Coverage
+      type: float
+      unit: "%"
+    - key: bare_soil_area_m2
+      label: Bare Soil Area
+      type: float
+      unit: m2
+    - key: water_pct
+      label: Water Coverage
+      type: float
+      unit: "%"
+    - key: water_area_m2
+      label: Water Area
+      type: float
+      unit: m2
+    - key: built_up_pct
+      label: Built-up Coverage
+      type: float
+      unit: "%"
+    - key: built_up_area_m2
+      label: Built-up Area
+      type: float
+      unit: m2
+    - key: other_pct
+      label: Other Coverage
+      type: float
+      unit: "%"
+    - key: other_area_m2
+      label: Other Area
+      type: float
+      unit: m2
+    - key: unclassified_pct
+      label: Unclassified
+      type: float
+      unit: "%"
+    - key: total_pixels_analyzed
+      label: Pixels Analyzed
+      type: integer
+      unit: px
+    - key: gsd_m_per_px
+      label: Ground Sampling Distance
+      type: float
+      unit: m/px
+  artifacts:
+    - key: mask_raster
+      label: Land-Cover Mask
+      type: raster
+      format: image/png
+      optional: false
+      coordinate_system: crs
+    - key: boundary_vector
+      label: Class Boundaries
+      type: vector
+      format: application/geo+json
+      optional: true
+      coordinate_system: crs
+    - key: class_statistics
+      label: Per-Class Statistics
+      type: table
+      format: application/json
+      optional: false

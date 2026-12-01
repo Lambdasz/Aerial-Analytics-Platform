@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+import yaml
 
 ROOT = Path(__file__).parents[1]
 MAIN = ROOT / "main.py"
@@ -34,7 +35,7 @@ from core.vector import generate_boundary_vector
 
 class ContractTests(unittest.TestCase):
     def test_manifest_declares_deeplabv3plus_backbones(self):
-        manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+        manifest = yaml.safe_load((ROOT / "plugin.yaml").read_text(encoding="utf-8"))
         model = json.loads((ROOT / "model.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["runtime"]["type"], "python")
         self.assertEqual(model["family"], "DeepLabV3+")
@@ -160,6 +161,68 @@ class ContractTests(unittest.TestCase):
         state = {"layer.weight": object()}
         self.assertIs(load_checkpoint_state_dict({"state_dict": state, "backbone": "resnet101"}), state)
         self.assertIs(load_checkpoint_state_dict(state), state)
+
+    def test_load_manifest_reads_plugin_yaml_without_manifest_json(self):
+        from main import load_manifest
+
+        self.assertTrue((ROOT / "plugin.yaml").is_file())
+        self.assertFalse((ROOT / "manifest.json").exists())
+        manifest = load_manifest()
+        self.assertEqual(manifest["metadata"]["id"], "rgb-landcover-classification")
+
+    def test_cli_writes_yaml_failure_on_missing_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            inp = tmp_dir / "payload.yaml"
+            outp = tmp_dir / "result.yaml"
+            inp.write_text(
+                yaml.safe_dump(
+                    {
+                        "execution_id": "m8-missing-img",
+                        "output_dir": str(tmp_dir / "out"),
+                        "target": {
+                            "image_path": str(tmp_dir / "missing.png"),
+                            "mime_type": "image/png",
+                            "metadata": {"resolution": [4, 4]},
+                        },
+                        "parameters": {"backbone": "resnet101"},
+                    },
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [sys.executable, str(MAIN), "--input", str(inp), "--output", str(outp)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 1)
+            raw_out = outp.read_text(encoding="utf-8")
+            self.assertFalse(raw_out.lstrip().startswith("{"))
+            parsed = yaml.safe_load(raw_out)
+            self.assertEqual(parsed["execution_id"], "m8-missing-img")
+            self.assertEqual(parsed["status"], "failure")
+            self.assertIn("image not found", parsed["error"])
+
+    def test_cli_writes_yaml_failure_on_empty_yaml_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            inp = tmp_dir / "empty.yaml"
+            outp = tmp_dir / "result.yaml"
+            inp.write_text("", encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(MAIN), "--input", str(inp), "--output", str(outp)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 1)
+            raw_out = outp.read_text(encoding="utf-8")
+            self.assertFalse(raw_out.lstrip().startswith("{"))
+            parsed = yaml.safe_load(raw_out)
+            self.assertEqual(parsed["status"], "failure")
+            self.assertTrue(parsed["error"])
 
 
 if __name__ == "__main__":
