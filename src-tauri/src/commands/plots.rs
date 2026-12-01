@@ -9,10 +9,13 @@ use crate::modules::module_09::indicators::{
     list_indicators, normalise_indicators, save_indicators, IndicatorRecord,
 };
 pub use crate::modules::module_09::layer::PlotImportOutcome;
-use crate::modules::module_09::layer::{import_candidates, import_outcome, plot_layer_payload};
+use crate::modules::module_09::layer::{
+    import_candidates, import_outcome, plot_layer_id, plot_layer_name, plot_layer_payload,
+    plot_layer_sync, LayerSync,
+};
 use crate::modules::module_09::plots::{
     delete_plot as delete_plot_row, get_plot, insert_plot, list_plots as list_plot_rows,
-    polygon_from_geometry, rename_plot as rename_plot_row, PlotError, PlotRecord,
+    polygon_from_geometry, project_name, rename_plot as rename_plot_row, PlotError, PlotRecord,
 };
 use crate::plugin_manager::error::CommandError;
 use serde_json::Value;
@@ -172,12 +175,36 @@ fn delete_plot_indicators_for(
         .map_err(Into::into)
 }
 
+/// Plots, indicators and project name needed to build a project's plot layer.
+struct PlotLayerInputs {
+    rows: Vec<PlotRecord>,
+    indicators: Vec<IndicatorRecord>,
+    project: Option<String>,
+}
+
+/// Reads [`PlotLayerInputs`]. The database lock is released before any Map
+/// Explorer storage call.
+fn plot_layer_inputs(
+    state: &crate::AppState,
+    project_id: Option<&str>,
+) -> Result<PlotLayerInputs, CommandError> {
+    let conn = state.db.lock().map_err(|_| lock_error())?;
+    Ok(PlotLayerInputs {
+        rows: list_plot_rows(&conn, project_id)?,
+        // All rows: plots without a project are listed too, so filter by plot id later.
+        indicators: list_indicators(&conn, None, None)?,
+        // The name only labels the layer; a missing project table never blocks it.
+        project: project_name(&conn, project_id).ok().flatten(),
+    })
+}
+
 /// Publishes every plot of a project as one map layer.
 ///
 /// Plot boundaries become a vector layer (`display_preference: polygon`) so
 /// Map Explorer can show, toggle and popup them without extra plumbing. The
 /// popup lists name, area, perimeter and the latest indicator of every plugin
-/// run on the plot (see `modules::module_09::layer`).
+/// run on the plot (see `modules::module_09::layer`). Without `layer_name` the
+/// layer is called `Plots — <project>`.
 #[tauri::command]
 pub fn publish_plots_layer(
     app: tauri::AppHandle,
@@ -189,14 +216,11 @@ pub fn publish_plots_layer(
     use tauri::Emitter;
 
     crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
-    let (rows, indicators) = {
-        let conn = state.db.lock().map_err(|_| lock_error())?;
-        (
-            list_plot_rows(&conn, project_id.as_deref())?,
-            // All rows: plots without a project are listed too, so filter by plot id later.
-            list_indicators(&conn, None, None)?,
-        )
-    };
+    let PlotLayerInputs {
+        rows,
+        indicators,
+        project,
+    } = plot_layer_inputs(&state, project_id.as_deref())?;
     let rows = Some(rows)
         .filter(|rows| !rows.is_empty())
         .ok_or_else(|| CommandError {
@@ -206,7 +230,7 @@ pub fn publish_plots_layer(
 
     let payload = plot_layer_payload(
         project_id.as_deref(),
-        layer_name,
+        layer_name.or_else(|| Some(plot_layer_name(project.as_deref()))),
         &rows,
         &indicators,
         chrono::Utc::now().to_rfc3339(),
@@ -214,6 +238,59 @@ pub fn publish_plots_layer(
     let saved = get_global_state().save_spatial_result(payload)?;
     let _ = app.emit("spatial_result:saved", &saved);
     Ok(saved)
+}
+
+/// Keeps a project's plot layer in step with its plots and indicators.
+///
+/// Called by the Plots tab after an analysis, a rename, a delete or an
+/// import. An existing layer is rewritten (or removed once the project has no
+/// plots left), so Map Explorer → Hasil Analisis never shows stale plots or
+/// indicators. A missing layer is only created when `create_if_missing` is
+/// set. Resolves to the saved layer, or `None` when nothing was published.
+/// Only this module's own layer id (`plots_<project>`) is touched.
+#[tauri::command]
+pub fn sync_plots_layer(
+    app: tauri::AppHandle,
+    state: State<'_, crate::AppState>,
+    project_id: Option<String>,
+    create_if_missing: bool,
+) -> Result<Option<LayerPayload>, CommandError> {
+    use crate::modules::module_03::state::get_global_state;
+    use tauri::Emitter;
+
+    crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
+    let PlotLayerInputs {
+        rows,
+        indicators,
+        project,
+    } = plot_layer_inputs(&state, project_id.as_deref())?;
+    let layer_id = plot_layer_id(project_id.as_deref());
+    let map_store = get_global_state();
+    let layer_exists = map_store.get_saved_spatial_result(&layer_id).is_ok();
+
+    match plot_layer_sync(rows.len(), layer_exists, create_if_missing) {
+        LayerSync::Publish => {
+            let payload = plot_layer_payload(
+                project_id.as_deref(),
+                Some(plot_layer_name(project.as_deref())),
+                &rows,
+                &indicators,
+                chrono::Utc::now().to_rfc3339(),
+            );
+            let saved = map_store.save_spatial_result(payload)?;
+            let _ = app.emit("spatial_result:saved", &saved);
+            Ok(Some(saved))
+        }
+        LayerSync::Remove => {
+            map_store.delete_saved_spatial_result(&layer_id)?;
+            let _ = app.emit(
+                "spatial_result:deleted",
+                serde_json::json!({ "id": layer_id }),
+            );
+            Ok(None)
+        }
+        LayerSync::Skip => Ok(None),
+    }
 }
 
 /// Runs a plugin over selected plots using a georeferenced raster orthomosaic.

@@ -90,7 +90,8 @@ export function AnalysePlotsDialog({
   isOpen: boolean;
   plots: PlotRecord[];
   onClose: () => void;
-  onFinished: () => void;
+  /** Called after a run with the number of plots whose indicators were stored. */
+  onFinished: (successfulPlots: number) => void;
 }) {
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -220,7 +221,7 @@ export function AnalysePlotsDialog({
             setErrors(outcome.failedPlots);
             setDone(outcome.successfulPlots);
             setFinished(true);
-            onFinished();
+            onFinished(outcome.successfulPlots);
           })
           .finally(unlisten),
       )
@@ -289,7 +290,7 @@ export function AnalysePlotsDialog({
         setIsRunning(false);
         setFinished(true);
         setErrors(failures);
-        onFinished();
+        onFinished(plots.length - failures.length);
       });
 
   const runners: Record<SourceType, () => Promise<void>> = {

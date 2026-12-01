@@ -318,6 +318,24 @@ pub fn get_plot(conn: &Connection, plot_id: &str) -> Result<Option<PlotRecord>, 
         .optional()?)
 }
 
+/// Name of a Module 1 project, read-only; `None` without a project id or when
+/// the project is unknown. Used to label the plot layer. Impure.
+pub fn project_name(
+    conn: &Connection,
+    project_id: Option<&str>,
+) -> Result<Option<String>, PlotError> {
+    match project_id {
+        None => Ok(None),
+        Some(id) => Ok(conn
+            .query_row(
+                "SELECT name FROM project WHERE id = ?1",
+                params![id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?),
+    }
+}
+
 /// Renames a plot. Impure.
 pub fn rename_plot(conn: &Connection, plot_id: &str, name: &str) -> Result<PlotRecord, PlotError> {
     let name = validate_name(name)?;
@@ -434,5 +452,26 @@ mod tests {
         let polygon = polygon_from_geometry(&square(0.0, 0.0, 0.001)).unwrap();
         assert!(insert_plot(&conn, None, None, "   ", &polygon, None).is_err());
         assert!(insert_plot(&conn, None, None, &"x".repeat(101), &polygon, None).is_err());
+    }
+
+    #[test]
+    fn project_name_is_read_when_known() {
+        let conn = memory_db();
+        conn.execute(
+            "CREATE TABLE project (id TEXT PRIMARY KEY, name TEXT NOT NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO project (id, name) VALUES ('p1', 'Kebun A')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            project_name(&conn, Some("p1")).unwrap().as_deref(),
+            Some("Kebun A")
+        );
+        assert_eq!(project_name(&conn, Some("missing")).unwrap(), None);
+        assert_eq!(project_name(&conn, None).unwrap(), None);
     }
 }

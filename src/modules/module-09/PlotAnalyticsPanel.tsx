@@ -19,7 +19,7 @@ import {
   importPlots,
   listPlotIndicators,
   listPlots,
-  publishPlotsLayer,
+  syncPlotsLayer,
   type PlotIndicator,
   type PlotRecord,
 } from "./plotCommands";
@@ -145,6 +145,24 @@ export function PlotAnalyticsPanel() {
     return () => controller.abort();
   }, []);
 
+  // Keeps the plot layer in Map Explorer (Hasil Analisis) in step with the plots.
+  // A failed map update is reported but never undoes the change to the plots.
+  const syncLayer = (createIfMissing: boolean) =>
+    syncPlotsLayer(currentProjectId(), createIfMissing).catch((err) => {
+      setError(`Map layer not updated: ${errorMessage(err)}`);
+      return null;
+    });
+
+  // After a change to the plots: reload the tab and update an existing layer.
+  const refreshAfterChange = () => Promise.all([load(), syncLayer(false)]).then(() => undefined);
+
+  // After an analysis the layer is published even if it did not exist yet, so
+  // the new indicators show up in Map Explorer → Hasil Analisis right away.
+  const refreshAfterAnalysis = (successfulPlots: number) =>
+    Promise.all([load(), successfulPlots > 0 ? syncLayer(true) : Promise.resolve(null)]).then(
+      ([, layer]) => layer && setNotice(`Layer "${layer.layer_name}" updated on the map`),
+    );
+
   const openAoiPicker = () => {
     setIsAoiOpen(true);
     setCheckedAois(new Set());
@@ -164,7 +182,7 @@ export function PlotAnalyticsPanel() {
       setIsImportingAois(false);
       setIsAoiOpen(false);
       setError((previous) => (failures.length > 0 ? failures.join("; ") : previous));
-      return load();
+      return refreshAfterChange();
     });
   };
 
@@ -175,7 +193,7 @@ export function PlotAnalyticsPanel() {
       .then((outcome) => {
         setSkipped(outcome.skipped);
         setNotice(`${outcome.plots.length} plot${outcome.plots.length === 1 ? "" : "s"} imported`);
-        return load();
+        return refreshAfterChange();
       })
       .catch((err) => setError(errorMessage(err)))
       .finally(() => setIsImportingFile(false));
@@ -194,14 +212,14 @@ export function PlotAnalyticsPanel() {
     deletePlot(plot.id)
       .then(() => {
         setSelected((previous) => withMember(previous, plot.id, false));
-        return load();
+        return refreshAfterChange();
       })
       .catch((err) => setError(errorMessage(err)))
       .finally(() => setDeleteTarget(null));
 
   const showOnMap = () =>
-    publishPlotsLayer(currentProjectId(), "Plots")
-      .then((layer) => setNotice(`Layer "${layer.layer_name}" published`))
+    syncPlotsLayer(currentProjectId(), true)
+      .then((layer) => layer && setNotice(`Layer "${layer.layer_name}" published`))
       .catch((err) => setError(errorMessage(err)));
 
   const toggleAoi = (aoiId: string) => setCheckedAois((previous) => toggleMember(previous, aoiId));
@@ -655,7 +673,7 @@ export function PlotAnalyticsPanel() {
         onClose={() => setRenameTarget(null)}
         onRenamed={() => {
           setRenameTarget(null);
-          void load();
+          void refreshAfterChange();
         }}
       />
 
@@ -696,7 +714,7 @@ export function PlotAnalyticsPanel() {
         isOpen={isAnalyseOpen}
         plots={selectedPlots}
         onClose={() => setIsAnalyseOpen(false)}
-        onFinished={() => void load()}
+        onFinished={(successfulPlots) => void refreshAfterAnalysis(successfulPlots)}
       />
     </div>
   );

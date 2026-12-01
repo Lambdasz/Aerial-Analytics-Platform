@@ -598,13 +598,15 @@
 //! | `create_plot` / `list_plots` / `get_plot_by_id` / `rename_plot` / `delete_plot` | Plot CRUD with area and perimeter computed on write |
 //! | `import_plots_into_project` | Import a GeoJSON file of plots into a project; invalid features are skipped and reported |
 //! | `save_plot_indicators` / `list_plot_indicators` | Persist and read per-plot plugin metrics |
-//! | `publish_plots_layer` | Publish all plots of a project as one Map Explorer layer (popup includes latest indicators) |
+//! | `publish_plots_layer` | Publish all plots of a project as one Map Explorer layer named `Plots — <project>` (popup includes latest indicators) |
+//! | `sync_plots_layer` | Keep that layer in step with the plots: republished after an analysis, rename, delete or import, removed once no plot is left |
 //! | `analyse_plots_from_ortho` | Analyse plots directly from an orthomosaic with georeferenced raster clipping and slicing |
 //!
 //! **Status**: Implemented. The **Plots** tab in the Module 3 sidebar covers
 //! create-from-AOI, GeoJSON import, rename, delete, orthomosaic analysis,
 //! statistics (count/mean/min/max/std-dev), ranking with a sort direction and
-//! per-plugin indicators, plot summaries and the map layer. Analysis from a
+//! per-plugin indicators, plot summaries and the map layer, which follows
+//! every analysis, rename, delete and import automatically. Analysis from a
 //! single session image is disabled until plugins clip to the AOI (ISU-9.4).
 //! The Plots tab is the only Module 9 UI: the former standalone "Area & Plot
 //! Analytics" page and its drawing map were removed (ISU-9.1).
@@ -1097,6 +1099,7 @@ pub fn run() {
             commands::plots::save_plot_indicators,
             commands::plots::list_plot_indicators,
             commands::plots::publish_plots_layer,
+            commands::plots::sync_plots_layer,
             commands::plots::analyse_plots_from_ortho,
             commands::dashboard::get_project_dashboard,
             commands::dashboard::list_dashboard_plugin_results,

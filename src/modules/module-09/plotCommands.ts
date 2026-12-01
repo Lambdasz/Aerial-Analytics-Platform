@@ -179,6 +179,20 @@ export function publishPlotsLayer(
   return invoke<{ layer_name: string }>("publish_plots_layer", { projectId, layerName });
 }
 
+/**
+ * Keeps the project's plot layer in Map Explorer in step with its plots:
+ * republished when it exists (or when `createIfMissing`), removed once no plot
+ * is left. Resolves to the published layer, or null when nothing was published.
+ */
+export function syncPlotsLayer(
+  projectId: string | null,
+  createIfMissing: boolean,
+): Promise<{ layer_name: string } | null> {
+  return isTauri()
+    ? invoke<{ layer_name: string } | null>("sync_plots_layer", { projectId, createIfMissing })
+    : Promise.resolve(null);
+}
+
 export interface AnalysePlotsOrthoPayload {
   orthoId: string;
   plotIds: string[];

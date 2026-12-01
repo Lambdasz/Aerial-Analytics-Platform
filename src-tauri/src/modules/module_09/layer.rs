@@ -173,6 +173,45 @@ pub fn plot_layer_id(project_id: Option<&str>) -> String {
         .unwrap_or_else(|| "plots_all".to_string())
 }
 
+/// Display name of a project's plot layer: `Plots — <project>` so layers of
+/// different projects can be told apart in Map Explorer, or `Plots` when the
+/// project is unknown or unnamed. Pure.
+pub fn plot_layer_name(project_name: Option<&str>) -> String {
+    match project_name.map(str::trim) {
+        Some(name) if !name.is_empty() => format!("Plots — {name}"),
+        _ => "Plots".to_string(),
+    }
+}
+
+/// What to do with a project's plot layer after plots or indicators changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerSync {
+    /// Write the layer again from the current plots and indicators.
+    Publish,
+    /// Drop the layer: it exists but the project has no plots left.
+    Remove,
+    /// Leave Map Explorer as it is.
+    Skip,
+}
+
+/// Decides how to keep the plot layer in step with the plot table. An
+/// existing layer always follows the plots (republished, or removed once no
+/// plot is left); a missing layer is only created when `create_if_missing`
+/// (after an analysis or the "On map" button), never by a rename or delete.
+/// Pure.
+pub fn plot_layer_sync(
+    plot_count: usize,
+    layer_exists: bool,
+    create_if_missing: bool,
+) -> LayerSync {
+    match (plot_count, layer_exists, create_if_missing) {
+        (0, true, _) => LayerSync::Remove,
+        (0, false, _) => LayerSync::Skip,
+        (_, true, _) | (_, false, true) => LayerSync::Publish,
+        (_, false, false) => LayerSync::Skip,
+    }
+}
+
 /// Builds the Map Explorer layer for a set of plots. Plots whose geometry
 /// cannot be read as a spatial geometry are left out. Pure (the timestamp is
 /// passed in).
@@ -309,5 +348,27 @@ mod tests {
     fn layer_id_depends_on_project() {
         assert_eq!(plot_layer_id(Some("ab-cd")), "plots_abcd");
         assert_eq!(plot_layer_id(None), "plots_all");
+    }
+
+    #[test]
+    fn layer_name_names_the_project() {
+        assert_eq!(plot_layer_name(Some("Balikpapan")), "Plots — Balikpapan");
+        assert_eq!(plot_layer_name(Some("  Kebun A ")), "Plots — Kebun A");
+        assert_eq!(plot_layer_name(Some("   ")), "Plots");
+        assert_eq!(plot_layer_name(None), "Plots");
+    }
+
+    #[test]
+    fn layer_sync_follows_plots_and_only_creates_on_request() {
+        // Existing layer: always kept in step with the plots.
+        assert_eq!(plot_layer_sync(3, true, false), LayerSync::Publish);
+        assert_eq!(plot_layer_sync(3, true, true), LayerSync::Publish);
+        assert_eq!(plot_layer_sync(0, true, false), LayerSync::Remove);
+        assert_eq!(plot_layer_sync(0, true, true), LayerSync::Remove);
+        // Missing layer: created only on request, never for zero plots.
+        assert_eq!(plot_layer_sync(3, false, true), LayerSync::Publish);
+        assert_eq!(plot_layer_sync(3, false, false), LayerSync::Skip);
+        assert_eq!(plot_layer_sync(0, false, true), LayerSync::Skip);
+        assert_eq!(plot_layer_sync(0, false, false), LayerSync::Skip);
     }
 }
