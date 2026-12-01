@@ -29,7 +29,7 @@ use super::models::{
     PluginSummaryDto, TargetDescriptorDto,
 };
 use super::registry_core::{
-    build_discovery_output, extract_subcontract_paths, with_healthcheck_state,
+    build_discovery_output, parse_healthcheck_value, with_healthcheck_state,
     DiscoveredPluginCandidate, HealthcheckStateInput,
 };
 pub use super::registry_core::{is_compatible, PluginRegistry};
@@ -405,13 +405,13 @@ pub(crate) async fn execute_healthcheck(bundle: &PluginBundle) -> HealthStatusDt
             let stderr_str = String::from_utf8_lossy(&stderr_bytes);
 
             if status.success() {
-                if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(&stdout_str) {
-                    let status_str = json_val
+                if let Some(val) = parse_healthcheck_value(&stdout_str) {
+                    let status_str = val
                         .get("status")
                         .and_then(|s| s.as_str())
                         .unwrap_or("healthy")
                         .to_string();
-                    let err_msg = json_val
+                    let err_msg = val
                         .get("error")
                         .and_then(|e| e.as_str())
                         .map(ToString::to_string);
@@ -419,7 +419,7 @@ pub(crate) async fn execute_healthcheck(bundle: &PluginBundle) -> HealthStatusDt
                         status: status_str,
                         plugin_id,
                         version,
-                        details: Some(json_val),
+                        details: Some(val),
                         error: err_msg,
                     }
                 } else {
@@ -432,23 +432,20 @@ pub(crate) async fn execute_healthcheck(bundle: &PluginBundle) -> HealthStatusDt
                     }
                 }
             } else {
-                let (error_msg, details) = if let Ok(json_val) =
-                    serde_json::from_str::<serde_json::Value>(&stderr_str)
-                {
-                    let err = json_val
+                let (error_msg, details) = if let Some(val) = parse_healthcheck_value(&stderr_str) {
+                    let err = val
                         .get("error")
                         .and_then(|e| e.as_str())
                         .unwrap_or(&stderr_str)
                         .to_string();
-                    (err, Some(json_val))
-                } else if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(&stdout_str)
-                {
-                    let err = json_val
+                    (err, Some(val))
+                } else if let Some(val) = parse_healthcheck_value(&stdout_str) {
+                    let err = val
                         .get("error")
                         .and_then(|e| e.as_str())
                         .unwrap_or(&stdout_str)
                         .to_string();
-                    (err, Some(json_val))
+                    (err, Some(val))
                 } else if !stderr_str.trim().is_empty() {
                     (stderr_str.trim().to_string(), None)
                 } else if !stdout_str.trim().is_empty() {
@@ -530,10 +527,11 @@ pub(crate) fn validate_subcontracts(
 
 /// Scans the `plugins/` directory and builds a vector of valid `PluginBundle`s.
 ///
-/// Fault-tolerant: Corrupt or unreadable plugin folders are logged and skipped.
+/// Strictly discovers unified `plugin.yaml` contracts; directories lacking `plugin.yaml`
+/// are skipped. Fault-tolerant: corrupt or unreadable plugin folders are logged and skipped.
 ///
 /// # Purity
-/// Imperative shell: scans `plugins_dir`, reads manifests and subcontract files into
+/// Imperative shell: scans `plugins_dir`, reads `plugin.yaml` files into
 /// [`DiscoveredPluginCandidate`] values, delegates parallel validation and deterministic
 /// sorting to pure [`build_discovery_output`], and logs warnings via `eprintln!`.
 pub(crate) fn discover_plugins(plugins_dir: &Path) -> Result<Vec<PluginBundle>, PluginError> {
@@ -561,43 +559,25 @@ pub(crate) fn discover_plugins(plugins_dir: &Path) -> Result<Vec<PluginBundle>, 
             continue;
         }
 
-        let manifest_path = path.join("manifest.json");
-        if !manifest_path.exists() {
+        let contract_path = path.join("plugin.yaml");
+        if !contract_path.exists() {
             continue;
         }
 
-        let manifest_raw = match std::fs::read_to_string(&manifest_path) {
+        let plugin_yaml_raw = match std::fs::read_to_string(&contract_path) {
             Ok(content) => content,
             Err(e) => {
                 eprintln!(
-                    "Warning: failed to read manifest at {:?}: {}",
-                    manifest_path, e
+                    "Warning: failed to read plugin contract at {:?}: {}",
+                    contract_path, e
                 );
                 continue;
             }
         };
 
-        let (parameters_result, inputs_result, outputs_result) =
-            match extract_subcontract_paths(&manifest_raw) {
-                Some((params_rel, inputs_rel, outputs_rel)) => (
-                    read_subcontract_file(&path, &params_rel, "Parameters")
-                        .map_err(|e| e.to_string()),
-                    read_subcontract_file(&path, &inputs_rel, "Inputs").map_err(|e| e.to_string()),
-                    read_subcontract_file(&path, &outputs_rel, "Outputs")
-                        .map_err(|e| e.to_string()),
-                ),
-                None => {
-                    let msg = "Manifest missing subcontract paths".to_string();
-                    (Err(msg.clone()), Err(msg.clone()), Err(msg))
-                }
-            };
-
         candidates.push(DiscoveredPluginCandidate {
             plugin_dir: path,
-            manifest_raw,
-            parameters_result,
-            inputs_result,
-            outputs_result,
+            plugin_yaml_raw,
         });
     }
 

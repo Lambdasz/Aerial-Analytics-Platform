@@ -169,7 +169,6 @@ pub(crate) fn is_safe_relative_path(p: &str) -> bool {
 
 /// Validated components extracted from a unified single-file `plugin.yaml` contract.
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // Wired into registry/lifecycle in Tasks 3–4
 pub(crate) struct ValidatedPluginContract {
     pub manifest: PluginManifest,
     pub parameters_raw: serde_json::Value,
@@ -283,7 +282,6 @@ fn validate_manifest_header(
 ///
 /// # Complexity
 /// Time and Space: `O(s)` in YAML byte length `s` across manifest, parameter, input, and output sections.
-#[allow(dead_code)] // Wired into registry/lifecycle in Tasks 3–4
 pub(crate) fn parse_and_validate_plugin_yaml(
     raw_yaml: &str,
 ) -> Result<ValidatedPluginContract, PluginError> {
@@ -657,30 +655,24 @@ pub(crate) fn assemble_plugin_bundle(
     }
 }
 
-/// Extracts the declared relative subcontract paths (`parameters`, `inputs`, `outputs`)
-/// from a raw manifest JSON string without performing full schema validation.
+/// Parses structured YAML/JSON healthcheck output from stdout or stderr, accepting only object/mapping payloads.
 ///
 /// # Purity
-/// Pure deterministic JSON field extraction; zero I/O, zero side effects.
-pub(crate) fn extract_subcontract_paths(raw_json: &str) -> Option<(String, String, String)> {
-    let val: serde_json::Value = serde_json::from_str(raw_json).ok()?;
-    let parameters = val.get("parameters")?.as_str()?.to_string();
-    let inputs = val.get("inputs")?.as_str()?.to_string();
-    let outputs = val.get("outputs")?.as_str()?.to_string();
-    Some((parameters, inputs, outputs))
+/// Pure deterministic parser; zero I/O, zero side effects.
+pub(crate) fn parse_healthcheck_value(raw: &str) -> Option<serde_json::Value> {
+    serde_yaml::from_str::<serde_json::Value>(raw)
+        .ok()
+        .filter(|val| val.is_object())
 }
 
-/// Raw pre-read files for a single plugin directory entry discovered on disk.
+/// Raw pre-read `plugin.yaml` contract for a single plugin directory entry discovered on disk.
 ///
 /// Used as the pure input boundary between [`super::registry`] (filesystem I/O)
 /// and [`build_discovery_output`] (parallel validation & bundle assembly).
 #[derive(Debug, Clone)]
 pub(crate) struct DiscoveredPluginCandidate {
     pub plugin_dir: PathBuf,
-    pub manifest_raw: String,
-    pub parameters_result: Result<String, String>,
-    pub inputs_result: Result<String, String>,
-    pub outputs_result: Result<String, String>,
+    pub plugin_yaml_raw: String,
 }
 
 /// Deterministic output of pure parallel plugin discovery validation.
@@ -693,42 +685,21 @@ pub(crate) struct DiscoveryOutput {
 fn validate_discovered_candidate(
     candidate: DiscoveredPluginCandidate,
 ) -> Result<PluginBundle, String> {
-    let manifest = parse_and_validate_manifest(&candidate.manifest_raw).map_err(|e| {
+    let validated = parse_and_validate_plugin_yaml(&candidate.plugin_yaml_raw).map_err(|e| {
         format!(
-            "Warning: skipping invalid manifest at {:?}: {}",
-            candidate.plugin_dir.join("manifest.json"),
+            "Warning: skipping invalid plugin contract at {:?}: {}",
+            candidate.plugin_dir.join("plugin.yaml"),
             e
         )
     })?;
 
-    let sub_err = |err: &dyn std::fmt::Display| {
-        format!(
-            "Warning: skipping plugin at {:?} due to invalid subcontracts: {}",
-            candidate.plugin_dir, err
-        )
-    };
-
-    let parameters_str = candidate.parameters_result.map_err(|e| sub_err(&e))?;
-    let inputs_str = candidate.inputs_result.map_err(|e| sub_err(&e))?;
-    let outputs_str = candidate.outputs_result.map_err(|e| sub_err(&e))?;
-
-    let parameters_raw = parse_and_validate_parameters(&parameters_str, &manifest.parameters)
-        .map_err(|e| sub_err(&e))?;
-    let inputs_spec =
-        parse_and_validate_inputs(&inputs_str, &manifest.inputs).map_err(|e| sub_err(&e))?;
-    let outputs_raw =
-        parse_and_validate_outputs(&outputs_str, &manifest.outputs).map_err(|e| sub_err(&e))?;
-
-    let inputs_raw = serde_json::from_str(&inputs_str)
-        .unwrap_or_else(|_| serde_json::to_value(&inputs_spec).unwrap_or_default());
-
     Ok(assemble_plugin_bundle(
         candidate.plugin_dir,
-        manifest,
-        inputs_spec,
-        inputs_raw,
-        parameters_raw,
-        outputs_raw,
+        validated.manifest,
+        validated.inputs_spec,
+        validated.inputs_raw,
+        validated.parameters_raw,
+        validated.outputs_raw,
     ))
 }
 
@@ -742,7 +713,7 @@ fn validate_discovered_candidate(
 /// Pure parallel computation via `rayon`; zero I/O, zero logging side effects, zero mutation of external state.
 ///
 /// # Complexity
-/// Time: `O(n * s + n log n)` total work across `n` candidates of average JSON size `s` (parallelized
+/// Time: `O(n * s + n log n)` total work across `n` candidates of average YAML size `s` (parallelized
 /// validation and `par_sort_unstable_by` over valid bundles); Space: `O(n * s)`.
 pub(crate) fn build_discovery_output(
     candidates: Vec<DiscoveredPluginCandidate>,
@@ -1559,16 +1530,33 @@ mod tests {
         )
     }
 
+    fn valid_plugin_yaml(id: &str) -> String {
+        format!(
+            r#"manifest_version: 1
+metadata:
+  id: "{id}"
+  name: "Plugin {id}"
+  version: "1.0.0"
+  description: "Test plugin description"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters: []
+inputs:
+  granularity: "single_image"
+  supported_mime_types:
+    - "image/jpeg"
+outputs:
+  metrics: []
+  artifacts: []
+"#
+        )
+    }
+
     fn valid_candidate(id: &str) -> DiscoveredPluginCandidate {
         DiscoveredPluginCandidate {
             plugin_dir: PathBuf::from("/mock/plugins").join(id),
-            manifest_raw: valid_manifest_json(id, "1.0.0"),
-            parameters_result: Ok(r#"{"parameters": []}"#.to_string()),
-            inputs_result: Ok(
-                r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#
-                    .to_string(),
-            ),
-            outputs_result: Ok(r#"{"metrics": [], "artifacts": []}"#.to_string()),
+            plugin_yaml_raw: valid_plugin_yaml(id),
         }
     }
 
@@ -1604,54 +1592,66 @@ mod tests {
 
     #[test]
     fn test_build_discovery_output_filters_invalid_and_sorts_deterministically() {
-        let bad_manifest = DiscoveredPluginCandidate {
-            plugin_dir: PathBuf::from("/mock/plugins/bad-manifest"),
-            manifest_raw: "{ not json".to_string(),
-            parameters_result: Ok(r#"{"parameters": []}"#.to_string()),
-            inputs_result: Ok(
-                r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#
-                    .to_string(),
-            ),
-            outputs_result: Ok(r#"{"metrics": []}"#.to_string()),
+        let bad_yaml = DiscoveredPluginCandidate {
+            plugin_dir: PathBuf::from("/mock/plugins/bad-yaml"),
+            plugin_yaml_raw: "manifest_version: [not_closed".to_string(),
         };
 
-        let unreadable_subcontract = DiscoveredPluginCandidate {
-            plugin_dir: PathBuf::from("/mock/plugins/unreadable-sub"),
-            manifest_raw: valid_manifest_json("unreadable-sub", "1.0.0"),
-            parameters_result: Err("file not found".to_string()),
-            inputs_result: Ok(
-                r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#
-                    .to_string(),
-            ),
-            outputs_result: Ok(r#"{"metrics": []}"#.to_string()),
+        let missing_inputs = DiscoveredPluginCandidate {
+            plugin_dir: PathBuf::from("/mock/plugins/missing-inputs"),
+            plugin_yaml_raw: r#"manifest_version: 1
+metadata:
+  id: "missing-inputs"
+  name: "Missing Inputs"
+  version: "1.0.0"
+  description: "Missing inputs"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters: []
+outputs:
+  metrics: []
+"#
+            .to_string(),
         };
 
-        let invalid_subcontract = DiscoveredPluginCandidate {
-            plugin_dir: PathBuf::from("/mock/plugins/invalid-sub"),
-            manifest_raw: valid_manifest_json("invalid-sub", "1.0.0"),
-            parameters_result: Ok(r#"{"parameters": []}"#.to_string()),
-            inputs_result: Ok(
-                r#"{"granularity": "single_image", "supported_mime_types": []}"#.to_string(),
-            ),
-            outputs_result: Ok(r#"{"metrics": []}"#.to_string()),
+        let invalid_inputs = DiscoveredPluginCandidate {
+            plugin_dir: PathBuf::from("/mock/plugins/invalid-inputs"),
+            plugin_yaml_raw: r#"manifest_version: 1
+metadata:
+  id: "invalid-inputs"
+  name: "Invalid Inputs"
+  version: "1.0.0"
+  description: "Empty MIME list"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters: []
+inputs:
+  granularity: "single_image"
+  supported_mime_types: []
+outputs:
+  metrics: []
+"#
+            .to_string(),
         };
 
         let order_a = vec![
             valid_candidate("zeta-plugin"),
-            invalid_subcontract.clone(),
+            invalid_inputs.clone(),
             valid_candidate("alpha-plugin"),
-            bad_manifest.clone(),
+            bad_yaml.clone(),
             valid_candidate("mid-plugin"),
-            unreadable_subcontract.clone(),
+            missing_inputs.clone(),
         ];
 
         let order_b = vec![
-            unreadable_subcontract,
+            missing_inputs,
             valid_candidate("mid-plugin"),
-            bad_manifest,
+            bad_yaml,
             valid_candidate("alpha-plugin"),
             valid_candidate("zeta-plugin"),
-            invalid_subcontract,
+            invalid_inputs,
         ];
 
         let out_a = build_discovery_output(order_a);
@@ -1675,25 +1675,6 @@ mod tests {
         let mut sorted_warnings = out_a.warnings.clone();
         sorted_warnings.sort();
         assert_eq!(out_a.warnings, sorted_warnings);
-    }
-
-    #[test]
-    fn test_extract_subcontract_paths() {
-        let valid = valid_manifest_json("extract-ok", "1.0.0");
-        assert_eq!(
-            extract_subcontract_paths(&valid),
-            Some((
-                "parameters.json".to_string(),
-                "inputs.json".to_string(),
-                "outputs.json".to_string()
-            ))
-        );
-
-        assert_eq!(extract_subcontract_paths("{ broken"), None);
-        assert_eq!(
-            extract_subcontract_paths(r#"{"parameters": "p.json"}"#),
-            None
-        );
     }
 
     #[test]
@@ -1920,5 +1901,26 @@ unexpected_field: true
             PluginError::SubcontractInvalid { path, .. } => assert_eq!(path, "plugin.yaml"),
             other => panic!("Expected SubcontractInvalid, got {:?}", other),
         }
+    }
+
+    #[test]
+    fn test_healthcheck_stdout_parses_json_and_yaml_via_serde_yaml() {
+        let json_stdout = r#"{"status": "healthy", "python_version": "3.11"}"#;
+        let yaml_stdout = "status: healthy\npython_version: \"3.11\"\n";
+
+        let parsed_json = serde_yaml::from_str::<serde_json::Value>(json_stdout)
+            .expect("JSON stdout must parse under serde_yaml");
+        let parsed_yaml = serde_yaml::from_str::<serde_json::Value>(yaml_stdout)
+            .expect("YAML stdout must parse under serde_yaml");
+
+        assert_eq!(parsed_json["status"], "healthy");
+        assert_eq!(parsed_json["python_version"], "3.11");
+        assert_eq!(parsed_yaml["status"], "healthy");
+        assert_eq!(parsed_yaml["python_version"], "3.11");
+
+        assert_eq!(parse_healthcheck_value(json_stdout), Some(parsed_json));
+        assert_eq!(parse_healthcheck_value(yaml_stdout), Some(parsed_yaml));
+        assert_eq!(parse_healthcheck_value(""), None);
+        assert_eq!(parse_healthcheck_value("Missing OpenCV dependency\n"), None);
     }
 }
