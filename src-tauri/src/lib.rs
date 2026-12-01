@@ -351,9 +351,9 @@
 //! core platform.
 //!
 //! - [`plugin_manager`] — module overview, architecture, purity boundary, and error isolation.
-//! - [`plugin_manager::registry`] / [`plugin_manager::registry_core`] — discovery I/O and pure manifest/compatibility index.
-//! - [`plugin_manager::lifecycle`] / [`plugin_manager::lifecycle_core`] — ZIP installation, state persistence, and pure planners.
-//! - [`plugin_manager::executor`] / [`plugin_manager::executor_core`] — async subprocess supervision, progress throttling, and payload/result parsing.
+//! - [`plugin_manager::registry`] / [`plugin_manager::registry_core`] — discovery I/O (`plugin.yaml`) and pure manifest/compatibility index.
+//! - [`plugin_manager::lifecycle`] / [`plugin_manager::lifecycle_core`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
+//! - [`plugin_manager::executor`] / [`plugin_manager::executor_core`] — async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
 //!
 //! ### Tauri Commands
@@ -362,11 +362,11 @@
 //! |---------|-------------|
 //! | `install_plugin` | Safe extraction and installation of plugin from `.zip` archive |
 //! | `remove_plugin` | Permanent uninstallation of user-installed plugin and state cleanup |
-//! | `set_plugin_status` | Toggle plugin enabled/disabled status and flush to `plugin_state.json` |
+//! | `set_plugin_status` | Toggle plugin enabled/disabled status and flush to `plugin_state.yaml` |
 //! | `update_plugin_config` | Update and persist user custom parameters overrides |
 //! | `get_installed_plugins` | Return summary list of all registered plugins |
 //! | `reload_plugins` | Rescan plugins directory from disk and rebuild in-memory registry |
-//! | `get_plugin_details` | Retrieve full contract schemas for a specific plugin |
+//! | `get_plugin_details` | Retrieve full unified `plugin.yaml` contract schemas for a specific plugin |
 //! | `query_compatible_plugins` | Filter enabled plugins compatible with target imagery or AOI |
 //! | `check_plugin_health` | Execute fast pre-flight dependency healthcheck |
 //! | `start_plugin_job` | Launch an async plugin subprocess |
@@ -749,7 +749,7 @@ pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
         }
     }
 
-    let state_file = dir.join("plugin_state.json");
+    let state_file = dir.join("plugin_state.yaml");
     if let Ok(store) = plugin_manager::lifecycle::load_plugin_state(&state_file) {
         plugin_manager::lifecycle::apply_state_to_registry(&mut registry, &store);
     }
@@ -1192,23 +1192,26 @@ mod tests {
         std::fs::create_dir_all(&plugin_dir).unwrap();
 
         std::fs::write(
-            plugin_dir.join("manifest.json"),
-            r#"{
-                "manifest_version": 1,
-                "metadata": {"id": "my-test-plugin", "name": "My Plugin", "version": "1.0.0", "description": "Desc"},
-                "runtime": {"type": "python", "entrypoint": "main.py"},
-                "parameters": "parameters.json",
-                "inputs": "inputs.json",
-                "outputs": "outputs.json"
-            }"#,
-        ).unwrap();
-        std::fs::write(plugin_dir.join("parameters.json"), r#"{"parameters": []}"#).unwrap();
-        std::fs::write(
-            plugin_dir.join("inputs.json"),
-            r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
+            plugin_dir.join("plugin.yaml"),
+            r#"manifest_version: 1
+metadata:
+  id: "my-test-plugin"
+  name: "My Plugin"
+  version: "1.0.0"
+  description: "Desc"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters: []
+inputs:
+  granularity: "single_image"
+  supported_mime_types:
+    - "image/jpeg"
+outputs:
+  metrics: []
+"#,
         )
         .unwrap();
-        std::fs::write(plugin_dir.join("outputs.json"), r#"{}"#).unwrap();
 
         let registry = init_plugin_registry_from_dir(temp_dir.path());
         assert_eq!(registry.get_summaries().len(), 1);
@@ -1218,10 +1221,15 @@ mod tests {
     #[test]
     fn test_init_plugin_registry_discovers_builtin_plugins() {
         let registry = init_plugin_registry();
-        // Repository has plugins/ directory with real plugins
+        // Repository has plugins/ directory with real YAML-migrated plugins
+        // (Modules 4-8 remain on legacy JSON manifests and migrate in Phase 2).
         assert!(
-            registry.plugins.contains_key("rgb-vegetation-detection"),
-            "Built-in plugins should be discovered on startup"
+            registry.plugins.contains_key("template-analysis-plugin"),
+            "Built-in template plugin should be discovered on startup"
+        );
+        assert!(
+            registry.plugins.contains_key("tree-canopy-density"),
+            "Built-in mock_rust plugin should be discovered on startup"
         );
     }
 
@@ -1232,52 +1240,50 @@ mod tests {
         std::fs::create_dir_all(&plugin_dir).unwrap();
 
         std::fs::write(
-            plugin_dir.join("manifest.json"),
-            r#"{
-                "manifest_version": 1,
-                "metadata": {"id": "my-test-plugin", "name": "My Plugin", "version": "1.0.0", "description": "Desc"},
-                "runtime": {"type": "python", "entrypoint": "main.py"},
-                "parameters": "parameters.json",
-                "inputs": "inputs.json",
-                "outputs": "outputs.json"
-            }"#,
-        ).unwrap();
-        std::fs::write(
-            plugin_dir.join("parameters.json"),
-            r#"{"parameters": [{"name": "p1", "label": "P1", "type": "number", "default": 1}]}"#,
+            plugin_dir.join("plugin.yaml"),
+            r#"manifest_version: 1
+metadata:
+  id: "my-test-plugin"
+  name: "My Plugin"
+  version: "1.0.0"
+  description: "Desc"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters:
+  - name: "p1"
+    label: "P1"
+    type: "number"
+    default: 1
+inputs:
+  granularity: "single_image"
+  supported_mime_types:
+    - "image/jpeg"
+outputs:
+  metrics: []
+"#,
         )
         .unwrap();
-        std::fs::write(
-            plugin_dir.join("inputs.json"),
-            r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
-        )
-        .unwrap();
-        std::fs::write(plugin_dir.join("outputs.json"), r#"{}"#).unwrap();
 
         // Write persisted plugin state where my-test-plugin is disabled and unhealthy
-        let state_json = r#"{
-            "schema_version": 1,
-            "updated_at": "2026-10-20T10:00:00Z",
-            "plugins": {
-                "my-test-plugin": {
-                    "version": "1.0.0",
-                    "source": "builtin",
-                    "enabled": false,
-                    "installed_at": "2026-10-20T09:00:00Z",
-                    "last_healthcheck": {
-                        "status": "unhealthy",
-                        "checked_at": "2026-10-20T09:30:00Z",
-                        "message": "Missing dependencies"
-                    },
-                    "custom_parameters": {},
-                    "stats": {
-                        "execution_count": 0,
-                        "last_executed_at": null
-                    }
-                }
-            }
-        }"#;
-        std::fs::write(temp_dir.path().join("plugin_state.json"), state_json).unwrap();
+        let state_yaml = r#"schema_version: 1
+updated_at: "2026-10-20T10:00:00Z"
+plugins:
+  my-test-plugin:
+    version: "1.0.0"
+    source: builtin
+    enabled: false
+    installed_at: "2026-10-20T09:00:00Z"
+    last_healthcheck:
+      status: unhealthy
+      checked_at: "2026-10-20T09:30:00Z"
+      message: "Missing dependencies"
+    custom_parameters: {}
+    stats:
+      execution_count: 0
+      last_executed_at: null
+"#;
+        std::fs::write(temp_dir.path().join("plugin_state.yaml"), state_yaml).unwrap();
 
         let registry = init_plugin_registry_from_dir(temp_dir.path());
         let details = registry

@@ -32,14 +32,14 @@
 //! |-----------|----------------|
 //! | [`error`] | Domain error types and [`CommandError`](error::CommandError) DTO |
 //! | [`executor`] | Imperative shell for async subprocess supervision, timeout enforcement, and progress streaming |
-//! | [`executor_core`] | Pure core for execution DTOs, gating, payload construction, progress parsing, and result parsing |
-//! | [`lifecycle`] | Imperative shell for plugin installation, removal, enable/disable, and state persistence |
+//! | [`executor_core`] | Pure core for execution DTOs, gating, `payload.yaml` construction, progress parsing, and `result.yaml` parsing |
+//! | [`lifecycle`] | Imperative shell for plugin installation, removal, enable/disable, and `plugin_state.yaml` persistence |
 //! | [`lifecycle_core`] | Pure core for plugin lifecycle validation, immutable state transitions, and removal planning |
-//! | [`models`] | Pure data models, DTOs, and schema-conforming types |
-//! | [`payload`] | Compatibility shim for Module 1 (`ImageMetadata`, preflight checks, and `payload.json` assembly) |
-//! | [`registry`] | Imperative shell for plugin discovery, indexing, compatibility queries, and health checks |
-//! | [`registry_core`] | Pure core for plugin registry state, compatibility predicates, and manifest/subcontract validation |
-//! | [`result_handler`] | Compatibility shim for Module 9 (`ExecutionResult`, `result.json` parsing, and run history) |
+//! | [`models`] | Pure data models, DTOs, and `plugin.schema.yaml`-conforming types |
+//! | [`payload`] | Compatibility shim for Module 1 (`ImageMetadata`, preflight checks, and `payload.yaml` assembly) |
+//! | [`registry`] | Imperative shell for `plugin.yaml` discovery, indexing, compatibility queries, and health checks |
+//! | [`registry_core`] | Pure core for plugin registry state, compatibility predicates, and unified `plugin.yaml` validation |
+//! | [`result_handler`] | Compatibility shim for Module 9 (`ExecutionResult`, `result.yaml` parsing, and run history) |
 //! | [`result_store`] | Impure SQLite persistence for per-image plugin metrics and artifact paths (`plugin_image_result`) |
 //!
 //! ## Purity Boundary
