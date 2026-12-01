@@ -2,7 +2,7 @@
 //!
 //! **Role**: Pure functional core for plugin execution DTOs, execution gating,
 //! payload construction, progress line parsing/throttling, cancellation
-//! kill-target guards, and JSON result/artifact parsing.
+//! kill-target guards, and YAML result/artifact parsing.
 //!
 //! ## Purity Boundary
 //!
@@ -65,9 +65,9 @@ pub struct JobHandleDto {
 ///
 /// Emitted as: `app.emit("plugin://progress", JobProgress { ... })`
 ///
-/// Plugins signal progress by writing to stdout:
+/// Plugins signal progress by writing flow-YAML or JSON to stdout:
 /// ```text
-/// PROGRESS: {"job_id":"...", "percent": 45, "stage": "evaluating_index"}
+/// PROGRESS: {job_id: "...", percent: 45, stage: "evaluating_index"}
 /// ```
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobProgress {
@@ -197,19 +197,19 @@ pub(crate) fn build_execution_payload(
 
 /// Extracts a `JobProgress` update from a single line of plugin stdout.
 ///
-/// Plugins signal progress by writing to stdout:
+/// Plugins signal progress by writing flow-YAML or JSON to stdout:
 /// ```text
-/// PROGRESS: {"job_id":"exec_...", "percent": 45, "stage": "evaluating_index"}
+/// PROGRESS: {job_id: "exec_...", percent: 45, stage: "evaluating_index"}
 /// ```
 ///
 /// # Purity
 /// Pure string parsing; zero I/O, zero side effects.
 pub(crate) fn parse_progress_line(line: &str) -> Option<JobProgress> {
     let trimmed = line.trim();
-    let json_slice = trimmed
+    let yaml_slice = trimmed
         .strip_prefix("PROGRESS:")
         .or_else(|| trimmed.strip_prefix("progress:"))?;
-    serde_json::from_str::<JobProgress>(json_slice.trim()).ok()
+    serde_yaml::from_str::<JobProgress>(yaml_slice.trim()).ok()
 }
 
 /// Decides whether a newly parsed progress update should be emitted.
@@ -262,29 +262,53 @@ pub(crate) fn kill_target(pid: u32, group_of_pid: Option<u32>, own_pid: u32) -> 
 }
 
 // ---------------------------------------------------------------------------
-// 3. PURE JSON RESULT & LAZY ARTIFACT PARSING
+// 3. PURE YAML RESULT & LAZY ARTIFACT PARSING
 // ---------------------------------------------------------------------------
 
-/// Parses a plugin's raw `result.json` payload into a [`StandardJobResultDto`],
+/// Parses a plugin's raw `result.yaml` payload into a [`StandardJobResultDto`],
 /// resolving relative artifact paths against `output_dir` cleanly via lazy iteration.
 ///
 /// Disk existence and canonical sandbox boundary checks remain in the
 /// imperative shell (`executor.rs`).
 ///
 /// # Purity
-/// Pure deterministic JSON parsing and lazy artifact path resolution;
+/// Pure deterministic YAML parsing and lazy artifact path resolution;
 /// zero filesystem I/O, zero clock reads, zero side effects.
 ///
 /// # Complexity
-/// Time and Space: `O(s + m + a)` in raw JSON length `s`, metric entries `m`, and artifact entries `a`.
-pub(crate) fn parse_result_json(
-    raw_json: &str,
+/// Time and Space: `O(s + m + a)` in raw YAML length `s`, metric entries `m`, and artifact entries `a`.
+fn has_only_string_keys(val: &serde_yaml::Value) -> bool {
+    match val {
+        serde_yaml::Value::Mapping(map) => map
+            .iter()
+            .all(|(k, v)| matches!(k, serde_yaml::Value::String(_)) && has_only_string_keys(v)),
+        serde_yaml::Value::Sequence(seq) => seq.iter().all(has_only_string_keys),
+        _ => true,
+    }
+}
+
+pub(crate) fn parse_result_yaml(
+    raw_yaml: &str,
     result_path: &Path,
     output_dir: &Path,
 ) -> Result<StandardJobResultDto, PluginError> {
-    let val: serde_json::Value = serde_json::from_str(raw_json).map_err(|e| {
+    let yaml_val: serde_yaml::Value = serde_yaml::from_str(raw_yaml).map_err(|e| {
         PluginError::Serialization(format!(
             "Failed to parse result artifact at {:?}: {}",
+            result_path, e
+        ))
+    })?;
+
+    if !yaml_val.is_mapping() || !has_only_string_keys(&yaml_val) {
+        return Err(PluginError::Serialization(format!(
+            "Failed to parse result artifact at {:?}: expected YAML mapping with string keys",
+            result_path
+        )));
+    }
+
+    let val: serde_json::Value = serde_json::to_value(&yaml_val).map_err(|e| {
+        PluginError::Serialization(format!(
+            "Failed to convert result artifact at {:?}: {}",
             result_path, e
         ))
     })?;
@@ -429,14 +453,20 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_progress_line_valid() {
-        let line = r#"PROGRESS: {"job_id":"exec_20260916_abc","percent":45,"stage":"evaluating"}"#;
-        let result = parse_progress_line(line);
-        assert!(result.is_some());
-        let p = result.unwrap();
-        assert_eq!(p.percent, 45);
-        assert_eq!(p.stage, "evaluating");
-        assert_eq!(p.job_id, "exec_20260916_abc");
+    fn test_parse_progress_line_accepts_flow_yaml_and_json_rejects_broken() {
+        let flow_yaml = r#"PROGRESS: {job_id: "exec_1", percent: 45, stage: "eval"}"#;
+        let p_yaml = parse_progress_line(flow_yaml).expect("flow-YAML progress should parse");
+        assert_eq!(p_yaml.job_id, "exec_1");
+        assert_eq!(p_yaml.percent, 45);
+        assert_eq!(p_yaml.stage, "eval");
+
+        let json_line = r#"PROGRESS: {"job_id":"exec_1","percent":45,"stage":"eval"}"#;
+        let p_json = parse_progress_line(json_line).expect("JSON progress should parse");
+        assert_eq!(p_json.job_id, "exec_1");
+        assert_eq!(p_json.percent, 45);
+        assert_eq!(p_json.stage, "eval");
+
+        assert!(parse_progress_line("PROGRESS: {broken").is_none());
     }
 
     #[test]
@@ -597,37 +627,22 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_result_json_single_and_multi_artifact_with_relative_and_absolute_paths() {
+    fn test_parse_result_yaml_valid_null_error_relative_artifact_and_invalid_syntax() {
         let out_dir = Path::new("/tmp/sandbox/exec_1");
-        let result_path = out_dir.join("result.json");
+        let result_path = out_dir.join("result.yaml");
         let abs_overlay = PathBuf::from("/tmp/sandbox/exec_1/sub/overlay.geojson");
         let abs_overlay_str = abs_overlay.to_string_lossy().into_owned();
 
-        let raw = serde_json::json!({
-            "execution_id": "exec_1",
-            "status": "success",
-            "execution_time_ms": 245,
-            "metrics": {
-                "coverage_pct": 68.4,
-                "tree_count": 42
-            },
-            "artifacts": {
-                "mask": {
-                    "file_path": "mask.png",
-                    "format": "image/png",
-                    "bounds": [116.85, -1.24, 116.86, -1.23]
-                },
-                "overlay": {
-                    "file_path": abs_overlay_str,
-                    "format": "application/geo+json",
-                    "bounds": [116.85, "bad_coord", -1.23]
-                }
-            },
-            "error": null
-        })
-        .to_string();
+        let raw_tilde = format!(
+            "execution_id: exec_1\n\
+status: success\n\
+execution_time_ms: 245\n\
+metrics:\n  coverage_pct: 68.4\n  tree_count: 42\n\
+artifacts:\n  mask:\n    file_path: mask.png\n    format: image/png\n    bounds: [116.85, -1.24, 116.86, -1.23]\n  overlay:\n    file_path: {abs_overlay_str}\n    format: application/geo+json\n    bounds: [116.85, \"bad_coord\", -1.23]\n\
+error: ~\n"
+        );
 
-        let parsed = parse_result_json(&raw, &result_path, out_dir).unwrap();
+        let parsed = parse_result_yaml(&raw_tilde, &result_path, out_dir).unwrap();
         assert_eq!(parsed.job_id, "exec_1");
         assert_eq!(parsed.status, "success");
         assert_eq!(parsed.execution_time_ms, 245);
@@ -654,28 +669,34 @@ mod tests {
         assert_eq!(overlay.file_path, abs_overlay.to_string_lossy().as_ref());
         assert_eq!(overlay.format, "application/geo+json");
         assert_eq!(overlay.bounds, Some(vec![116.85, -1.23]));
+
+        let raw_null = "execution_id: exec_2\nstatus: success\nexecution_time_ms: 10\nmetrics: {}\nartifacts: {}\nerror: null\n";
+        let parsed_null = parse_result_yaml(raw_null, &result_path, out_dir).unwrap();
+        assert_eq!(parsed_null.error, None);
+
+        for bad in ["", "   \n", "1: integer_key", "{not valid yaml"] {
+            let err = parse_result_yaml(bad, &result_path, out_dir).unwrap_err();
+            assert!(
+                matches!(err, PluginError::Serialization(_)),
+                "expected Serialization error for {:?}, got {:?}",
+                bad,
+                err
+            );
+        }
     }
 
     #[test]
-    fn test_parse_result_json_missing_optional_fields_use_defaults() {
+    fn test_parse_result_yaml_missing_optional_fields_use_defaults() {
         let out_dir = Path::new("/tmp/sandbox/exec_defaults");
-        let result_path = out_dir.join("result.json");
-        let raw = r#"{"error": "partial output"}"#;
+        let result_path = out_dir.join("result.yaml");
+        let raw = "error: partial output\n";
 
-        let parsed = parse_result_json(raw, &result_path, out_dir).unwrap();
+        let parsed = parse_result_yaml(raw, &result_path, out_dir).unwrap();
         assert_eq!(parsed.job_id, "");
         assert_eq!(parsed.status, "failure");
         assert_eq!(parsed.execution_time_ms, 0);
         assert!(parsed.metrics.is_empty());
         assert!(parsed.artifacts.is_empty());
         assert_eq!(parsed.error, Some("partial output".to_string()));
-    }
-
-    #[test]
-    fn test_parse_result_json_malformed_json_returns_serialization_error() {
-        let out_dir = Path::new("/tmp/sandbox/exec_bad");
-        let result_path = out_dir.join("result.json");
-        let err = parse_result_json("{not valid json", &result_path, out_dir).unwrap_err();
-        assert_eq!(err.code(), "SERIALIZATION_ERROR");
     }
 }

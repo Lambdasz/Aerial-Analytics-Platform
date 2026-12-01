@@ -87,29 +87,21 @@ fn test_read_and_validate_result_valid() {
     let artifact_file = out_dir.join("mask.png");
     std::fs::write(&artifact_file, b"fake png data").unwrap();
 
-    let result_json = serde_json::json!({
-        "execution_id": "exec_test",
-        "status": "success",
-        "execution_time_ms": 150,
-        "metrics": {
-            "coverage_pct": 72.5
-        },
-        "artifacts": {
-            "mask": {
-                "file_path": "mask.png",
-                "format": "image/png",
-                "bounds": [116.85, -1.24, 116.86, -1.23]
-            }
-        },
-        "error": null
-    });
+    let result_yaml = r#"execution_id: exec_test
+status: success
+execution_time_ms: 150
+metrics:
+  coverage_pct: 72.5
+artifacts:
+  mask:
+    file_path: mask.png
+    format: image/png
+    bounds: [116.85, -1.24, 116.86, -1.23]
+error: null
+"#;
 
-    let result_path = out_dir.join("result.json");
-    std::fs::write(
-        &result_path,
-        serde_json::to_string_pretty(&result_json).unwrap(),
-    )
-    .unwrap();
+    let result_path = out_dir.join("result.yaml");
+    std::fs::write(&result_path, result_yaml).unwrap();
 
     let parsed = read_and_validate_result(&result_path, out_dir).unwrap();
     assert_eq!(parsed.job_id, "exec_test");
@@ -123,25 +115,18 @@ fn test_read_and_validate_result_missing_artifact() {
     let temp_dir = tempfile::tempdir().unwrap();
     let out_dir = temp_dir.path();
 
-    let result_json = serde_json::json!({
-        "execution_id": "exec_test",
-        "status": "success",
-        "execution_time_ms": 150,
-        "metrics": {},
-        "artifacts": {
-            "mask": {
-                "file_path": "non_existent.png",
-                "format": "image/png"
-            }
-        }
-    });
+    let result_yaml = r#"execution_id: exec_test
+status: success
+execution_time_ms: 150
+metrics: {}
+artifacts:
+  mask:
+    file_path: non_existent.png
+    format: image/png
+"#;
 
-    let result_path = out_dir.join("result.json");
-    std::fs::write(
-        &result_path,
-        serde_json::to_string_pretty(&result_json).unwrap(),
-    )
-    .unwrap();
+    let result_path = out_dir.join("result.yaml");
+    std::fs::write(&result_path, result_yaml).unwrap();
 
     let err = read_and_validate_result(&result_path, out_dir);
     assert!(err.is_err());
@@ -151,36 +136,82 @@ fn test_read_and_validate_result_missing_artifact() {
 #[test]
 fn test_read_and_validate_result_sandbox_escape() {
     let temp_dir = tempfile::tempdir().unwrap();
-    let out_dir = temp_dir.path();
+    let out_dir = temp_dir.path().join("sandbox");
+    std::fs::create_dir_all(&out_dir).unwrap();
 
-    // Create an artifact file outside the sandbox
+    // Create an artifact file outside the sandbox (absolute and relative ../escape.png)
     let outside_dir = tempfile::tempdir().unwrap();
     let outside_file = outside_dir.path().join("evil.txt");
     std::fs::write(&outside_file, b"escaped!").unwrap();
 
-    let result_json = serde_json::json!({
-        "execution_id": "exec_test",
-        "status": "success",
-        "execution_time_ms": 150,
-        "metrics": {},
-        "artifacts": {
-            "evil": {
-                "file_path": outside_file.to_string_lossy(),
-                "format": "text/plain"
-            }
-        }
-    });
+    let result_yaml_abs = format!(
+        "execution_id: exec_test\nstatus: success\nexecution_time_ms: 150\nmetrics: {{}}\nartifacts:\n  evil:\n    file_path: {}\n    format: text/plain\n",
+        outside_file.to_string_lossy()
+    );
 
-    let result_path = out_dir.join("result.json");
+    let result_path = out_dir.join("result.yaml");
+    std::fs::write(&result_path, result_yaml_abs).unwrap();
+
+    let err = read_and_validate_result(&result_path, &out_dir);
+    assert!(err.is_err());
+    assert_eq!(err.unwrap_err().code(), "SECURITY_VIOLATION");
+
+    let relative_escape_file = temp_dir.path().join("escape.png");
+    std::fs::write(&relative_escape_file, b"escaped png").unwrap();
+    let result_yaml_rel = r#"execution_id: exec_test
+status: success
+execution_time_ms: 150
+metrics: {}
+artifacts:
+  evil_rel:
+    file_path: ../escape.png
+    format: image/png
+"#;
+    std::fs::write(&result_path, result_yaml_rel).unwrap();
+
+    let rel_err = read_and_validate_result(&result_path, &out_dir);
+    assert!(rel_err.is_err());
+    assert_eq!(rel_err.unwrap_err().code(), "SECURITY_VIOLATION");
+}
+
+#[test]
+fn test_try_load_target_from_dir_reads_plugin_yaml() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let plugin_dir = temp_dir.path().join("sample-plugin");
+    std::fs::create_dir_all(&plugin_dir).unwrap();
+
     std::fs::write(
-        &result_path,
-        serde_json::to_string_pretty(&result_json).unwrap(),
+        plugin_dir.join("plugin.yaml"),
+        r#"manifest_version: 1
+metadata:
+  id: sample-plugin
+  name: Sample Plugin
+  version: 1.0.0
+  description: Test
+runtime:
+  type: binary
+  entrypoint: bin/worker
+execution:
+  timeout_seconds: 120
+parameters: []
+inputs:
+  granularity: single_image
+  supported_mime_types: [image/jpeg]
+outputs:
+  metrics: []
+  artifacts: []
+"#,
     )
     .unwrap();
 
-    let err = read_and_validate_result(&result_path, out_dir);
-    assert!(err.is_err());
-    assert_eq!(err.unwrap_err().code(), "SECURITY_VIOLATION");
+    let loaded = try_load_target_from_dir(&plugin_dir, "sample-plugin")
+        .expect("should load target from plugin.yaml");
+    assert_eq!(loaded.plugin_dir, plugin_dir);
+    assert_eq!(loaded.entrypoint, "bin/worker");
+    assert_eq!(loaded.runtime_type, "binary");
+    assert_eq!(loaded.timeout_seconds, 120);
+
+    assert!(try_load_target_from_dir(&plugin_dir, "other-plugin").is_none());
 }
 
 #[test]
@@ -223,8 +254,8 @@ fn test_resolve_executable_python_binary_missing_and_unsupported() {
     let bin_path = dir.path().join(bin_name);
     std::fs::write(&bin_path, b"stub").unwrap();
 
-    let payload_path = dir.path().join("payload.json");
-    let result_path = dir.path().join("result.json");
+    let payload_path = dir.path().join("payload.yaml");
+    let result_path = dir.path().join("result.yaml");
 
     let py_cmd =
         resolve_executable(dir.path(), "main.py", "python", &payload_path, &result_path).unwrap();
@@ -319,27 +350,31 @@ async fn test_supervise_execution_streams_progress_and_validates_result() {
     std::fs::write(
         &script,
         r#"
-import json, pathlib, sys, time
+import pathlib, sys, time
 out_idx = sys.argv.index("--output") + 1
 result_path = pathlib.Path(sys.argv[out_idx])
 artifact = result_path.parent / "overlay.png"
 artifact.write_bytes(b"png")
-print('PROGRESS: {"job_id": "exec_sup_1", "percent": 40, "stage": "inferring"}', flush=True)
+print('PROGRESS: {job_id: "exec_sup_1", percent: 40, stage: "inferring"}', flush=True)
 time.sleep(0.05)
-result_path.write_text(json.dumps({
-    "execution_id": "exec_sup_1",
-    "status": "success",
-    "execution_time_ms": 12,
-    "metrics": {"coverage_pct": 88.0},
-    "artifacts": {"overlay": {"file_path": "overlay.png", "format": "image/png"}}
-}))
+result_path.write_text(
+    "execution_id: exec_sup_1\n"
+    "status: success\n"
+    "execution_time_ms: 12\n"
+    "metrics:\n"
+    "  coverage_pct: 88.0\n"
+    "artifacts:\n"
+    "  overlay:\n"
+    "    file_path: overlay.png\n"
+    "    format: image/png\n"
+)
 "#,
     )
     .unwrap();
 
-    let payload_path = temp_dir.path().join("payload.json");
+    let payload_path = temp_dir.path().join("payload.yaml");
     std::fs::write(&payload_path, "{}").unwrap();
-    let result_path = out_dir.join("result.json");
+    let result_path = out_dir.join("result.yaml");
 
     let mut cmd = resolve_executable(
         &plugin_dir,
@@ -408,9 +443,9 @@ async fn test_supervise_execution_captures_stderr_and_enforces_timeout() {
         "import sys\nsys.stderr.write('boom diagnostics\\n')\nsys.exit(3)\n",
     )
     .unwrap();
-    let payload_path = temp_dir.path().join("payload.json");
+    let payload_path = temp_dir.path().join("payload.yaml");
     std::fs::write(&payload_path, "{}").unwrap();
-    let result_path = out_dir.join("result.json");
+    let result_path = out_dir.join("result.yaml");
 
     let tracker = std::sync::Arc::new(tokio::sync::RwLock::new(ActiveJobTracker::new()));
     let mut fail_cmd = resolve_executable(
@@ -473,19 +508,24 @@ async fn test_start_plugin_job_gating_autofill_and_execution() {
     std::fs::write(
         &script,
         r#"
-import json, pathlib, sys
+import pathlib, re, sys
 in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
 out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
-payload = json.loads(in_path.read_text())
-has_res = payload.get("target", {}).get("metadata", {}).get("resolution") == [2000, 1500]
-out_path.write_text(json.dumps({
-    "execution_id": payload["execution_id"],
-    "status": "success" if has_res else "failure",
-    "execution_time_ms": 5,
-    "metrics": {"autofilled": has_res},
-    "artifacts": {},
-    "error": None if has_res else "Missing autofilled resolution"
-}))
+assert in_path.name == "payload.yaml", f"expected payload.yaml, got {in_path.name}"
+assert out_path.name == "result.yaml", f"expected result.yaml, got {out_path.name}"
+text = in_path.read_text()
+exec_match = re.search(r"^execution_id:\s*(\S+)", text, re.MULTILINE)
+exec_id = exec_match.group(1) if exec_match else "unknown"
+has_res = bool(re.search(r"resolution:\s*\n\s*-\s*2000\s*\n\s*-\s*1500", text))
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    f"status: {'success' if has_res else 'failure'}\n"
+    "execution_time_ms: 5\n"
+    "metrics:\n"
+    f"  autofilled: {'true' if has_res else 'false'}\n"
+    "artifacts: {}\n"
+    f"error: {'null' if has_res else 'Missing autofilled resolution'}\n"
+)
 "#,
     )
     .unwrap();

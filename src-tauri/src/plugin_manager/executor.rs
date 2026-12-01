@@ -22,7 +22,7 @@
 //! `uuid::Uuid::new_v4()` ID generation, and `tokio::task::spawn_blocking`
 //! dispatch live here. Pure domain logic (execution gating, target extraction,
 //! payload construction, progress parsing/throttling, kill-target guards, and
-//! JSON result/artifact parsing) is delegated to
+//! YAML result/artifact parsing) is delegated to
 //! [`super::executor_core`].
 //!
 //! Refer to: `src-tauri/src/plugin_manager/DOCS/03_DOMAIN_3_EXECUTION_SUPERVISOR.md`
@@ -36,7 +36,7 @@ use uuid::Uuid;
 use super::error::{CommandError, PluginError};
 pub(crate) use super::executor_core::{
     build_execution_payload, extract_execution_target, kill_target, parse_progress_line,
-    parse_result_json, should_emit_progress, KillTarget, PluginExecutionTarget,
+    parse_result_yaml, should_emit_progress, KillTarget, PluginExecutionTarget,
 };
 pub use super::executor_core::{JobHandleDto, JobProgress, JobStatusDto, StartJobRequestDto};
 use super::models::StandardJobResultDto;
@@ -282,11 +282,11 @@ async fn validate_and_autofill_request(
 }
 
 /// Creates a sandboxed output directory, constructs the canonical execution
-/// payload via [`build_execution_payload`], and writes `payload.json` to disk.
+/// payload via [`build_execution_payload`], and writes `payload.yaml` to disk.
 ///
 /// # Purity
 /// Imperative shell: creates temporary directory on `tokio::task::spawn_blocking`
-/// and writes `payload.json` via `tokio::fs`.
+/// and writes `payload.yaml` via `tokio::fs`.
 async fn prepare_sandbox_payload(
     job_id: &str,
     request: &StartJobRequestDto,
@@ -309,10 +309,10 @@ async fn prepare_sandbox_payload(
     })??;
 
     let payload = build_execution_payload(job_id, &output_dir, request)?;
-    let payload_path = output_dir.join("payload.json");
-    let result_path = output_dir.join("result.json");
+    let payload_path = output_dir.join("payload.yaml");
+    let result_path = output_dir.join("result.yaml");
 
-    let payload_str = serde_json::to_string_pretty(&payload).map_err(|e| CommandError {
+    let payload_str = serde_yaml::to_string(&payload).map_err(|e| CommandError {
         code: "SERIALIZATION_ERROR".to_string(),
         message: format!("Failed to serialize execution payload: {}", e),
     })?;
@@ -321,7 +321,7 @@ async fn prepare_sandbox_payload(
         .await
         .map_err(|e| CommandError {
             code: "IO_ERROR".to_string(),
-            message: format!("Failed to write payload.json: {}", e),
+            message: format!("Failed to write payload.yaml: {}", e),
         })?;
 
     Ok((output_dir, payload_path, result_path))
@@ -542,7 +542,7 @@ pub fn emit_job_progress(
 //
 // Pure functions (`extract_execution_target`, `build_execution_payload`,
 // `parse_progress_line`, `should_emit_progress`, `kill_target`,
-// `parse_result_json`) and `PluginExecutionTarget` / `KillTarget` live in
+// `parse_result_yaml`) and `PluginExecutionTarget` / `KillTarget` live in
 // `super::executor_core` and are re-exported above.
 
 /// Builds plugin payload metadata from the imported image row.
@@ -587,18 +587,18 @@ pub(crate) fn autofill_image_metadata(
     }
 }
 
-/// Attempts to read and parse `dir/manifest.json`, returning a [`PluginExecutionTarget`]
+/// Attempts to read and parse `dir/plugin.yaml`, returning a [`PluginExecutionTarget`]
 /// if `metadata.id` matches `plugin_id`.
 ///
 /// # Purity
-/// Impure filesystem I/O: checks `dir.is_dir()` and reads `manifest.json` from disk.
+/// Impure filesystem I/O: checks `dir.is_dir()` and reads `plugin.yaml` from disk.
 fn try_load_target_from_dir(dir: &Path, plugin_id: &str) -> Option<PluginExecutionTarget> {
     if !dir.is_dir() {
         return None;
     }
-    let manifest_path = dir.join("manifest.json");
+    let manifest_path = dir.join("plugin.yaml");
     let content = std::fs::read_to_string(&manifest_path).ok()?;
-    let val = serde_json::from_str::<serde_json::Value>(&content).ok()?;
+    let val = serde_yaml::from_str::<serde_json::Value>(&content).ok()?;
     let id = val["metadata"]["id"].as_str().unwrap_or_default();
     if id != plugin_id {
         return None;
@@ -621,7 +621,7 @@ fn try_load_target_from_dir(dir: &Path, plugin_id: &str) -> Option<PluginExecuti
 /// Locates a plugin's directory and manifest by `plugin_id`.
 ///
 /// # Purity
-/// Impure filesystem I/O: scans candidate plugin directories and reads `manifest.json`.
+/// Impure filesystem I/O: scans candidate plugin directories and reads `plugin.yaml`.
 #[allow(dead_code)]
 pub(crate) fn find_plugin_info(plugin_id: &str) -> Result<PluginExecutionTarget, PluginError> {
     let possible_roots = [
@@ -635,7 +635,7 @@ pub(crate) fn find_plugin_info(plugin_id: &str) -> Result<PluginExecutionTarget,
             continue;
         }
 
-        // Direct directory name check: plugins/<plugin_id>/manifest.json
+        // Direct directory name check: plugins/<plugin_id>/plugin.yaml
         if let Some(target) = try_load_target_from_dir(&root.join(plugin_id), plugin_id) {
             return Ok(target);
         }
@@ -972,8 +972,8 @@ where
             let stderr_output = stderr_handle.await.unwrap_or_default();
             let has_result_file = tokio::fs::try_exists(&result_path).await.unwrap_or(false);
             if status.success() || has_result_file {
-                // Plugin may have written a structured failure result.json before exit 1.
-                // Offload synchronous fs checks and result.json parsing off the Tokio worker.
+                // Plugin may have written a structured failure result.yaml before exit 1.
+                // Offload synchronous fs checks and result.yaml parsing off the Tokio worker.
                 let rp = result_path.clone();
                 let od = output_dir.clone();
                 tokio::task::spawn_blocking(move || read_and_validate_result(&rp, &od))
@@ -1029,7 +1029,7 @@ fn verify_artifact_sandbox(
 ///
 /// # Purity
 /// Impure filesystem I/O: reads `result_path` from disk, delegates pure
-/// JSON parsing to [`parse_result_json`], and validates artifact paths on disk
+/// YAML parsing to [`parse_result_yaml`], and validates artifact paths on disk
 /// via [`verify_artifact_sandbox`].
 pub(crate) fn read_and_validate_result(
     result_path: &Path,
@@ -1043,7 +1043,7 @@ pub(crate) fn read_and_validate_result(
     }
 
     let raw = std::fs::read_to_string(result_path)?;
-    let dto = parse_result_json(&raw, result_path, output_dir)?;
+    let dto = parse_result_yaml(&raw, result_path, output_dir)?;
 
     for (key, artifact) in &dto.artifacts {
         verify_artifact_sandbox(output_dir, key, &artifact.file_path)?;
