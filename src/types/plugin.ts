@@ -65,7 +65,11 @@ export interface PluginManifest {
 
 export interface PluginDetailsDto {
   manifest: PluginManifest;
-  parameters: ParametersSchema | { parameters?: ParameterDefinition[] } | Record<string, unknown>;
+  parameters:
+    | ParameterDefinition[]
+    | ParametersSchema
+    | { parameters?: ParameterDefinition[] }
+    | Record<string, unknown>;
   inputs: Record<string, unknown>;
   outputs: Record<string, unknown>;
   install_path: string;

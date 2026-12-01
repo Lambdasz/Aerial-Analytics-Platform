@@ -244,6 +244,20 @@ fn test_discover_plugins_loads_unified_plugin_yaml_and_skips_legacy_manifest_jso
     let discovered = discover_plugins(plugins_root).expect("discover_plugins should succeed");
     assert_eq!(discovered.len(), 1);
     assert_eq!(discovered[0].manifest.metadata.id, "yaml-plugin");
+
+    // Non-file `plugin.yaml` (e.g. a directory) + `manifest.json` must also be skipped cleanly.
+    let dir_named_yaml = plugins_root.join("dir-named-yaml");
+    std::fs::create_dir_all(dir_named_yaml.join("plugin.yaml")).unwrap();
+    std::fs::write(dir_named_yaml.join("manifest.json"), "{}").unwrap();
+    let discovered_with_dir =
+        discover_plugins(plugins_root).expect("discover_plugins should skip non-file plugin.yaml");
+    assert_eq!(discovered_with_dir.len(), 1);
+    assert_eq!(discovered_with_dir[0].manifest.metadata.id, "yaml-plugin");
+
+    let warning = crate::plugin_manager::registry_core::legacy_manifest_skip_warning(&legacy_dir);
+    assert!(warning.contains("legacy-plugin"));
+    assert!(warning.contains("manifest.json"));
+    assert!(warning.contains("plugin.yaml"));
 }
 
 #[test]

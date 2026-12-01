@@ -8,5 +8,8 @@ describe("formatRawYaml", () => {
     expect(out).toContain("id: template-analysis-plugin");
     expect(out).toContain("- rgb");
     expect(formatRawYaml(undefined)).toBe("");
+    const withUndefined = formatRawYaml({ a: 1, b: undefined });
+    expect(withUndefined).toContain("a: 1");
+    expect(withUndefined).not.toContain("b:");
   });
 });

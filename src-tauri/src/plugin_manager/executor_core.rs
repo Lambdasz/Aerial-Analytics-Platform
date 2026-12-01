@@ -41,9 +41,9 @@ pub struct StartJobRequestDto {
     pub mime_type: String,
     /// Optional user-selected bounding geometry (RFC 7946 GeoJSON).
     pub aoi: Option<serde_json::Value>,
-    /// User-configured parameter values corresponding to the plugin's `parameters.json`.
+    /// User-configured parameter values corresponding to the plugin's `plugin.yaml` parameters.
     pub parameters: HashMap<String, serde_json::Value>,
-    /// Optional decoded metadata (resolution, GPS, altitude, timestamp) conforming to `execution_payload.schema.json`.
+    /// Optional decoded metadata (resolution, GPS, altitude, timestamp) conforming to `execution_payload.schema.yaml`.
     #[serde(default)]
     pub metadata: Option<serde_json::Value>,
 }
@@ -265,6 +265,20 @@ pub(crate) fn kill_target(pid: u32, group_of_pid: Option<u32>, own_pid: u32) -> 
 // 3. PURE YAML RESULT & LAZY ARTIFACT PARSING
 // ---------------------------------------------------------------------------
 
+/// Recursively verifies that all mapping keys in a YAML value are strings.
+///
+/// # Purity
+/// Pure deterministic tree traversal over `&serde_yaml::Value`; zero I/O, zero allocation.
+fn has_only_string_keys(val: &serde_yaml::Value) -> bool {
+    match val {
+        serde_yaml::Value::Mapping(map) => map
+            .iter()
+            .all(|(k, v)| matches!(k, serde_yaml::Value::String(_)) && has_only_string_keys(v)),
+        serde_yaml::Value::Sequence(seq) => seq.iter().all(has_only_string_keys),
+        _ => true,
+    }
+}
+
 /// Parses a plugin's raw `result.yaml` payload into a [`StandardJobResultDto`],
 /// resolving relative artifact paths against `output_dir` cleanly via lazy iteration.
 ///
@@ -277,16 +291,6 @@ pub(crate) fn kill_target(pid: u32, group_of_pid: Option<u32>, own_pid: u32) -> 
 ///
 /// # Complexity
 /// Time and Space: `O(s + m + a)` in raw YAML length `s`, metric entries `m`, and artifact entries `a`.
-fn has_only_string_keys(val: &serde_yaml::Value) -> bool {
-    match val {
-        serde_yaml::Value::Mapping(map) => map
-            .iter()
-            .all(|(k, v)| matches!(k, serde_yaml::Value::String(_)) && has_only_string_keys(v)),
-        serde_yaml::Value::Sequence(seq) => seq.iter().all(has_only_string_keys),
-        _ => true,
-    }
-}
-
 pub(crate) fn parse_result_yaml(
     raw_yaml: &str,
     result_path: &Path,

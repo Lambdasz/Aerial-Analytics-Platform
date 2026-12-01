@@ -90,7 +90,7 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
     if (!details?.parameters) return [];
     const raw = details.parameters;
     if (Array.isArray(raw)) {
-      return raw as ParameterDefinition[];
+      return raw;
     }
     if (typeof raw === "object" && raw !== null && "parameters" in raw) {
       const p = (raw as { parameters?: ParameterDefinition[] }).parameters;

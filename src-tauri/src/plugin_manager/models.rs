@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 pub use crate::plugin_manager::payload::ImageMetadata;
 
 // ---------------------------------------------------------------------------
-// Plugin Manifest Definition (Conforms to schemas/plugin.schema.json)
+// Plugin Manifest Definition (Conforms to schemas/plugin.schema.yaml)
 // ---------------------------------------------------------------------------
 
 /// Metadata describing plugin identity, author, version, and categorization.
@@ -143,10 +143,10 @@ pub(crate) fn extract_parameters_slice(raw: &serde_json::Value) -> Option<&[serd
 }
 
 // ---------------------------------------------------------------------------
-// Inputs Specification (Conforms to schemas/inputs.schema.json)
+// Inputs Specification (Conforms to schemas/plugin.schema.yaml)
 // ---------------------------------------------------------------------------
 
-/// Input data constraints and metadata requirements validated against `inputs.schema.json`.
+/// Input data constraints and metadata requirements validated against `plugin.schema.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct InputsSpec {
     pub granularity: String,
@@ -162,14 +162,14 @@ pub struct InputsSpec {
 }
 
 // ---------------------------------------------------------------------------
-// Execution Payload & Result (Conforms to schemas/execution_payload.schema.json
-// and schemas/execution_result.schema.json)
+// Execution Payload & Result (Conforms to schemas/execution_payload.schema.yaml
+// and schemas/execution_result.schema.yaml)
 // ---------------------------------------------------------------------------
 
 /// Target image descriptor within an `ExecutionPayload`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExecutionTarget {
-    /// Matches `inputs.json` granularity: `"single_image"`, `"batch"`, etc.
+    /// Matches `inputs` granularity in `plugin.yaml`: `"single_image"`, `"batch"`, etc.
     pub granularity: String,
     /// Absolute filesystem path to the source image.
     pub image_path: String,
@@ -182,7 +182,7 @@ pub struct ExecutionTarget {
 
 /// Internal payload written to disk and passed to the plugin via `--input`.
 ///
-/// Matches the `execution_payload.schema.json` canonical schema.
+/// Matches the `execution_payload.schema.yaml` canonical schema.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExecutionPayload {
     pub execution_id: String,
@@ -227,7 +227,7 @@ pub struct StandardJobResultDto {
 }
 
 // ---------------------------------------------------------------------------
-// Plugin State Persistence Models (plugin_state.json)
+// Plugin State Persistence Models (plugin_state.yaml)
 // ---------------------------------------------------------------------------
 
 /// Origin source classification of an installed plugin.
@@ -275,7 +275,7 @@ pub struct PluginStats {
     pub last_executed_at: Option<String>,
 }
 
-/// Operational state record stored per plugin in `plugin_state.json`.
+/// Operational state record stored per plugin in `plugin_state.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PluginStateRecord {
     pub version: String,
@@ -290,7 +290,7 @@ pub struct PluginStateRecord {
     pub stats: PluginStats,
 }
 
-/// Canonical root state store atomically persisted to `plugin_state.json`.
+/// Canonical root state store atomically persisted to `plugin_state.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PluginStateStore {
     pub schema_version: u32,

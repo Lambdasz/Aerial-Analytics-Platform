@@ -29,8 +29,8 @@ use super::models::{
     TargetDescriptorDto,
 };
 use super::registry_core::{
-    build_discovery_output, parse_healthcheck_value, with_healthcheck_state,
-    DiscoveredPluginCandidate, HealthcheckStateInput,
+    build_discovery_output, legacy_manifest_skip_warning, parse_healthcheck_value,
+    with_healthcheck_state, DiscoveredPluginCandidate, HealthcheckStateInput,
 };
 pub use super::registry_core::{is_compatible, PluginRegistry};
 
@@ -504,7 +504,10 @@ pub(crate) fn discover_plugins(plugins_dir: &Path) -> Result<Vec<PluginBundle>, 
         }
 
         let contract_path = path.join("plugin.yaml");
-        if !contract_path.exists() {
+        if !contract_path.is_file() {
+            if path.join("manifest.json").is_file() {
+                eprintln!("{}", legacy_manifest_skip_warning(&path));
+            }
             continue;
         }
 

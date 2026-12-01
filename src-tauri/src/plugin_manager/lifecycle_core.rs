@@ -150,7 +150,7 @@ pub(crate) fn validate_custom_parameters(
         .as_object()
         .ok_or_else(|| PluginError::SubcontractInvalid {
             path: "plugin.yaml".to_string(),
-            message: "Custom parameters must be a JSON object".to_string(),
+            message: "Custom parameters must be an object".to_string(),
         })?;
 
     let defined_params = super::models::extract_parameters_slice(parameters_raw).unwrap_or(&[]);

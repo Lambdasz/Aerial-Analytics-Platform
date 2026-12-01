@@ -59,7 +59,7 @@ pub async fn install_plugin(
 /// Permanently uninstalls an existing user-installed plugin.
 ///
 /// **Pre-condition**: `plugin_id` exists; source is `user` (not `builtin`); plugin is not running.  
-/// **Post-condition**: Plugin folder deleted; entry purged from `plugin_state.json`.
+/// **Post-condition**: Plugin folder deleted; entry purged from `plugin_state.yaml`.
 ///
 /// # Purity
 /// Impure Tauri IPC command handler; delegates removal planning, disk cleanup,
@@ -74,7 +74,7 @@ pub async fn remove_plugin(
         .map_err(Into::into)
 }
 
-/// Toggles active/inactive status of a plugin and flushes changes to `plugin_state.json`.
+/// Toggles active/inactive status of a plugin and flushes changes to `plugin_state.yaml`.
 ///
 /// Provides the administrative enable/disable lifecycle control exposed to the frontend via Tauri IPC (`invoke("set_plugin_status", { pluginId, enabled })`).
 /// Invoked from Module 11 (Extension Manager) when a user activates or deactivates a plugin card or table row,
@@ -89,10 +89,10 @@ pub async fn remove_plugin(
 /// - `plugin_id` is registered in memory, and the OS AppData state directory is accessible for atomic file persistence.
 ///
 /// # Post-condition
-/// - Updates the in-memory `enabled` flag of the specified plugin and atomically flushes the updated `PluginStateStore` to `plugin_state.json` via a temporary file write and atomic rename.
+/// - Updates the in-memory `enabled` flag of the specified plugin and atomically flushes the updated `PluginStateStore` to `plugin_state.yaml` via a temporary file write and atomic rename.
 ///
 /// # Errors
-/// - Returns `CommandError` with error code `PLUGIN_NOT_FOUND` if `plugin_id` is not found in the registry or state, or `STATE_ERROR` if serializing and atomically persisting to `plugin_state.json` fails.
+/// - Returns `CommandError` with error code `PLUGIN_NOT_FOUND` if `plugin_id` is not found in the registry or state, or `STATE_ERROR` if serializing and atomically persisting to `plugin_state.yaml` fails.
 ///
 /// # Panics
 /// - This function does not panic.
@@ -113,7 +113,7 @@ pub async fn set_plugin_status(
 
 /// Updates and persists custom parameter overrides configured by the user.
 ///
-/// **Pre-condition**: `plugin_id` exists; parameters conform to plugin's `parameters.json`.  
+/// **Pre-condition**: `plugin_id` exists; parameters conform to plugin's `plugin.yaml`.  
 /// **Post-condition**: Overrides saved in state and persisted to disk.
 ///
 /// # Purity
@@ -148,7 +148,7 @@ where
         .map_err(|e| PluginError::StateError(format!("{} task failed: {}", label, e)))?
 }
 
-/// Resolves the state path from optional config, loads `plugin_state.json`, applies `update_fn`,
+/// Resolves the state path from optional config, loads `plugin_state.yaml`, applies `update_fn`,
 /// and persists atomically on Tokio's blocking thread pool.
 ///
 /// # Purity
@@ -172,7 +172,7 @@ where
     .await
 }
 
-/// Internal helper for toggling plugin status and flushing changes to `plugin_state.json`.
+/// Internal helper for toggling plugin status and flushing changes to `plugin_state.yaml`.
 ///
 /// Reads a short `(version, source)` snapshot under `plugins.read().await`, computes
 /// the next state via [`with_status_update`] and persists inside `tokio::task::spawn_blocking`,
@@ -248,7 +248,7 @@ fn resolve_state_path(configured_state_path: Option<PathBuf>) -> PathBuf {
     configured_state_path.unwrap_or_else(default_state_path)
 }
 
-/// Derives the plugins root directory from a `plugin_state.json` path.
+/// Derives the plugins root directory from a `plugin_state.yaml` path.
 ///
 /// # Purity
 /// Pure deterministic path projection over `&Path`.
@@ -471,7 +471,7 @@ pub(crate) async fn install_plugin_internal(
 
 /// Internal helper for removing a user plugin and purging its state.
 ///
-/// Snapshots active-job status, loads `plugin_state.json` on `spawn_blocking`, computes
+/// Snapshots active-job status, loads `plugin_state.yaml` on `spawn_blocking`, computes
 /// a [`RemovalPlan`](super::lifecycle_core::RemovalPlan) under a short read lock, deletes the
 /// physical plugin directory and persists updated state on `spawn_blocking` without holding
 /// registry locks, then removes the entry under a short write lock.

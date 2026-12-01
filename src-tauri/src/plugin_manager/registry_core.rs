@@ -467,7 +467,7 @@ pub(crate) fn validate_outputs_value(
     if !outputs_val.is_object() {
         return Err(PluginError::SubcontractInvalid {
             path: path_label.to_string(),
-            message: "Outputs definition must be a JSON object".to_string(),
+            message: "Outputs definition must be an object".to_string(),
         });
     }
 
@@ -590,6 +590,17 @@ fn validate_discovered_candidate(
         validated.parameters_raw,
         validated.outputs_raw,
     ))
+}
+
+/// Formats a warning for a plugin directory containing a legacy `manifest.json` without `plugin.yaml`.
+///
+/// # Purity
+/// Pure deterministic string formatting; zero I/O, zero logging side effects.
+pub(crate) fn legacy_manifest_skip_warning(plugin_dir: &Path) -> String {
+    format!(
+        "Warning: skipping legacy plugin at {:?}: found manifest.json without plugin.yaml",
+        plugin_dir
+    )
 }
 
 /// Validates pre-read plugin candidates in parallel and assembles a deterministic [`DiscoveryOutput`].
@@ -1654,5 +1665,14 @@ unexpected_field: true
         assert_eq!(parse_healthcheck_value(yaml_stdout), Some(parsed_yaml));
         assert_eq!(parse_healthcheck_value(""), None);
         assert_eq!(parse_healthcheck_value("Missing OpenCV dependency\n"), None);
+    }
+
+    #[test]
+    fn test_legacy_manifest_skip_warning_mentions_plugin_dir_and_manifest_json() {
+        let dir = Path::new("/plugins/legacy-example");
+        let warning = legacy_manifest_skip_warning(dir);
+        assert!(warning.contains("legacy-example"));
+        assert!(warning.contains("manifest.json"));
+        assert!(warning.contains("plugin.yaml"));
     }
 }
