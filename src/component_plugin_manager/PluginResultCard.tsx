@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { Button, Callout, Card, Collapse, Elevation, Intent, Tag, Icon } from "@blueprintjs/core";
 import type { StandardJobResult, VerifiedArtifact } from "../types/plugin";
+import { formatRawYaml } from "./yamlFormat";
 
 export interface PluginResultCardProps {
   result: StandardJobResult;
@@ -157,8 +158,8 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
   onClear,
   className = "",
 }) => {
-  const [isRawJsonOpen, setIsRawJsonOpen] = useState(false);
-  const [copiedJson, setCopiedJson] = useState(false);
+  const [isRawYamlOpen, setIsRawYamlOpen] = useState(false);
+  const [copiedYaml, setCopiedYaml] = useState(false);
   const [copiedArtifact, setCopiedArtifact] = useState<string | null>(null);
 
   const statusIntent = useMemo(() => {
@@ -193,11 +194,11 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
     return Object.entries(result.artifacts ?? {});
   }, [result.artifacts]);
 
-  const handleCopyJson = async () => {
+  const handleCopyYaml = async () => {
     try {
-      await navigator.clipboard.writeText(JSON.stringify(result, null, 2));
-      setCopiedJson(true);
-      setTimeout(() => setCopiedJson(false), 2000);
+      await navigator.clipboard.writeText(formatRawYaml(result));
+      setCopiedYaml(true);
+      setTimeout(() => setCopiedYaml(false), 2000);
     } catch {
       // ignore
     }
@@ -481,7 +482,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
         </div>
       )}
 
-      {/* 5. Collapsible Raw JSON for Power Users / Developers */}
+      {/* 5. Collapsible Raw YAML for Power Users / Developers */}
       <div
         style={{
           marginTop: 10,
@@ -499,26 +500,26 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
           <Button
             minimal
             small
-            icon={isRawJsonOpen ? "chevron-down" : "chevron-right"}
-            text={isRawJsonOpen ? "Hide Raw Payload" : "Inspect Raw Payload"}
+            icon={isRawYamlOpen ? "chevron-down" : "chevron-right"}
+            text={isRawYamlOpen ? "Hide Raw Payload" : "Inspect Raw Payload"}
             style={{ fontSize: 11, color: "var(--color-slate, #707070)", padding: 0 }}
-            onClick={() => setIsRawJsonOpen(!isRawJsonOpen)}
+            onClick={() => setIsRawYamlOpen(!isRawYamlOpen)}
           />
 
-          {isRawJsonOpen && (
+          {isRawYamlOpen && (
             <Button
               minimal
               small
-              icon={copiedJson ? "tick" : "clipboard"}
-              text={copiedJson ? "Copied" : "Copy JSON"}
-              intent={copiedJson ? Intent.SUCCESS : Intent.NONE}
+              icon={copiedYaml ? "tick" : "clipboard"}
+              text={copiedYaml ? "Copied" : "Copy YAML"}
+              intent={copiedYaml ? Intent.SUCCESS : Intent.NONE}
               style={{ fontSize: 11 }}
-              onClick={() => void handleCopyJson()}
+              onClick={() => void handleCopyYaml()}
             />
           )}
         </div>
 
-        <Collapse isOpen={isRawJsonOpen}>
+        <Collapse isOpen={isRawYamlOpen}>
           <pre
             style={{
               margin: "8px 0 0",
@@ -534,7 +535,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
               border: "1px solid var(--color-hairline-silver, #e5e5ea)",
             }}
           >
-            {JSON.stringify(result, null, 2)}
+            {formatRawYaml(result)}
           </pre>
         </Collapse>
       </div>
