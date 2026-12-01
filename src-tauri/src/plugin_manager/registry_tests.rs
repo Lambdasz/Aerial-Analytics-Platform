@@ -1,5 +1,5 @@
 use super::*;
-use crate::plugin_manager::models::{InputsSpec, TargetDescriptorDto};
+use crate::plugin_manager::models::{InputsSpec, PluginManifest, TargetDescriptorDto};
 use std::path::PathBuf;
 
 fn test_app_state(
@@ -17,35 +17,6 @@ fn test_app_state(
             rusqlite::Connection::open_in_memory().unwrap(),
         )),
         library_root: std::sync::Arc::new(library_root),
-    }
-}
-
-fn mock_manifest(id: &str) -> PluginManifest {
-    PluginManifest {
-        schema: None,
-        manifest_version: 1,
-        metadata: crate::plugin_manager::models::PluginMetadata {
-            id: id.to_string(),
-            name: "Test".to_string(),
-            version: "1.0.0".to_string(),
-            author: None,
-            license: None,
-            description: "Test".to_string(),
-            category: None,
-            tags: vec![],
-            min_core_version: None,
-        },
-        runtime: crate::plugin_manager::models::PluginRuntime {
-            runtime_type: "python".to_string(),
-            entrypoint: "main.py".to_string(),
-            min_python_version: None,
-            dependencies_file: None,
-            healthcheck_flag: None,
-        },
-        parameters: "parameters.json".to_string(),
-        inputs: "inputs.json".to_string(),
-        outputs: "outputs.json".to_string(),
-        execution: None,
     }
 }
 
@@ -73,9 +44,6 @@ fn mock_bundle(id: &str) -> PluginBundle {
                 dependencies_file: None,
                 healthcheck_flag: None,
             },
-            parameters: "parameters.json".to_string(),
-            inputs: "inputs.json".to_string(),
-            outputs: "outputs.json".to_string(),
             execution: Some(crate::plugin_manager::models::PluginExecutionConfig {
                 timeout_seconds: 60,
                 provides_output_dir_arg: true,
@@ -120,78 +88,6 @@ async fn test_app_state_has_plugins_and_concurrent_access() {
         reg.clone()
     };
     assert_eq!(snapshot.get_summaries().len(), 1);
-}
-
-#[test]
-fn test_validate_subcontracts_valid() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let plugin_dir = temp_dir.path();
-
-    std::fs::write(
-        plugin_dir.join("parameters.json"),
-        r#"{"parameters": [{"name": "thresh", "label": "Threshold", "type": "number", "default": 0.5}]}"#,
-    )
-    .unwrap();
-
-    std::fs::write(
-        plugin_dir.join("inputs.json"),
-        r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
-    )
-    .unwrap();
-
-    std::fs::write(
-        plugin_dir.join("outputs.json"),
-        r#"{"metrics": [], "artifacts": []}"#,
-    )
-    .unwrap();
-
-    let manifest = mock_manifest("test-plugin");
-
-    let res = validate_subcontracts(plugin_dir, &manifest);
-    assert!(res.is_ok());
-    let (params, inputs_spec, outputs) = res.unwrap();
-    assert!(params.get("parameters").is_some());
-    assert_eq!(inputs_spec.granularity, "single_image");
-    assert!(outputs.get("metrics").is_some());
-}
-
-#[test]
-fn test_validate_subcontracts_missing_file() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let plugin_dir = temp_dir.path();
-
-    // only create inputs.json, omitting parameters.json and outputs.json
-    std::fs::write(
-        plugin_dir.join("inputs.json"),
-        r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
-    )
-    .unwrap();
-
-    let manifest = mock_manifest("test-plugin");
-
-    let err = validate_subcontracts(plugin_dir, &manifest).unwrap_err();
-    assert!(matches!(err, PluginError::SubcontractInvalid { .. }));
-}
-
-#[test]
-fn test_validate_subcontracts_empty_mime_types() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let plugin_dir = temp_dir.path();
-
-    std::fs::write(plugin_dir.join("parameters.json"), r#"{"parameters": []}"#).unwrap();
-
-    std::fs::write(
-        plugin_dir.join("inputs.json"),
-        r#"{"granularity": "single_image", "supported_mime_types": []}"#,
-    )
-    .unwrap();
-
-    std::fs::write(plugin_dir.join("outputs.json"), r#"{"metrics": []}"#).unwrap();
-
-    let manifest = mock_manifest("test-plugin");
-
-    let err = validate_subcontracts(plugin_dir, &manifest).unwrap_err();
-    assert!(matches!(err, PluginError::SubcontractInvalid { .. }));
 }
 
 fn valid_plugin_yaml(
@@ -654,59 +550,6 @@ sys.exit(1)
     assert_eq!(status.status, "unhealthy");
     assert_eq!(status.error.as_deref(), Some("Missing rasterio dependency"));
     assert!(status.details.is_some());
-}
-
-#[test]
-fn test_validate_subcontracts_enforces_parameters_schema() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let plugin_dir = temp_dir.path();
-
-    // Parameter missing required 'type' and 'default'
-    std::fs::write(
-        plugin_dir.join("parameters.json"),
-        r#"{"parameters": [{"name": "thresh", "label": "Threshold"}]}"#,
-    )
-    .unwrap();
-    std::fs::write(
-        plugin_dir.join("inputs.json"),
-        r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
-    )
-    .unwrap();
-    std::fs::write(plugin_dir.join("outputs.json"), r#"{}"#).unwrap();
-
-    let manifest = mock_manifest("test-plugin");
-
-    let err = validate_subcontracts(plugin_dir, &manifest).unwrap_err();
-    assert!(matches!(err, PluginError::SubcontractInvalid { .. }));
-}
-
-#[test]
-fn test_validate_subcontracts_enforces_inputs_granularity_and_mime() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let plugin_dir = temp_dir.path();
-
-    std::fs::write(plugin_dir.join("parameters.json"), r#"{"parameters": []}"#).unwrap();
-    // Invalid granularity
-    std::fs::write(
-        plugin_dir.join("inputs.json"),
-        r#"{"granularity": "invalid_granularity", "supported_mime_types": ["image/jpeg"]}"#,
-    )
-    .unwrap();
-    std::fs::write(plugin_dir.join("outputs.json"), r#"{}"#).unwrap();
-
-    let manifest = mock_manifest("test-plugin");
-
-    let err = validate_subcontracts(plugin_dir, &manifest).unwrap_err();
-    assert!(matches!(err, PluginError::SubcontractInvalid { .. }));
-
-    // Invalid MIME type
-    std::fs::write(
-        plugin_dir.join("inputs.json"),
-        r#"{"granularity": "single_image", "supported_mime_types": ["text/plain"]}"#,
-    )
-    .unwrap();
-    let err_mime = validate_subcontracts(plugin_dir, &manifest).unwrap_err();
-    assert!(matches!(err_mime, PluginError::SubcontractInvalid { .. }));
 }
 
 #[test]

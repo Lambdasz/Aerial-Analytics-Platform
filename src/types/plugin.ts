@@ -56,9 +56,6 @@ export interface PluginManifest {
   manifest_version: number;
   metadata: PluginMetadata;
   runtime: PluginRuntime;
-  parameters: string;
-  inputs: string;
-  outputs: string;
   execution?: {
     timeout_seconds?: number;
     provides_output_dir_arg?: boolean;

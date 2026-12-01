@@ -46,9 +46,6 @@ fn mock_plugin_bundle(
                 dependencies_file: None,
                 healthcheck_flag: None,
             },
-            parameters: "parameters.json".to_string(),
-            inputs: "inputs.json".to_string(),
-            outputs: "outputs.json".to_string(),
             execution: Some(PluginExecutionConfig {
                 timeout_seconds,
                 provides_output_dir_arg: true,

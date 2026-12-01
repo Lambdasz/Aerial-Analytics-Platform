@@ -403,9 +403,6 @@ mod tests {
                     dependencies_file: None,
                     healthcheck_flag: None,
                 },
-                parameters: "parameters.json".to_string(),
-                inputs: "inputs.json".to_string(),
-                outputs: "outputs.json".to_string(),
                 execution: timeout_seconds.map(|t| PluginExecutionConfig {
                     timeout_seconds: t,
                     provides_output_dir_arg: true,

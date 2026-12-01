@@ -25,18 +25,14 @@ use std::path::Path;
 
 use super::error::{CommandError, PluginError};
 use super::models::{
-    HealthStatusDto, InputsSpec, PluginBundle, PluginDetailsDto, PluginManifest, PluginSource,
-    PluginSummaryDto, TargetDescriptorDto,
+    HealthStatusDto, PluginBundle, PluginDetailsDto, PluginSource, PluginSummaryDto,
+    TargetDescriptorDto,
 };
 use super::registry_core::{
     build_discovery_output, parse_healthcheck_value, with_healthcheck_state,
     DiscoveredPluginCandidate, HealthcheckStateInput,
 };
 pub use super::registry_core::{is_compatible, PluginRegistry};
-pub(crate) use super::registry_core::{
-    is_safe_relative_path, parse_and_validate_inputs, parse_and_validate_manifest,
-    parse_and_validate_outputs, parse_and_validate_parameters,
-};
 
 // ---------------------------------------------------------------------------
 // 1. TAURI IPC COMMANDS (pub — registered in lib.rs invoke_handler)
@@ -70,7 +66,7 @@ pub(crate) async fn get_installed_plugins_internal(
 /// Rescans the plugins directory from disk and updates the in-memory registry.
 ///
 /// Discovers plugins on disk, validates their manifests and subcontracts,
-/// restores persisted status from `plugin_state.json`, and updates the shared registry.
+/// restores persisted status from `plugin_state.yaml`, and updates the shared registry.
 ///
 /// # Arguments
 /// * `state` - Injected Tauri application state containing the plugin registry.
@@ -211,7 +207,7 @@ pub async fn check_plugin_health(
 /// # Purity
 /// Imperative shell: reads bundle snapshot under lock, runs async [`execute_healthcheck`]
 /// subprocess (no `rayon`), reads `chrono::Utc::now()`, delegates pure state transition to
-/// [`with_healthcheck_state`], persists `plugin_state.json`, and updates `app_state.plugins`
+/// [`with_healthcheck_state`], persists `plugin_state.yaml`, and updates `app_state.plugins`
 /// under a short write lock.
 pub(crate) async fn check_plugin_health_internal(
     plugin_id: &str,
@@ -228,7 +224,7 @@ pub(crate) async fn check_plugin_health_internal(
 
     let result = execute_healthcheck(&bundle).await;
 
-    // Persist healthcheck status to plugin_state.json on blocking pool if state_path is configured or default exists
+    // Persist healthcheck status to plugin_state.yaml on blocking pool if state_path is configured or default exists
     let configured_state_path = app_state.state_path.clone();
     let plugin_id_owned = plugin_id.to_string();
     let bundle_version = bundle.manifest.metadata.version.clone();
@@ -470,60 +466,8 @@ pub(crate) async fn execute_healthcheck(bundle: &PluginBundle) -> HealthStatusDt
 }
 
 // ---------------------------------------------------------------------------
-// 2. DISCOVERY & SUBCONTRACT I/O (Imperative Shell)
+// 2. DISCOVERY I/O (Imperative Shell)
 // ---------------------------------------------------------------------------
-
-/// Reads a single subcontract JSON file inside `dir` after checking relative sandbox safety.
-///
-/// # Purity
-/// Impure filesystem I/O (`Path::exists`, `std::fs::read_to_string`) guarded by pure
-/// [`is_safe_relative_path`].
-fn read_subcontract_file(dir: &Path, rel_path: &str, label: &str) -> Result<String, PluginError> {
-    if !is_safe_relative_path(rel_path) {
-        return Err(PluginError::SubcontractInvalid {
-            path: rel_path.to_string(),
-            message: format!("{} path escapes sandbox", label),
-        });
-    }
-    let full_path = dir.join(rel_path);
-    if !full_path.exists() {
-        return Err(PluginError::SubcontractInvalid {
-            path: rel_path.to_string(),
-            message: format!("{} file not found at {:?}", label, full_path),
-        });
-    }
-    std::fs::read_to_string(&full_path).map_err(|e| PluginError::SubcontractInvalid {
-        path: rel_path.to_string(),
-        message: e.to_string(),
-    })
-}
-
-/// Reads and schema-validates the three sub-contracts (`parameters.json`, `inputs.json`, `outputs.json`).
-///
-/// Acts as the **Imperative Shell** around the pure functions `parse_and_validate_parameters`,
-/// `parse_and_validate_inputs`, and `parse_and_validate_outputs`.
-///
-/// **Pre-condition**: Files referenced in manifest exist within `dir`.
-/// **Post-condition**: All 3 sub-contracts parsed and schema-validated.
-///
-/// # Purity
-/// Imperative shell: reads subcontract files from disk via [`read_subcontract_file`] and
-/// delegates validation to pure parsers in [`super::registry_core`].
-pub(crate) fn validate_subcontracts(
-    dir: &Path,
-    manifest: &PluginManifest,
-) -> Result<(serde_json::Value, InputsSpec, serde_json::Value), PluginError> {
-    let params_raw_str = read_subcontract_file(dir, &manifest.parameters, "Parameters")?;
-    let params_val = parse_and_validate_parameters(&params_raw_str, &manifest.parameters)?;
-
-    let inputs_raw_str = read_subcontract_file(dir, &manifest.inputs, "Inputs")?;
-    let inputs_spec = parse_and_validate_inputs(&inputs_raw_str, &manifest.inputs)?;
-
-    let outputs_raw_str = read_subcontract_file(dir, &manifest.outputs, "Outputs")?;
-    let outputs_val = parse_and_validate_outputs(&outputs_raw_str, &manifest.outputs)?;
-
-    Ok((params_val, inputs_spec, outputs_val))
-}
 
 /// Scans the `plugins/` directory and builds a vector of valid `PluginBundle`s.
 ///

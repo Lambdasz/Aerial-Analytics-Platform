@@ -10,7 +10,7 @@ pub use crate::plugin_manager::payload::ImageMetadata;
 
 /// Metadata describing plugin identity, author, version, and categorization.
 ///
-/// Corresponds to the `metadata` block in `manifest.json` conforming to `plugin.schema.json`.
+/// Corresponds to the `metadata` block in `plugin.yaml` conforming to `plugin.schema.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PluginMetadata {
     pub id: String,
@@ -83,7 +83,7 @@ fn default_concurrency() -> String {
     "sequential".to_string()
 }
 
-/// Canonical plugin manifest model strictly validated against `plugin.schema.json`.
+/// Canonical plugin manifest model strictly validated against `plugin.schema.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PluginManifest {
     #[serde(default, rename = "$schema")]
@@ -91,12 +91,6 @@ pub struct PluginManifest {
     pub manifest_version: u32,
     pub metadata: PluginMetadata,
     pub runtime: PluginRuntime,
-    #[serde(default)]
-    pub parameters: String, // relative path to parameters.json
-    #[serde(default)]
-    pub inputs: String, // relative path to inputs.json
-    #[serde(default)]
-    pub outputs: String, // relative path to outputs.json
     #[serde(default)]
     pub execution: Option<PluginExecutionConfig>,
 }
@@ -124,16 +118,12 @@ impl PluginManifest {
     ///
     /// # Purity
     /// Pure deterministic struct projection; zero I/O, zero side effects.
-    #[allow(dead_code)] // Wired into registry/lifecycle in Tasks 3–4
     pub(crate) fn from_contract(contract: &UnifiedPluginContract) -> Self {
         Self {
             schema: contract.schema.clone(),
             manifest_version: contract.manifest_version,
             metadata: contract.metadata.clone(),
             runtime: contract.runtime.clone(),
-            parameters: String::new(),
-            inputs: String::new(),
-            outputs: String::new(),
             execution: contract.execution.clone(),
         }
     }
@@ -144,7 +134,6 @@ impl PluginManifest {
 ///
 /// # Purity
 /// Pure deterministic reference inspection; zero I/O, zero allocations.
-#[allow(dead_code)] // Wired into lifecycle_core/registry in Tasks 3–4
 pub(crate) fn extract_parameters_slice(raw: &serde_json::Value) -> Option<&[serde_json::Value]> {
     if let Some(arr) = raw.as_array() {
         Some(arr.as_slice())

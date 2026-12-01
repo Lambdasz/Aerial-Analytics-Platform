@@ -177,8 +177,7 @@ pub(crate) struct ValidatedPluginContract {
     pub outputs_raw: serde_json::Value,
 }
 
-/// Validates manifest header fields (`manifest_version`, `metadata`, `runtime`) shared by
-/// legacy `manifest.json` and unified `plugin.yaml` contracts.
+/// Validates manifest header fields (`manifest_version`, `metadata`, `runtime`) of a `plugin.yaml` contract.
 ///
 /// # Purity
 /// Pure deterministic validator; zero mutation, zero I/O, zero side effects.
@@ -306,44 +305,6 @@ pub(crate) fn parse_and_validate_plugin_yaml(
     })
 }
 
-/// Parses and strictly validates manifest JSON string against `plugin.schema.json`.
-///
-/// # Purity
-/// Pure deterministic parser and validator; zero mutation, zero I/O, zero side effects.
-///
-/// # Complexity
-/// Time and Space: `O(s)` in manifest byte length `s` and declared path/ID lengths.
-pub(crate) fn parse_and_validate_manifest(raw_json: &str) -> Result<PluginManifest, PluginError> {
-    let manifest: PluginManifest =
-        serde_json::from_str(raw_json).map_err(|e| PluginError::ManifestInvalid {
-            path: "manifest.json".to_string(),
-            message: e.to_string(),
-        })?;
-
-    validate_manifest_header(&manifest, "manifest.json")?;
-
-    [
-        ("parameters", &manifest.parameters),
-        ("inputs", &manifest.inputs),
-        ("outputs", &manifest.outputs),
-    ]
-    .into_iter()
-    .try_for_each(|(name, path_str)| {
-        if path_str.trim().is_empty() || !is_safe_relative_path(path_str) {
-            return Err(PluginError::ManifestInvalid {
-                path: "manifest.json".to_string(),
-                message: format!(
-                    "Subcontract '{}' path '{}' must be a safe non-empty relative path without parent traversal",
-                    name, path_str
-                ),
-            });
-        }
-        Ok(())
-    })?;
-
-    Ok(manifest)
-}
-
 /// Validates a parsed parameters value (either a bare array `[...]` or `{ "parameters": [...] }`).
 ///
 /// # Purity
@@ -431,31 +392,6 @@ pub(crate) fn validate_parameters_value(
     Ok(())
 }
 
-/// Parses and schema-validates parameters JSON from raw string content.
-///
-/// **Pre-condition**: `raw_json` is a valid UTF-8 JSON string.
-/// **Post-condition**: Deterministically validates that `parameters` array exists,
-/// each parameter satisfies identifier naming (`^[a-z0-9_]+$`), label, valid type, and default value.
-///
-/// # Purity
-/// Pure deterministic parser and validator; zero I/O, zero mutation.
-///
-/// # Complexity
-/// Time and Space: `O(s)` in JSON byte length `s` across declared parameter definitions.
-pub(crate) fn parse_and_validate_parameters(
-    raw_json: &str,
-    path_label: &str,
-) -> Result<serde_json::Value, PluginError> {
-    let params_val: serde_json::Value =
-        serde_json::from_str(raw_json).map_err(|e| PluginError::SubcontractInvalid {
-            path: path_label.to_string(),
-            message: format!("Failed to parse parameters JSON: {}", e),
-        })?;
-
-    validate_parameters_value(&params_val, path_label)?;
-    Ok(params_val)
-}
-
 /// Validates a parsed inputs specification value and projects [`InputsSpec`].
 ///
 /// # Purity
@@ -519,29 +455,6 @@ pub(crate) fn validate_inputs_value(
     Ok(inputs_spec)
 }
 
-/// Parses and schema-validates inputs JSON from raw string content.
-///
-/// **Pre-condition**: `raw_json` is a valid UTF-8 JSON string.
-/// **Post-condition**: Deterministically validates that `supported_mime_types` is non-empty,
-/// granularity is supported, and all MIME types are valid aerial imagery formats.
-///
-/// # Purity
-/// Pure deterministic parser and validator; zero I/O, zero mutation.
-///
-/// # Complexity
-/// Time and Space: `O(s + m)` in JSON byte length `s` and declared MIME type list length `m`.
-pub(crate) fn parse_and_validate_inputs(
-    raw_json: &str,
-    path_label: &str,
-) -> Result<InputsSpec, PluginError> {
-    let inputs_val: serde_json::Value =
-        serde_json::from_str(raw_json).map_err(|e| PluginError::SubcontractInvalid {
-            path: path_label.to_string(),
-            message: format!("Failed to parse inputs specification: {}", e),
-        })?;
-    validate_inputs_value(&inputs_val, path_label)
-}
-
 /// Validates a parsed outputs definition value (must be an object; optional `metrics` entries must
 /// have `key` and supported `type`).
 ///
@@ -603,30 +516,6 @@ pub(crate) fn validate_outputs_value(
     }
 
     Ok(())
-}
-
-/// Parses and schema-validates outputs JSON from raw string content.
-///
-/// **Pre-condition**: `raw_json` is a valid UTF-8 JSON string.
-/// **Post-condition**: Deterministically validates that output is a JSON object and any declared metrics
-/// contain valid keys and supported data types.
-///
-/// # Purity
-/// Pure deterministic parser and validator; zero I/O, zero mutation.
-///
-/// # Complexity
-/// Time and Space: `O(s)` in JSON byte length `s` across declared metrics/outputs.
-pub(crate) fn parse_and_validate_outputs(
-    raw_json: &str,
-    path_label: &str,
-) -> Result<serde_json::Value, PluginError> {
-    let outputs_val: serde_json::Value =
-        serde_json::from_str(raw_json).map_err(|e| PluginError::SubcontractInvalid {
-            path: path_label.to_string(),
-            message: format!("Failed to parse outputs JSON: {}", e),
-        })?;
-    validate_outputs_value(&outputs_val, path_label)?;
-    Ok(outputs_val)
 }
 
 /// Assembles a `PluginBundle` from validated components.
@@ -1020,9 +909,6 @@ mod tests {
                     dependencies_file: None,
                     healthcheck_flag: None,
                 },
-                parameters: "parameters.json".to_string(),
-                inputs: "inputs.json".to_string(),
-                outputs: "outputs.json".to_string(),
                 execution: Some(crate::plugin_manager::models::PluginExecutionConfig {
                     timeout_seconds: 60,
                     provides_output_dir_arg: true,
@@ -1170,289 +1056,166 @@ mod tests {
         assert_eq!(registry.query_compatible(&target).len(), 1);
     }
 
-    #[test]
-    fn test_parse_and_validate_manifest_valid() {
-        let raw = r#"{
-            "manifest_version": 1,
-            "metadata": {
-                "id": "rgb-exg-test",
-                "name": "RGB ExG Test",
-                "version": "1.2.3",
-                "description": "Test plugin description",
-                "category": "vegetation",
-                "tags": ["rgb", "vegetation"]
-            },
-            "runtime": {
-                "type": "python",
-                "entrypoint": "main.py"
-            },
-            "parameters": "parameters.json",
-            "inputs": "inputs.json",
-            "outputs": "outputs.json"
-        }"#;
-
-        let manifest = parse_and_validate_manifest(raw).expect("manifest should be valid");
-        assert_eq!(manifest.metadata.id, "rgb-exg-test");
-        assert_eq!(manifest.metadata.version, "1.2.3");
-        assert_eq!(manifest.runtime.runtime_type, "python");
+    fn plugin_yaml_with(
+        id: &str,
+        version: &str,
+        runtime_type: &str,
+        entrypoint: &str,
+        category_line: &str,
+    ) -> String {
+        format!(
+            r#"manifest_version: 1
+metadata:
+  id: "{id}"
+  name: "Plugin {id}"
+  version: "{version}"
+  description: "Test plugin description"
+{category_line}runtime:
+  type: "{runtime_type}"
+  entrypoint: "{entrypoint}"
+parameters: []
+inputs:
+  granularity: "single_image"
+  supported_mime_types:
+    - "image/jpeg"
+outputs:
+  metrics: []
+  artifacts: []
+"#
+        )
     }
 
     #[test]
-    fn test_parse_and_validate_manifest_invalid_json() {
-        let raw = r#"{ "manifest_version": 1, broken json"#;
-        let err = parse_and_validate_manifest(raw).unwrap_err();
-        assert!(matches!(err, PluginError::ManifestInvalid { .. }));
-    }
-
-    #[test]
-    fn test_parse_and_validate_manifest_invalid_semver() {
-        let raw = r#"{
-            "manifest_version": 1,
-            "metadata": {
-                "id": "rgb-exg-test",
-                "name": "RGB ExG Test",
-                "version": "v1.2",
-                "description": "Test plugin description"
-            },
-            "runtime": {
-                "type": "python",
-                "entrypoint": "main.py"
-            },
-            "parameters": "parameters.json",
-            "inputs": "inputs.json",
-            "outputs": "outputs.json"
-        }"#;
-
-        let err = parse_and_validate_manifest(raw).unwrap_err();
-        assert!(matches!(err, PluginError::ManifestInvalid { .. }));
-    }
-
-    #[test]
-    fn test_parse_and_validate_manifest_invalid_id() {
-        let raw = r#"{
-            "manifest_version": 1,
-            "metadata": {
-                "id": "RGB Invalid ID",
-                "name": "RGB ExG Test",
-                "version": "1.0.0",
-                "description": "Test plugin description"
-            },
-            "runtime": {
-                "type": "python",
-                "entrypoint": "main.py"
-            },
-            "parameters": "parameters.json",
-            "inputs": "inputs.json",
-            "outputs": "outputs.json"
-        }"#;
-
-        let err = parse_and_validate_manifest(raw).unwrap_err();
-        assert!(matches!(err, PluginError::ManifestInvalid { .. }));
-    }
-
-    #[test]
-    fn test_parse_and_validate_manifest_invalid_runtime_type() {
-        let raw = r#"{
-            "manifest_version": 1,
-            "metadata": {
-                "id": "rgb-test",
-                "name": "RGB Test",
-                "version": "1.0.0",
-                "description": "Test"
-            },
-            "runtime": {
-                "type": "docker",
-                "entrypoint": "entrypoint.sh"
-            },
-            "parameters": "parameters.json",
-            "inputs": "inputs.json",
-            "outputs": "outputs.json"
-        }"#;
-
-        let err = parse_and_validate_manifest(raw).unwrap_err();
-        assert!(matches!(err, PluginError::ManifestInvalid { .. }));
-    }
-
-    #[test]
-    fn test_parse_and_validate_manifest_rejects_path_traversal() {
-        let raw = r#"{
-            "manifest_version": 1,
-            "metadata": {
-                "id": "rgb-traversal",
-                "name": "Traversal Test",
-                "version": "1.0.0",
-                "description": "Test"
-            },
-            "runtime": {
-                "type": "python",
-                "entrypoint": "../outside/main.py"
-            },
-            "parameters": "parameters.json",
-            "inputs": "inputs.json",
-            "outputs": "outputs.json"
-        }"#;
-        let err = parse_and_validate_manifest(raw).unwrap_err();
-        assert!(matches!(err, PluginError::ManifestInvalid { .. }));
-
-        let raw_abs = r#"{
-            "manifest_version": 1,
-            "metadata": {
-                "id": "rgb-traversal",
-                "name": "Traversal Test",
-                "version": "1.0.0",
-                "description": "Test"
-            },
-            "runtime": {
-                "type": "python",
-                "entrypoint": "main.py"
-            },
-            "parameters": "/etc/shadow",
-            "inputs": "inputs.json",
-            "outputs": "outputs.json"
-        }"#;
-        let err = parse_and_validate_manifest(raw_abs).unwrap_err();
-        assert!(matches!(err, PluginError::ManifestInvalid { .. }));
-    }
-
-    #[test]
-    fn test_parse_and_validate_manifest_rejects_invalid_category() {
-        let raw = r#"{
-            "manifest_version": 1,
-            "metadata": {
-                "id": "rgb-cat-test",
-                "name": "Category Test",
-                "version": "1.0.0",
-                "description": "Test",
-                "category": "crypto_mining"
-            },
-            "runtime": {
-                "type": "python",
-                "entrypoint": "main.py"
-            },
-            "parameters": "parameters.json",
-            "inputs": "inputs.json",
-            "outputs": "outputs.json"
-        }"#;
-        let err = parse_and_validate_manifest(raw).unwrap_err();
-        assert!(matches!(err, PluginError::ManifestInvalid { .. }));
-    }
-
-    #[test]
-    fn test_parse_and_validate_parameters_pure() {
-        let valid_json = r#"{
-            "parameters": [
-                {"name": "threshold_val", "label": "Threshold", "type": "number", "default": 0.25},
-                {"name": "apply_blur", "label": "Blur", "type": "boolean", "default": false}
-            ]
-        }"#;
-        let res = parse_and_validate_parameters(valid_json, "parameters.json");
-        assert!(res.is_ok());
-
-        // Invalid JSON
-        let err_syntax = parse_and_validate_parameters("invalid json", "parameters.json");
-        assert!(matches!(
-            err_syntax,
-            Err(PluginError::SubcontractInvalid { .. })
-        ));
-
-        // Missing parameters array
-        let err_no_arr = parse_and_validate_parameters(r#"{"params": []}"#, "parameters.json");
-        assert!(matches!(
-            err_no_arr,
-            Err(PluginError::SubcontractInvalid { .. })
-        ));
-
-        // Invalid name format (uppercase or hyphen not allowed)
-        let err_bad_name = parse_and_validate_parameters(
-            r#"{"parameters": [{"name": "bad-name", "label": "L", "type": "string", "default": ""}]}"#,
-            "parameters.json",
+    fn test_parse_and_validate_plugin_yaml_header_rules() {
+        let valid = plugin_yaml_with(
+            "rgb-exg-test",
+            "1.2.3",
+            "python",
+            "main.py",
+            "  category: \"vegetation\"\n",
         );
-        assert!(matches!(
-            err_bad_name,
-            Err(PluginError::SubcontractInvalid { .. })
-        ));
+        let validated =
+            parse_and_validate_plugin_yaml(&valid).expect("plugin.yaml should be valid");
+        assert_eq!(validated.manifest.metadata.id, "rgb-exg-test");
+        assert_eq!(validated.manifest.metadata.version, "1.2.3");
+        assert_eq!(validated.manifest.runtime.runtime_type, "python");
 
-        // Unknown type
-        let err_bad_type = parse_and_validate_parameters(
-            r#"{"parameters": [{"name": "param", "label": "L", "type": "matrix", "default": ""}]}"#,
-            "parameters.json",
-        );
-        assert!(matches!(
-            err_bad_type,
-            Err(PluginError::SubcontractInvalid { .. })
-        ));
+        let invalid_yaml = parse_and_validate_plugin_yaml("manifest_version: [broken").unwrap_err();
+        assert!(matches!(invalid_yaml, PluginError::ManifestInvalid { .. }));
+
+        let bad_semver = parse_and_validate_plugin_yaml(&plugin_yaml_with(
+            "rgb-exg", "v1.2", "python", "main.py", "",
+        ))
+        .unwrap_err();
+        assert!(matches!(bad_semver, PluginError::ManifestInvalid { .. }));
+
+        let bad_id = parse_and_validate_plugin_yaml(&plugin_yaml_with(
+            "RGB Invalid ID",
+            "1.0.0",
+            "python",
+            "main.py",
+            "",
+        ))
+        .unwrap_err();
+        assert!(matches!(bad_id, PluginError::ManifestInvalid { .. }));
+
+        let bad_rt = parse_and_validate_plugin_yaml(&plugin_yaml_with(
+            "rgb-test",
+            "1.0.0",
+            "docker",
+            "entrypoint.sh",
+            "",
+        ))
+        .unwrap_err();
+        assert!(matches!(bad_rt, PluginError::ManifestInvalid { .. }));
+
+        let traversal = parse_and_validate_plugin_yaml(&plugin_yaml_with(
+            "rgb-traversal",
+            "1.0.0",
+            "python",
+            "../outside/main.py",
+            "",
+        ))
+        .unwrap_err();
+        assert!(matches!(traversal, PluginError::ManifestInvalid { .. }));
+
+        let abs_entry = parse_and_validate_plugin_yaml(&plugin_yaml_with(
+            "rgb-abs",
+            "1.0.0",
+            "python",
+            "/etc/shadow",
+            "",
+        ))
+        .unwrap_err();
+        assert!(matches!(abs_entry, PluginError::ManifestInvalid { .. }));
+
+        let bad_cat = parse_and_validate_plugin_yaml(&plugin_yaml_with(
+            "rgb-cat-test",
+            "1.0.0",
+            "python",
+            "main.py",
+            "  category: \"crypto_mining\"\n",
+        ))
+        .unwrap_err();
+        assert!(matches!(bad_cat, PluginError::ManifestInvalid { .. }));
     }
 
     #[test]
-    fn test_parse_and_validate_inputs_pure() {
-        let valid_json = r#"{
+    fn test_validate_inputs_value_pure() {
+        let valid = serde_json::json!({
             "granularity": "single_image",
             "supported_mime_types": ["image/jpeg", "image/png"]
-        }"#;
-        let res = parse_and_validate_inputs(valid_json, "inputs.json");
-        assert!(res.is_ok());
-        let spec = res.unwrap();
+        });
+        let spec = validate_inputs_value(&valid, "plugin.yaml").expect("valid inputs");
         assert_eq!(spec.granularity, "single_image");
         assert_eq!(spec.supported_mime_types.len(), 2);
 
-        // Empty supported MIME types
-        let err_empty = parse_and_validate_inputs(
-            r#"{"granularity": "single_image", "supported_mime_types": []}"#,
-            "inputs.json",
-        );
-        assert!(matches!(
-            err_empty,
-            Err(PluginError::SubcontractInvalid { .. })
-        ));
+        let err_empty = validate_inputs_value(
+            &serde_json::json!({"granularity": "single_image", "supported_mime_types": []}),
+            "plugin.yaml",
+        )
+        .unwrap_err();
+        assert!(matches!(err_empty, PluginError::SubcontractInvalid { .. }));
 
-        // Invalid granularity
-        let err_gran = parse_and_validate_inputs(
-            r#"{"granularity": "world_scale", "supported_mime_types": ["image/jpeg"]}"#,
-            "inputs.json",
-        );
-        assert!(matches!(
-            err_gran,
-            Err(PluginError::SubcontractInvalid { .. })
-        ));
+        let err_gran = validate_inputs_value(
+            &serde_json::json!({"granularity": "world_scale", "supported_mime_types": ["image/jpeg"]}),
+            "plugin.yaml",
+        )
+        .unwrap_err();
+        assert!(matches!(err_gran, PluginError::SubcontractInvalid { .. }));
 
-        // Unsupported MIME type
-        let err_mime = parse_and_validate_inputs(
-            r#"{"granularity": "single_image", "supported_mime_types": ["video/mp4"]}"#,
-            "inputs.json",
-        );
-        assert!(matches!(
-            err_mime,
-            Err(PluginError::SubcontractInvalid { .. })
-        ));
+        let err_mime = validate_inputs_value(
+            &serde_json::json!({"granularity": "single_image", "supported_mime_types": ["video/mp4"]}),
+            "plugin.yaml",
+        )
+        .unwrap_err();
+        assert!(matches!(err_mime, PluginError::SubcontractInvalid { .. }));
     }
 
     #[test]
-    fn test_parse_and_validate_outputs_pure() {
-        let valid_json = r#"{
+    fn test_validate_outputs_value_pure() {
+        let valid = serde_json::json!({
             "metrics": [
                 {"key": "green_pct", "type": "float"},
                 {"key": "tree_count", "type": "integer"}
             ],
             "artifacts": []
-        }"#;
-        let res = parse_and_validate_outputs(valid_json, "outputs.json");
-        assert!(res.is_ok());
+        });
+        assert!(validate_outputs_value(&valid, "plugin.yaml").is_ok());
 
-        // Not a JSON object
-        let err_arr = parse_and_validate_outputs(r#"["not", "an", "object"]"#, "outputs.json");
-        assert!(matches!(
-            err_arr,
-            Err(PluginError::SubcontractInvalid { .. })
-        ));
+        let err_arr =
+            validate_outputs_value(&serde_json::json!(["not", "an", "object"]), "plugin.yaml")
+                .unwrap_err();
+        assert!(matches!(err_arr, PluginError::SubcontractInvalid { .. }));
 
-        // Invalid metric type
-        let err_metric_type = parse_and_validate_outputs(
-            r#"{"metrics": [{"key": "score", "type": "complex_number"}]}"#,
-            "outputs.json",
-        );
+        let err_metric_type = validate_outputs_value(
+            &serde_json::json!({"metrics": [{"key": "score", "type": "complex_number"}]}),
+            "plugin.yaml",
+        )
+        .unwrap_err();
         assert!(matches!(
             err_metric_type,
-            Err(PluginError::SubcontractInvalid { .. })
+            PluginError::SubcontractInvalid { .. }
         ));
     }
 
@@ -1479,9 +1242,6 @@ mod tests {
                 dependencies_file: None,
                 healthcheck_flag: None,
             },
-            parameters: "parameters.json".to_string(),
-            inputs: "inputs.json".to_string(),
-            outputs: "outputs.json".to_string(),
             execution: None,
         };
 
@@ -1499,7 +1259,7 @@ mod tests {
             manifest,
             inputs_spec,
             serde_json::json!({}),
-            serde_json::json!({"parameters": []}),
+            serde_json::json!([]),
             serde_json::json!({}),
         );
 
@@ -1509,48 +1269,8 @@ mod tests {
         assert_eq!(bundle.install_path, PathBuf::from("/path/to/plugin"));
     }
 
-    fn valid_manifest_json(id: &str, version: &str) -> String {
-        format!(
-            r#"{{
-                "manifest_version": 1,
-                "metadata": {{
-                    "id": "{id}",
-                    "name": "Plugin {id}",
-                    "version": "{version}",
-                    "description": "Test plugin description"
-                }},
-                "runtime": {{
-                    "type": "python",
-                    "entrypoint": "main.py"
-                }},
-                "parameters": "parameters.json",
-                "inputs": "inputs.json",
-                "outputs": "outputs.json"
-            }}"#
-        )
-    }
-
     fn valid_plugin_yaml(id: &str) -> String {
-        format!(
-            r#"manifest_version: 1
-metadata:
-  id: "{id}"
-  name: "Plugin {id}"
-  version: "1.0.0"
-  description: "Test plugin description"
-runtime:
-  type: "python"
-  entrypoint: "main.py"
-parameters: []
-inputs:
-  granularity: "single_image"
-  supported_mime_types:
-    - "image/jpeg"
-outputs:
-  metrics: []
-  artifacts: []
-"#
-        )
+        plugin_yaml_with(id, "1.0.0", "python", "main.py", "")
     }
 
     fn valid_candidate(id: &str) -> DiscoveredPluginCandidate {
@@ -1561,9 +1281,15 @@ outputs:
     }
 
     #[test]
-    fn test_parse_and_validate_manifest_lazy_semver_edge_cases() {
+    fn test_parse_and_validate_plugin_yaml_semver_edge_cases() {
         for valid in ["0.0.0", "1.2.3", "12.345.6789"] {
-            let res = parse_and_validate_manifest(&valid_manifest_json("semver-ok", valid));
+            let res = parse_and_validate_plugin_yaml(&plugin_yaml_with(
+                "semver-ok",
+                valid,
+                "python",
+                "main.py",
+                "",
+            ));
             assert!(res.is_ok(), "Expected '{}' to be valid semver", valid);
         }
 
@@ -1579,8 +1305,14 @@ outputs:
             "1.2.3-alpha",
             "1.2.a",
         ] {
-            let err = parse_and_validate_manifest(&valid_manifest_json("semver-bad", invalid))
-                .unwrap_err();
+            let err = parse_and_validate_plugin_yaml(&plugin_yaml_with(
+                "semver-bad",
+                invalid,
+                "python",
+                "main.py",
+                "",
+            ))
+            .unwrap_err();
             assert!(
                 matches!(err, PluginError::ManifestInvalid { .. }),
                 "Expected '{}' to fail ManifestInvalid, got {:?}",
