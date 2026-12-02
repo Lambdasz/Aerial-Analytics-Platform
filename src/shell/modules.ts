@@ -1,4 +1,13 @@
 import type { ComponentType } from "react";
+import type { IconType } from "react-icons";
+import {
+  LuFlaskConical,
+  LuHistory,
+  LuImages,
+  LuLayoutDashboard,
+  LuMap,
+  LuPlug2,
+} from "react-icons/lu";
 
 import { Module01Page } from "../modules/module-01/Module01Page";
 import { Module02Page } from "../modules/module-02/Module02Page";
@@ -12,6 +21,7 @@ export interface ModuleEntry {
   readonly moduleNumber: number;
   readonly slug: string;
   readonly label: string;
+  readonly icon: IconType;
   readonly Page: ComponentType;
 }
 
@@ -21,6 +31,7 @@ export const MODULES: readonly ModuleEntry[] = [
     moduleNumber: 1,
     slug: "image-project-manager",
     label: "Image & Project Manager",
+    icon: LuImages,
     Page: Module01Page,
   },
   {
@@ -28,6 +39,7 @@ export const MODULES: readonly ModuleEntry[] = [
     moduleNumber: 2,
     slug: "plugin-system",
     label: "Plugin System",
+    icon: LuPlug2,
     Page: Module02Page,
   },
   {
@@ -35,6 +47,7 @@ export const MODULES: readonly ModuleEntry[] = [
     moduleNumber: 3,
     slug: "map-explorer",
     label: "Map Explorer",
+    icon: LuMap,
     Page: Module03Page,
   },
   {
@@ -42,6 +55,7 @@ export const MODULES: readonly ModuleEntry[] = [
     moduleNumber: 10,
     slug: "temporal-change",
     label: "Temporal Change",
+    icon: LuHistory,
     Page: Module10Page,
   },
   {
@@ -49,6 +63,7 @@ export const MODULES: readonly ModuleEntry[] = [
     moduleNumber: 11,
     slug: "dashboard-reporting",
     label: "Dashboard & Reporting",
+    icon: LuLayoutDashboard,
     Page: Module11Page,
   },
   {
@@ -56,6 +71,7 @@ export const MODULES: readonly ModuleEntry[] = [
     moduleNumber: 7,
     slug: "examples",
     label: "Examples",
+    icon: LuFlaskConical,
     Page: Example,
   },
 ];
