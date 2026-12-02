@@ -31,6 +31,68 @@
       "min": 0,
       "step": 0.001
     },
-    { "name": "classes_json", "label": "Custom Classes (JSON)", "type": "string", "default": "" }
+    {
+      "name": "classes_json",
+      "label": "Custom Classes (JSON)",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "name": "plots_json",
+      "label": "Comparison Plots (GeoJSON)",
+      "description": "Optional GeoJSON FeatureCollection or list of named plot polygons for plot-based land-cover comparison.",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "name": "tile_size",
+      "label": "Inference Tile Size (px)",
+      "description": "Sliding-window tile size for per-pixel inference (0 uses checkpoint default).",
+      "type": "number",
+      "default": 512,
+      "min": 0,
+      "step": 64
+    },
+    {
+      "name": "tile_overlap",
+      "label": "Tile Overlap (px)",
+      "description": "Overlap between adjacent inference tiles for smooth per-pixel probability blending.",
+      "type": "number",
+      "default": 64,
+      "min": 0,
+      "step": 16
+    },
+    {
+      "name": "grid_rows",
+      "label": "Auto-Grid Rows",
+      "description": "Optional number of rows to automatically divide the image into sub-areas when plots_json is empty.",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "step": 1
+    },
+    {
+      "name": "grid_cols",
+      "label": "Auto-Grid Columns",
+      "description": "Optional number of columns to automatically divide the image into sub-areas when plots_json is empty.",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "step": 1
+    },
+    {
+      "name": "spectral_refinement",
+      "label": "Per-Pixel Spectral Refinement",
+      "description": "Refine per-pixel DeepLabV3+ probabilities using RGB spectral indices to suppress false water and sharpen roofs, soil, and vegetation.",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "name": "image_bounds",
+      "label": "Image WGS84 Bounds Override",
+      "description": "Optional WGS84 bounds 'min_lon,min_lat,max_lon,max_lat' when source image has no GPS/georeference metadata so layers appear on Map Explorer.",
+      "type": "string",
+      "default": ""
+    }
   ]
 }
