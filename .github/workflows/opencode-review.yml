@@ -1,0 +1,47 @@
+name: OpenCode Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: opencode-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: AI code review
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run OpenCode review
+        uses: anomalyco/opencode/github@latest
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          model: opencode/deepseek-v4.1-flash-free
+          use_github_token: true
+          prompt: |
+            Review this pull request and post a single comment on the PR with your findings.
+
+            Focus on:
+            - Bugs, logic errors, and edge cases the change introduces
+            - Security issues (injection, unsafe plugin subprocess handling, path traversal)
+            - Violations of this repo's conventions (see AGENTS.md): commands must live in
+              src-tauri/src/commands/, command bodies stay thin, no capability entries for
+              custom commands, Conventional Commit messages
+            - TypeScript strict-mode pitfalls and Rust clippy-visible issues
+            - Missing or outdated docs (lib.rs rustdoc module entries, README, CONTRIBUTING)
+
+            Format the comment as:
+            - One-line verdict (approve / needs changes)
+            - Bullet list of findings, each with file path and line reference
+            - Skip nitpicks already covered by ESLint, Prettier, rustfmt, or Clippy
+            - If the PR looks clean, say so briefly
