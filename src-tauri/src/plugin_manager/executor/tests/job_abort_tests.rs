@@ -2,9 +2,10 @@ use std::collections::HashMap;
 
 use super::fixtures::{mock_plugin_bundle, test_app_state};
 use crate::plugin_manager::executor::{
-    abort_plugin_job_internal, start_plugin_job_internal, JobRecord, JobStatusDto,
-    StartJobRequestDto,
+    abort_plugin_job_internal, get_job_result_internal, get_job_status_internal,
+    start_plugin_job_internal, JobRecord, JobStatusDto, StartJobRequestDto,
 };
+use crate::plugin_manager::models::StandardJobResultDto;
 use crate::plugin_manager::registry::PluginRegistry;
 
 #[tokio::test]
@@ -193,4 +194,103 @@ async fn test_start_plugin_job_missing_entrypoint_and_fast_exit_no_race() {
         reached_failed,
         "fast-exiting plugin must transition to Failed rather than remaining stuck in Running"
     );
+}
+
+#[tokio::test]
+async fn test_get_job_status_and_result_internal_states() {
+    let state = test_app_state(
+        PluginRegistry::new(),
+        rusqlite::Connection::open_in_memory().unwrap(),
+    );
+
+    let missing_status = get_job_status_internal("missing", &state)
+        .await
+        .unwrap_err();
+    assert_eq!(missing_status.code(), "JOB_NOT_FOUND");
+    let missing_res = get_job_result_internal("missing", &state)
+        .await
+        .unwrap_err();
+    assert_eq!(missing_res.code, "JOB_NOT_FOUND");
+
+    {
+        let mut tracker = state.jobs.write().await;
+        tracker.jobs.insert(
+            "running-job".to_string(),
+            JobRecord {
+                job_id: "running-job".to_string(),
+                plugin_id: "p".to_string(),
+                status: JobStatusDto::Running {
+                    progress_pct: 50,
+                    stage: "eval".to_string(),
+                },
+                result: None,
+                started_at: "2026-01-01T00:00:00Z".to_string(),
+                abort_handle: None,
+                child_pid: None,
+                output_dir: None,
+            },
+        );
+        tracker.jobs.insert(
+            "empty-complete".to_string(),
+            JobRecord {
+                job_id: "empty-complete".to_string(),
+                plugin_id: "p".to_string(),
+                status: JobStatusDto::Completed {
+                    execution_time_ms: 10,
+                },
+                result: None,
+                started_at: "2026-01-01T00:00:00Z".to_string(),
+                abort_handle: None,
+                child_pid: None,
+                output_dir: None,
+            },
+        );
+        tracker.jobs.insert(
+            "ok-complete".to_string(),
+            JobRecord {
+                job_id: "ok-complete".to_string(),
+                plugin_id: "p".to_string(),
+                status: JobStatusDto::Completed {
+                    execution_time_ms: 25,
+                },
+                result: Some(StandardJobResultDto {
+                    job_id: "ok-complete".to_string(),
+                    execution_time_ms: 25,
+                    status: "success".to_string(),
+                    metrics: HashMap::new(),
+                    artifacts: HashMap::new(),
+                    error: None,
+                }),
+                started_at: "2026-01-01T00:00:00Z".to_string(),
+                abort_handle: None,
+                child_pid: None,
+                output_dir: None,
+            },
+        );
+    }
+
+    assert!(matches!(
+        get_job_status_internal("running-job", &state)
+            .await
+            .unwrap(),
+        JobStatusDto::Running {
+            progress_pct: 50,
+            ..
+        }
+    ));
+    let not_completed = get_job_result_internal("running-job", &state)
+        .await
+        .unwrap_err();
+    assert_eq!(not_completed.code, "JOB_NOT_COMPLETED");
+
+    let missing_result = get_job_result_internal("empty-complete", &state)
+        .await
+        .unwrap_err();
+    assert_eq!(missing_result.code, "RESULT_MISSING");
+
+    let ok_result = get_job_result_internal("ok-complete", &state)
+        .await
+        .unwrap();
+    assert_eq!(ok_result.job_id, "ok-complete");
+    assert_eq!(ok_result.execution_time_ms, 25);
 }

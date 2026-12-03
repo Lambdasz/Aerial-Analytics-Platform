@@ -129,7 +129,5 @@ pub async fn get_job_result(
     job_id: String,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<StandardJobResultDto, CommandError> {
-    get_job_result_internal(&job_id, &state)
-        .await
-        .map_err(Into::into)
+    get_job_result_internal(&job_id, &state).await
 }

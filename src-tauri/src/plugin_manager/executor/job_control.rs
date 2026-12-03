@@ -90,7 +90,7 @@ pub(crate) async fn get_job_status_internal(
 pub(crate) async fn get_job_result_internal(
     job_id: &str,
     app_state: &crate::AppState,
-) -> Result<StandardJobResultDto, PluginError> {
+) -> Result<StandardJobResultDto, CommandError> {
     let tracker = app_state.jobs.read().await;
     let record = tracker
         .jobs
@@ -98,13 +98,11 @@ pub(crate) async fn get_job_result_internal(
         .ok_or_else(|| PluginError::JobNotFound(job_id.to_string()))?;
 
     match &record.status {
-        JobStatusDto::Completed { .. } => record.result.clone().ok_or_else(|| {
-            PluginError::ExecutionError(format!(
-                "Job '{}' is completed but result is missing",
-                job_id
-            ))
+        JobStatusDto::Completed { .. } => record.result.clone().ok_or_else(|| CommandError {
+            code: "RESULT_MISSING".to_string(),
+            message: format!("Job '{}' is completed but result is missing", job_id),
         }),
-        _ => Err(PluginError::NotCompleted(job_id.to_string())),
+        _ => Err(PluginError::NotCompleted(job_id.to_string()).into()),
     }
 }
 
