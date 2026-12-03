@@ -18,16 +18,16 @@ pub mod image_importer;
 pub mod import_io;
 pub mod metadata_extractor;
 pub(crate) mod orm;
+#[cfg(test)]
+pub(crate) mod test_support;
 pub mod thumbnail;
 
 pub use error::{MetadataError, SessionError};
 pub use flight_session::{
-    assign_image_to_session, count_images_by_project, create_project, create_session,
-    delete_image_row, delete_project, delete_session, get_image, get_images_by_session,
-    get_project, get_session, get_sessions_by_project, image_from_metadata, init_schema,
-    insert_image, known_hashes_for_project, list_projects, migrate_image_schema, move_image_row,
-    recalculate_session_date_range, reclassify_session_blur, update_project, update_session_name,
-    update_session_status,
+    assign_image_to_session, delete_image_row, delete_project, delete_session, get_image,
+    get_images_by_session, get_project, get_session, image_from_metadata, init_schema,
+    insert_image, known_hashes_for_project, migrate_image_schema, move_image_row,
+    recalculate_session_date_range, reclassify_session_blur,
 };
 
 fn lock_db(db: &Mutex<Connection>) -> Result<MutexGuard<'_, Connection>, SessionError> {

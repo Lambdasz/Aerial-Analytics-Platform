@@ -21,6 +21,7 @@ use uuid::Uuid;
 use crate::modules::module_01::error::SessionError;
 use crate::modules::module_01::flight_session;
 use crate::modules::module_01::import_io::session_images_dir;
+use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::executor::ActiveJobTracker;
 use crate::AppState;
 
@@ -39,6 +40,7 @@ fn resolved(path: &std::path::Path) -> std::path::PathBuf {
 /// Full app state over real tempdirs: on-disk SQLite, real library root.
 struct TestEnv {
     state: AppState,
+    store: SessionStore,
     /// Owns the database file and the library root (dropped last).
     #[allow(dead_code)]
     _root: TempDir,
@@ -58,7 +60,8 @@ where
     F: FnOnce(&rusqlite::Connection) -> Result<(), SessionError>,
 {
     let root = tempfile::tempdir().expect("test root");
-    let conn = rusqlite::Connection::open(root.path().join("aerial.db")).expect("scratch db");
+    let db_path = root.path().join("aerial.db");
+    let conn = rusqlite::Connection::open(&db_path).expect("scratch db");
     init(&conn).expect("scratch schema");
     let state = AppState {
         plugins: Arc::new(RwLock::new(
@@ -72,22 +75,21 @@ where
     let source_dir = tempfile::tempdir().expect("source dir");
     TestEnv {
         state,
+        store: SessionStore::new(db_path),
         _root: root,
         source_dir,
     }
 }
 
 fn env_session(env: &TestEnv) -> Uuid {
-    let conn = env.state.db.lock().expect("db lock");
-    flight_session::create_session(
-        &conn,
-        crate::modules::module_01::create_project(&conn, "Test Project".to_string(), None)
-            .expect("project")
-            .id,
-        Some("e2e".to_string()),
-    )
-    .expect("session")
-    .id
+    let project = env
+        .store
+        .create_project("Test Project".into(), None)
+        .expect("project");
+    env.store
+        .create_session(project.id, Some("e2e".into()))
+        .expect("session")
+        .id
 }
 
 /// A synthetic-but-real JPEG the import pipeline can read back.
@@ -593,22 +595,25 @@ fn e2e_delete_outcome_serializes_camel_case() {
 
 /// A second session in the same project as `session_id`.
 fn env_sibling_session(env: &TestEnv, session_id: Uuid) -> Uuid {
-    let conn = env.state.db.lock().expect("db lock");
-    let project_id = flight_session::get_session(&conn, session_id)
+    let project_id = env
+        .store
+        .get_session(session_id)
         .expect("session")
         .project_id;
-    flight_session::create_session(&conn, project_id, Some("tujuan".to_string()))
+    env.store
+        .create_session(project_id, Some("tujuan".into()))
         .expect("sibling session")
         .id
 }
 
 /// A session in a brand-new project.
 fn env_other_project_session(env: &TestEnv) -> Uuid {
-    let conn = env.state.db.lock().expect("db lock");
-    let project =
-        crate::modules::module_01::create_project(&conn, "Other Project".to_string(), None)
-            .expect("project");
-    flight_session::create_session(&conn, project.id, Some("lain".to_string()))
+    let project = env
+        .store
+        .create_project("Other Project".into(), None)
+        .expect("project");
+    env.store
+        .create_session(project.id, Some("lain".into()))
         .expect("session")
         .id
 }
@@ -822,7 +827,8 @@ fn e2e_image_actions_refuse_other_projects() {
 #[test]
 fn e2e_delete_image_works_when_the_library_root_is_a_symlink() {
     let root = tempfile::tempdir().expect("test root");
-    let conn = rusqlite::Connection::open(root.path().join("aerial.db")).expect("scratch db");
+    let db_path = root.path().join("aerial.db");
+    let conn = rusqlite::Connection::open(&db_path).expect("scratch db");
     flight_session::init_schema(&conn).expect("scratch schema");
     let real_library = root.path().join("library-real");
     std::fs::create_dir_all(&real_library).expect("real library");
@@ -838,6 +844,7 @@ fn e2e_delete_image_works_when_the_library_root_is_a_symlink() {
             db: Arc::new(Mutex::new(conn)),
             library_root: Arc::new(link_library),
         },
+        store: SessionStore::new(db_path),
         _root: root,
         source_dir: tempfile::tempdir().expect("source dir"),
     };

@@ -3,6 +3,7 @@ use rusqlite::{params, Connection};
 use super::*;
 use crate::models::ImageMetadata;
 use crate::modules::module_01::flight_session;
+use crate::modules::module_01::test_support::{seed_project, seed_session};
 
 fn assert_same_ipc_value(actual: impl serde::Serialize, expected: impl serde::Serialize) {
     assert_eq!(
@@ -38,7 +39,7 @@ fn routine_operations_share_projects_sessions_and_images_with_rusqlite() {
         flight_session::get_session(&raw, undated.id).unwrap(),
         &undated,
     );
-    let dated = flight_session::create_session(&raw, project.id, Some("Dated".into())).unwrap();
+    let dated = seed_session(&raw, project.id, Some("Dated".into())).unwrap();
     let metadata = ImageMetadata {
         date_time_original: Some("2026-08-17T11:30:00".parse().unwrap()),
         ..Default::default()
@@ -52,10 +53,7 @@ fn routine_operations_share_projects_sessions_and_images_with_rusqlite() {
     flight_session::insert_image(&raw, &image).unwrap();
     flight_session::recalculate_session_date_range(&raw, dated.id).unwrap();
     let listed = store.get_sessions_by_project(project.id).unwrap();
-    assert_same_ipc_value(
-        &listed,
-        flight_session::get_sessions_by_project(&raw, project.id).unwrap(),
-    );
+    assert_eq!(listed.len(), 2);
     assert_eq!(listed[0].id, dated.id);
     assert_eq!(listed[1].id, undated.id);
     assert_eq!(
@@ -100,9 +98,8 @@ fn orm_reads_migrated_rows_and_rejects_an_invalid_stored_status() {
     let path = dir.path().join("legacy.db");
     let raw = Connection::open(&path).unwrap();
     flight_session::init_schema(&raw).unwrap();
-    let project = flight_session::create_project(&raw, "Legacy".into(), None).unwrap();
-    let session =
-        flight_session::create_session(&raw, project.id, Some("Old session".into())).unwrap();
+    let project = seed_project(&raw, "Legacy".into(), None).unwrap();
+    let session = seed_session(&raw, project.id, Some("Old session".into())).unwrap();
     raw.execute_batch(
         "DROP TABLE image; CREATE TABLE image (
         id TEXT PRIMARY KEY,
@@ -140,10 +137,7 @@ fn orm_reads_migrated_rows_and_rejects_an_invalid_stored_status() {
 
 #[test]
 fn both_drivers_can_read_the_named_in_memory_database() {
-    let uri = format!("file:test-{}?mode=memory&cache=shared", Uuid::new_v4());
-    let raw = Connection::open(&uri).unwrap();
-    flight_session::init_schema(&raw).unwrap();
-    let store = SessionStore::new(PathBuf::from(uri));
+    let (raw, store) = memory_store();
     let project = store.create_project("Temporary".into(), None).unwrap();
     assert_same_ipc_value(
         flight_session::get_project(&raw, project.id).unwrap(),
@@ -163,7 +157,7 @@ fn both_drivers_read_each_others_writes_at_a_non_utf8_path() {
         .join(OsStr::from_bytes(b"survey-\xff?mode=ro#%2f.db"));
     let raw = Connection::open(&path).unwrap();
     flight_session::init_schema(&raw).unwrap();
-    let project = flight_session::create_project(&raw, "Survey".into(), None).unwrap();
+    let project = seed_project(&raw, "Survey".into(), None).unwrap();
 
     let store = SessionStore::new(path);
     assert_same_ipc_value(store.get_project(project.id).unwrap(), &project);
@@ -176,4 +170,96 @@ fn both_drivers_read_each_others_writes_at_a_non_utf8_path() {
         flight_session::get_project(&raw, project.id).unwrap(),
         renamed,
     );
+}
+
+/// Creates a shared SQLite database for tests that exercise both drivers.
+fn memory_store() -> (Connection, SessionStore) {
+    let uri = format!("file:test-{}?mode=memory&cache=shared", Uuid::new_v4());
+    let raw = Connection::open(&uri).unwrap();
+    flight_session::init_schema(&raw).unwrap();
+    (raw, SessionStore::new(PathBuf::from(uri)))
+}
+
+#[test]
+fn session_create_get_round_trip() {
+    let (_raw, store) = memory_store();
+    let project = store.create_project("Survey".into(), None).unwrap();
+    let created = store
+        .create_session(project.id, Some("Trip".into()))
+        .unwrap();
+    let fetched = store.get_session(created.id).unwrap();
+    assert_eq!(fetched.name, "Trip");
+    assert_eq!(fetched.date_start, None);
+    assert_eq!(fetched.date_end, None);
+    assert_same_ipc_value(fetched, created);
+}
+
+#[test]
+fn project_crud_round_trip() {
+    let (raw, store) = memory_store();
+    let created = store
+        .create_project("Survey Alpha".into(), Some("Desc".into()))
+        .unwrap();
+    assert_same_ipc_value(store.get_project(created.id).unwrap(), &created);
+    assert_same_ipc_value(store.list_projects().unwrap(), [&created]);
+
+    let updated = store
+        .update_project(created.id, "Survey Beta".into(), Some("New Desc".into()))
+        .unwrap();
+    assert_eq!(updated.name, "Survey Beta");
+    assert_eq!(updated.description.as_deref(), Some("New Desc"));
+
+    flight_session::delete_project(&raw, created.id).unwrap();
+    assert!(
+        matches!(store.get_project(created.id), Err(SessionError::ProjectNotFound { project_id }) if project_id == created.id)
+    );
+}
+
+#[test]
+fn project_not_found_on_get_or_update() {
+    let (_raw, store) = memory_store();
+    let missing = Uuid::new_v4();
+    assert!(
+        matches!(store.get_project(missing), Err(SessionError::ProjectNotFound { project_id }) if project_id == missing)
+    );
+    assert!(
+        matches!(store.update_project(missing, "Name".into(), None), Err(SessionError::ProjectNotFound { project_id }) if project_id == missing)
+    );
+}
+
+#[test]
+fn create_session_rejects_missing_project() {
+    let (_raw, store) = memory_store();
+    let missing = Uuid::new_v4();
+    assert!(
+        matches!(store.create_session(missing, None), Err(SessionError::ProjectNotFound { project_id }) if project_id == missing)
+    );
+}
+
+#[test]
+fn count_images_by_project_aggregates_across_sessions() {
+    let (raw, store) = memory_store();
+    let first = store.create_project("First survey".into(), None).unwrap();
+    let second = store.create_project("Second survey".into(), None).unwrap();
+    let first_session = store.create_session(first.id, None).unwrap();
+    let second_session = store.create_session(first.id, None).unwrap();
+    let third_session = store.create_session(second.id, None).unwrap();
+
+    for (session_id, path) in [
+        (first_session.id, "/1.jpg"),
+        (first_session.id, "/2.jpg"),
+        (second_session.id, "/3.jpg"),
+        (third_session.id, "/4.jpg"),
+    ] {
+        let image = flight_session::image_from_metadata(
+            Uuid::new_v4(),
+            session_id,
+            path.into(),
+            &ImageMetadata::default(),
+        );
+        flight_session::insert_image(&raw, &image).unwrap();
+    }
+
+    assert_eq!(store.count_images_by_project(first.id).unwrap(), 3);
+    assert_eq!(store.count_images_by_project(second.id).unwrap(), 1);
 }

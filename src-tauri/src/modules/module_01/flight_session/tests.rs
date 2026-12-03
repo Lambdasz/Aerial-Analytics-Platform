@@ -1,5 +1,6 @@
 use super::*;
 use crate::models::image::ImageFormat;
+use crate::modules::module_01::test_support::{seed_project, seed_session};
 
 /// Minimal image row for insert tests; `content_hash` is what matters.
 fn image_row(session_id: Uuid, file_path: &str, content_hash: Option<&str>) -> Image {
@@ -100,7 +101,7 @@ fn memory_db() -> Connection {
 }
 
 fn test_project(conn: &Connection) -> Project {
-    create_project(conn, "Test Project".to_string(), None).expect("create test project")
+    seed_project(conn, "Test Project".to_string(), None).expect("create test project")
 }
 
 #[test]
@@ -147,7 +148,7 @@ fn image_from_metadata_empty_is_all_none() {
 fn insert_and_get_image_round_trip() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let session = create_session(&conn, project.id, None).expect("session");
+    let session = seed_session(&conn, project.id, None).expect("session");
     let image = image_from_metadata(
         Uuid::new_v4(),
         session.id,
@@ -169,7 +170,7 @@ fn reclassified_outlier_flag(
     project_id: Uuid,
     outlier_first: bool,
 ) -> Option<bool> {
-    let session = create_session(conn, project_id, None).expect("session");
+    let session = seed_session(conn, project_id, None).expect("session");
     let suffix = if outlier_first { "a" } else { "b" };
     let mut outlier = image_row(
         session.id,
@@ -237,7 +238,7 @@ fn reclassify_session_blur_does_not_depend_on_insert_order() {
 fn reclassify_session_blur_mirrors_a_dng_from_its_jpeg() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let session = create_session(&conn, project.id, None).expect("session");
+    let session = seed_session(&conn, project.id, None).expect("session");
 
     let dng_id = Uuid::new_v4();
     let mut jpeg = image_row(session.id, "/photos/pair.jpg", Some("pair-jpg"));
@@ -291,7 +292,7 @@ fn reclassify_session_blur_mirrors_a_dng_from_its_jpeg() {
 fn reclassify_session_blur_excludes_a_standalone_dng_from_the_baseline() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let session = create_session(&conn, project.id, None).expect("session");
+    let session = seed_session(&conn, project.id, None).expect("session");
 
     let sharp_scores = [95.0, 100.0, 105.0, 98.0, 102.0];
     let sharp_ids: Vec<Uuid> = sharp_scores
@@ -346,7 +347,7 @@ fn reclassify_session_blur_excludes_a_standalone_dng_from_the_baseline() {
 fn reclassify_session_blur_keeps_a_null_format_row_in_the_baseline() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let session = create_session(&conn, project.id, None).expect("session");
+    let session = seed_session(&conn, project.id, None).expect("session");
 
     let sharp_scores = [95.0, 100.0, 105.0, 98.0, 102.0];
     for (n, score) in sharp_scores.iter().enumerate() {
@@ -400,7 +401,7 @@ fn reclassify_session_blur_keeps_a_null_format_row_in_the_baseline() {
 fn reclassify_session_blur_clears_a_stale_flag_on_a_standalone_dng() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let session = create_session(&conn, project.id, None).expect("session");
+    let session = seed_session(&conn, project.id, None).expect("session");
 
     // Simulates a row from before standalone DNGs were excluded (or one
     // that just lost its jpeg partner via unlink_sibling): it already
@@ -431,7 +432,7 @@ fn reclassify_session_blur_clears_a_stale_flag_on_a_standalone_dng() {
 fn incomplete_image_persists_with_nulls() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let session = create_session(&conn, project.id, None).expect("session");
+    let session = seed_session(&conn, project.id, None).expect("session");
     let image = image_from_metadata(
         Uuid::new_v4(),
         session.id,
@@ -1231,23 +1232,10 @@ fn naive_datetime_db_round_trip_with_legacy_fallback() {
 }
 
 #[test]
-fn session_create_get_round_trip() {
-    let conn = memory_db();
-    let project = test_project(&conn);
-    let created = create_session(&conn, project.id, Some("Trip".to_string())).expect("create");
-    let fetched = get_session(&conn, created.id).expect("get");
-    assert_eq!(fetched.id, created.id);
-    assert_eq!(fetched.date_start, None);
-    assert_eq!(fetched.date_end, None);
-    // Stored at second precision; the in-memory value keeps nanoseconds.
-    assert_eq!(fetched.date_start, created.date_start);
-}
-
-#[test]
 fn recalculate_derives_range_from_stored_images() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let session = create_session(&conn, project.id, None).expect("session");
+    let session = seed_session(&conn, project.id, None).expect("session");
     let dated = |path: &str, dt: &str| {
         let mut meta = full_metadata();
         meta.date_time_original = dt.parse().ok();
@@ -1286,7 +1274,7 @@ fn recalculate_derives_range_from_stored_images() {
 fn legacy_date_backfill_uses_images_without_touching_activity_time() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let session = create_session(&conn, project.id, None).expect("session");
+    let session = seed_session(&conn, project.id, None).expect("session");
     let mut meta = full_metadata();
     meta.date_time_original = "2026-09-18T07:12:00".parse().ok();
     insert_image(
@@ -1344,7 +1332,7 @@ fn foreign_keys_are_enforced() {
         .expect("pragma foreign_keys");
     assert_eq!(enforced, 1);
 
-    let live = create_session(&conn, test_project(&conn).id, None).expect("live");
+    let live = seed_session(&conn, test_project(&conn).id, None).expect("live");
     let image = image_from_metadata(
         Uuid::new_v4(),
         live.id,
@@ -1365,7 +1353,7 @@ fn foreign_keys_are_enforced() {
 #[test]
 fn delete_session_removes_a_session_with_images() {
     let conn = memory_db();
-    let session = create_session(&conn, test_project(&conn).id, None).expect("session");
+    let session = seed_session(&conn, test_project(&conn).id, None).expect("session");
     for path in ["/lib/a.jpg", "/lib/b.jpg"] {
         insert_image(&conn, &image_row(session.id, path, None)).expect("image");
     }
@@ -1383,7 +1371,7 @@ fn delete_session_removes_a_session_with_images() {
 #[test]
 fn delete_session_of_missing_id_keeps_other_rows() {
     let conn = memory_db();
-    let kept = create_session(&conn, test_project(&conn).id, None).expect("kept session");
+    let kept = seed_session(&conn, test_project(&conn).id, None).expect("kept session");
     for path in ["/lib/keep1.jpg", "/lib/keep2.jpg"] {
         insert_image(&conn, &image_row(kept.id, path, None)).expect("image");
     }
@@ -1407,7 +1395,7 @@ fn assign_tolerates_a_deleted_previous_session() {
     conn.execute("PRAGMA foreign_keys = OFF", [])
         .expect("pragma");
     let project = test_project(&conn);
-    let live = create_session(&conn, project.id, None).expect("live");
+    let live = seed_session(&conn, project.id, None).expect("live");
     // The image still points at a session that no longer exists.
     let image = image_from_metadata(
         Uuid::new_v4(),
@@ -1430,7 +1418,7 @@ fn assign_rolls_back_when_the_target_session_is_missing() {
     conn.execute("PRAGMA foreign_keys = OFF", [])
         .expect("pragma");
     let project = test_project(&conn);
-    let original = create_session(&conn, project.id, None).expect("original");
+    let original = seed_session(&conn, project.id, None).expect("original");
     let image = image_from_metadata(
         Uuid::new_v4(),
         original.id,
@@ -1449,8 +1437,8 @@ fn assign_rolls_back_when_the_target_session_is_missing() {
 fn emptied_session_has_unknown_capture_range() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let source = create_session(&conn, project.id, None).expect("source");
-    let target = create_session(&conn, project.id, None).expect("target");
+    let source = seed_session(&conn, project.id, None).expect("source");
+    let target = seed_session(&conn, project.id, None).expect("target");
     let mut meta = full_metadata();
     meta.date_time_original = "2026-09-18T07:12:00".parse().ok();
     let image = image_from_metadata(Uuid::new_v4(), source.id, "/a.jpg".to_string(), &meta);
@@ -1475,76 +1463,11 @@ fn emptied_session_has_unknown_capture_range() {
 }
 
 #[test]
-fn project_crud_round_trip() {
-    let conn = memory_db();
-    let created = create_project(&conn, "Survey Alpha".to_string(), Some("Desc".to_string()))
-        .expect("create");
-    assert_eq!(created.name, "Survey Alpha");
-    assert_eq!(created.description.as_deref(), Some("Desc"));
-
-    let fetched = get_project(&conn, created.id).expect("get");
-    assert_eq!(fetched.id, created.id);
-    assert_eq!(fetched.name, "Survey Alpha");
-    assert_eq!(fetched.description.as_deref(), Some("Desc"));
-
-    let listed = list_projects(&conn).expect("list");
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].id, created.id);
-
-    let updated = update_project(
-        &conn,
-        created.id,
-        "Survey Beta".to_string(),
-        Some("New Desc".to_string()),
-    )
-    .expect("update");
-    assert_eq!(updated.name, "Survey Beta");
-    assert_eq!(updated.description.as_deref(), Some("New Desc"));
-
-    delete_project(&conn, created.id).expect("delete");
-    let after_delete = get_project(&conn, created.id);
-    assert!(matches!(
-        after_delete,
-        Err(SessionError::ProjectNotFound { .. })
-    ));
-}
-
-#[test]
-fn project_not_found_on_get_update_delete() {
-    let conn = memory_db();
-    let missing = Uuid::new_v4();
-
-    assert!(matches!(
-        get_project(&conn, missing),
-        Err(SessionError::ProjectNotFound { project_id }) if project_id == missing
-    ));
-    assert!(matches!(
-        update_project(&conn, missing, "Name".to_string(), None),
-        Err(SessionError::ProjectNotFound { project_id }) if project_id == missing
-    ));
-    assert!(matches!(
-        delete_project(&conn, missing),
-        Err(SessionError::ProjectNotFound { project_id }) if project_id == missing
-    ));
-}
-
-#[test]
-fn create_session_rejects_missing_project() {
-    let conn = memory_db();
-    let missing = Uuid::new_v4();
-    let err = create_session(&conn, missing, None).unwrap_err();
-    assert!(matches!(
-        err,
-        SessionError::ProjectNotFound { project_id } if project_id == missing
-    ));
-}
-
-#[test]
 fn delete_project_atomically_cascades_sessions_and_images() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let s1 = create_session(&conn, project.id, None).expect("s1");
-    let s2 = create_session(&conn, project.id, None).expect("s2");
+    let s1 = seed_session(&conn, project.id, None).expect("s1");
+    let s2 = seed_session(&conn, project.id, None).expect("s2");
 
     let img1 = image_from_metadata(
         Uuid::new_v4(),
@@ -1586,55 +1509,11 @@ fn delete_project_atomically_cascades_sessions_and_images() {
 }
 
 #[test]
-fn count_images_by_project_aggregates_across_sessions() {
-    let conn = memory_db();
-    let p1 = test_project(&conn);
-    let p2 = test_project(&conn);
-
-    let s1 = create_session(&conn, p1.id, None).expect("s1");
-    let s2 = create_session(&conn, p1.id, None).expect("s2");
-    let s3 = create_session(&conn, p2.id, None).expect("s3");
-
-    let img1 = image_from_metadata(
-        Uuid::new_v4(),
-        s1.id,
-        "/1.jpg".to_string(),
-        &full_metadata(),
-    );
-    let img2 = image_from_metadata(
-        Uuid::new_v4(),
-        s1.id,
-        "/2.jpg".to_string(),
-        &full_metadata(),
-    );
-    let img3 = image_from_metadata(
-        Uuid::new_v4(),
-        s2.id,
-        "/3.jpg".to_string(),
-        &full_metadata(),
-    );
-    let img4 = image_from_metadata(
-        Uuid::new_v4(),
-        s3.id,
-        "/4.jpg".to_string(),
-        &full_metadata(),
-    );
-
-    insert_image(&conn, &img1).expect("img1");
-    insert_image(&conn, &img2).expect("img2");
-    insert_image(&conn, &img3).expect("img3");
-    insert_image(&conn, &img4).expect("img4");
-
-    assert_eq!(count_images_by_project(&conn, p1.id).expect("count p1"), 3);
-    assert_eq!(count_images_by_project(&conn, p2.id).expect("count p2"), 1);
-}
-
-#[test]
 fn moving_a_row_unlinks_the_pair_and_demotes_a_left_behind_dng() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let source = create_session(&conn, project.id, None).expect("source session");
-    let target = create_session(&conn, project.id, None).expect("target session");
+    let source = seed_session(&conn, project.id, None).expect("source session");
+    let target = seed_session(&conn, project.id, None).expect("target session");
 
     let jpeg_id = Uuid::new_v4();
     let dng_id = Uuid::new_v4();
@@ -1678,8 +1557,8 @@ fn moving_a_row_unlinks_the_pair_and_demotes_a_left_behind_dng() {
 fn moving_a_dng_demotes_it_and_keeps_the_jpeg_analysable() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let source = create_session(&conn, project.id, None).expect("source session");
-    let target = create_session(&conn, project.id, None).expect("target session");
+    let source = seed_session(&conn, project.id, None).expect("source session");
+    let target = seed_session(&conn, project.id, None).expect("target session");
 
     let jpeg_id = Uuid::new_v4();
     let dng_id = Uuid::new_v4();
@@ -1727,7 +1606,7 @@ fn moving_a_dng_demotes_it_and_keeps_the_jpeg_analysable() {
 fn deleting_a_row_keeps_a_surviving_jpeg_analysable() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let session = create_session(&conn, project.id, None).expect("session");
+    let session = seed_session(&conn, project.id, None).expect("session");
 
     let jpeg_id = Uuid::new_v4();
     let dng_id = Uuid::new_v4();
@@ -1771,7 +1650,7 @@ fn deleting_a_row_keeps_a_surviving_jpeg_analysable() {
 fn deleting_a_jpeg_clears_is_blurry_on_an_unscored_dng() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let session = create_session(&conn, project.id, None).expect("session");
+    let session = seed_session(&conn, project.id, None).expect("session");
 
     let jpeg_id = Uuid::new_v4();
     let dng_id = Uuid::new_v4();
@@ -1817,7 +1696,7 @@ fn deleting_a_jpeg_clears_is_blurry_on_an_unscored_dng() {
 fn link_sibling_points_an_unpaired_row_back_at_its_new_sibling() {
     let conn = memory_db();
     let project = test_project(&conn);
-    let session = create_session(&conn, project.id, None).expect("session");
+    let session = seed_session(&conn, project.id, None).expect("session");
 
     let dng_id = Uuid::new_v4();
     let mut dng = image_from_metadata(
@@ -1851,7 +1730,7 @@ fn link_sibling_refuses_a_row_that_is_already_paired() {
     // that no longer points back.
     let conn = memory_db();
     let project = test_project(&conn);
-    let session = create_session(&conn, project.id, None).expect("session");
+    let session = seed_session(&conn, project.id, None).expect("session");
 
     let dng_id = Uuid::new_v4();
     let first_jpeg_id = Uuid::new_v4();
@@ -1884,4 +1763,14 @@ fn link_sibling_refuses_a_row_that_no_longer_exists() {
     let err = link_sibling(&conn, Uuid::new_v4(), Uuid::new_v4())
         .expect_err("a deleted/nonexistent sibling must not succeed silently");
     assert!(matches!(err, SessionError::Storage(_)));
+}
+
+#[test]
+fn project_deletion_rejects_a_missing_project() {
+    let conn = memory_db();
+    let missing = Uuid::new_v4();
+    assert!(matches!(
+        delete_project(&conn, missing),
+        Err(SessionError::ProjectNotFound { project_id }) if project_id == missing
+    ));
 }

@@ -1,6 +1,7 @@
 use super::*;
 use crate::models::session::Image;
-use crate::modules::module_01::flight_session::{create_project, create_session, insert_image};
+use crate::modules::module_01::flight_session::insert_image;
+use crate::modules::module_01::test_support::{seed_project, seed_session};
 
 fn memory_db() -> Connection {
     let conn = Connection::open_in_memory().expect("in-memory db");
@@ -37,8 +38,8 @@ fn image_row(session_id: Uuid, file_path: &str) -> Image {
 #[test]
 fn copy_paired_dng_scores_copies_a_scored_jpegs_score_to_its_dng() {
     let conn = memory_db();
-    let project = create_project(&conn, "proj".to_string(), None).expect("project");
-    let session = create_session(&conn, project.id, None).expect("session");
+    let project = seed_project(&conn, "proj".to_string(), None).expect("project");
+    let session = seed_session(&conn, project.id, None).expect("session");
 
     let dng_id = Uuid::new_v4();
     let mut jpeg = image_row(session.id, "/photos/pair.jpg");
@@ -63,8 +64,8 @@ fn copy_paired_dng_scores_copies_a_scored_jpegs_score_to_its_dng() {
 #[test]
 fn copy_paired_dng_scores_leaves_the_dng_null_when_the_jpeg_is_unscored() {
     let conn = memory_db();
-    let project = create_project(&conn, "proj".to_string(), None).expect("project");
-    let session = create_session(&conn, project.id, None).expect("session");
+    let project = seed_project(&conn, "proj".to_string(), None).expect("project");
+    let session = seed_session(&conn, project.id, None).expect("session");
 
     let dng_id = Uuid::new_v4();
     let mut jpeg = image_row(session.id, "/photos/pair.jpg");
@@ -88,8 +89,8 @@ fn copy_paired_dng_scores_leaves_the_dng_null_when_the_jpeg_is_unscored() {
 #[test]
 fn copy_paired_dng_scores_updates_an_already_copied_score_when_the_jpeg_is_rescored() {
     let conn = memory_db();
-    let project = create_project(&conn, "proj".to_string(), None).expect("project");
-    let session = create_session(&conn, project.id, None).expect("session");
+    let project = seed_project(&conn, "proj".to_string(), None).expect("project");
+    let session = seed_session(&conn, project.id, None).expect("session");
 
     let dng_id = Uuid::new_v4();
     let mut jpeg = image_row(session.id, "/photos/pair.jpg");
@@ -130,8 +131,8 @@ fn legacy_dng_pruning_is_separate_from_pending_query() {
     // self-healed away rather than handed to a scorer that cannot
     // produce a meaningful score from a raw file.
     let conn = memory_db();
-    let project = create_project(&conn, "proj".to_string(), None).expect("project");
-    let session = create_session(&conn, project.id, None).expect("session");
+    let project = seed_project(&conn, "proj".to_string(), None).expect("project");
+    let session = seed_session(&conn, project.id, None).expect("session");
 
     let mut dng = image_row(session.id, "/photos/lone.dng");
     dng.format = Some("dng".to_string());
@@ -152,8 +153,8 @@ fn legacy_dng_pruning_is_separate_from_pending_query() {
 #[test]
 fn finalization_and_scores_are_retried_from_durable_session_queue() {
     let conn = memory_db();
-    let project = create_project(&conn, "proj".to_string(), None).expect("project");
-    let session = create_session(&conn, project.id, None).expect("session");
+    let project = seed_project(&conn, "proj".to_string(), None).expect("project");
+    let session = seed_session(&conn, project.id, None).expect("session");
     queue_finalization(&conn, session.id).expect("queue marker");
     assert_eq!(
         pending_sessions(&conn).expect("read queue"),
@@ -167,8 +168,8 @@ fn finalization_and_scores_are_retried_from_durable_session_queue() {
 #[test]
 fn failed_finalization_rolls_back_score_mirror_and_classification() {
     let conn = memory_db();
-    let project = create_project(&conn, "proj".to_string(), None).expect("project");
-    let session = create_session(&conn, project.id, None).expect("session");
+    let project = seed_project(&conn, "proj".to_string(), None).expect("project");
+    let session = seed_session(&conn, project.id, None).expect("session");
     let jpeg_id = Uuid::new_v4();
     let dng_id = Uuid::new_v4();
     let mut jpeg = image_row(session.id, "/photos/pair.jpg");
@@ -228,9 +229,9 @@ fn pending_sessions_surfaces_malformed_queue_ids() {
 #[test]
 fn score_recorded_after_move_uses_the_images_current_session() {
     let conn = memory_db();
-    let project = create_project(&conn, "proj".to_string(), None).expect("project");
-    let source = create_session(&conn, project.id, None).expect("source");
-    let target = create_session(&conn, project.id, None).expect("target");
+    let project = seed_project(&conn, "proj".to_string(), None).expect("project");
+    let source = seed_session(&conn, project.id, None).expect("source");
+    let target = seed_session(&conn, project.id, None).expect("target");
     let mut image = image_row(source.id, "/photos/moving.jpg");
     image.format = Some("jpeg".to_string());
     let image_id = image.id;
@@ -249,8 +250,8 @@ fn score_recorded_after_move_uses_the_images_current_session() {
 #[test]
 fn score_returning_after_image_delete_prunes_its_orphan_queue_row() {
     let conn = memory_db();
-    let project = create_project(&conn, "proj".to_string(), None).expect("project");
-    let session = create_session(&conn, project.id, None).expect("session");
+    let project = seed_project(&conn, "proj".to_string(), None).expect("project");
+    let session = seed_session(&conn, project.id, None).expect("session");
     let mut image = image_row(session.id, "/photos/deleted.jpg");
     image.format = Some("jpeg".to_string());
     let image_id = image.id;
@@ -268,8 +269,8 @@ fn score_returning_after_image_delete_prunes_its_orphan_queue_row() {
 #[test]
 fn standalone_dng_count_counts_only_dngs_without_a_sibling() {
     let conn = memory_db();
-    let project = create_project(&conn, "proj".to_string(), None).expect("project");
-    let session = create_session(&conn, project.id, None).expect("session");
+    let project = seed_project(&conn, "proj".to_string(), None).expect("project");
+    let session = seed_session(&conn, project.id, None).expect("session");
 
     let dng_id = Uuid::new_v4();
     let mut jpeg = image_row(session.id, "/photos/pair.jpg");

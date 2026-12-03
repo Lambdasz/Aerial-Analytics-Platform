@@ -5,9 +5,8 @@ use super::scan::*;
 use super::trash::*;
 use super::*;
 use crate::models::session::SessionStatus;
-use crate::modules::module_01::flight_session::{
-    create_session, get_images_by_session, init_schema, insert_image,
-};
+use crate::modules::module_01::flight_session::{get_images_by_session, init_schema, insert_image};
+use crate::modules::module_01::test_support::{seed_project, seed_session};
 use crate::modules::module_01::{blur_detection, metadata_extractor::extract_metadata};
 
 /// Minimal little-endian TIFF with ImageWidth/ImageLength, enough for
@@ -184,9 +183,9 @@ fn test_db() -> Mutex<Connection> {
 
 fn session(db: &Mutex<Connection>) -> Uuid {
     let conn = db.lock().expect("db lock");
-    create_session(
+    seed_session(
         &conn,
-        crate::modules::module_01::create_project(&conn, "Test Project".to_string(), None)
+        seed_project(&conn, "Test Project".to_string(), None)
             .expect("project")
             .id,
         Some("Session".to_string()),
@@ -2514,9 +2513,9 @@ fn session_dir_is_pure_and_nested() {
 fn legacy_dng_row_is_not_analysis_ready() {
     let conn = Connection::open_in_memory().expect("db");
     init_schema(&conn).expect("schema");
-    let session = create_session(
+    let session = seed_session(
         &conn,
-        crate::modules::module_01::create_project(&conn, "Test Project".to_string(), None)
+        seed_project(&conn, "Test Project".to_string(), None)
             .expect("project")
             .id,
         None,

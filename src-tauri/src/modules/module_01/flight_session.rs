@@ -556,49 +556,6 @@ pub fn migrate_image_schema(conn: &Connection) -> Result<(), SessionError> {
     })
 }
 
-/// Creates a new, empty session (no images assigned yet).
-///
-/// # Purity
-///
-/// Impure — writes a new row.
-///
-/// # Arguments
-///
-/// * `conn` — open SQLite connection.
-/// * `project_id` — the parent project this session belongs to.
-/// * `name` — explicit session name; when `None`, a default name is
-///   generated from the current time via `default_session_name`.
-///
-/// # Errors
-///
-/// * [`SessionError::ProjectNotFound`] if `project_id` does not match any existing project.
-/// * [`SessionError::Db`] if the insert fails.
-pub fn create_session(
-    conn: &Connection,
-    project_id: Uuid,
-    name: Option<String>,
-) -> Result<Session, SessionError> {
-    get_project(conn, project_id)?;
-
-    let session = new_session(project_id, name);
-    conn.execute(
-        "INSERT INTO session (id, project_id, name, date_start, date_end, status, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![
-            session.id.to_string(),
-            session.project_id.to_string(),
-            session.name,
-            Option::<String>::None,
-            Option::<String>::None,
-            session.status.as_str(),
-            session.created_at.to_rfc3339(),
-            session.updated_at.to_rfc3339(),
-        ],
-    )?;
-
-    Ok(session)
-}
-
 /// Creates the initial values for a new session.
 pub(super) fn new_session(project_id: Uuid, name: Option<String>) -> Session {
     let now = Utc::now();
@@ -633,63 +590,6 @@ pub fn get_session(conn: &Connection, session_id: Uuid) -> Result<Session, Sessi
     )
     .optional()?
     .ok_or(SessionError::NotFound { session_id })
-}
-
-/// Lists every session belonging to a project.
-///
-/// # Purity
-///
-/// Impure.
-pub fn get_sessions_by_project(
-    conn: &Connection,
-    project_id: Uuid,
-) -> Result<Vec<Session>, SessionError> {
-    let mut stmt = conn.prepare(
-        "SELECT id, project_id, name, date_start, date_end, status, created_at, updated_at
-         FROM session WHERE project_id = ?1 ORDER BY date_start IS NULL, date_start, created_at",
-    )?;
-    let sessions = stmt
-        .query_map(params![project_id.to_string()], row_to_session)?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(sessions)
-}
-
-/// Overwrites a session's auto-generated name with a user-provided one.
-///
-/// # Purity
-///
-/// Impure.
-pub fn update_session_name(
-    conn: &Connection,
-    session_id: Uuid,
-    new_name: String,
-) -> Result<Session, SessionError> {
-    let now = Utc::now();
-    let rows = conn.execute(
-        "UPDATE session SET name = ?1, updated_at = ?2 WHERE id = ?3",
-        params![new_name, now.to_rfc3339(), session_id.to_string()],
-    )?;
-    require_changed(rows, session_id)?;
-    get_session(conn, session_id)
-}
-
-/// Transitions a session between `active` and `archived`.
-///
-/// # Purity
-///
-/// Impure.
-pub fn update_session_status(
-    conn: &Connection,
-    session_id: Uuid,
-    status: SessionStatus,
-) -> Result<Session, SessionError> {
-    let now = Utc::now();
-    let rows = conn.execute(
-        "UPDATE session SET status = ?1, updated_at = ?2 WHERE id = ?3",
-        params![status.as_str(), now.to_rfc3339(), session_id.to_string()],
-    )?;
-    require_changed(rows, session_id)?;
-    get_session(conn, session_id)
 }
 
 /// Associates an already-imported image with a session.
@@ -978,33 +878,8 @@ pub(crate) fn insert_images_and_recalculate(
 }
 
 // ─────────────────────────────────────────────────────────────────────
-// Project CRUD
+// Project persistence
 // ─────────────────────────────────────────────────────────────────────
-
-/// Creates a new mapping project.
-///
-/// # Purity
-///
-/// Impure — writes a new row.
-pub fn create_project(
-    conn: &Connection,
-    name: String,
-    description: Option<String>,
-) -> Result<Project, SessionError> {
-    let project = new_project(name, description);
-    conn.execute(
-        "INSERT INTO project (id, name, description, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![
-            project.id.to_string(),
-            project.name,
-            project.description,
-            project.created_at.to_rfc3339(),
-            project.updated_at.to_rfc3339(),
-        ],
-    )?;
-    Ok(project)
-}
 
 /// Creates the initial values for a new project.
 pub(super) fn new_project(name: String, description: Option<String>) -> Project {
@@ -1032,44 +907,6 @@ pub fn get_project(conn: &Connection, project_id: Uuid) -> Result<Project, Sessi
     )
     .optional()?
     .ok_or(SessionError::ProjectNotFound { project_id })
-}
-
-/// Lists every project, ordered by most recently updated first.
-///
-/// # Purity
-///
-/// Impure.
-pub fn list_projects(conn: &Connection) -> Result<Vec<Project>, SessionError> {
-    let mut stmt = conn.prepare(
-        "SELECT id, name, description, created_at, updated_at
-         FROM project ORDER BY updated_at DESC",
-    )?;
-    let projects = stmt
-        .query_map([], row_to_project)?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(projects)
-}
-
-/// Overwrites a project's name and/or description.
-///
-/// # Purity
-///
-/// Impure.
-pub fn update_project(
-    conn: &Connection,
-    project_id: Uuid,
-    name: String,
-    description: Option<String>,
-) -> Result<Project, SessionError> {
-    let now = Utc::now();
-    let rows = conn.execute(
-        "UPDATE project SET name = ?1, description = ?2, updated_at = ?3 WHERE id = ?4",
-        params![name, description, now.to_rfc3339(), project_id.to_string()],
-    )?;
-    if rows == 0 {
-        return Err(SessionError::ProjectNotFound { project_id });
-    }
-    get_project(conn, project_id)
 }
 
 /// Deletes a project, its sessions, and all associated images atomically.
@@ -1104,22 +941,6 @@ pub fn delete_project(conn: &Connection, project_id: Uuid) -> Result<(), Session
     })?;
 
     Ok(())
-}
-
-/// Counts the total number of images across all sessions in a project.
-///
-/// # Purity
-///
-/// Impure — reads from the database.
-pub fn count_images_by_project(conn: &Connection, project_id: Uuid) -> Result<u32, SessionError> {
-    let count: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM image i
-         INNER JOIN session s ON i.session_id = s.id
-         WHERE s.project_id = ?1",
-        params![project_id.to_string()],
-        |row| row.get(0),
-    )?;
-    Ok(count as u32)
 }
 
 fn row_to_project(row: &Row) -> rusqlite::Result<Project> {
