@@ -6,10 +6,8 @@
 //!
 //! ## Purity Boundary
 //!
-//! [`extract_metadata`] and [`read_dng`] are the impure functions in this
-//! module — they are the only points that touch the filesystem. Every other
-//! function is a pure transformation over bytes and values, so they can be
-//! exercised with in-memory fixtures without a real file on disk.
+//! File entry points read source bytes. Format detection, tag merging and
+//! completeness checks operate on in-memory values.
 //!
 //! [`extract_metadata`] is defined as the composition:
 //!
@@ -20,12 +18,12 @@
 //!   -> read_exif(bytes) + from_exif(&exif)
 //!   -> parse_xmp_dji(bytes)
 //!   -> merge_tags(exif, xmp, dimensions, format)
+//! ```
 //!
 //! The EXIF entities ([`read_exif`] + [`from_exif`]) are backed by the
 //! `kamadak-exif` library, so the module never hand-parses TIFF IFDs for
 //! tags. XMP DJI ([`parse_xmp_dji`]) and dimension reading
-//! ([`read_dimensions`]) stay hand-written — no library covers them.
-//! ```
+//! ([`read_dimensions`]) use the same source bytes.
 //!
 //! A missing individual tag is not an error: fields are simply left as
 //! `None` in [`ImageMetadata`]. A malformed XMP DJI packet counts as a

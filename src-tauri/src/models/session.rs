@@ -161,7 +161,7 @@ pub struct Image {
     /// formats links the two rows in both directions. `None` when the image
     /// has no sibling.
     pub raw_sibling_id: Option<Uuid>,
-    /// Whether a plugin can analyse this row today. `true` for JPEGs and for
+    /// Whether a plugin can analyse this row. `true` for JPEGs and for
     /// DNGs with a same-stem JPEG standing in for them; `false` for a DNG
     /// with no JPEG (Module 1 does not decode raw pixels). `None` for rows
     /// migrated from before copy-on-import, where readiness is decided from
@@ -177,14 +177,7 @@ pub struct Image {
     pub blur_score: Option<f64>,
     /// Whether this image is classified as blurry relative to its flight
     /// session's other scored images (plus an absolute hard-floor safety
-    /// net). Re-derived for the whole session by
-    /// [`crate::modules::module_01::flight_session::reclassify_session_blur`],
-    /// so this value is **not** frozen at import: it is meant to reflect the
-    /// session's current score set, not the state at the moment this
-    /// particular row was inserted — but that only holds if every path that
-    /// changes a session's image set calls that function. Today the
-    /// background scoring task, delete, move and copy do; see its docs for
-    /// what that means for a future path.
-    /// `None` when `blur_score` is `None`.
+    /// net). Finalization recomputes this flag from the current score set.
+    /// A paired DNG mirrors its JPEG. Unscored and standalone DNGs have no flag.
     pub is_blurry: Option<bool>,
 }

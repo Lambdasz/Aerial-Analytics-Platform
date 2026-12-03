@@ -363,17 +363,8 @@ fn recover_image_table(conn: &Connection) -> Result<(), SessionError> {
     })
 }
 
-/// Creates the `session` and `image` tables if they do not already exist,
-/// then upgrades the `image` table to the current schema when it predates
-/// older schemas with missing metadata columns or required location/capture fields.
-///
-/// The `image` table is defined here (rather than by Module 1's Image
-/// Import work) per team decision on 2026-09-26: Adit is building the
-/// import function against this schema as the source of truth.
-///
-/// # Purity
-///
-/// Impure — DDL against the database.
+/// Creates the project, session, image and blur queue tables and upgrades legacy
+/// image storage. Returns a migration error if rebuilding would lose a constraint.
 pub fn init_schema(conn: &Connection) -> Result<(), SessionError> {
     conn.execute(
         "CREATE TABLE IF NOT EXISTS project (
@@ -847,16 +838,7 @@ pub(crate) fn known_session_scopes(
 /// [`crate::modules::module_01::import_io::remove_session_files`] (the
 /// database layer never touches the disk).
 ///
-/// # Cascade is the decided behaviour
-///
-/// The team chose cascade over block-delete or unassign, because a session
-/// only ever owns the copies it imported. Because that makes the operation
-/// destructive, `commands::session::delete_session` requires an explicit
-/// `confirm` flag from the UI; this layer assumes the caller confirmed.
-///
-/// # Purity
-///
-/// Impure.
+/// The caller must obtain confirmation before deleting the session and its images.
 pub fn delete_session(conn: &Connection, session_id: Uuid) -> Result<(), SessionError> {
     with_immediate_transaction(conn, |conn| {
         let deleted = conn.execute(
@@ -1528,19 +1510,9 @@ pub fn move_image_row(
 /// silently dropped by SQL's three-valued `NULL` logic.
 ///
 /// Each row's leave-one-out baseline comes from
-/// [`super::blur_detection::leave_one_out_stats`] — an O(n) pure helper, not
-/// a fresh "every other score" collection per row (which is the O(n²)
-/// approach this used to take, held under this function's write lock on
-/// every import). See that function's docs for the numerical-stability
-/// trade-off its sum-of-squares formula makes.
-///
-/// Call this after *any* change to a session's set of scored images, not
-/// only an import: `is_blurry` is documented as reflecting the session's
-/// current score set, and that invariant only holds as long as every
-/// mutation re-derives it. Today [`super::import_io::run_import`] is the
-/// only caller — a later path that deletes images or moves/copies them
-/// between sessions must call this for every session it touches, or those
-/// sessions' flags go stale.
+/// [`super::blur_detection::leave_one_out_stats`] in linear time. Updating
+/// the session after a score, pairing or membership change keeps the flags
+/// consistent with the current baseline.
 ///
 /// # Purity
 ///
@@ -1652,7 +1624,7 @@ fn compute_date_range(images: &[Image]) -> Option<(NaiveDateTime, NaiveDateTime)
 }
 
 /// Generates a default session name from a timestamp, e.g. `"Session -
-/// 2026-09-18 07:12"`. User-overwritable per project decision log.
+/// 2026-09-18 07:12"`. The user can rename the session.
 ///
 /// # Purity
 ///
@@ -2928,9 +2900,7 @@ mod tests {
         assert_eq!(note, "IMPORTANT NOTE");
     }
 
-    /// The `image` table exactly as the last commit on the main branch
-    /// defines it: twelve columns, no metadata/hash pair columns. The team
-    /// pinned this as the migration fixture everyone's checkout hits.
+    /// Legacy image storage without pairing or content hashes.
     const LEGACY_REQUIRED_METADATA_DDL: &str = "CREATE TABLE image (
         id TEXT PRIMARY KEY,
         session_id TEXT NOT NULL,
@@ -2993,7 +2963,7 @@ mod tests {
         assert_eq!(row.3, Some(512.0));
         assert_eq!(row.4, 4032);
         assert_eq!(row.5, 3000);
-        // Migrated rows have no hash yet; the backfill is a separate follow-up.
+        // Migration preserves an unknown content hash as NULL.
         assert!(
             known_hashes_for_project(&conn, project_of(&conn).parse().expect("uuid"))
                 .expect("hash query")
