@@ -227,6 +227,9 @@
 //!   pre-flight projection.
 //! - `modules::module_01::dng_preview` — the JPEG a DNG already stores
 //!   (`read_dng_preview`), so a browser can display a DNG with no raw decoder.
+//! - `modules::module_01::jpeg_integrity` — streaming SOI-to-EOI marker walk
+//!   fed the same chunks import reads for hashing; a truncated JPEG is
+//!   rejected as `DamagedImage` before it is copied.
 //! - `modules::module_01::image_importer` — RGB import planning (`import_images`):
 //!   per-file classification, filesystem-aware name-conflict detection
 //!   (report or auto-suffix), project-scope duplicate detection, and
@@ -348,7 +351,7 @@
 //! - [`plugin_manager::models`] — pure domain models, DTOs, and `plugin.schema.yaml`-conforming types.
 //! - [`plugin_manager::registry`] — discovery I/O (`plugin.yaml`), registry indexing, compatibility queries, and health checks.
 //! - [`plugin_manager::lifecycle`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
-//! - [`plugin_manager::executor`] — async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
+//! - [`plugin_manager::executor`] — request validation against `plugin.yaml` (parameter types/ranges/options and MIME type, before any process starts), async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
 //! - `commands::plugins` — thin Tauri IPC command wrappers for Module 2.
 //!
