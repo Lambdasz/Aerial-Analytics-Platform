@@ -1,0 +1,280 @@
+//! Parser murni konfigurasi pipeline, sumber masker kanopi, batas georeferensi, AOI, serta poligon plot.
+//!
+//! Mendukung masukan terstruktur baik dari mapping YAML (`serde_yaml` → `serde_json::Value`)
+//! maupun representasi string JSON tersemat sesuai definisi `plugin.yaml`.
+
+use std::path::PathBuf;
+
+use serde_json::Value;
+
+use crate::models::{
+    BrowningFilter, CanopyFilterConfig, CanopyMaskSource, ConditionThresholds, GeoBounds,
+    PipelineConfig, PlotRequest, PluginError, Result, YellowingFilter, DEFAULT_BROWNING_MIN_RBVI,
+    DEFAULT_BROWNING_R_G_RATIO, DEFAULT_EXG_THRESHOLD, DEFAULT_GRID_SIZE, DEFAULT_MAX_BRIGHTNESS,
+    DEFAULT_MIN_BRIGHTNESS, DEFAULT_MODULE4_METHOD, DEFAULT_MODULE4_THRESHOLD,
+    DEFAULT_VARI_MODERATE, DEFAULT_VARI_VIGOROUS, DEFAULT_YELLOWING_HUE_MAX,
+    DEFAULT_YELLOWING_HUE_MIN, DEFAULT_YELLOWING_SAT_MIN,
+};
+
+/// Membaca nilai angka berhingga `f64` dari objek parameter atau mengembalikan nilai baku.
+///
+/// # Arguments
+/// * `parameters` - Objek parameter terurai.
+/// * `key_and_fallback` - Pasangan `(nama_kunci, nilai_baku)`.
+///
+/// # Returns
+/// Nilai `f64` berhingga atau nilai cadangan jika kunci tidak valid/kosong.
+///
+/// # Examples
+/// ```
+/// use serde_json::json;
+/// use vegetation_condition::utils::number_param;
+///
+/// assert_eq!(number_param(&json!({ "grid_size": "8" }), ("grid_size", 4.0)), 8.0);
+/// ```
+pub fn number_param(parameters: &Value, key_and_fallback: (&str, f64)) -> f64 {
+    let (key, fallback) = key_and_fallback;
+    match &parameters[key] {
+        Value::Number(n) => n.as_f64().filter(|v| v.is_finite()).unwrap_or(fallback),
+        Value::String(s) => s
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .unwrap_or(fallback),
+        _ => fallback,
+    }
+}
+
+/// Mengekstrak daftar titik simpul `(lon, lat)` dari irisan array koordinat GeoJSON tanpa duplikasi logika.
+fn extract_lon_lat_ring(coords: &[Value]) -> Option<Vec<(f64, f64)>> {
+    let points: Vec<(f64, f64)> = coords
+        .iter()
+        .filter_map(|pt| {
+            let pair = pt.as_array()?;
+            Some((pair.first()?.as_f64()?, pair.get(1)?.as_f64()?))
+        })
+        .collect();
+    (points.len() >= 3).then_some(points)
+}
+
+/// Mem-parsing serta memvalidasi konfigurasi hiperparameter [`PipelineConfig`] dari `parameters`.
+///
+/// # Arguments
+/// * `parameters` - Referensi objek `parameters` pada payload eksekusi.
+///
+/// # Returns
+/// Instans [`PipelineConfig`] tervalidasi.
+///
+/// # Errors
+/// Mengembalikan [`PluginError::Value`] apabila `threshold_moderate > threshold_vigorous`.
+///
+/// # Examples
+/// ```
+/// use serde_json::json;
+/// use vegetation_condition::utils::parse_pipeline_config;
+///
+/// let cfg = parse_pipeline_config(&json!({ "grid_size": 6 }))?;
+/// assert_eq!(cfg.grid_size, 6);
+/// assert!(parse_pipeline_config(&json!({ "threshold_vigorous": 0.1, "threshold_moderate": 0.3 })).is_err());
+/// # Ok::<(), vegetation_condition::models::PluginError>(())
+/// ```
+pub fn parse_pipeline_config(parameters: &Value) -> Result<PipelineConfig> {
+    let thresholds = ConditionThresholds {
+        vigorous: number_param(parameters, ("threshold_vigorous", DEFAULT_VARI_VIGOROUS)),
+        moderate: number_param(parameters, ("threshold_moderate", DEFAULT_VARI_MODERATE)),
+    };
+    if thresholds.moderate > thresholds.vigorous {
+        return Err(PluginError::Value(format!(
+            "threshold_moderate ({}) must not exceed threshold_vigorous ({})",
+            thresholds.moderate, thresholds.vigorous
+        )));
+    }
+    Ok(PipelineConfig {
+        thresholds,
+        yellowing: YellowingFilter {
+            hue_min: number_param(parameters, ("yellowing_hue_min", DEFAULT_YELLOWING_HUE_MIN)),
+            hue_max: number_param(parameters, ("yellowing_hue_max", DEFAULT_YELLOWING_HUE_MAX)),
+            sat_min: number_param(parameters, ("yellowing_sat_min", DEFAULT_YELLOWING_SAT_MIN)),
+        },
+        browning: BrowningFilter {
+            min_rbvi: number_param(parameters, ("browning_min_rbvi", DEFAULT_BROWNING_MIN_RBVI)),
+            r_g_ratio: number_param(
+                parameters,
+                ("browning_r_g_ratio", DEFAULT_BROWNING_R_G_RATIO),
+            ),
+        },
+        grid_size: number_param(parameters, ("grid_size", DEFAULT_GRID_SIZE as f64)).max(1.0)
+            as usize,
+    })
+}
+
+/// Mem-parsing sumber masker kanopi [`CanopyMaskSource`] dari objek `parameters`.
+///
+/// Mendukung `"auto"` (`AutoChromatic`), `"module4"` (`Module4Index`), serta `"file"` (`MaskFile`).
+///
+/// # Arguments
+/// * `parameters` - Referensi objek `parameters`.
+///
+/// # Returns
+/// Varian [`CanopyMaskSource`] yang tervalidasi.
+///
+/// # Errors
+/// Mengembalikan [`PluginError::Value`] jika `mask_source` tidak valid atau `mask_path` kosong.
+///
+/// # Examples
+/// ```
+/// use serde_json::json;
+/// use vegetation_condition::models::CanopyMaskSource;
+/// use vegetation_condition::utils::parse_canopy_source;
+///
+/// let src = parse_canopy_source(&json!({ "mask_source": "module4", "module4_method": "VARI" }))?;
+/// assert!(matches!(src, CanopyMaskSource::Module4Index { .. }));
+/// # Ok::<(), vegetation_condition::models::PluginError>(())
+/// ```
+pub fn parse_canopy_source(parameters: &Value) -> Result<CanopyMaskSource> {
+    let source = parameters["mask_source"].as_str().unwrap_or("auto");
+    match source {
+        "auto" => Ok(CanopyMaskSource::AutoChromatic(CanopyFilterConfig {
+            exg_threshold: number_param(parameters, ("exg_threshold", DEFAULT_EXG_THRESHOLD)),
+            min_brightness: number_param(parameters, ("min_brightness", DEFAULT_MIN_BRIGHTNESS)),
+            max_brightness: number_param(parameters, ("max_brightness", DEFAULT_MAX_BRIGHTNESS)),
+        })),
+        "module4" => Ok(CanopyMaskSource::Module4Index {
+            method: parameters["module4_method"]
+                .as_str()
+                .unwrap_or(DEFAULT_MODULE4_METHOD)
+                .to_string(),
+            threshold: number_param(parameters, ("module4_threshold", DEFAULT_MODULE4_THRESHOLD)),
+        }),
+        "file" => {
+            let path = parameters["mask_path"].as_str().unwrap_or("").trim();
+            if path.is_empty() {
+                Err(PluginError::Value(
+                    "mask_source is 'file' but mask_path is empty".into(),
+                ))
+            } else {
+                Ok(CanopyMaskSource::MaskFile(PathBuf::from(path)))
+            }
+        }
+        other => Err(PluginError::Value(format!(
+            "mask_source must be 'auto', 'module4', or 'file', got {other:?}"
+        ))),
+    }
+}
+
+/// Mem-parsing override eksplisit `[min_lon, min_lat, max_lon, max_lat]` dari `parameters["image_bounds"]`.
+///
+/// # Arguments
+/// * `parameters` - Nilai objek `parameters` pada payload eksekusi.
+///
+/// # Returns
+/// `Some(GeoBounds)` jika valid dan terurut `max > min`.
+///
+/// # Examples
+/// ```
+/// use serde_json::json;
+/// use vegetation_condition::models::GeoBounds;
+/// use vegetation_condition::utils::parse_bounds_override;
+///
+/// let p = json!({ "image_bounds": "[115.0, 29.0, 116.0, 30.0]" });
+/// assert_eq!(parse_bounds_override(&p), Some(GeoBounds([115.0, 29.0, 116.0, 30.0])));
+/// ```
+pub fn parse_bounds_override(parameters: &Value) -> Option<GeoBounds> {
+    let raw = &parameters["image_bounds"];
+    let parsed = match raw {
+        Value::Array(_) => raw.clone(),
+        Value::String(text) if !text.trim().is_empty() => {
+            serde_json::from_str::<Value>(text).ok()?
+        }
+        _ => return None,
+    };
+    let values: Vec<f64> = parsed
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_f64)
+        .collect();
+    if values.len() == 4
+        && values.iter().all(|v| v.is_finite())
+        && values[2] > values[0]
+        && values[3] > values[1]
+    {
+        Some(GeoBounds([values[0], values[1], values[2], values[3]]))
+    } else {
+        None
+    }
+}
+
+/// Mengekstrak cincin poligon luar AOI dalam koordinat `(lon, lat)` dari payload.
+///
+/// # Arguments
+/// * `payload` - Referensi objek payload eksekusi.
+///
+/// # Returns
+/// `Some(Vec<(f64, f64)>)` apabila `aoi.geometry` memuat sedikitnya 3 simpul valid.
+///
+/// # Examples
+/// ```
+/// use serde_json::json;
+/// use vegetation_condition::utils::aoi_ring;
+///
+/// let p = json!({ "aoi": { "geometry": { "coordinates": [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]] } } });
+/// assert_eq!(aoi_ring(&p).map(|r| r.len()), Some(3));
+/// ```
+pub fn aoi_ring(payload: &Value) -> Option<Vec<(f64, f64)>> {
+    let ring = payload["aoi"]["geometry"]["coordinates"]
+        .as_array()?
+        .first()?
+        .as_array()?;
+    extract_lon_lat_ring(ring)
+}
+
+/// Mem-parsing parameter `plots` (array YAML/JSON atau string JSON) menjadi daftar [`PlotRequest`].
+///
+/// # Arguments
+/// * `parameters` - Referensi objek `parameters` pada payload.
+///
+/// # Returns
+/// Daftar [`PlotRequest`] tervalidasi atau vektor kosong bila tidak diisi.
+///
+/// # Errors
+/// Mengembalikan pesan string galat apabila sintaks JSON rusak atau poligon berjumlah kurang dari 3 titik.
+///
+/// # Examples
+/// ```
+/// use serde_json::json;
+/// use vegetation_condition::utils::parse_plot_requests;
+///
+/// let p = json!({ "plots": "[{\"plot_id\":\"A\",\"polygon\":[[0,0],[1,0],[1,1]]}]" });
+/// assert_eq!(parse_plot_requests(&p).map(|v| v.len()), Ok(1));
+/// ```
+pub fn parse_plot_requests(parameters: &Value) -> std::result::Result<Vec<PlotRequest>, String> {
+    let raw = &parameters["plots"];
+    let parsed = match raw {
+        Value::Array(items) => Value::Array(items.clone()),
+        Value::String(text) if !text.trim().is_empty() => serde_json::from_str::<Value>(text)
+            .map_err(|e| format!("plots is not valid JSON: {e}"))?,
+        _ => return Ok(Vec::new()),
+    };
+    let items = parsed
+        .as_array()
+        .ok_or_else(|| "plots parameter must be a JSON array".to_string())?;
+
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let plot_id = item["plot_id"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("plot_{}", index + 1));
+            let polygon = item["polygon"]
+                .as_array()
+                .ok_or_else(|| format!("plot '{plot_id}' is missing a polygon array"))?;
+            let ring = extract_lon_lat_ring(polygon).ok_or_else(|| {
+                format!("plot '{plot_id}' polygon needs at least 3 lon/lat pairs")
+            })?;
+            Ok(PlotRequest { plot_id, ring })
+        })
+        .collect()
+}
