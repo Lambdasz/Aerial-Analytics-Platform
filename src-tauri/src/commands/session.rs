@@ -216,18 +216,18 @@ pub(super) fn delete_session_with(
         (session.project_id, images)
     };
     let cache_dir = state.library_root.join(".thumbs");
-    for img in &images {
-        thumbnail::discard_thumbnail(Path::new(&img.file_path), &cache_dir);
-    }
+    let cache_keys: Vec<_> = images
+        .iter()
+        .filter_map(|image| thumbnail::thumbnail_cache_key(Path::new(&image.file_path)).ok())
+        .collect();
     let project = project_id.to_string();
     let session = session_id.to_string();
-    if remove_session_files(&state.library_root, &project, &session) {
-        return Ok(DeleteOutcome { files_left: false });
+    let removed = remove_session_files(&state.library_root, &project, &session)
+        || import_io::trash_session_folder(&state.library_root, &project, &session);
+    for key in cache_keys {
+        thumbnail::discard_by_key(&key, &cache_dir);
     }
-    // Removing failed part-way. The rows are gone, so the background sweep
-    // will never collect these files: rescue them into `.trash/`, and only
-    // warn the UI if even that is impossible.
-    if import_io::trash_session_folder(&state.library_root, &project, &session) {
+    if removed {
         return Ok(DeleteOutcome { files_left: false });
     }
     eprintln!(
@@ -298,7 +298,7 @@ pub(crate) fn delete_image_impl(
     // Only files inside the app-owned project layout are removed.
     let path = Path::new(&file_path);
     let cache_dir = state.library_root.join(".thumbs");
-    crate::modules::module_01::thumbnail::discard_thumbnail(path, &cache_dir);
+    let cache_key = thumbnail::thumbnail_cache_key(path).ok();
     let files_left = if import_io::is_library_copy(&state.library_root, path) {
         match import_io::discard_image_file(&state.library_root, path) {
             Ok(()) => false,
@@ -313,6 +313,9 @@ pub(crate) fn delete_image_impl(
     } else {
         false
     };
+    if let Some(key) = cache_key {
+        thumbnail::discard_by_key(&key, &cache_dir);
+    }
     Ok((DeleteImageOutcome { files_left }, session_id))
 }
 

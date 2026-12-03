@@ -12,6 +12,7 @@
 
 use std::io::{Cursor, Write};
 use std::path::Path;
+use std::sync::Mutex;
 
 use exif::{In, Tag};
 use sha2::{Digest, Sha256};
@@ -21,6 +22,9 @@ use super::error::MetadataError;
 
 /// The long edge a thumbnail is bounded to, in pixels.
 pub(crate) const THUMB_LONG_EDGE: u32 = 160;
+
+// Serialize cache publication with eviction. Decoding stays outside the lock.
+static CACHE_MUTATION: Mutex<()> = Mutex::new(());
 
 /// Returns the cached thumbnail of the image at `path`, building it on a miss.
 ///
@@ -42,12 +46,13 @@ pub(crate) const THUMB_LONG_EDGE: u32 = 160;
 /// JPEG, and [`MetadataError::MagicMismatch`]/[`MetadataError::Io`] for a
 /// file that cannot be read.
 pub(crate) fn thumbnail_jpeg(path: &Path, cache_dir: &Path) -> Result<Vec<u8>, MetadataError> {
-    let cache_file = cache_dir.join(format!("{}.jpg", thumbnail_cache_key(path)?));
+    let key = thumbnail_cache_key(path)?;
+    let cache_file = cache_dir.join(format!("{key}.jpg"));
     if let Ok(bytes) = std::fs::read(&cache_file) {
         return Ok(bytes);
     }
     let bytes = build_thumbnail(path)?;
-    publish_thumbnail(&cache_file, &bytes);
+    publish_thumbnail(path, &key, cache_dir, &bytes);
     Ok(bytes)
 }
 
@@ -84,33 +89,26 @@ pub(crate) fn thumbnail_cache_key(path: &Path) -> Result<String, MetadataError> 
 /// Uses a unique named temp file per writer so concurrent writes (e.g. background
 /// import warming racing an on-demand UI request) never overwrite each other's partial
 /// file, and persists atomically into place.
-fn publish_thumbnail(cache_file: &Path, bytes: &[u8]) {
-    let Some(dir) = cache_file.parent() else {
-        return;
-    };
+fn publish_thumbnail(path: &Path, key: &str, dir: &Path, bytes: &[u8]) {
     if std::fs::create_dir_all(dir).is_err() {
         return;
     }
     if let Ok(mut tmp) = tempfile::NamedTempFile::new_in(dir) {
         if tmp.write_all(bytes).is_ok() {
-            let _ = tmp.persist(cache_file);
+            if let Ok(_guard) = CACHE_MUTATION.lock() {
+                // The image may have moved or been removed during decoding.
+                if thumbnail_cache_key(path).is_ok_and(|current| current == key) {
+                    let _ = tmp.persist(dir.join(format!("{key}.jpg")));
+                }
+            }
         }
     }
 }
 
 /// Removes the cached thumbnail with `key` from `cache_dir`, if present.
 pub(crate) fn discard_by_key(key: &str, cache_dir: &Path) {
-    let cache_file = cache_dir.join(format!("{key}.jpg"));
-    let _ = std::fs::remove_file(cache_file);
-}
-
-/// Removes the cached thumbnail for `path` from `cache_dir`, if present.
-///
-/// Called when an image is deleted, preventing stale cache files
-/// from accumulating indefinitely in `<library_root>/.thumbs`.
-pub(crate) fn discard_thumbnail(path: &Path, cache_dir: &Path) {
-    if let Ok(key) = thumbnail_cache_key(path) {
-        discard_by_key(&key, cache_dir);
+    if let Ok(_guard) = CACHE_MUTATION.lock() {
+        let _ = std::fs::remove_file(cache_dir.join(format!("{key}.jpg")));
     }
 }
 
@@ -325,6 +323,18 @@ mod tests {
             .decode()
             .expect("decode");
         (decoded.width(), decoded.height())
+    }
+
+    #[test]
+    fn decoded_thumbnail_is_not_published_after_source_removal() {
+        let root = tempfile::tempdir().expect("temp directory");
+        let source = root.path().join("source.jpg");
+        let cache = root.path().join("cache");
+        std::fs::write(&source, b"source bytes").expect("source");
+        let key = thumbnail_cache_key(&source).expect("cache key");
+        std::fs::remove_file(&source).expect("remove source");
+        publish_thumbnail(&source, &key, &cache, b"decoded thumbnail");
+        assert!(!cache.join(format!("{key}.jpg")).exists());
     }
 
     #[test]
