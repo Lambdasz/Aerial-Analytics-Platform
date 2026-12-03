@@ -831,6 +831,34 @@ fn plan_db_location(
     DbLocation::Fresh(target)
 }
 
+/// Opens the database and returns the filename or URI for other connections.
+fn open_app_database(path: PathBuf) -> Result<(PathBuf, rusqlite::Connection), String> {
+    let parent = path.parent().filter(|parent| {
+        !parent.as_os_str().is_empty() && !path.as_os_str().as_encoded_bytes().starts_with(b"file:")
+    });
+    if let Some(parent) = parent {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("cannot create '{}': {err}", parent.display()))?;
+    }
+    let open = |path: &std::path::Path| {
+        rusqlite::Connection::open(path)
+            .map_err(|err| format!("failed to open '{}': {err}", path.display()))
+    };
+    let conn = open(&path)?;
+    // SQLite reports an empty filename for ephemeral databases, including
+    // private memory URIs. Give the app's two connections a common URI.
+    if conn.path() == Some("") {
+        let uri = PathBuf::from(format!(
+            "file:aap-{}?mode=memory&cache=shared",
+            uuid::Uuid::new_v4()
+        ));
+        let conn = open(&uri)?;
+        Ok((uri, conn))
+    } else {
+        Ok((path, conn))
+    }
+}
+
 /// Copies a legacy database from the working directory into the app-data
 /// target, creating the target's parent directory if it does not exist yet.
 ///
@@ -955,20 +983,7 @@ pub fn run() {
                     target
                 }
             };
-            // Both drivers must open the same database even with an in-memory override.
-            let db_path = if db_path == std::path::Path::new(":memory:") || db_path.as_os_str().is_empty() {
-                PathBuf::from(format!("file:aap-{}?mode=memory&cache=shared", uuid::Uuid::new_v4()))
-            } else {
-                db_path
-            };
-            if let Some(parent) = db_path.parent() {
-                if !parent.as_os_str().is_empty() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|err| format!("cannot create '{}': {err}", parent.display()))?;
-                }
-            }
-            let db_conn = rusqlite::Connection::open(&db_path)
-                .map_err(|err| format!("failed to open '{}': {err}", db_path.display()))?;
+            let (db_path, db_conn) = open_app_database(db_path)?;
             eprintln!("info: database opened at '{}'", db_path.display());
             // A schema that cannot be initialised must not stop the desktop
             // app from opening: Modules 2-11 do not need it.

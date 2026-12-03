@@ -287,3 +287,30 @@ fn orm_reads_projects_and_sessions_from_utf16_databases() {
         );
     }
 }
+
+#[test]
+fn app_database_shares_private_in_memory_overrides_between_drivers() {
+    let dir = tempfile::tempdir().unwrap();
+    let unused_file = dir.path().join("private.db");
+    let absolute_uri = format!("file:{}?mode=memory&cache=private", unused_file.display());
+    for input in [
+        ":memory:",
+        "file::memory:?cache=private",
+        "file:aap-review?mode=memory&cache=private",
+        "file:aap-review?mode=mem%6Fry",
+        &absolute_uri,
+    ] {
+        let (path, raw) = crate::open_app_database(PathBuf::from(input)).unwrap();
+        flight_session::init_schema(&raw).unwrap();
+        let project = seed_project(&raw, "Temporary survey".into(), None).unwrap();
+        let store = SessionStore::new(path);
+
+        assert_same_ipc_value(store.get_project(project.id).unwrap(), &project);
+        let session = store.create_session(project.id, None).unwrap();
+        assert_same_ipc_value(
+            flight_session::get_session(&raw, session.id).unwrap(),
+            session,
+        );
+    }
+    assert!(!unused_file.exists());
+}
