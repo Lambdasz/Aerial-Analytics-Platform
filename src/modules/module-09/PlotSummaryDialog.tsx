@@ -1,6 +1,11 @@
 import { Button, Callout, Dialog, HTMLTable } from "@blueprintjs/core";
 
-import { humanizeIndicator, indicatorsByPlugin } from "./plotAnalytics";
+import {
+  humanizeIndicator,
+  indicatorsByPlugin,
+  summaryValue,
+  visibleSummaryRows,
+} from "./plotAnalytics";
 import {
   formatArea,
   formatIndicator,
@@ -8,6 +13,9 @@ import {
   type PlotIndicator,
   type PlotRecord,
 } from "./plotCommands";
+
+// Partial application (Week 6): formatter ringkasan dengan formatIndicator sebagai cadangan.
+const formatSummary = summaryValue(formatIndicator);
 
 /**
  * Structured summary of one plot (FR-9.7): name, area, perimeter, creation
@@ -23,7 +31,10 @@ export function PlotSummaryDialog({
   indicators: readonly PlotIndicator[];
   onClose: () => void;
 }) {
-  const groups = plot === null ? [] : indicatorsByPlugin(indicators, plot.id);
+  // map + filter (Week 3): sembunyikan metrik tak bermakna, buang plugin yang jadi kosong.
+  const groups = (plot === null ? [] : indicatorsByPlugin(indicators, plot.id))
+    .map((group) => ({ ...group, rows: visibleSummaryRows(group.rows) }))
+    .filter((group) => group.rows.length > 0);
 
   return (
     <Dialog
@@ -83,7 +94,7 @@ export function PlotSummaryDialog({
                             {humanizeIndicator(row.indicator)}
                           </td>
                           <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                            {formatIndicator(row)}
+                            {formatSummary(row)}
                           </td>
                         </tr>
                       ))}

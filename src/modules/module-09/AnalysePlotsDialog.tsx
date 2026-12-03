@@ -28,7 +28,16 @@ import {
 } from "../module-01/sessionCommands";
 import { listOrthoImages } from "../module-03/services/api";
 import type { StoredImageMetadata } from "../module-03/types/storage";
-import { errorMessage } from "./plotAnalytics";
+import {
+  errorMessage,
+  errorSummary,
+  type LonLatBounds,
+  photoBounds,
+  plotTouchesBounds,
+  runIssueKind,
+  type RunIssueKind,
+  SKIPPED_SUFFIX,
+} from "./plotAnalytics";
 import {
   analysePlotsFromOrtho,
   savePlotIndicators,
@@ -44,12 +53,32 @@ interface JobStatusPayload {
 type SourceType = "session" | "ortho";
 type JobVerdict = "completed" | "failed";
 
+/** How a polled job ended, with the Plugin Manager's error when it failed. */
+interface JobOutcome {
+  verdict: JobVerdict;
+  error: string | null;
+}
+
+/** Callout title and colour per kind of run message. */
+const RUN_ISSUE_VIEWS: Record<RunIssueKind, { title: string; intent: Intent }> = {
+  skipped: { title: "Plots outside the photo were skipped", intent: Intent.PRIMARY },
+  failed: { title: "Some plots could not be analysed", intent: Intent.WARNING },
+};
+
+/** Note under the form: what each source does with the selected plots. */
+const SOURCE_NOTES: Record<SourceType, string> = {
+  ortho: "The orthomosaic is clipped to each selected plot and the plugin runs per slice.",
+  session:
+    "The photo is placed at its GPS footprint and each plot is sent as the AOI; plots outside the photo are skipped.",
+};
+
 /**
- * FR-9.3.4 / ISU-9.4: a session photo is not clipped to the plot yet, so
- * every plot would get nearly the same value. Re-enable only after a
- * plot/footprint intersection check exists (or plugins clip to the AOI).
+ * FR-9.3.4 / ISU-9.4: each job sends the photo footprint as `image_bounds`
+ * with the plot as `aoi`, and plots outside the footprint are skipped
+ * (Module 5's proposal). Set to `false` to limit per-plot analysis to
+ * orthomosaics again.
  */
-const SESSION_SOURCE_ENABLED = false;
+const SESSION_SOURCE_ENABLED = true;
 
 const POLL_INTERVAL_MS = 700;
 
@@ -73,13 +102,20 @@ const JOB_VERDICTS: Record<string, JobVerdict> = {
   aborted: "failed",
 };
 
+/** Final outcome of a job status, or `null` as long as the job is still running. */
+const readOutcome = (status: unknown): JobOutcome | null => {
+  const payload = status as JobStatusPayload | null;
+  const verdict: JobVerdict | undefined = JOB_VERDICTS[(payload?.state ?? "").toLowerCase()];
+  return verdict === undefined ? null : { verdict, error: payload?.data?.error ?? null };
+};
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * Runs one plugin over every selected plot, stores the resulting indicators,
  * and reports progress. The source is an orthomosaic stored in the
- * application, clipped per plot by the backend; the flight-session source is
- * disabled for now (see `SESSION_SOURCE_ENABLED`).
+ * application, clipped per plot by the backend, or one flight-session photo
+ * placed at its footprint (see `SESSION_SOURCE_ENABLED`).
  */
 export function AnalysePlotsDialog({
   isOpen,
@@ -110,6 +146,7 @@ export function AnalysePlotsDialog({
   const [isLoading, setIsLoading] = useState(true);
   const [isRunning, setIsRunning] = useState(false);
   const [done, setDone] = useState(0);
+  const [stored, setStored] = useState(0);
   const [currentPlot, setCurrentPlot] = useState<string | null>(null);
   const [progressMessage, setProgressMessage] = useState<string | null>(null);
   const [progressPercent, setProgressPercent] = useState<number | null>(null);
@@ -190,16 +227,13 @@ export function AnalysePlotsDialog({
   );
 
   /** Polls a job until it finishes; recursion replaces the polling loop. */
-  const waitForJob = (jobId: string): Promise<JobVerdict> =>
+  const waitForJob = (jobId: string): Promise<JobOutcome> =>
     abortRef.current
-      ? Promise.resolve("failed")
+      ? Promise.resolve({ verdict: "failed", error: "cancelled by user" })
       : getJobStatus(jobId)
-          .then(
-            (status) =>
-              JOB_VERDICTS[((status as JobStatusPayload)?.state ?? "").toLowerCase()] ?? null,
-          )
-          .catch((): JobVerdict => "failed")
-          .then((verdict) => verdict ?? sleep(POLL_INTERVAL_MS).then(() => waitForJob(jobId)));
+          .then(readOutcome)
+          .catch((error): JobOutcome => ({ verdict: "failed", error: errorMessage(error) }))
+          .then((outcome) => outcome ?? sleep(POLL_INTERVAL_MS).then(() => waitForJob(jobId)));
 
   // Orthomosaic processing is handled by the native raster pipeline.
   const runOrtho = (ortho: StoredImageMetadata & { id: string }): Promise<void> => {
@@ -220,6 +254,7 @@ export function AnalysePlotsDialog({
           .then((outcome) => {
             setErrors(outcome.failedPlots);
             setDone(outcome.successfulPlots);
+            setStored(outcome.successfulPlots);
             setFinished(true);
             onFinished(outcome.successfulPlots);
           })
@@ -238,12 +273,20 @@ export function AnalysePlotsDialog({
   const storeJobResult = (plot: PlotRecord, jobId: string): Promise<string | null> =>
     getJobResult(jobId).then((result) =>
       String(result.status).toLowerCase() === "failure"
-        ? `${plot.name}: ${result.error ?? "plugin reported failure"}`
+        ? `${plot.name}: ${errorSummary(result.error ?? "plugin reported failure")}`
         : savePlotIndicators(plot.id, pluginId, jobId, result.metrics).then(() => null),
     );
 
-  /** One plugin job for one plot; resolves to a failure message or null. */
-  const runPlotJob = (image: StoredImage, plot: PlotRecord): Promise<string | null> => {
+  /**
+   * One plugin job for one plot; resolves to a failure message or null.
+   * `image_bounds` places the photo at its own footprint, so plugins that read
+   * it (M4–M6) clip with the plot AOI instead of stretching the photo over it.
+   */
+  const runPlotJob = (
+    image: StoredImage,
+    bounds: LonLatBounds,
+    plot: PlotRecord,
+  ): Promise<string | null> => {
     setCurrentPlot(plot.name);
     return startPluginJob({
       plugin_id: pluginId,
@@ -254,15 +297,15 @@ export function AnalysePlotsDialog({
         type: "geojson_polygon",
         geometry: plot.geometry,
       },
-      parameters: {},
+      parameters: { image_bounds: [...bounds] },
     })
       .then((handle) => {
         activeJobRef.current = handle.job_id;
-        return waitForJob(handle.job_id).then((state) => {
+        return waitForJob(handle.job_id).then((outcome) => {
           activeJobRef.current = null;
-          return state === "completed"
+          return outcome.verdict === "completed"
             ? storeJobResult(plot, handle.job_id)
-            : `${plot.name}: plugin run failed`;
+            : `${plot.name}: ${errorSummary(outcome.error ?? "plugin run failed")}`;
         });
       })
       .catch((error) => {
@@ -271,27 +314,53 @@ export function AnalysePlotsDialog({
       });
   };
 
+  /** Plot job, or a skip message when the plot does not touch the photo footprint. */
+  const runOrSkip = (
+    image: StoredImage,
+    bounds: LonLatBounds,
+    plot: PlotRecord,
+  ): Promise<string | null> =>
+    plotTouchesBounds(plot, bounds)
+      ? runPlotJob(image, bounds, plot)
+      : Promise.resolve(`${plot.name}: not covered by this photo ${SKIPPED_SUFFIX}`);
+
+  /** Ends a flight-session run with the collected failure and skip messages. */
+  const finishSession = (failures: string[]) => {
+    setCurrentPlot(null);
+    setIsRunning(false);
+    setFinished(true);
+    setErrors(failures);
+    setStored(plots.length - failures.length);
+    onFinished(plots.length - failures.length);
+  };
+
   // Flight-session processing runs one plugin job per selected plot, in order.
-  const runSession = (image: StoredImage): Promise<void> =>
+  const runSessionPlots = (image: StoredImage, bounds: LonLatBounds): Promise<void> =>
     plots
       .reduce<Promise<string[]>>(
         (previous, plot, index) =>
           previous.then((failures) =>
             abortRef.current
               ? failures
-              : runPlotJob(image, plot)
+              : runOrSkip(image, bounds, plot)
                   .then((failure) => (failure === null ? failures : [...failures, failure]))
                   .finally(() => setDone(index + 1)),
           ),
         Promise.resolve([]),
       )
-      .then((failures) => {
-        setCurrentPlot(null);
-        setIsRunning(false);
-        setFinished(true);
-        setErrors(failures);
-        onFinished(plots.length - failures.length);
-      });
+      .then(finishSession);
+
+  // Without GPS and altitude the footprint is unknown, so no plot can be clipped.
+  const runSession = (image: StoredImage): Promise<void> => {
+    const bounds = photoBounds(image);
+    return bounds === null
+      ? Promise.resolve(
+          finishSession([
+            "This photo has no GPS position or altitude, so its footprint is unknown. Use an orthomosaic instead.",
+          ]),
+        )
+      : runSessionPlots(image, bounds);
+  };
 
   const runners: Record<SourceType, () => Promise<void>> = {
     ortho: () =>
@@ -307,6 +376,7 @@ export function AnalysePlotsDialog({
     setIsRunning(true);
     setFinished(false);
     setDone(0);
+    setStored(0);
     setErrors([]);
     setCurrentPlot(null);
     return runners[sourceType]();
@@ -525,21 +595,22 @@ export function AnalysePlotsDialog({
               </div>
             )}
 
-            {finished && errors.length === 0 && (
+            {finished && stored > 0 && (
               <Callout intent={Intent.SUCCESS} style={{ marginTop: 16, borderRadius: 10 }}>
-                Indicators stored for {done} plot{done === 1 ? "" : "s"}.
+                Indicators stored for {stored} plot{stored === 1 ? "" : "s"}.
               </Callout>
             )}
 
             {errors.length > 0 && (
               <Callout
-                intent={Intent.WARNING}
-                title="Some plots failed"
+                intent={RUN_ISSUE_VIEWS[runIssueKind(errors)].intent}
+                title={RUN_ISSUE_VIEWS[runIssueKind(errors)].title}
                 style={{ marginTop: 16, borderRadius: 10 }}
               >
                 <ul style={{ margin: 0, paddingLeft: 18 }}>
-                  {errors.map((entry) => (
-                    <li key={entry}>{entry}</li>
+                  {errors.map((entry, index) => (
+                    // Two plots may share a name, so the position keeps keys unique.
+                    <li key={`${index}-${entry}`}>{entry}</li>
                   ))}
                 </ul>
               </Callout>
@@ -553,8 +624,7 @@ export function AnalysePlotsDialog({
                 color: "#64748b",
               }}
             >
-              The orthomosaic is clipped to each selected plot and the plugin runs per slice.
-              Existing indicator values for the same plugin are replaced.
+              {SOURCE_NOTES[sourceType]} Existing indicator values for the same plugin are replaced.
             </p>
           </>
         )}

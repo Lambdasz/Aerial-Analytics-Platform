@@ -309,7 +309,7 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │       ├── map_controller/       # Map data provider and AOI storage
 │       ├── reporting/            # Module 11 compatibility layer (delegates to modules/module_11)
 │       ├── plot.rs               # GeoJSON plot import and validation
-│       └── plot_api.rs           # Cross-module plot analysis API
+│       └── plot_api.rs           # Deprecated: kontrak lama Modul 9, diganti commands/plots.rs (lihat ISU-9.2)
 ├── test-data/                    # Test data files
 ├── commitlint.config.js          # Commitlint config (Conventional Commits)
 ├── eslint.config.js              # ESLint 9 flat config (TS/TSX)
