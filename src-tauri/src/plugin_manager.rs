@@ -31,8 +31,7 @@
 //! | Submodule | Responsibility |
 //! |-----------|----------------|
 //! | [`error`] | Domain error types and [`CommandError`](error::CommandError) DTO |
-//! | [`executor`] | Imperative shell for async subprocess supervision, timeout enforcement, and progress streaming |
-//! | [`executor_core`] | Pure core for execution DTOs, gating, `payload.yaml` construction, progress parsing, and `result.yaml` parsing |
+//! | [`executor`] | Domain 3: async subprocess supervision, timeout enforcement, progress streaming, and result validation |
 //! | [`lifecycle`] | Domain 2: plugin installation, removal, enable/disable, and `plugin_state.yaml` persistence |
 //! | [`models`] | Pure data models, DTOs, and `plugin.schema.yaml`-conforming types |
 //! | [`payload`] | Compatibility shim for Module 1 (`ImageMetadata`, preflight checks, and `payload.yaml` assembly) |
@@ -42,10 +41,10 @@
 //!
 //! ## Purity Boundary
 //!
-//! Each domain separates a **Pure Core** (`*_core` modules, `registry` and `lifecycle` pure submodules, and [`models`]) from an
+//! Each domain separates a **Pure Core** (`registry`, `lifecycle`, and `executor` pure submodules, plus [`models`]) from an
 //! **Imperative Shell** ([`registry`], [`lifecycle`], [`executor`], [`result_store`]):
 //!
-//! - **Pure Cores** (`registry` pure submodules, `lifecycle` pure submodules, `executor_core`) contain
+//! - **Pure Cores** (`registry` pure submodules, `lifecycle` pure submodules, `executor` pure submodules) contain
 //!   deterministic validation, state transitions, DTO transforms, and parallel
 //!   parsing with zero I/O, clock, RNG, or Tauri state access.
 //! - **Imperative Shells** (`registry`, `lifecycle`, `executor`, `result_store`)
@@ -58,7 +57,6 @@
 //! are async (Tokio) and the Tauri main thread is never blocked.
 pub mod error;
 pub mod executor;
-pub mod executor_core;
 pub mod lifecycle;
 pub mod models;
 pub mod payload;
