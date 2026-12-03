@@ -43,6 +43,12 @@ pub enum PluginError {
     #[error("Artifact file not found on disk: {0}")]
     ArtifactMissing(String),
 
+    #[error("Invalid plugin parameters: {0}")]
+    InvalidParameters(String),
+
+    #[error("Unsupported MIME type '{mime}'; the plugin accepts: {supported}")]
+    UnsupportedMimeType { mime: String, supported: String },
+
     #[error("Process spawn failed: {0}")]
     SpawnFailed(String),
 
@@ -85,6 +91,8 @@ impl PluginError {
             Self::PluginUnavailable(_) => "PLUGIN_UNAVAILABLE",
             Self::NotCompleted(_) => "JOB_NOT_COMPLETED",
             Self::ArtifactMissing(_) => "ARTIFACT_MISSING",
+            Self::InvalidParameters(_) => "INVALID_PARAMETERS",
+            Self::UnsupportedMimeType { .. } => "UNSUPPORTED_MIME_TYPE",
             Self::SpawnFailed(_) => "SPAWN_FAILED",
             Self::Serialization(_) => "SERIALIZATION_ERROR",
             Self::Io(_) => "IO_ERROR",
