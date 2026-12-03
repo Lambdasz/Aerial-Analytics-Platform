@@ -16,6 +16,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+pub mod contract_check;
+
 pub type Result<T> = std::result::Result<T, PluginError>;
 
 #[derive(Debug)]
@@ -1110,6 +1112,8 @@ fn analyze(payload: &Value, output_path: &Path, start: Instant) -> Result<Value>
     let exec_id = payload["execution_id"].as_str().unwrap_or("exec_unknown");
     let output_dir = resolve_output_dir(payload, output_path)?;
     let parameters = &payload["parameters"];
+    contract_check::validate_parameters(contract_check::MANIFEST_YAML, parameters)
+        .map_err(PluginError::Value)?;
     let mut warnings: Vec<String> = Vec::new();
 
     let rgb = load_image(payload["target"]["image_path"].as_str().unwrap_or(""))?;

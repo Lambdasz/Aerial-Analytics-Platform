@@ -9,6 +9,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+pub mod contract_check;
+
 use serde_json::{json, Value};
 
 /// Citra RGB: piksel disimpan row-major, tiap piksel `[r, g, b]` bertipe f64.
@@ -449,6 +451,8 @@ fn analyze(payload: &Value, output_path: &Path, start: Instant) -> Result<Value>
     let target = &payload["target"];
     let image_path = target["image_path"].as_str().unwrap_or("");
     let parameters = &payload["parameters"];
+    contract_check::validate_parameters(contract_check::MANIFEST_YAML, parameters)
+        .map_err(AnalysisError::Value)?;
 
     let method = parameters["method"].as_str().unwrap_or("ExG");
     let threshold_value = resolve_threshold(parameters, method)?;

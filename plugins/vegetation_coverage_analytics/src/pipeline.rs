@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use crate::contract_check::{validate_parameters, MANIFEST_YAML};
 use crate::coverage::{area_metrics, calculate_coverage, classify_coverage};
 use crate::geo::{aoi_ring, number_param, parse_bounds_override, resolve_bounds, resolve_gsd};
 use crate::indices::{default_threshold, mask_from_rgb};
@@ -224,6 +225,7 @@ pub fn analyze(payload: &Value, output_path: &Path, start: Instant) -> Result<Va
     let exec_id = payload["execution_id"].as_str().unwrap_or("exec_unknown");
     let output_dir = resolve_output_dir(payload, output_path)?;
     let parameters = &payload["parameters"];
+    validate_parameters(MANIFEST_YAML, parameters).map_err(PluginError::Value)?;
     let metadata = &payload["target"]["metadata"];
     let mut warnings: Vec<String> = Vec::new();
 
