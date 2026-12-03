@@ -138,7 +138,7 @@ const TaskCard = memo(function TaskCard({
             <Icon icon="cross" size={14} />
           </button>
         )}
-        {!live && canRetry && task.state === "failed" && (
+        {!live && canRetry && task.kind === "blur_scoring" && task.state === "failed" && (
           <button type="button" className="bt-ghost" onClick={() => onRetry(task.sessionId)}>
             Coba lagi
           </button>
