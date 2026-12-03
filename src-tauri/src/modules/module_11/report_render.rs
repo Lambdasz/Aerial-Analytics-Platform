@@ -1,4 +1,4 @@
-//! Module 11 — pure HTML and SVG rendering for the printable report.
+//! Module 11: pure HTML and SVG rendering for the printable report.
 //!
 //! # Purity
 //!
@@ -33,7 +33,7 @@ pub fn render_table_row(cells: &[String]) -> String {
 /// Horizontal SVG bars for indicator aggregates. Pure, no JS, no external CSS.
 pub fn render_bar_chart(items: &[(String, f64)]) -> String {
     if items.is_empty() {
-        return "<p class=\"muted\">No indicator data.</p>".to_string();
+        return "<p class=\"muted\">Belum ada data indikator.</p>".to_string();
     }
     let max = items
         .iter()
@@ -80,7 +80,7 @@ pub fn render_plugin_usage_row(plugin: &PluginUsage) -> String {
         plugin
             .last_run_at
             .clone()
-            .unwrap_or_else(|| "—".to_string()),
+            .unwrap_or_else(|| "-".to_string()),
     ])
 }
 
@@ -99,7 +99,7 @@ pub fn render_plot_indicator_row(row: &PlotIndicatorRow) -> String {
 pub fn render_comparison_row(comparison: &ComparisonRecord) -> String {
     render_table_row(&[
         format!("{} → {}", comparison.before_date, comparison.after_date),
-        format!("{} d", comparison.interval_days),
+        format!("{} hari", comparison.interval_days),
         format!(
             "{:.2} → {:.2}",
             comparison.before_value, comparison.after_value
@@ -129,7 +129,7 @@ pub fn latest_comparison_summary(comparison: Option<&ComparisonRecord>) -> Strin
                 html_escape(&comparison.magnitude_level)
             )
         })
-        .unwrap_or_else(|| "no comparison yet".to_string())
+        .unwrap_or_else(|| "belum ada perbandingan".to_string())
 }
 
 /// Renders every item with `render` and joins the results. Pure.
@@ -153,8 +153,8 @@ pub fn render_report_html(
         .collect();
 
     format!(
-        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
-         <title>Aerial Analytics report — {title}</title>\
+        "<!doctype html>\n<html lang=\"id\"><head><meta charset=\"utf-8\">\
+         <title>Laporan Aerial Analytics: {title}</title>\
          <style>\
          body{{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1d1d1f;margin:32px;}}\
          h1{{font-size:26px;margin:0 0 4px;}} h2{{font-size:17px;margin:28px 0 8px;}}\
@@ -170,32 +170,32 @@ pub fn render_report_html(
          footer{{margin-top:32px;border-top:1px solid #e6e6e8;padding-top:8px;}}\
          @media print{{body{{margin:12mm;}}}}\
          </style></head><body>\
-         <h1>Aerial Analytics report — {title}</h1>\
-         <p class=\"muted\">Project {project_id} · generated {generated_at} · read-only summary of stored results</p>\
+         <h1>Laporan Aerial Analytics: {title}</h1>\
+         <p class=\"muted\">Proyek {project_id} · dibuat {generated_at} · ringkasan hasil tersimpan</p>\
          <div class=\"cards\">\
-         <div class=\"card\">Sessions<b>{sessions}</b></div>\
-         <div class=\"card\">Images<b>{images}</b><span class=\"muted\">{geotagged} geotagged</span></div>\
-         <div class=\"card\">Plots<b>{plots}</b><span class=\"muted\">{area:.2} ha</span></div>\
-         <div class=\"card\">Plugin results<b>{plugin_results}</b></div>\
-         <div class=\"card\">Latest comparison<b>{latest}</b></div>\
+         <div class=\"card\">Sesi<b>{sessions}</b></div>\
+         <div class=\"card\">Citra<b>{images}</b><span class=\"muted\">{geotagged} tergeotag</span></div>\
+         <div class=\"card\">Plot<b>{plots}</b><span class=\"muted\">{area:.2} ha</span></div>\
+         <div class=\"card\">Hasil plugin<b>{plugin_results}</b></div>\
+         <div class=\"card\">Perbandingan terakhir<b>{latest}</b></div>\
          </div>\
-         <h2>Indicator aggregates</h2>{chart}\
-         <table><thead><tr><th>Indicator</th><th>Unit</th><th>Plots</th><th>Min</th><th>Mean</th><th>Max</th></tr></thead>\
+         <h2>Agregat indikator</h2>{chart}\
+         <table><thead><tr><th>Indikator</th><th>Satuan</th><th>Plot</th><th>Min</th><th>Rata-rata</th><th>Maks</th></tr></thead>\
          <tbody>{aggregate_rows}</tbody></table>\
-         <h2>Plots and their indicators</h2>\
-         <table><thead><tr><th>Plot</th><th>Plugin</th><th>Indicator</th><th>Value</th><th>Recorded</th></tr></thead>\
+         <h2>Plot dan indikatornya</h2>\
+         <table><thead><tr><th>Plot</th><th>Plugin</th><th>Indikator</th><th>Nilai</th><th>Tercatat</th></tr></thead>\
          <tbody>{indicator_rows}</tbody></table>\
-         <h2>Plugin usage</h2>\
-         <table><thead><tr><th>Plugin</th><th>Images</th><th>Last run</th></tr></thead>\
+         <h2>Penggunaan plugin</h2>\
+         <table><thead><tr><th>Plugin</th><th>Eksekusi</th><th>Terakhir dijalankan</th></tr></thead>\
          <tbody>{plugin_rows}</tbody></table>\
-         <h2>Temporal comparisons</h2>\
-         <table><thead><tr><th>Period</th><th>Interval</th><th>Coverage</th><th>Delta</th><th>Level</th><th>Metric</th></tr></thead>\
+         <h2>Perbandingan temporal</h2>\
+         <table><thead><tr><th>Periode</th><th>Interval</th><th>Tutupan</th><th>Delta</th><th>Tingkat</th><th>Metrik</th></tr></thead>\
          <tbody>{comparison_rows}</tbody></table>\
-         <h2>Plugin results</h2>\
-         <table><thead><tr><th>Image</th><th>Plugin</th><th>Metric</th><th>Value</th></tr></thead>\
+         <h2>Hasil plugin</h2>\
+         <table><thead><tr><th>Target</th><th>Plugin</th><th>Metrik</th><th>Nilai</th></tr></thead>\
          <tbody>{explorer_rows}</tbody></table>\
-         <footer><p class=\"muted\">Generated by Aerial Analytics Platform (Module 11). \
-         Figures come from Module 1 sessions, Module 4-6 plugin results, Module 9 plots and Module 10 comparisons.</p></footer>\
+         <footer><p class=\"muted\">Dibuat oleh Aerial Analytics Platform (Modul 11). \
+         Data berasal dari sesi Modul 1, hasil plugin Modul 4-8, plot Modul 9, dan perbandingan Modul 10.</p></footer>\
          </body></html>\n",
         title = html_escape(project_name),
         project_id = html_escape(&dashboard.project_id),
@@ -295,21 +295,21 @@ mod tests {
         assert!(svg.contains("coverage_percentage"));
         assert!(svg.contains("40.00"));
         assert!(svg.contains("<svg"));
-        assert!(render_bar_chart(&[]).contains("No indicator data"));
+        assert!(render_bar_chart(&[]).contains("Belum ada data indikator"));
     }
 
     #[test]
     fn comparison_rows_carry_signed_deltas() {
         let row = render_comparison_row(&comparison(2.5));
         assert!(row.contains("2026-01-01 → 2026-02-01"));
-        assert!(row.contains("<td>31 d</td>"));
+        assert!(row.contains("<td>31 hari</td>"));
         assert!(row.contains("<td>+2.50</td>"));
         assert!(render_comparison_row(&comparison(-1.0)).contains("<td>-1.00</td>"));
     }
 
     #[test]
     fn latest_summary_handles_missing_comparison() {
-        assert_eq!(latest_comparison_summary(None), "no comparison yet");
+        assert_eq!(latest_comparison_summary(None), "belum ada perbandingan");
         assert_eq!(
             latest_comparison_summary(Some(&comparison(2.5))),
             "2026-01-01 → 2026-02-01 (+2.50 pp, rendah)"

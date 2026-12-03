@@ -146,14 +146,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = write_report(&conn, "p1", dir.path()).unwrap();
         let html = std::fs::read_to_string(&path).unwrap();
-        assert!(html.contains("Aerial Analytics report"));
+        assert!(html.contains("Laporan Aerial Analytics"));
         assert!(
             html.contains("Demo &amp; &lt;Test&gt;"),
             "title must be escaped"
         );
-        assert!(html.contains("Indicator aggregates"));
-        assert!(html.contains("Temporal comparisons"));
-        assert!(html.contains("Plugin results"));
+        assert!(html.contains("Agregat indikator"));
+        assert!(html.contains("Perbandingan temporal"));
+        assert!(html.contains("Hasil plugin"));
+        assert!(!html.contains('—'), "report must not contain em dashes");
         assert!(!html.contains("<script"), "report must stay asset-free");
     }
 

@@ -44,15 +44,15 @@ interface ExportConfig {
 const EXPORT_CONFIGS: Record<ExportKind, ExportConfig> = {
   csv: {
     kind: "csv",
-    title: "All plugin results (CSV)",
+    title: "Semua hasil plugin (CSV)",
     defaultStem: "plugin_results",
     extension: "csv",
-    filterName: "CSV Spreadsheet",
+    filterName: "Spreadsheet CSV",
     action: exportDashboardCsv,
   },
   geojson: {
     kind: "geojson",
-    title: "Plots (GeoJSON)",
+    title: "Plot (GeoJSON)",
     defaultStem: "plots",
     extension: "geojson",
     filterName: "GeoJSON",
@@ -60,7 +60,7 @@ const EXPORT_CONFIGS: Record<ExportKind, ExportConfig> = {
   },
   json: {
     kind: "json",
-    title: "Dashboard snapshot (JSON)",
+    title: "Ringkasan dasbor (JSON)",
     defaultStem: "dashboard",
     extension: "json",
     filterName: "JSON",
@@ -68,10 +68,10 @@ const EXPORT_CONFIGS: Record<ExportKind, ExportConfig> = {
   },
   report: {
     kind: "report",
-    title: "Printable report (HTML)",
+    title: "Laporan siap cetak (HTML)",
     defaultStem: "dashboard_report",
     extension: "html",
-    filterName: "HTML Report",
+    filterName: "Laporan HTML",
     action: generateDashboardReport,
   },
 };
@@ -172,7 +172,7 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
   };
 
   return (
-    <Dialog isOpen={row !== null} onClose={onClose} title="Result detail" style={{ width: 520 }}>
+    <Dialog isOpen={row !== null} onClose={onClose} title="Detail hasil" style={{ width: 520 }}>
       <div className="bp6-dialog-body">
         {row && (
           <>
@@ -197,7 +197,7 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
                   />
                 ) : failed ? (
                   <span style={{ fontSize: 11, color: "var(--color-slate)" }}>
-                    preview unavailable
+                    pratinjau tidak tersedia
                   </span>
                 ) : (
                   <Spinner size={22} />
@@ -207,7 +207,7 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
             <HTMLTable compact striped style={{ width: "100%" }}>
               <tbody>
                 <tr>
-                  <td>{isPlotRow ? "Plot" : "Image"}</td>
+                  <td>{isPlotRow ? "Plot" : "Citra"}</td>
                   <td style={{ textAlign: "right" }}>
                     {isPlotRow ? row.filePath.replace(/^Plot:\s*/, "") : fileName(row.filePath)}
                   </td>
@@ -217,13 +217,13 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
                   <td style={{ textAlign: "right" }}>{row.pluginId}</td>
                 </tr>
                 <tr>
-                  <td>Metric</td>
+                  <td>Metrik</td>
                   <td style={{ textAlign: "right" }}>
                     {row.metric.replace(/_/g, " ")} = {formatMetric(row)}
                   </td>
                 </tr>
                 <tr>
-                  <td>Recorded</td>
+                  <td>Tercatat</td>
                   <td style={{ textAlign: "right" }}>{new Date(row.createdAt).toLocaleString()}</td>
                 </tr>
               </tbody>
@@ -233,11 +233,11 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
       </div>
       <div className="bp6-dialog-footer">
         <div className="bp6-dialog-footer-actions">
-          <Button text="Close" onClick={onClose} />
+          <Button text="Tutup" onClick={onClose} />
           <Button
             intent={Intent.PRIMARY}
             icon="map"
-            text="Open in map gallery"
+            text="Buka di galeri peta"
             onClick={openInGallery}
           />
         </div>
@@ -247,7 +247,7 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
 }
 
 /**
- * Module 11 — analytics dashboard and reporting.
+ * Module 11: analytics dashboard and reporting.
  *
  * Read-only summary of stored platform results: project totals, indicator
  * aggregates, plugin usage, the latest temporal comparison, an interactive
@@ -364,7 +364,7 @@ export function Module11Page() {
     setError(null);
     try {
       const chosenPath = await save({
-        title: `Save ${config.title}`,
+        title: `Simpan ${config.title}`,
         defaultPath: defaultExportFileName(config),
         filters: [{ name: config.filterName, extensions: [config.extension] }],
       });
@@ -417,19 +417,20 @@ export function Module11Page() {
       <header style={{ display: "flex", justifyContent: "space-between", gap: 16 }}>
         <div>
           <div style={{ fontSize: 12, color: "var(--color-slate)", letterSpacing: "0.08em" }}>
-            MODULE 11 · DASHBOARD &amp; REPORTING
+            MODUL 11 · DASBOR &amp; PELAPORAN
           </div>
           <h1 style={{ margin: "4px 0 2px", fontSize: 26, color: "var(--color-ink)" }}>
-            Analytics overview
+            Ringkasan analitik
           </h1>
           <div style={{ fontSize: 12, color: "var(--color-slate)" }}>
-            Read-only summary of stored sessions, plots, plugin results and comparisons.
+            Ringkasan sesi penerbangan, plot, hasil plugin, dan perbandingan temporal yang
+            tersimpan.
           </div>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
           <Button
             icon="refresh"
-            text="Refresh"
+            text="Muat ulang"
             onClick={load}
             loading={isLoading}
             disabled={!projectId}
@@ -438,7 +439,7 @@ export function Module11Page() {
       </header>
 
       {error && (
-        <Callout intent={Intent.DANGER} title="Dashboard error">
+        <Callout intent={Intent.DANGER} title="Kesalahan dasbor">
           {error}
         </Callout>
       )}
@@ -450,35 +451,35 @@ export function Module11Page() {
       ) : !dashboard ? (
         <NonIdealState
           icon="dashboard"
-          title="No dashboard data"
-          description="Select a project with imported imagery to see its analytics."
+          title="Belum ada data dasbor"
+          description="Pilih proyek yang sudah memiliki citra impor untuk melihat analitiknya."
         />
       ) : (
         <>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <StatCard label="Sessions" value={dashboard.sessions} />
+            <StatCard label="Sesi" value={dashboard.sessions} />
             <StatCard
-              label="Images"
+              label="Citra"
               value={dashboard.images}
-              hint={`${dashboard.geotaggedImages} geotagged`}
+              hint={`${dashboard.geotaggedImages} tergeotag`}
             />
             <StatCard
-              label="Plots"
+              label="Plot"
               value={dashboard.plots}
-              hint={`${dashboard.plotAreaHa.toFixed(2)} ha total`}
+              hint={`total ${dashboard.plotAreaHa.toFixed(2)} ha`}
             />
-            <StatCard label="Plugin results" value={dashboard.pluginResults} />
+            <StatCard label="Hasil plugin" value={dashboard.pluginResults} />
             <StatCard
-              label="Latest comparison"
+              label="Perbandingan terakhir"
               value={
                 dashboard.latestComparison
                   ? `${dashboard.latestComparison.delta > 0 ? "+" : ""}${dashboard.latestComparison.delta.toFixed(2)} pp`
-                  : "—"
+                  : "-"
               }
               hint={
                 dashboard.latestComparison
                   ? `${dashboard.latestComparison.beforeDate} → ${dashboard.latestComparison.afterDate}`
-                  : "needs two dates"
+                  : "butuh dua tanggal"
               }
             />
           </div>
@@ -491,56 +492,69 @@ export function Module11Page() {
             }}
           >
             <Card style={{ padding: 16, borderRadius: 14 }}>
-              <div style={{ fontWeight: 600, marginBottom: 8 }}>Indicator means</div>
+              <div style={{ fontWeight: 600, marginBottom: 8 }}>Rata-rata indikator</div>
               <div style={{ height: 220 }}>
                 {indicatorChart.length > 0 ? (
                   <Bar data={indicatorChart} />
                 ) : (
                   <NonIdealState
                     icon="chart"
-                    title="No indicators yet"
-                    description="Run an analysis from the Plots tab."
+                    title="Belum ada indikator"
+                    description="Jalankan analisis dari tab Plot."
                   />
                 )}
               </div>
             </Card>
             <Card style={{ padding: 16, borderRadius: 14 }}>
-              <div style={{ fontWeight: 600, marginBottom: 8 }}>Runs per plugin</div>
+              <div style={{ fontWeight: 600, marginBottom: 8 }}>Eksekusi per plugin</div>
               <div style={{ height: 220 }}>
                 {pluginChart.length > 0 ? (
                   <Bar data={pluginChart} color="#0066cc" />
                 ) : (
                   <NonIdealState
                     icon="box"
-                    title="No plugin results"
-                    description="Run a plugin from Module 02 or the Plots tab."
+                    title="Belum ada hasil plugin"
+                    description="Jalankan plugin dari Modul 02 atau tab Plot."
                   />
                 )}
               </div>
             </Card>
           </div>
 
-          <Card style={{ padding: 16, borderRadius: 14 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-              <div style={{ fontWeight: 600 }}>Plugin result explorer</div>
+          <Card style={{ padding: 20, borderRadius: 14 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+              <div style={{ fontWeight: 600 }}>Penjelajah hasil plugin</div>
               <Tag minimal round>
-                {results.length} rows
+                {results.length} baris
               </Tag>
               <div style={{ flex: 1 }} />
               <Button
-                small
                 icon="export"
                 intent={Intent.PRIMARY}
-                text="Exports"
+                text="Ekspor"
                 onClick={openExportModal}
               />
             </div>
             {results.length === 0 ? (
-              <NonIdealState
-                icon="search"
-                title="Nothing stored yet"
-                description="Run a plugin on an image or plot and its metrics appear here."
-              />
+              <div
+                style={{
+                  minHeight: 190,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: "20px 16px",
+                }}
+              >
+                <NonIdealState
+                  icon="search"
+                  title="Belum ada data tersimpan"
+                  description={
+                    <span style={{ maxWidth: 420, display: "inline-block" }}>
+                      Jalankan plugin pada citra atau plot agar metriknya muncul di sini.
+                    </span>
+                  }
+                />
+              </div>
             ) : (
               <div style={{ maxHeight: 320, overflowY: "auto" }}>
                 <HTMLTable striped interactive compact style={{ width: "100%" }}>
@@ -548,9 +562,9 @@ export function Module11Page() {
                     <tr>
                       <th>Target</th>
                       <th>Plugin</th>
-                      <th>Metric</th>
-                      <th>Value</th>
-                      <th>Recorded</th>
+                      <th>Metrik</th>
+                      <th>Nilai</th>
+                      <th>Tercatat</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -579,7 +593,7 @@ export function Module11Page() {
       <Dialog
         isOpen={isExportOpen}
         onClose={() => !isSaving && setIsExportOpen(false)}
-        title="Export preview"
+        title="Pratinjau ekspor"
         style={{ width: 880, maxWidth: "92vw" }}
       >
         <div
@@ -598,7 +612,7 @@ export function Module11Page() {
             <div style={{ fontSize: 12, color: "var(--color-slate)" }}>
               <strong>{activeExportConfig.title}</strong>
               {exportKind === "csv" && previewCsvRows
-                ? ` (${previewCsvRows.rows.length} rows grouped by execution_no)`
+                ? ` (${previewCsvRows.rows.length} baris dikelompokkan berdasarkan execution_no)`
                 : ""}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -606,20 +620,20 @@ export function Module11Page() {
                 <Button
                   small
                   minimal
-                  text={csvRawMode ? "Table view" : "Raw CSV"}
+                  text={csvRawMode ? "Tampilan tabel" : "CSV mentah"}
                   onClick={() => setCsvRawMode((prev) => !prev)}
                 />
               )}
               <HTMLSelect
-                aria-label="Export format"
+                aria-label="Format ekspor"
                 value={exportKind}
                 disabled={isSaving}
                 onChange={(event) => void loadExportPreview(event.target.value as ExportKind)}
                 options={[
-                  { value: "csv", label: "CSV (All plugin results)" },
-                  { value: "geojson", label: "GeoJSON (Plots)" },
-                  { value: "json", label: "JSON (Dashboard snapshot)" },
-                  { value: "report", label: "HTML (Printable report)" },
+                  { value: "csv", label: "CSV (Semua hasil plugin)" },
+                  { value: "geojson", label: "GeoJSON (Plot)" },
+                  { value: "json", label: "JSON (Ringkasan dasbor)" },
+                  { value: "report", label: "HTML (Laporan siap cetak)" },
                 ]}
               />
             </div>
@@ -632,7 +646,7 @@ export function Module11Page() {
               </div>
             ) : exportKind === "report" && previewContent !== null ? (
               <iframe
-                title="HTML Report Preview"
+                title="Pratinjau Laporan HTML"
                 srcDoc={previewContent}
                 sandbox=""
                 style={{
@@ -709,17 +723,17 @@ export function Module11Page() {
         </div>
         <div className="bp6-dialog-footer">
           <div className="bp6-dialog-footer-actions">
-            <Button text="Cancel" onClick={() => setIsExportOpen(false)} disabled={isSaving} />
+            <Button text="Batal" onClick={() => setIsExportOpen(false)} disabled={isSaving} />
             <Button
               icon="folder-open"
-              text="Save As..."
+              text="Simpan Sebagai..."
               disabled={isLoadingPreview || isSaving}
               onClick={() => void saveExportAs()}
             />
             <Button
               intent={Intent.PRIMARY}
               icon="download"
-              text="Download"
+              text="Unduh"
               loading={isSaving}
               disabled={isLoadingPreview}
               onClick={() => void quickDownloadExport()}
