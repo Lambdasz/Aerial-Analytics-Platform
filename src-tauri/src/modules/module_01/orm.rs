@@ -1,5 +1,6 @@
 //! Routine Module 1 operations on the application's existing SQLite database.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -219,13 +220,45 @@ impl SessionStore {
 }
 
 fn open(path: &Path) -> Result<SqliteConnection, SessionError> {
-    let path = path
-        .to_str()
-        .ok_or_else(|| SessionError::OrmConnection("database path is not UTF-8".into()))?;
-    let mut connection = SqliteConnection::establish(path)
+    let url = sqlite_url(path)?;
+    let mut connection = SqliteConnection::establish(&url)
         .map_err(|error| SessionError::OrmConnection(error.to_string()))?;
     connection.batch_execute("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;")?;
     Ok(connection)
+}
+
+/// Keeps SQLite URI options intact for UTF-8 inputs. Unix filenames that need
+/// raw bytes use a URI so Diesel's string API can still address the same file.
+fn sqlite_url(path: &Path) -> Result<Cow<'_, str>, SessionError> {
+    if let Some(path) = path.to_str() {
+        return Ok(Cow::Borrowed(path));
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+
+        const HEX: &[u8; 16] = b"0123456789ABCDEF";
+        let absolute = std::path::absolute(path)
+            .map_err(|error| SessionError::OrmConnection(error.to_string()))?;
+        let mut uri = String::from("file:");
+        for &byte in absolute.as_os_str().as_bytes() {
+            if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                uri.push(char::from(byte));
+            } else {
+                uri.push('%');
+                uri.push(char::from(HEX[usize::from(byte >> 4)]));
+                uri.push(char::from(HEX[usize::from(byte & 0x0f)]));
+            }
+        }
+        uri.push_str("?mode=rw");
+        Ok(Cow::Owned(uri))
+    }
+
+    #[cfg(not(unix))]
+    Err(SessionError::OrmConnection(
+        "database path is not UTF-8".into(),
+    ))
 }
 
 fn get_project(db: &mut SqliteConnection, id: Uuid) -> Result<Project, SessionError> {

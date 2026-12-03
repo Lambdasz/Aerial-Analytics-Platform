@@ -150,3 +150,30 @@ fn both_drivers_can_read_the_named_in_memory_database() {
         &project,
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn both_drivers_read_each_others_writes_at_a_non_utf8_path() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir
+        .path()
+        .join(OsStr::from_bytes(b"survey-\xff?mode=ro#%2f.db"));
+    let raw = Connection::open(&path).unwrap();
+    flight_session::init_schema(&raw).unwrap();
+    let project = flight_session::create_project(&raw, "Survey".into(), None).unwrap();
+
+    let store = SessionStore::new(path);
+    assert_same_ipc_value(store.get_project(project.id).unwrap(), &project);
+
+    let renamed = store
+        .update_project(project.id, "Resurvey".into(), None)
+        .unwrap();
+    assert_eq!(renamed.name, "Resurvey");
+    assert_same_ipc_value(
+        flight_session::get_project(&raw, project.id).unwrap(),
+        renamed,
+    );
+}
