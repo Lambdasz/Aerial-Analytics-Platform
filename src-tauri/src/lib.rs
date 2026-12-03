@@ -540,28 +540,29 @@
 //!
 //! ### Plugin Contract
 //!
-//! Uses the Module 2 plugin template architecture (`plugins/template/`).
-//! No Rust backend code — the platform side is entirely Module 2.
+//! No platform-side Rust code — the core app reaches it only through Module 2.
 //!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Python plugin (`plugins/rgb-landcover-classification/`) |
-//! | Interface | `plugin.yaml` (plus internal `model.json`) |
-//! | Entrypoint | `plugins/rgb-landcover-classification/main.py` — `def main() -> int` (Python) |
-//! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` |
-//! | Execution | isolated subprocess via Module 2 supervisor: `payload.yaml` in → `result.yaml` out |
+//! | Architecture | Rust binary plugin (`plugins/rgb-landcover-classification/`): functional core in `src/lib.rs`, imperative shell in `src/main.rs`; DeepLabV3+ inference through ONNX Runtime (`ort`) behind the optional `onnx` cargo feature |
+//! | Interface | `plugin.yaml` |
+//! | Entrypoint | `bin/rgb-landcover-classification` built from `src/main.rs` |
+//! | CLI | `--healthcheck` \| `--validate-parameters <yaml>` \| `--input <payload.yaml> --output <result.yaml>` |
+//! | Execution | isolated subprocess via the Module 2 supervisor: `payload.yaml` in → `result.yaml` out |
 //! | Progress | stdout `PROGRESS:{json}` lines parsed by Module 2 |
 //!
-//! Entrypoint (`main.py`, Python):
+//! Entrypoint:
 //!
-//! ```python
-//! def main() -> int:
-//!     # --healthcheck
-//!     # --input <payload.yaml> --output <result.yaml>
+//! ```rust,ignore
+//! fn main() -> ExitCode { /* --healthcheck | --validate-parameters | --input / --output */ }
 //! ```
 //!
-//! **Status**: Python plugin at `plugins/rgb-landcover-classification/` with
-//! DeepLabV3+ classifier. Model weights not yet trained.
+//! **Status**: Implemented in Rust (tiled inference, AOI masking, GSD
+//! resolution, per-class statistics, boundary vectors, per-plot analysis).
+//! Model weights are not trained yet: the binary needs `.onnx` weights at
+//! `weights_path` and a build with `--features onnx`, otherwise it writes a
+//! structured failure. `main.py`, `train.py` and `export_onnx.py` are the
+//! earlier Python implementation and the training/ONNX-export tooling.
 //!
 //! ---
 //!
