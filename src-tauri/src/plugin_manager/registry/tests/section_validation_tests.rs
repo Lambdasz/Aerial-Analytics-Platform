@@ -144,3 +144,53 @@ fn test_assemble_plugin_bundle_pure() {
     assert_eq!(bundle.source, "builtin");
     assert_eq!(bundle.install_path, PathBuf::from("/path/to/plugin"));
 }
+
+#[test]
+fn test_demo_tagged_plugins_start_disabled() {
+    use super::super::discovery_core::default_enabled;
+    let manifest = |tags: &[&str]| PluginManifest {
+        schema: None,
+        manifest_version: 1,
+        metadata: PluginMetadata {
+            id: "demo-test".to_string(),
+            name: "Demo Test".to_string(),
+            version: "1.0.0".to_string(),
+            author: None,
+            license: None,
+            description: "Test description".to_string(),
+            category: None,
+            tags: tags.iter().map(|t| t.to_string()).collect(),
+            min_core_version: None,
+        },
+        runtime: PluginRuntime {
+            runtime_type: "binary".to_string(),
+            entrypoint: "bin/main".to_string(),
+            min_python_version: None,
+            dependencies_file: None,
+            healthcheck_flag: None,
+        },
+        execution: None,
+    };
+    assert!(default_enabled(&manifest(&[])));
+    assert!(default_enabled(&manifest(&["vegetation", "rust"])));
+    assert!(!default_enabled(&manifest(&["rust", "demo"])));
+    assert!(!default_enabled(&manifest(&[" Demo "])));
+
+    let inputs_spec = InputsSpec {
+        granularity: "single_image".to_string(),
+        supported_mime_types: vec!["image/jpeg".to_string()],
+        requires_metadata: vec![],
+        optional_metadata: vec![],
+        supports_aoi: false,
+        aoi_format: None,
+    };
+    let bundle = assemble_plugin_bundle(
+        PathBuf::from("/path/to/demo"),
+        manifest(&["demo"]),
+        inputs_spec,
+        serde_json::json!({}),
+        serde_json::json!([]),
+        serde_json::json!({}),
+    );
+    assert!(!bundle.enabled);
+}

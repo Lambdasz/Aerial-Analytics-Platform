@@ -1,5 +1,7 @@
 # Tree Canopy Density (Rust Mock Plugin)
 
+> **Demo plugin.** It returns fixed sample metrics (87 trees, 54.2% canopy) and placeholder artifacts for any input, including a missing file. Its `plugin.yaml` carries the `demo` tag, so the app discovers it **disabled**; enable it in the Plugin Manager only to exercise the plugin pipeline.
+
 This plugin demonstrates a high-performance **native compiled binary** analytical plugin for the **Aerial Analytics Platform**.
 
 It implements the unified `plugin.yaml` contract and standard CLI interface (`--healthcheck`, `--input`, `--output`) as Python plugins, using YAML for execution payloads/results while compiling directly to native machine code for maximum throughput.
