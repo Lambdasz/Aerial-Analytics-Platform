@@ -35,6 +35,10 @@ pub fn parse_exif(
         altitude_agl: 100.0,
         heading_deg: 0.0,
         thumbnail_path: "".to_string(),
+        file_path: None,
+        file_size: None,
+        width: None,
+        height: None,
         created_at,
     })
 }

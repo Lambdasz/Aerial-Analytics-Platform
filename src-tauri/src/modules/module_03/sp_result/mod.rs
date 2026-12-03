@@ -5,9 +5,13 @@ pub mod sp_result_dispatcher_io;
 pub mod sp_result_feature_id_logic;
 pub mod sp_result_ipc_cmd;
 pub mod sp_result_logic;
+pub mod sp_result_mapper_logic;
+pub mod sp_result_orm_struct;
 pub mod sp_result_struct;
 pub mod sp_result_validation_logic;
 pub mod sqlite_store;
+#[cfg(test)]
+mod sqlite_store_tests;
 
 // Alias kompatibilitas mundur
 pub use sp_result_constants as constants;

@@ -61,6 +61,13 @@ impl From<MapControllerError> for crate::plugin_manager::error::CommandError {
     }
 }
 
+impl From<diesel::result::Error> for MapControllerError {
+    /// Converts a Diesel ORM error into a [`MapControllerError::StorageError`].
+    fn from(err: diesel::result::Error) -> Self {
+        MapControllerError::StorageError(format!("Kesalahan ORM SQLite: {err}"))
+    }
+}
+
 /// Kesalahan spesifik pada alur impor citra orthomosaic dual-mode (Opsi A dan Opsi B).
 #[derive(Error, Debug, Clone, PartialEq)]
 pub enum OrthoImportError {

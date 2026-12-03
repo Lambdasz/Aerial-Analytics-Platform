@@ -990,17 +990,30 @@ pub fn run() {
             {
                 eprintln!("warning: could not initialize the plugin result schema: {err}");
             }
-            if let Err(err) = modules::module_03::migrate_map_schema(&db_conn) {
-                eprintln!("warning: could not initialize the map schema: {err}");
-            } else {
-                eprintln!("info: module 03 map schema initialized successfully");
+            match modules::module_03::db_io::init_orm_db(&db_path) {
+                Ok(orm_db) => {
+                    let migrate_result = orm_db
+                        .lock()
+                        .map_err(|e| format!("failed to lock module 03 orm db: {e}"))
+                        .and_then(|mut orm_conn| {
+                            modules::module_03::migrate_map_schema(&mut orm_conn)
+                                .map_err(|e| e.to_string())
+                        });
+                    if let Err(err) = migrate_result {
+                        eprintln!("warning: could not initialize the map schema: {err}");
+                    } else {
+                        eprintln!("info: module 03 map schema initialized successfully (Diesel ORM)");
+                    }
+                }
+                Err(err) => {
+                    eprintln!("warning: could not initialize module 03 ORM database: {err}");
+                }
             }
             let library_root = match std::env::var_os("AAP_LIBRARY_ROOT") {
                 Some(value) => absolute_path(PathBuf::from(value))?,
                 None => app_data.join("library"),
             };
             let db = Arc::new(Mutex::new(db_conn));
-            modules::module_03::db_io::init_global_db(Arc::clone(&db));
             if is_primary_instance {
                 if let Err(e) = map_controller::ortho_source::store::reconcile_storage_layers() {
                     eprintln!("[WARN] reconcile_storage_layers error: {}", e);

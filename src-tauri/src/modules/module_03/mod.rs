@@ -209,6 +209,7 @@ pub mod error;
 pub mod geometry;
 pub mod ipc_handler;
 pub mod layers;
+pub mod orm_schema;
 pub mod ortho_source;
 pub mod photos;
 pub mod schema;

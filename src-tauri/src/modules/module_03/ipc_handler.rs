@@ -1,13 +1,10 @@
 //! Utilitas terpusat untuk eksekusi Tauri IPC command, serialisasi, dan deserialisasi Modul 03.
 //!
-//! Fungsi handler higher-order membungkus validasi instance primer, koneksi SQLite terpusat,
+//! Fungsi handler higher-order membungkus validasi instance primer, koneksi Diesel ORM terpusat,
 //! pemetaan error domain ke `CommandError`, serta emisi event Tauri tanpa mutabilitas lokal
 //! yang tidak diperlukan.
-//!
-//! Catatan fungsi bawaan Rust: memanfaatkan trait `core::convert::From`/`Into`, `FnOnce`, serta
-//! `Result::map_err` untuk abstraksi handler IPC dan JSON lintas domain.
 
-use rusqlite::Connection;
+use diesel::sqlite::SqliteConnection;
 use serde::{de::DeserializeOwned, Serialize};
 use tauri::Emitter;
 
@@ -36,11 +33,11 @@ where
     action().map_err(Into::into)
 }
 
-/// Menjalankan Tauri IPC command baca-saja menggunakan koneksi SQLite terpusat dari `AppState`.
+/// Menjalankan Tauri IPC command baca-saja menggunakan koneksi Diesel ORM Modul 03.
 pub fn handle_db_command<T, E, F>(state: &AppState, action: F) -> Result<T, CommandError>
 where
     E: Into<CommandError>,
-    F: FnOnce(&Connection) -> Result<T, E>,
+    F: FnOnce(&mut SqliteConnection) -> Result<T, E>,
 {
     db_io::with_db_connection(state, action)
 }
@@ -49,7 +46,7 @@ where
 pub fn handle_db_write_command<T, E, F>(state: &AppState, action: F) -> Result<T, CommandError>
 where
     E: Into<CommandError>,
-    F: FnOnce(&Connection) -> Result<T, E>,
+    F: FnOnce(&mut SqliteConnection) -> Result<T, E>,
 {
     instance_lock::require_primary_instance()?;
     db_io::with_db_connection(state, action)
@@ -66,7 +63,7 @@ pub fn handle_db_write_and_emit<T, P, E, F, M>(
 where
     P: Serialize + Clone,
     E: Into<CommandError>,
-    F: FnOnce(&Connection) -> Result<T, E>,
+    F: FnOnce(&mut SqliteConnection) -> Result<T, E>,
     M: FnOnce(&T) -> P,
 {
     instance_lock::require_primary_instance()?;
@@ -121,16 +118,20 @@ pub fn deserialize_json_optional<T: DeserializeOwned>(raw: Option<&str>) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ActiveJobTracker, PluginRegistry};
+    use diesel::prelude::*;
+    use diesel::sql_types::BigInt;
     use serde::Deserialize;
-    use std::path::PathBuf;
-    use std::sync::{Arc, Mutex};
-    use tokio::sync::RwLock;
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     struct SamplePayload {
         id: String,
         value: i64,
+    }
+
+    #[derive(QueryableByName)]
+    struct ScalarVal {
+        #[diesel(sql_type = BigInt)]
+        v: i64,
     }
 
     #[test]
@@ -147,19 +148,14 @@ mod tests {
     }
 
     #[test]
-    fn handle_db_command_executes_sqlite_query() {
-        let conn = Connection::open_in_memory().expect("in-memory db");
-        let state = AppState {
-            plugins: Arc::new(RwLock::new(PluginRegistry::new())),
-            jobs: Arc::new(RwLock::new(ActiveJobTracker::new())),
-            state_path: None,
-            db: Arc::new(Mutex::new(conn)),
-            library_root: Arc::new(PathBuf::from("/tmp")),
-        };
+    fn handle_db_query_via_global_orm_connection() {
+        db_io::ensure_test_global_orm_db();
 
-        let val: i64 = handle_db_command(&state, |c| {
-            c.query_row("SELECT 7 * 6", [], |r| r.get(0))
-                .map_err(|e| MapControllerError::StorageError(e.to_string()))
+        let val: i64 = db_io::with_global_db_connection(|c| {
+            let row: ScalarVal = diesel::sql_query("SELECT 7 * 6 AS v")
+                .get_result(c)
+                .map_err(MapControllerError::from)?;
+            Ok(row.v)
         })
         .expect("query succeeds");
         assert_eq!(val, 42);

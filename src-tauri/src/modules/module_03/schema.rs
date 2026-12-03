@@ -2,10 +2,15 @@
 //!
 //! Komponen yang didefinisikan dalam berkas ini:
 //! - Konstanta DDL untuk tabel `aoi`, `annotation`, `layer`, `photo`, `sp_result`, dan `sp_result_feature`.
-//! - `backfill_annotation_metrics`: Mengisi ulang metrik geodesik untuk baris anotasi lama yang bernilai `NULL`.
+//! - `backfill_annotation_metrics`: Mengisi ulang metrik geodesik baris anotasi lama via Diesel ORM.
 //! - `migrate_map_schema`: Menjalankan inisialisasi tabel, indeks, kolom aditif, dan backfill secara idempoten.
 
-use rusqlite::{params, Connection};
+use diesel::connection::SimpleConnection;
+use diesel::prelude::*;
+use diesel::sql_types::Text;
+use diesel::sqlite::SqliteConnection;
+
+use crate::modules::module_03::orm_schema::annotation;
 
 // ── DDL Constants ────────────────────────────────────────────────────────────
 
@@ -90,44 +95,56 @@ pub const SP_RESULT_FEATURE_TABLE_DDL: &str = "CREATE TABLE IF NOT EXISTS sp_res
     extra         TEXT NOT NULL DEFAULT '{}'
 )";
 
+const INDEX_DDLS: &[&str] = &[
+    "CREATE INDEX IF NOT EXISTS idx_aoi_project_id ON aoi(project_id)",
+    "CREATE INDEX IF NOT EXISTS idx_aoi_session_id ON aoi(session_id)",
+    "CREATE INDEX IF NOT EXISTS idx_annotation_session_id ON annotation(session_id)",
+    "CREATE INDEX IF NOT EXISTS idx_annotation_image_id ON annotation(image_id)",
+    "CREATE INDEX IF NOT EXISTS idx_layer_z_index ON layer(z_index)",
+    "CREATE INDEX IF NOT EXISTS idx_layer_project_id ON layer(project_id)",
+    "CREATE INDEX IF NOT EXISTS idx_photo_session_id ON photo(session_id)",
+    "CREATE INDEX IF NOT EXISTS idx_photo_image_id ON photo(image_id)",
+    "CREATE INDEX IF NOT EXISTS idx_sp_result_project_id ON sp_result(project_id)",
+    "CREATE INDEX IF NOT EXISTS idx_sp_result_session_id ON sp_result(session_id)",
+    "CREATE INDEX IF NOT EXISTS idx_sp_result_feature_layer ON sp_result_feature(layer_id, feature_index)",
+];
+
+#[derive(QueryableByName)]
+struct PragmaColumnName {
+    #[diesel(sql_type = Text)]
+    name: String,
+}
+
 // ── Schema Migration ─────────────────────────────────────────────────────────
 
 /// Memastikan kolom `calculated_area_sq_m` dan `calculated_length_m` tersedia pada tabel `annotation`.
-fn ensure_annotation_metric_columns(conn: &Connection) -> Result<(), rusqlite::Error> {
-    let mut stmt = conn.prepare("PRAGMA table_info(annotation)")?;
-    let cols: Vec<String> = stmt
-        .query_map([], |row| row.get::<_, String>(1))?
-        .filter_map(Result::ok)
+fn ensure_annotation_metric_columns(conn: &mut SqliteConnection) -> QueryResult<()> {
+    let cols: Vec<String> = diesel::sql_query("PRAGMA table_info(annotation)")
+        .load::<PragmaColumnName>(conn)?
+        .into_iter()
+        .map(|row| row.name)
         .collect();
 
     if !cols.iter().any(|c| c == "calculated_area_sq_m") {
-        conn.execute(
-            "ALTER TABLE annotation ADD COLUMN calculated_area_sq_m REAL",
-            [],
-        )?;
+        conn.batch_execute("ALTER TABLE annotation ADD COLUMN calculated_area_sq_m REAL")?;
     }
     if !cols.iter().any(|c| c == "calculated_length_m") {
-        conn.execute(
-            "ALTER TABLE annotation ADD COLUMN calculated_length_m REAL",
-            [],
-        )?;
+        conn.batch_execute("ALTER TABLE annotation ADD COLUMN calculated_length_m REAL")?;
     }
     Ok(())
 }
 
 /// Mengisi ulang kolom metrik geodesik (`calculated_area_sq_m`, `calculated_length_m`)
 /// untuk baris anotasi lama di SQLite yang masih bernilai `NULL`.
-pub fn backfill_annotation_metrics(conn: &Connection) -> Result<usize, rusqlite::Error> {
-    let mut stmt = conn.prepare(
-        "SELECT id, geometry FROM annotation
-         WHERE calculated_area_sq_m IS NULL AND calculated_length_m IS NULL",
-    )?;
-    let pending: Vec<(String, String)> = stmt
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?
-        .filter_map(Result::ok)
-        .collect();
+pub fn backfill_annotation_metrics(conn: &mut SqliteConnection) -> QueryResult<usize> {
+    let pending: Vec<(String, String)> = annotation::table
+        .select((annotation::id, annotation::geometry))
+        .filter(
+            annotation::calculated_area_sq_m
+                .is_null()
+                .and(annotation::calculated_length_m.is_null()),
+        )
+        .load(conn)?;
 
     let mut updated = 0usize;
     for (id, geom_str) in pending {
@@ -144,12 +161,12 @@ pub fn backfill_annotation_metrics(conn: &Connection) -> Result<usize, rusqlite:
             continue;
         };
         if area.is_some() || length.is_some() {
-            conn.execute(
-                "UPDATE annotation
-                 SET calculated_area_sq_m = ?1, calculated_length_m = ?2
-                 WHERE id = ?3",
-                params![area, length, id],
-            )?;
+            diesel::update(annotation::table.filter(annotation::id.eq(&id)))
+                .set((
+                    annotation::calculated_area_sq_m.eq(area),
+                    annotation::calculated_length_m.eq(length),
+                ))
+                .execute(conn)?;
             updated += 1;
         }
     }
@@ -157,32 +174,23 @@ pub fn backfill_annotation_metrics(conn: &Connection) -> Result<usize, rusqlite:
 }
 
 /// Menginisialisasi skema relasional Modul 03 (tabel, indeks, kolom aditif, dan backfill metrik).
-pub fn migrate_map_schema(conn: &Connection) -> Result<(), rusqlite::Error> {
-    // 1. Tables & Additive Columns
-    conn.execute(AOI_TABLE_DDL, [])?;
-    conn.execute(ANNOTATION_TABLE_DDL, [])?;
+pub fn migrate_map_schema(conn: &mut SqliteConnection) -> QueryResult<()> {
+    for ddl in [
+        AOI_TABLE_DDL,
+        ANNOTATION_TABLE_DDL,
+        LAYER_TABLE_DDL,
+        PHOTO_TABLE_DDL,
+        SP_RESULT_TABLE_DDL,
+        SP_RESULT_FEATURE_TABLE_DDL,
+    ] {
+        conn.batch_execute(ddl)?;
+    }
+
     ensure_annotation_metric_columns(conn)?;
     let _ = backfill_annotation_metrics(conn)?;
-    conn.execute(LAYER_TABLE_DDL, [])?;
-    conn.execute(PHOTO_TABLE_DDL, [])?;
-    conn.execute(SP_RESULT_TABLE_DDL, [])?;
-    conn.execute(SP_RESULT_FEATURE_TABLE_DDL, [])?;
 
-    // 2. Indexes
-    for ddl in [
-        "CREATE INDEX IF NOT EXISTS idx_aoi_project_id ON aoi(project_id)",
-        "CREATE INDEX IF NOT EXISTS idx_aoi_session_id ON aoi(session_id)",
-        "CREATE INDEX IF NOT EXISTS idx_annotation_session_id ON annotation(session_id)",
-        "CREATE INDEX IF NOT EXISTS idx_annotation_image_id ON annotation(image_id)",
-        "CREATE INDEX IF NOT EXISTS idx_layer_z_index ON layer(z_index)",
-        "CREATE INDEX IF NOT EXISTS idx_layer_project_id ON layer(project_id)",
-        "CREATE INDEX IF NOT EXISTS idx_photo_session_id ON photo(session_id)",
-        "CREATE INDEX IF NOT EXISTS idx_photo_image_id ON photo(image_id)",
-        "CREATE INDEX IF NOT EXISTS idx_sp_result_project_id ON sp_result(project_id)",
-        "CREATE INDEX IF NOT EXISTS idx_sp_result_session_id ON sp_result(session_id)",
-        "CREATE INDEX IF NOT EXISTS idx_sp_result_feature_layer ON sp_result_feature(layer_id, feature_index)",
-    ] {
-        conn.execute(ddl, [])?;
+    for ddl in INDEX_DDLS {
+        conn.batch_execute(ddl)?;
     }
 
     Ok(())
@@ -193,23 +201,17 @@ pub fn migrate_map_schema(conn: &Connection) -> Result<(), rusqlite::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn memory_db() -> Connection {
-        let conn = Connection::open_in_memory().expect("open in-memory db");
-        crate::modules::module_01::init_schema(&conn).expect("init module 01 schema");
-        migrate_map_schema(&conn).expect("migrate map schema");
-        conn
-    }
+    use crate::modules::module_03::db_io::open_in_memory_orm_db;
 
     #[test]
     fn test_migrate_map_schema_is_idempotent() {
-        let conn = memory_db();
-        assert!(migrate_map_schema(&conn).is_ok());
+        let mut conn = open_in_memory_orm_db();
+        assert!(migrate_map_schema(&mut conn).is_ok());
     }
 
     #[test]
     fn test_backfill_annotation_metrics_populates_null_rows() {
-        let conn = memory_db();
+        let mut conn = open_in_memory_orm_db();
 
         let line_geom =
             r#"{"type":"LineString","coordinates":[[116.833,-1.270],[116.835,-1.270]]}"#;
@@ -221,39 +223,47 @@ mod tests {
             ("old_poly", poly_geom),
             ("old_point", point_geom),
         ] {
-            conn.execute(
-                "INSERT INTO annotation (id, schema_version, text, geometry, calculated_area_sq_m, calculated_length_m, created_at, updated_at)
-                 VALUES (?1, 1, 'legacy', ?2, NULL, NULL, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')",
-                params![id, geom],
-            )
-            .expect("insert legacy annotation");
+            diesel::insert_into(annotation::table)
+                .values((
+                    annotation::id.eq(id),
+                    annotation::schema_version.eq(1),
+                    annotation::text.eq("legacy"),
+                    annotation::geometry.eq(geom),
+                    annotation::calculated_area_sq_m.eq(None::<f64>),
+                    annotation::calculated_length_m.eq(None::<f64>),
+                    annotation::created_at.eq("2026-11-01T00:00:00Z"),
+                    annotation::updated_at.eq("2026-11-01T00:00:00Z"),
+                ))
+                .execute(&mut conn)
+                .expect("insert legacy annotation");
         }
 
-        let updated = backfill_annotation_metrics(&conn).expect("backfill");
+        let updated = backfill_annotation_metrics(&mut conn).expect("backfill");
         assert_eq!(updated, 2);
 
-        let (line_area, line_len): (Option<f64>, Option<f64>) = conn
-            .query_row(
-                "SELECT calculated_area_sq_m, calculated_length_m FROM annotation WHERE id = 'old_line'",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
+        let (line_area, line_len): (Option<f64>, Option<f64>) = annotation::table
+            .filter(annotation::id.eq("old_line"))
+            .select((
+                annotation::calculated_area_sq_m,
+                annotation::calculated_length_m,
+            ))
+            .first(&mut conn)
             .expect("query line");
         assert_eq!(line_area, None);
         assert!(line_len.expect("line len") > 200.0);
 
-        let (poly_area, poly_len): (Option<f64>, Option<f64>) = conn
-            .query_row(
-                "SELECT calculated_area_sq_m, calculated_length_m FROM annotation WHERE id = 'old_poly'",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
+        let (poly_area, poly_len): (Option<f64>, Option<f64>) = annotation::table
+            .filter(annotation::id.eq("old_poly"))
+            .select((
+                annotation::calculated_area_sq_m,
+                annotation::calculated_length_m,
+            ))
+            .first(&mut conn)
             .expect("query poly");
         assert!(poly_area.expect("poly area") > 0.0);
         assert!(poly_len.expect("poly perim") > 0.0);
 
-        // Idempotent: running a second time should update 0 rows
-        let updated_again = backfill_annotation_metrics(&conn).expect("re-backfill");
+        let updated_again = backfill_annotation_metrics(&mut conn).expect("re-backfill");
         assert_eq!(updated_again, 0);
     }
 }

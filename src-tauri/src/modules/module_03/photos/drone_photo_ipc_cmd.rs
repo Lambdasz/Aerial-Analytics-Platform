@@ -13,12 +13,25 @@ use crate::plugin_manager::error::CommandError;
 use std::fs;
 use std::path::Path;
 
-/// Mengambil daftar seluruh foto drone yang tersimpan di SQLite.
+/// Mengambil daftar foto drone yang tersimpan di SQLite (sumber `image` Modul 1 + tabel `photo`).
+///
+/// Seluruh parameter filter bersifat opsional sehingga pemanggilan tanpa argumen tetap
+/// mengembalikan seluruh foto geotagged yang tersedia.
 #[tauri::command]
 pub fn get_photos(
     state: tauri::State<'_, crate::AppState>,
+    project_id: Option<String>,
+    session_id: Option<String>,
+    latest_populated_session_only: Option<bool>,
 ) -> Result<Vec<PhotoMetadata>, CommandError> {
-    ipc_handler::handle_db_command(&state, store::get_photos)
+    ipc_handler::handle_db_command(&state, |conn| {
+        store::get_photos_filtered(
+            conn,
+            project_id.as_deref(),
+            session_id.as_deref(),
+            latest_populated_session_only.unwrap_or(false),
+        )
+    })
 }
 
 /// Mengimpor foto drone dari path lokal, mengekstrak EXIF, dan menyimpannya ke SQLite.
