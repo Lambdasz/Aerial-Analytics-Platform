@@ -24,11 +24,14 @@ npm run format            # Prettier write
 npm run format:rust:check # cargo fmt --check (manifest: src-tauri/Cargo.toml)
 npm run format:rust       # cargo fmt
 
+npm run test:unit                                                             # Vitest (all *.test.ts)
+npx vitest run src/modules/module-09/plotAnalytics.test.ts                    # one Vitest file
 cargo test --manifest-path src-tauri/Cargo.toml                               # Rust unit + doc tests
+cargo test --manifest-path src-tauri/Cargo.toml <name_filter>                 # Rust tests matching a name
 cargo doc --manifest-path src-tauri/Cargo.toml --document-private-items --open  # generate rustdoc
 ```
 
-**No JS/TS test runner** (no `test` script in `package.json`) — don't mention one in changes or PRs. Rust tests exist (`cargo test`, see above). Plugin tests: `python -m unittest discover -s tests -v` from inside the plugin dir (`plugins/rgb-landcover-classification/`, or `plugins/tree_detection/` for its training tools; needs the plugin's Python deps). Rust plugins: `cargo test --manifest-path plugins/<dir>/Cargo.toml`.
+**Tests:** Vitest is wired as `test:unit` (there is no plain `test` script and no `vitest.config`; it uses `vite.config.ts`). Test files sit next to the code they test (`src/**/foo.test.ts`, only pure helpers so far). Neither the pre-commit hook nor CI runs Vitest, so run it yourself when you touch tested code. If it fails at startup with "Cannot find native binding" (rolldown), `node_modules` is stale: re-run `npm ci`. Plugin tests: Rust plugins use `cargo test --manifest-path plugins/<dir>/Cargo.toml`; Python suites use `python -m unittest discover -s tests -v` from inside the plugin dir (`plugins/rgb-landcover-classification/` for the legacy `main.py`, `plugins/tree_detection/` for its training tools; needs that plugin's `requirements.txt`).
 
 ### Pre-commit gates (all four MUST pass)
 
@@ -38,7 +41,7 @@ cargo doc --manifest-path src-tauri/Cargo.toml --document-private-items --open  
 npm run lint:fix && npm run format && npm run format:rust
 ```
 
-Commit messages are validated by commitlint (Conventional Commits). CI (`.github/workflows/ci.yml`) runs the same checks, `cargo test` (Ubuntu + macOS), and a cross-platform `tauri build --no-bundle` (macOS, Ubuntu, Windows).
+Commit messages are validated by commitlint (Conventional Commits). CI (`.github/workflows/ci.yml`) runs the same checks, `cargo test` (Ubuntu only, in the Rust lint job), and `npm run build` + `tauri build --no-bundle` on Ubuntu and Windows (macOS was dropped from the gate). Plugin crates and Vitest are not built or tested in CI.
 
 ## Git Conventions
 
@@ -61,33 +64,33 @@ Commit messages are validated by commitlint (Conventional Commits). CI (`.github
 ### Tech stack
 
 - Frontend: TypeScript, React 19, Blueprint.js, Leaflet/react-leaflet, Vite 8
-- Backend: Rust, Tauri 2
-- Tooling: ESLint 9 (flat config) + typescript-eslint, Prettier 3, Clippy, rustfmt, Husky, commitlint
+- Backend: Rust, Tauri 2, SQLite (`rusqlite` + Diesel for routine Module 1 queries)
+- Tooling: ESLint 9 (flat config) + typescript-eslint, Prettier 3, Clippy, rustfmt, Husky, commitlint, Vitest
 
 ### Directory layout
 
 - `src/` — React frontend. Entry: `src/main.tsx`, root: `src/App.tsx` → `src/shell/AppShell.tsx`.
-  - `src/shell/` — App shell, sidebar, module routing.
-  - `src/map/` — Leaflet map explorer, AOI drawing, layer management.
-  - `src/modules/module-NN/` — module pages (01–03, 10, 11 have real UI; others absent). Module 09 has no page of its own: its only UI is `PlotAnalyticsPanel`, mounted as the **Plots** tab in the Module 3 sidebar; Module 11 hosts the dashboard, result explorer, exports and HTML report.
-  - `src/features/`, `src/component_plugin_manager/` — feature code (mostly scaffolding).
+  - `src/shell/` — App shell, sidebar, module routing (`modules.ts` is the sidebar registry).
+  - `src/modules/module-NN/` — module pages (01, 02, 03, 10, 11 have pages). Module 03 (Map Explorer) is a self-contained atomic-design tree (`atoms/`…`templates/`, `services/`, `store/`) with its own `README.md`/`REQUIREMENTS.md`. Module 09 has no page of its own: its only UI is `PlotAnalyticsPanel`, mounted as the **Plots** tab in the Module 3 sidebar. Module 11 hosts the dashboard, result explorer, exports and HTML report. Each module wraps its `invoke` calls in a `*Commands.ts` file.
+  - `src/features/background-tasks/` — UI for the background task registry; `src/component_plugin_manager/` — Module 2 plugin manager UI (YAML manifest formatting).
   - `src/components/`, `src/hooks/`, `src/lib/`, `src/types/` — shared code.
 - `src-tauri/src/` — Rust backend. Entry: `lib.rs` → `run()`; crate docs there are the module index (see rustdoc convention below).
-  - `plugin_manager.rs` + `plugin_manager/` — plugin discovery, lifecycle, async execution, error isolation. The entry is the file `plugin_manager.rs`; never reintroduce `plugin_manager/mod.rs` alongside it (Rust rejects both existing).
-  - `commands/` — ALL `#[tauri::command]` functions MUST live here (currently `session.rs`, `import.rs`, `image_preview.rs`, `project.rs`, `publish.rs`, `plots.rs`, `dashboard.rs`; `e2e_tests.rs` is `#[cfg(test)]` only). Legacy exceptions that predate the rule — don't copy them, migrate when touched: `modules/module_10/commands.rs`, plugin commands inline in `plugin_manager/{executor,registry,lifecycle}.rs`, and `greet`/`import_plots`/`get_dummy_spatial_layers` inline in `lib.rs`.
+  - `plugin_manager.rs` + `plugin_manager/` — plugin discovery (`registry/`), lifecycle/install (`lifecycle/`), async execution (`executor/`), result persistence (`result_store.rs`). Split into a pure core (`*_core`, `*_planner`, validators) and an imperative shell (`*_io`); keep blocking I/O out of the core. The entry is the file `plugin_manager.rs`; never reintroduce `plugin_manager/mod.rs` alongside it (Rust rejects both existing).
+  - `commands/` — ALL `#[tauri::command]` functions MUST live here (`session.rs`, `import.rs`, `image_preview.rs`, `project.rs`, `publish.rs`, `plots.rs`, `dashboard.rs`, `plugins.rs`, `background_tasks.rs`; `e2e_tests.rs` is `#[cfg(test)]` only). Legacy exceptions that predate the rule — don't copy them, migrate when touched: `modules/module_10/commands.rs`, Module 3's `modules/module_03/*/*_ipc_cmd.rs` (registered via the `map_controller::…::commands` paths), `reporting/commands.rs`, and `greet` inline in `lib.rs`.
   - Command e2e pattern: heavy commands expose a `*_impl` fn taking `&AppState`; the `#[tauri::command]` wrapper stays thin, and `commands/e2e_tests.rs` drives the `*_impl` fns against a real tempdir SQLite + library root (no Tauri runtime). Follow this when adding file-touching commands.
   - `models/` — Shared Rust types (must derive `Serialize`/`Deserialize` if crossing IPC boundary).
-  - `modules/` — Module business logic: `module_01/` (metadata extraction, image import, flight sessions + SQLite schema), `module_09/` (plots + indicators), `module_10/` (temporal change analysis), `module_11/` (dashboard aggregation, exports, HTML report).
+  - `modules/` — Module business logic: `module_01/` (metadata extraction, image import, flight sessions, blur detection queue, thumbnails, SQLite schema; `orm/` holds the Diesel `SessionStore`), `module_03/` (Map Explorer backend: AOI, annotations, geometry, layers, ortho sources, photos, spatial results), `module_09/` (plots, indicators, ortho-based plot analysis), `module_10/` (temporal change analysis), `module_11/` (dashboard aggregation, exports, HTML report).
+  - `map_controller.rs` — a one-line facade (`pub use crate::modules::module_03::*`) kept so old `map_controller::…` paths compile. Put Module 3 code in `modules/module_03/`.
+  - `services/background_tasks.rs` — in-memory `BackgroundTasks` registry (snapshots + cooperative cancel flags), managed as its own Tauri state, separate from the plugin job tracker. Long-running non-plugin work (e.g. blur detection) registers here.
   - `plot.rs` / `plot_api.rs` — the original Module 9 GeoJSON importer and a legacy cross-module contract; the implementation now lives in `modules/module_09/` (its `todo!()` stubs are superseded).
-  - `map_controller/` — map backend (geometry, AOI, layers, spatial results); deep docs live in `map_controller.rs`.
-  - `reporting.rs` + `reporting/` — the original Module 11 contract, now a thin compiled layer: its two commands delegate to `modules/module_11` (report = HTML, exports = CSV/GeoJSON/JSON; XLSX is rejected). The former stub tree was removed.
-  - `services/`, `plugins/` — empty placeholders (`.gitkeep` only, no `mod` declaration).
-- `plugins/` — Plugin implementations (mock_rust, rgb-vegetation-detection, rgb-landcover-classification, tree_detection, vegetation_coverage_analytics, vegetation_condition_analysis, template). Modules 4-7 are Rust binary plugins (Module 7 runs DeepForest inference through a Python bridge, `plugins/tree_detection/bridge/`, and needs its `requirements.txt` installed); Module 8 is Python with untrained land-cover weights. Build a Rust plugin with build with `cargo build --release --manifest-path plugins/<dir>/Cargo.toml` and copy `target/release/main` to `bin/` (gitignored).
-- `schemas/` — JSON Schema definitions for plugin manifests, execution payloads, and results.
+  - `reporting.rs` + `reporting/` — the original Module 11 contract, now a thin compiled layer: its two commands delegate to `modules/module_11` (report = HTML, exports = CSV/GeoJSON/JSON; XLSX is rejected).
+  - `plugins/` — empty placeholder (`.gitkeep` only, no `mod` declaration).
+- `plugins/` — Plugin implementations (mock_rust, rgb-vegetation-detection, rgb-landcover-classification, tree_detection, vegetation_coverage_analytics, vegetation_condition_analysis, template). Every shipped plugin is a Rust `binary` plugin; `template/` is the only Python one. Module 7 runs DeepForest inference through a Python bridge (`plugins/tree_detection/bridge/`) and needs its `requirements.txt` installed. Module 8 is a Rust binary with ONNX inference behind the optional `onnx` cargo feature (`--features onnx`); weights are not trained, and its `main.py`/`train.py`/`export_onnx.py` are the earlier Python implementation and model tooling. Build a Rust plugin with `cargo build --release --manifest-path plugins/<dir>/Cargo.toml` and copy the binary to the path in that plugin's `runtime.entrypoint` (usually `bin/main`; `bin/` is gitignored).
+- `schemas/` — YAML schemas for plugin manifests (`plugin.schema.yaml`), execution payloads and results.
 
 ### Adding new Tauri commands (2 required steps)
 
-1. Implement the `#[tauri::command]` function in `src-tauri/src/commands/` — never in `modules/`, `plugin_manager/`, or `lib.rs` (thin — parse/validate, delegate to the module's logic in `modules/module_NN/`, map errors). Stateful commands take `tauri::State<AppState>` (`AppState` in `lib.rs` holds the plugin job tracker and the shared SQLite connection).
+1. Implement the `#[tauri::command]` function in `src-tauri/src/commands/` — never in `modules/`, `plugin_manager/`, or `lib.rs` (thin — parse/validate, delegate to the module's logic in `modules/module_NN/`, map errors). Stateful commands take `tauri::State<AppState>` (`AppState` in `lib.rs` holds the plugin registry, the plugin job tracker, the shared SQLite connection and `library_root`; `BackgroundTasks` and `SessionStore` are separate managed states).
 2. Register it in `invoke_handler(tauri::generate_handler![...])` in `src-tauri/src/lib.rs`.
 
 **Do NOT add capability entries for custom commands.** They are auto-allowed; an unknown `allow-*` entry in `src-tauri/capabilities/default.json` breaks the Tauri build script ("Permission ... not found"). That file is only for plugin/core permissions (e.g. `opener:default`, `dialog:default`). (CONTRIBUTING.md still claims otherwise — the build script is the source of truth.)
@@ -105,18 +108,19 @@ There is also a `## Development Priorities` table right after the intro; keep it
 
 ### Plugin contract
 
-Plugins declare their interface via `manifest.json` (validated against `schemas/plugin.schema.json`). Each plugin directory contains: `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json`, and an entrypoint (`main.py` for Python plugins). See `plugins/template/` for the canonical starter.
+Each plugin declares everything in one `plugin.yaml` (`metadata`, `runtime`, `parameters`, inputs/outputs), validated against `schemas/plugin.schema.yaml`. The old JSON layout (`manifest.json` + `parameters.json` …) is gone: discovery skips a directory that has `manifest.json` but no `plugin.yaml`. See `plugins/template/` for the canonical starter.
 
-Runtime types: `python`, `binary`, `wasm`. Plugins communicate results via `payload.json` / `result.json` files. The executor spawns plugins as async subprocesses with timeout enforcement and stdout progress streaming (`PROGRESS: {...}` protocol).
+Runtime types: `python`, `binary`, `wasm`. The executor writes `payload.yaml` into the job's output dir and the plugin writes `result.yaml` (CLI: `--healthcheck` | `--input <payload.yaml> --output <result.yaml>`). Plugins run as async subprocesses with timeout enforcement and stdout progress streaming (`PROGRESS:{json}` lines). Enabled/disabled state persists in `plugins/plugin_state.yaml`.
 
 ### Key constraints
 
 - **Failing plugins MUST NOT crash the core app.** All plugin execution is isolated via async subprocesses (Tokio). Design plugin boundaries with this in mind.
-- **Local DB is SQLite via `rusqlite`** (`bundled` feature — no system SQLite needed). `run()` in `lib.rs` resolves the database location in one pure step (`plan_db_location`): an existing `<app-data-dir>/aerial.db` wins; `AAP_DB_PATH` overrides it; otherwise a legacy dev placeholder `./aerial.db` in the CWD is copied (never moved) into the app-data dir so history survives. The connection is shared through `AppState.db` (`Arc<Mutex<rusqlite::Connection>>`); schema is created/upgraded by `modules::module_01::init_schema`, with additive migrations for `modules::module_09::migrate_plot_schema`, `modules::module_09::indicators::migrate_indicator_schema`, `modules::module_10::comparisons::migrate_comparison_schema` and `plugin_manager::result_store::migrate_result_schema` (all called from `run()`; each creates its table `IF NOT EXISTS`). The database path is absolute so background library sweeps and data access remain stable across working directories.
+- **Local DB is SQLite via `rusqlite`** (`bundled` feature — no system SQLite needed). `run()` in `lib.rs` resolves the database location in one pure step (`plan_db_location`): an existing `<app-data-dir>/aerial.db` wins; `AAP_DB_PATH` overrides it; otherwise a legacy dev placeholder `./aerial.db` in the CWD is copied (never moved) into the app-data dir so history survives. The connection is shared through `AppState.db` (`Arc<Mutex<rusqlite::Connection>>`); schema is created/upgraded by `modules::module_01::init_schema`, with additive migrations for `modules::module_09::migrate_plot_schema`, `modules::module_09::indicators::migrate_indicator_schema`, `modules::module_10::comparisons::migrate_comparison_schema`, `plugin_manager::result_store::migrate_result_schema` and `modules::module_03::migrate_map_schema` (all called from `run()`; each creates its tables `IF NOT EXISTS`). New migrations follow the same additive pattern and get called from `run()`. The database path is absolute so background library sweeps and data access remain stable across working directories. Module 1's routine reads/writes go through Diesel (`modules::module_01::orm::SessionStore`, its own managed state opening the same file); compound writes that need a transaction stay on the shared rusqlite connection.
+- **Module 3 storage moved from JSON files to SQLite** (`aoi`, `annotation`, `layer`, `photo`, `sp_result`, `sp_result_feature`). Raster/ortho files still live on disk under `map_storage/` (served in `npm run dev` by a custom middleware in `vite.config.ts`); `migrate_legacy_json_to_sqlite` imports old JSON on startup.
 - **Module data tables:** `plot` + `plot_indicator` (Module 9: boundaries with geodesic area/perimeter, latest plugin metric per plot), `temporal_comparison` (Module 10 history), and `plugin_image_result` (latest plugin metrics + artifact paths per image, written by `publish_plugin_run`). Downstream modules MUST read these instead of recomputing plugin output — Module 10 prefers stored coverage/masks and only falls back to its own ExG rule.
 - **Disk-side deletion is batched-trash, not rm.** Callbacks that remove or move files never delete outright: content moves into `<library_root>/.trash/<unix-seconds>-<pid>/` (session-relative layout, no-clobber per file), and batches older than 30 days are purged by the next sweep. `delete_session` attempts a real removal first; if that fails part-way the whole left-over folder is rescued into the current trash batch and only then may it report `files_left=true`.
 - **Imported images are copied into an app-owned library.** `AppState.library_root` (`Arc<PathBuf>`) is resolved once in `run()`: `<app-data-dir>/library`, overridable with `AAP_LIBRARY_ROOT`. `commands::import::import_images` copies each accepted file there before recording it, and `image.file_path` stores the copy's absolute path — never the user's original, which may be moved or deleted. Layout: `<library_root>/projects/<project_id>/sessions/<session_id>/images/<file_name>`. The originals are read-only. List thumbnails are derived cache under `<library_root>/.thumbs` (keyed by source path, mtime, and size — outside `projects/`, so the orphan sweep never touches them); import warms one entry per copy on a detached thread so opening a session list stays a cache read without slowing the import, and `thumbnail_image` does its file work on a blocking thread.
-- **Vite port is fixed at 1420** (`strictPort: true` in `vite.config.ts`) because Tauri's `devUrl` expects it (`src-tauri/tauri.conf.json`). `src-tauri/**` is excluded from Vite's file watcher.
+- **Vite port is fixed at 1420** (`strictPort: true` in `vite.config.ts`) because Tauri's `devUrl` expects it (`src-tauri/tauri.conf.json`). `src-tauri/**`, `map_storage/**` and `storage/**` are excluded from Vite's file watcher.
 - **TypeScript strict mode** is enabled (`tsconfig.json`): `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`.
 - **Prettier**: semicolons on, double quotes, trailing commas, 100 char print width.
 
