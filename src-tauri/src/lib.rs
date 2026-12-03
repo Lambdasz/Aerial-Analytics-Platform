@@ -324,25 +324,15 @@
 //! moved or deleted. `get_analysis_input` resolves the row a plugin may
 //! analyse; a DNG with no same-stem JPEG is imported but reported as not
 //! analysis-ready, because Module 1 does not decode raw pixels.
-//! `read_dng` is the crate's entry point for reading a DNG and
-//! `read_dng_preview` for reading its stored JPEG preview, so no module has
-//! to reach into Module 1's TIFF parser; no other module calls them yet.
-//! The `preview_image` command serves those previews over IPC.
-//! Blur detection (M1-29) is also implemented: every imported JPEG gets a
-//! `blur_score`/`is_blurry` pair persisted alongside it. Scoring is deferred
-//! so it never blocks the import: `import_images` returns once the files are
-//! copied and recorded, then a background task scores the queued JPEGs in
-//! parallel and reports progress through the `background-task-updated` event
-//! (watched in the app's status bar). Until an image is scored its
-//! `blur_score` is `None`. The task can be cancelled; images it did not reach
-//! stay queued and are scored on the next launch. A standalone DNG (no
-//! same-stem JPEG) is never scored — no raw decoder exists in this
-//! codebase — and the `TaskSnapshot.skipped` count the UI shows for such a
-//! session reports that as a deliberate skip rather than hiding it. Known,
-//! deliberate limitations: no sensor-noise pre-filtering is applied; the
-//! queue is per session and sessions are scored one after another.
-//! Surfacing quality flags in the UI (M1-32) is a separate, not-yet-
-//! implemented task.
+//! `read_dng` extracts metadata and `read_dng_preview` reads the embedded
+//! JPEG served by `preview_image`. The import report identifies skipped folders
+//! and damaged metadata. Capture ranges use dated images and are absent when a
+//! session has no known capture time.
+//!
+//! A background task scores imported JPEGs, mirrors scores to paired DNGs,
+//! and updates session-relative blur flags. Progress arrives through
+//! `background-task-updated`. Standalone DNGs count as skipped. A cancelled
+//! or failed pass retains unfinished work for the next launch or an explicit retry.
 //!
 //! ---
 //!

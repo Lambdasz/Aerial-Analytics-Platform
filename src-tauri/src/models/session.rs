@@ -13,7 +13,7 @@
 //! time, plus the most-queried EXIF-derived fields). It carries the
 //! acceptance-critical metadata (GPS, date, altitude, resolution) as
 //! nullable columns so images with missing tags still persist — see
-//! [`crate::modules::module_01::REQUIRED_METADATA_FIELDS`]. For the full
+//! [`crate::modules::module_01::metadata_extractor::REQUIRED_METADATA_FIELDS`]. For the full
 //! EXIF/XMP telemetry captured during import (camera settings, flight
 //! data, etc.), see [`crate::models::image::ImageMetadata`], and
 //! [`crate::models::image`] generally for the in-flight import pipeline
@@ -103,8 +103,7 @@ pub struct Session {
 ///
 /// This is the canonical stored record. Location, capture time, and the
 /// most-queried EXIF fields are nullable: an image with missing metadata is
-/// still imported, with absent tags stored as `NULL` (M1-23 "incomplete
-/// metadata"). Use [`crate::modules::module_01::missing_required_fields`]
+/// still imported, with absent tags stored as `NULL`. Use [`crate::modules::module_01::metadata_extractor::missing_required_fields`]
 /// to recover which required fields are missing for a stored record.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

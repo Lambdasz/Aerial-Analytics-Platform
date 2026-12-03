@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! Error types for the Image Metadata Extraction module (Module 1.3).
 
 use thiserror::Error;
@@ -39,10 +37,6 @@ pub enum MetadataError {
     /// than report a failure to read the image.
     #[error("no preview image available for '{path}'")]
     PreviewUnavailable { path: String },
-
-    /// Extraction is declared but not implemented yet.
-    #[error("metadata extraction is not implemented for '{path}'")]
-    NotImplemented { path: String },
 }
 
 impl MetadataError {
@@ -55,7 +49,6 @@ impl MetadataError {
             Self::MalformedExif(_) => "MALFORMED_EXIF",
             Self::MalformedXmp(_) => "MALFORMED_XMP",
             Self::PreviewUnavailable { .. } => "PREVIEW_UNAVAILABLE",
-            Self::NotImplemented { .. } => "NOT_IMPLEMENTED",
         }
     }
 }

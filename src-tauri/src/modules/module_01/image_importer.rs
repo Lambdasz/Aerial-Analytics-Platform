@@ -1,18 +1,10 @@
-#![allow(dead_code)]
-
 //! RGB image import (Module 1).
 //!
-//! [`import_images`] is the entry point. [`find_duplicate`] is a shared
-//! helper other modules call through the `module_01` re-exports. [`flag_incomplete_metadata`] is the second phase:
-//! after [`import_images`] decides what gets imported, the I/O layer extracts
-//! metadata for each imported id (impure) and calls it to flag images with
-//! missing required fields. Flagged images stay imported — they are reported
-//! as "incomplete metadata", never rejected.
+//! [`import_images`] classifies candidates and identifies project-wide duplicates.
 //! None of these functions read the disk. I/O fills [`ImportCandidate`]
 //! (header, hash, id) before they run, and applies [`ImportReport`] afterwards.
 
 use std::collections::{hash_map::Entry, BTreeMap, HashMap};
-use std::path::Path;
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -52,13 +44,6 @@ pub(crate) fn classify_file(candidate: &ImportCandidate) -> Result<ImageFormat, 
             })
         }
         Err(MetadataError::MagicMismatch { .. }) => Err(ImportError::MagicMismatch {
-            path: candidate.source_path.clone(),
-        }),
-        // NotImplemented is propagated distinctly: an unfinished backend
-        // must never be misreported as a user file problem. Unreachable
-        // from `detect_format` today (it never returns this variant), but
-        // the arm keeps the conversion honest if that ever changes.
-        Err(MetadataError::NotImplemented { .. }) => Err(ImportError::NotImplemented {
             path: candidate.source_path.clone(),
         }),
         // Defensive fallback: detect_format's documented contract says it never
@@ -290,28 +275,6 @@ fn fold_name(base: &str, folding: NameFolding) -> String {
     }
 }
 
-/// Flags a candidate whose content hash matches an image already in the project.
-///
-/// `known` is `(image_id, hash)` pairs. Duplicate scope is the project, not
-/// the session folder. Returns the first matching pair.
-///
-/// # Purity
-///
-/// Pure.
-pub(crate) fn find_duplicate(
-    candidate: &ImportCandidate,
-    known: &[(String, ContentHash)],
-) -> Option<DuplicateFlag> {
-    known
-        .iter()
-        .find(|(_, hash)| *hash == candidate.content_hash)
-        .map(|(image_id, hash)| DuplicateFlag {
-            source_path: candidate.source_path.clone(),
-            existing_image_id: image_id.clone(),
-            content_hash: hash.clone(),
-        })
-}
-
 /// Composes classification and duplicate checks into an [`ImportReport`].
 ///
 /// Pure. Does not copy files, query SQLite, or touch the clock. `candidates`
@@ -463,7 +426,7 @@ pub(crate) fn import_images(
 /// One [`IncompleteMetadataFlag`] per imported candidate lacking at least
 /// one required field, in the same order as `imported`. Fully described
 /// candidates, and candidates with no metadata entry, produce no flag.
-pub(crate) fn flag_incomplete_metadata(
+pub fn flag_incomplete_metadata(
     imported: &[ImportCandidate],
     metadata: &HashMap<String, ImageMetadata>,
 ) -> Vec<IncompleteMetadataFlag> {

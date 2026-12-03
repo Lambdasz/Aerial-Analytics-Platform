@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! DNG Preview Image Reader (Module 1.3).
 //!
 //! Reads the JPEG a DNG already stores, so a browser can display a DNG

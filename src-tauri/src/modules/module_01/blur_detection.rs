@@ -45,20 +45,9 @@
 //!
 //! # Why classification is a whole-session pass, not per-image at insert time
 //!
-//! `blur_score` is still computed once per image, at import
-//! ([`blur_score_for_copy`], called from
-//! [`super::import_io::ImportScope::single`]/
-//! [`super::import_io::ImportScope::pair`]). But `is_blurry` is *not* set
-//! from whatever scores happened to exist in the database at that moment —
-//! that would make the flag depend on import order and on how many separate
-//! import runs it took to fill the session: the same file could land as
-//! blurry or not depending on whether it happened to be the 1st or the 11th
-//! image scored. Instead, [`super::flight_session::reclassify_session_blur`]
-//! re-derives `is_blurry` for every scored image in the session in one pass
-//! ([`classify_with_stats`] is the classifier it's given), run once at
-//! the end of each import ([`super::import_io::import_planned`]). The result
-//! depends only on the session's current score set, not on how it was
-//! assembled.
+//! A background worker scores each queued JPEG once. After scoring,
+//! [`super::flight_session::reclassify_session_blur`] derives the flags
+//! from the session's current scores so import order cannot affect them.
 
 use std::path::Path;
 
@@ -371,7 +360,7 @@ pub(crate) fn classify_blur(
 /// [`super::flight_session::reclassify_session_blur`] derives its
 /// leave-one-out stats algebraically from a running sum/sum-of-squares
 /// rather than collecting a baseline `Vec` per row, so it has no slice to
-/// hand [`compute_session_blur_stats`].
+/// pass to a batch statistics function.
 ///
 /// # Purity
 ///

@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! Image Metadata Extraction (Module 1.3).
 //!
 //! Extracts GPS coordinates, acquisition date, altitude, resolution, and
@@ -45,26 +43,15 @@
 //! | [`to_plugin_metadata`] | Module 1 → Module 2 | Pre-flight image metadata for `plugin_manager::payload::preflight_check` |
 //! | [`describe_completeness`] | Module 1 → Module 1.5 | Missing-tag report feeding Image Quality Checking |
 //! | [`read_dng`] | Module 1 → other modules | Reads one DNG into `ImageMetadata` without exposing the TIFF parsers |
-//! | [`read_dng_preview`] | Module 1 → other modules | The stored JPEG preview of one DNG, so a browser can display it |
+//! | [`super::dng_preview::read_dng_preview`] | Module 1 → other modules | The stored JPEG preview of one DNG, so a browser can display it |
 
 use crate::models::image::{ImageFormat, ImageMetadata};
 use crate::modules::module_01::error::MetadataError;
 use chrono::NaiveDateTime;
 use exif::{In, Reader, Tag, Value};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
-use unicode_normalization::UnicodeNormalization;
-
-/// Folds a field name into an alias-table key: NFC-composed, then
-/// Unicode-lowercased, so `Élévation` matches `élévation` and composed
-/// matches decomposed accents. Deliberately conservative: it only has to make
-/// user-typed field names compare sensibly, and is unrelated to how any
-/// filesystem compares file names (see `image_importer::NameFolding`).
-fn normalize_alias_key(name: &str) -> String {
-    name.nfc().collect::<String>().to_lowercase()
-}
 
 /// Raw EXIF tags read from a JPEG APP1 segment or DNG IFD0, prior to being
 /// merged into [`ImageMetadata`].
@@ -155,7 +142,7 @@ struct PixelDimensions {
 /// Report of which [`ImageMetadata`] fields could and could not be
 /// populated from a source image, consumed by Image Quality Checking (M1.5).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub(crate) struct MetadataCompleteness {
+pub struct MetadataCompleteness {
     /// Names of fields that were successfully populated.
     pub present: Vec<String>,
     /// Names of fields that are `None` in the extracted metadata.
@@ -1387,13 +1374,13 @@ fn merge_tags(
 }
 
 /// Required [`ImageMetadata`] fields for the "incomplete metadata" import
-/// flag (M1-23).
+/// flag.
 ///
-/// Covers the acceptance criteria of Image Metadata Extraction (M1-9): GPS
+/// Required fields cover GPS
 /// coordinates, acquisition date, altitude, and resolution. XMP DJI flight
 /// telemetry is deliberately excluded — a non-DJI drone never carries it,
 /// so requiring it would flag every such image.
-pub(crate) const REQUIRED_METADATA_FIELDS: &[&str] = &[
+pub const REQUIRED_METADATA_FIELDS: &[&str] = &[
     "gps_latitude",
     "gps_longitude",
     "gps_altitude_m",
@@ -1475,7 +1462,7 @@ fn field_presence(metadata: &ImageMetadata) -> [(&'static str, bool); 33] {
 ///
 /// A [`MetadataCompleteness`] listing present and missing field names, used
 /// by Image Quality Checking to flag images with missing metadata.
-pub(crate) fn describe_completeness(metadata: &ImageMetadata) -> MetadataCompleteness {
+pub fn describe_completeness(metadata: &ImageMetadata) -> MetadataCompleteness {
     let fields = field_presence(metadata);
     let mut present = Vec::with_capacity(fields.len());
     let mut missing = Vec::with_capacity(fields.len());
@@ -1495,7 +1482,7 @@ pub(crate) fn describe_completeness(metadata: &ImageMetadata) -> MetadataComplet
 /// Pure, total. Empty means the image counts as fully described for import
 /// purposes; non-empty feeds [`IncompleteMetadataFlag`](crate::models::image::IncompleteMetadataFlag)
 /// via `image_importer::flag_incomplete_metadata`.
-pub(crate) fn missing_required_fields(metadata: &ImageMetadata) -> Vec<String> {
+pub fn missing_required_fields(metadata: &ImageMetadata) -> Vec<String> {
     field_presence(metadata)
         .into_iter()
         .filter(|(name, is_present)| REQUIRED_METADATA_FIELDS.contains(name) && !is_present)
@@ -1547,52 +1534,6 @@ pub(crate) fn to_plugin_metadata(
         format: metadata
             .format
             .map_or_else(String::new, |f| f.as_str().to_string()),
-    }
-}
-
-/// A user-supplied alias table, folded once so each lookup is one hash probe.
-///
-/// Different image/drone providers label the same logical field with
-/// different strings (e.g. `"Tinggi_meter"` vs. this module's canonical
-/// `"height_meter"`). The platform does not guess at such matches; the user
-/// supplies the alias table explicitly, so a wrong or missing mapping is the
-/// user's responsibility, not an inference the platform performed for them.
-///
-/// Keys are folded with [`normalize_alias_key`], so case and accent composition do
-/// not matter. If two user keys fold to the same string, the one that sorts
-/// first wins, so the result does not depend on `HashMap` iteration order.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct AliasTable(HashMap<String, String>);
-
-impl AliasTable {
-    /// Folds every key of `aliases` once.
-    pub(crate) fn new(aliases: &HashMap<String, String>) -> Self {
-        let mut sorted: Vec<(&String, &String)> = aliases.iter().collect();
-        sorted.sort();
-        let mut folded = HashMap::with_capacity(sorted.len());
-        for (key, canonical) in sorted {
-            folded
-                .entry(normalize_alias_key(key))
-                .or_insert_with(|| canonical.clone());
-        }
-        Self(folded)
-    }
-
-    /// Resolves a provider-specific field name to this module's canonical
-    /// field name.
-    ///
-    /// # Purity
-    ///
-    /// Pure, total (never fails).
-    ///
-    /// # Returns
-    ///
-    /// `Some(canonical_name)` if `raw_key` matches a key after folding,
-    /// otherwise `None`.
-    pub(crate) fn resolve(&self, raw_key: &str) -> Option<&str> {
-        self.0
-            .get(&normalize_alias_key(raw_key))
-            .map(String::as_str)
     }
 }
 
@@ -1766,10 +1707,9 @@ mod tests {
         tiff[18..22].copy_from_slice(&38u32.to_le_bytes());
         // A stale GPS pointer is not fatal: kamadak's continue_on_error
         // salvages the valid entries and the pipeline keeps their tags.
-        let tags = read_exif(&tiff)
-            .0
-            .map(|exif| from_exif(&exif))
-            .unwrap_or_default();
+        let (recovered, warning) = read_exif(&tiff);
+        assert_eq!(warning, Some("MALFORMED_EXIF"));
+        let tags = recovered.map(|exif| from_exif(&exif)).unwrap_or_default();
         assert_eq!(tags.make.as_deref(), Some("TestCam"));
         assert_eq!(tags.gps_latitude, None);
     }
@@ -1898,9 +1838,6 @@ mod tests {
         );
     }
 
-    // Restored (deleted without justification in 5f09e0c): serde and
-    // default coverage for the module's plain data types. `GpsCoordinate`
-    // no longer exists (the kamadak-exif conversion replaced it).
     #[test]
     fn pixel_dimensions_round_trips_through_serde() {
         let dims = PixelDimensions {
@@ -2140,61 +2077,6 @@ mod tests {
             ..ImageMetadata::default()
         };
         assert!(!to_plugin_metadata(&half, Path::new("a.jpg")).has_gps);
-    }
-
-    #[test]
-    fn alias_table_matches_case_insensitively() {
-        let aliases: HashMap<String, String> =
-            [("Tinggi_meter".to_string(), "height_meter".to_string())]
-                .into_iter()
-                .collect();
-        let table = AliasTable::new(&aliases);
-        assert_eq!(table.resolve("tinggi_METER"), Some("height_meter"));
-        assert_eq!(table.resolve("unknown"), None);
-        assert_eq!(
-            AliasTable::new(&HashMap::new()).resolve("Tinggi_meter"),
-            None
-        );
-    }
-
-    #[test]
-    fn alias_table_folds_unicode_keys() {
-        let aliases: HashMap<String, String> =
-            [("Élévation".to_string(), "height_meter".to_string())]
-                .into_iter()
-                .collect();
-        let table = AliasTable::new(&aliases);
-        assert_eq!(table.resolve("élévation"), Some("height_meter"));
-        assert_eq!(table.resolve("e\u{0301}lévation"), Some("height_meter"));
-    }
-
-    #[test]
-    fn normalize_alias_key_folds_case_and_accent_composition() {
-        assert_eq!(
-            normalize_alias_key("Élévation"),
-            normalize_alias_key("e\u{0301}lévation")
-        );
-        assert_eq!(normalize_alias_key("HEIGHT"), normalize_alias_key("height"));
-        // Not a filesystem rule: ß is left alone.
-        assert_ne!(
-            normalize_alias_key("Stra\u{00DF}e"),
-            normalize_alias_key("STRASSE")
-        );
-    }
-
-    #[test]
-    fn alias_table_folded_collision_is_deterministic() {
-        let aliases: HashMap<String, String> = [
-            ("Height".to_string(), "from_upper".to_string()),
-            ("height".to_string(), "from_lower".to_string()),
-        ]
-        .into_iter()
-        .collect();
-        // "Height" sorts before "height", so it wins on every run.
-        assert_eq!(
-            AliasTable::new(&aliases).resolve("HEIGHT"),
-            Some("from_upper")
-        );
     }
 
     fn jpeg_sof_no_exif() -> Vec<u8> {
