@@ -18,11 +18,11 @@ use super::orm::schema;
 pub(super) struct Checked<T>(T);
 
 impl FromSql<Text, Sqlite> for Checked<String> {
-    fn from_sql(mut value: SqliteValue<'_, '_, '_>) -> deserialize::Result<Self> {
+    fn from_sql(value: SqliteValue<'_, '_, '_>) -> deserialize::Result<Self> {
         if value.value_type() != Some(SqliteType::Text) {
             return Err("expected SQLite text".into());
         }
-        Ok(Self(std::str::from_utf8(value.read_blob())?.to_owned()))
+        <String as FromSql<Text, Sqlite>>::from_sql(value).map(Self)
     }
 }
 

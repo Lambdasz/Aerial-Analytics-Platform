@@ -263,3 +263,27 @@ fn count_images_by_project_aggregates_across_sessions() {
     assert_eq!(store.count_images_by_project(first.id).unwrap(), 3);
     assert_eq!(store.count_images_by_project(second.id).unwrap(), 1);
 }
+
+#[test]
+fn orm_reads_projects_and_sessions_from_utf16_databases() {
+    for encoding in ["UTF-16le", "UTF-16be"] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("utf16.db");
+        let raw = Connection::open(&path).unwrap();
+        raw.pragma_update(None, "encoding", encoding).unwrap();
+        flight_session::init_schema(&raw).unwrap();
+        let project = seed_project(&raw, "Lahan Śurvéy".into(), Some("Utara 🌿".into())).unwrap();
+        let session = seed_session(&raw, project.id, Some("Penerbangan 你好".into())).unwrap();
+        let store = SessionStore::new(path);
+
+        assert_same_ipc_value(store.get_project(project.id).unwrap(), &project);
+        assert_same_ipc_value(store.get_session(session.id).unwrap(), &session);
+        let renamed = store
+            .update_session_name(session.id, "Penerbangan kedua 🌿".into())
+            .unwrap();
+        assert_same_ipc_value(
+            flight_session::get_session(&raw, session.id).unwrap(),
+            renamed,
+        );
+    }
+}
