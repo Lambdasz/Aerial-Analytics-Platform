@@ -2072,20 +2072,12 @@ pub(crate) fn plugin_projection(image: &Image) -> PluginImageMetadata {
         date_time_original: image.captured_at,
         width: image.width,
         height: image.height,
-        format: format_from_db(image.format.as_deref()),
+        format: image.format.as_deref().and_then(ImageFormat::from_db),
         make: image.make.clone(),
         camera_model_name: image.camera_model.clone(),
         ..ImageMetadata::default()
     };
     to_plugin_metadata(&metadata, Path::new(&image.file_path))
-}
-
-fn format_from_db(raw: Option<&str>) -> Option<ImageFormat> {
-    match raw {
-        Some("jpeg") => Some(ImageFormat::Jpeg),
-        Some("dng") => Some(ImageFormat::Dng),
-        _ => None,
-    }
 }
 
 /// Resolves the analysis input for a stored image.
@@ -2104,8 +2096,11 @@ pub(crate) fn analysis_input(
     image_id: Uuid,
 ) -> Result<PluginImageMetadata, ImportFailure> {
     let image = get_image(conn, image_id)?;
-    match (image.format.as_deref(), image.raw_sibling_id) {
-        (Some("dng"), Some(sibling_id)) => match get_image(conn, sibling_id) {
+    match (
+        image.format.as_deref().and_then(ImageFormat::from_db),
+        image.raw_sibling_id,
+    ) {
+        (Some(ImageFormat::Dng), Some(sibling_id)) => match get_image(conn, sibling_id) {
             Ok(sibling) => Ok(plugin_projection(&sibling)),
             // A dangling sibling means the JPEG is gone; the DNG is just as
             // unusable as one that never had a sibling. Reporting
@@ -2116,7 +2111,7 @@ pub(crate) fn analysis_input(
             .into()),
             Err(err) => Err(err.into()),
         },
-        (Some("dng"), None) => Err(ImportError::NotAnalysisReady {
+        (Some(ImageFormat::Dng), None) => Err(ImportError::NotAnalysisReady {
             image_id: image_id.to_string(),
         }
         .into()),

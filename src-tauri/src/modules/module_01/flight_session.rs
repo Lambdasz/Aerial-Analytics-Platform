@@ -30,62 +30,49 @@ use super::error::SessionError;
 use crate::models::image::{ImageFormat, ImageMetadata};
 use crate::models::{Image, Project, Session, SessionStatus};
 
-/// Column definitions for the `image` table, shared by [`init_schema`]
-/// (fresh databases) and [`migrate_image_schema`] (table rebuild for
-/// outdated databases).
-const IMAGE_TABLE_COLUMNS_DDL: &str = "id            TEXT PRIMARY KEY,
-            session_id    TEXT NOT NULL REFERENCES session(id),
-            file_path     TEXT NOT NULL UNIQUE,
-            location_lat  REAL,
-            location_lon  REAL,
-            captured_at   TEXT,
-            gps_altitude_m REAL,
-            width         INTEGER,
-            height        INTEGER,
-            format        TEXT,
-            make          TEXT,
-            camera_model  TEXT,
-            source_path   TEXT,
-            content_hash  TEXT,
-            file_size     INTEGER,
-            raw_sibling_id TEXT,
-            analysis_ready INTEGER,
-            blur_score    REAL,
-            is_blurry     INTEGER,
-            heading_deg   REAL";
-
-/// Columns of the `image` table in canonical order, for `SELECT`s and for
-/// the data-preserving copy in [`migrate_image_schema`].
-const IMAGE_COLUMNS: &str = "id, session_id, file_path, location_lat, location_lon, \
-    captured_at, gps_altitude_m, width, height, format, make, camera_model, \
-    source_path, content_hash, file_size, raw_sibling_id, analysis_ready, \
-    blur_score, is_blurry, heading_deg";
-
-/// Canonical `image` columns. A table carrying all of them with nullable
-/// location columns is already current and is never rebuilt, so any columns
-/// a user added beyond this list survive untouched.
-const IMAGE_COLUMN_NAMES: &[&str] = &[
-    "id",
-    "session_id",
-    "file_path",
-    "location_lat",
-    "location_lon",
-    "captured_at",
-    "gps_altitude_m",
-    "width",
-    "height",
-    "format",
-    "make",
-    "camera_model",
-    "source_path",
-    "content_hash",
-    "file_size",
-    "raw_sibling_id",
-    "analysis_ready",
-    "blur_score",
-    "is_blurry",
-    "heading_deg",
+/// Canonical storage order, shared by projections and table creation.
+const IMAGE_SCHEMA: &[(&str, &str)] = &[
+    ("id", "TEXT PRIMARY KEY"),
+    ("session_id", "TEXT NOT NULL REFERENCES session(id)"),
+    ("file_path", "TEXT NOT NULL UNIQUE"),
+    ("location_lat", "REAL"),
+    ("location_lon", "REAL"),
+    ("captured_at", "TEXT"),
+    ("gps_altitude_m", "REAL"),
+    ("width", "INTEGER"),
+    ("height", "INTEGER"),
+    ("format", "TEXT"),
+    ("make", "TEXT"),
+    ("camera_model", "TEXT"),
+    ("source_path", "TEXT"),
+    ("content_hash", "TEXT"),
+    ("file_size", "INTEGER"),
+    ("raw_sibling_id", "TEXT"),
+    ("analysis_ready", "INTEGER"),
+    ("blur_score", "REAL"),
+    ("is_blurry", "INTEGER"),
+    ("heading_deg", "REAL"),
 ];
+
+static IMAGE_COLUMNS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    IMAGE_SCHEMA
+        .iter()
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>()
+        .join(", ")
+});
+
+static IMAGE_TABLE_COLUMNS_DDL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    IMAGE_SCHEMA
+        .iter()
+        .map(|(name, ddl)| format!("{name} {ddl}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+});
+
+fn is_image_column(name: &str) -> bool {
+    IMAGE_SCHEMA.iter().any(|(column, _)| *column == name)
+}
 
 /// Index used by project-scope duplicate detection, which looks images up by
 /// content hash.
@@ -113,8 +100,7 @@ fn quote_ident(name: &str) -> String {
 /// The default is always parenthesised: `PRAGMA table_info` reports an
 /// expression default (`DEFAULT (datetime('now'))`) without its parentheses,
 /// and `DEFAULT (<literal>)` is valid for constants too. CHECK and REFERENCES
-/// clauses on custom columns are not carried over; PRIMARY KEY and UNIQUE
-/// ones are refused by [`reject_unrebuildable_columns`] rather than dropped.
+/// clauses require validation by [`reject_unrebuildable_columns`] before rebuilding.
 fn column_ddl(column: &ColumnInfo) -> String {
     let mut ddl = format!("{} {}", quote_ident(&column.name), column.type_);
     if column.notnull != 0 {
@@ -220,31 +206,73 @@ fn reject_unrebuildable_columns(
     conn: &Connection,
     columns: &[ColumnInfo],
 ) -> Result<(), SessionError> {
-    let custom = |name: &str| !IMAGE_COLUMN_NAMES.contains(&name);
     let refuse = |name: &str, what: &str| {
-        SessionError::Db(rusqlite::Error::InvalidColumnName(format!(
-            "custom image column '{name}' is part of a {what}; refusing to rebuild the table"
-        )))
+        SessionError::MigrationRefused(format!(
+            "image column '{name}' participates in an unsupported {what}"
+        ))
     };
-    if let Some(column) = columns.iter().find(|c| custom(&c.name) && c.pk != 0) {
+    // SQLite does not expose CHECK expressions or collations through table_info.
+    // Conservatively leave such a table intact when a rebuild is needed.
+    let ddl: String = conn.query_row(
+        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'image'",
+        [],
+        |row| row.get(0),
+    )?;
+    for word in ddl.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+        if [
+            "CHECK",
+            "COLLATE",
+            "GENERATED",
+            "STRICT",
+            "WITHOUT",
+            "CONFLICT",
+            "AUTOINCREMENT",
+            "DEFERRABLE",
+        ]
+        .iter()
+        .any(|keyword| word.eq_ignore_ascii_case(keyword))
+        {
+            return Err(SessionError::MigrationRefused(format!(
+                "image table contains {word}"
+            )));
+        }
+    }
+    let unsupported: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_foreign_key_list('image')
+           WHERE \"from\" != 'session_id' OR \"table\" != 'session' OR \"to\" IS NOT 'id'
+              OR on_delete != 'NO ACTION' OR on_update != 'NO ACTION')
+         OR EXISTS (SELECT 1 FROM pragma_table_xinfo('image') WHERE hidden != 0)
+         OR EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = 'image')
+         OR EXISTS (SELECT 1 FROM sqlite_schema s JOIN pragma_foreign_key_list(s.name) fk
+                    WHERE s.type = 'table' AND fk.\"table\" = 'image' COLLATE NOCASE)",
+        [],
+        |row| row.get(0),
+    )?;
+    if unsupported {
+        return Err(SessionError::MigrationRefused("image table has a foreign key, generated column, or trigger that the rebuild cannot preserve".into()));
+    }
+    if let Some(column) = columns.iter().find(|c| c.name != "id" && c.pk != 0) {
         return Err(refuse(&column.name, "PRIMARY KEY"));
     }
     let mut indexes = conn.prepare("PRAGMA index_list(image)")?;
     let unique_indexes = indexes
         .query_map([], |row| {
-            Ok((row.get::<_, String>(1)?, row.get::<_, i64>(2)?))
+            Ok((row.get::<_, String>(1)?, row.get::<_, String>(3)?))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    for (index, unique) in unique_indexes {
-        if unique == 0 {
+    for (index, origin) in unique_indexes {
+        if origin != "u" {
             continue;
         }
         let mut info = conn.prepare(&format!("PRAGMA index_info({})", quote_ident(&index)))?;
         let indexed = info
             .query_map([], |row| row.get::<_, Option<String>>(2))?
             .collect::<Result<Vec<_>, _>>()?;
-        if let Some(name) = indexed.into_iter().flatten().find(|name| custom(name)) {
-            return Err(refuse(&name, "UNIQUE constraint"));
+        if indexed.len() != 1 || indexed[0].as_deref() != Some("file_path") {
+            return Err(refuse(
+                &indexed.into_iter().flatten().collect::<Vec<_>>().join(", "),
+                "UNIQUE constraint",
+            ));
         }
     }
     Ok(())
@@ -323,7 +351,10 @@ pub fn init_schema(conn: &Connection) -> Result<(), SessionError> {
     )?;
     recover_image_table(conn)?;
     conn.execute(
-        &format!("CREATE TABLE IF NOT EXISTS image ({IMAGE_TABLE_COLUMNS_DDL})"),
+        &format!(
+            "CREATE TABLE IF NOT EXISTS image ({})",
+            IMAGE_TABLE_COLUMNS_DDL.as_str()
+        ),
         [],
     )?;
     migrate_image_schema(conn)?;
@@ -395,7 +426,7 @@ fn backfill_legacy_session_dates(conn: &Connection) -> Result<(), SessionError> 
 pub fn migrate_image_schema(conn: &Connection) -> Result<(), SessionError> {
     if !table_exists(conn, "image")? {
         conn.execute(
-            &format!("CREATE TABLE image ({IMAGE_TABLE_COLUMNS_DDL})"),
+            &format!("CREATE TABLE image ({})", IMAGE_TABLE_COLUMNS_DDL.as_str()),
             [],
         )?;
         return Ok(());
@@ -405,7 +436,7 @@ pub fn migrate_image_schema(conn: &Connection) -> Result<(), SessionError> {
     let names: Vec<&str> = columns.iter().map(|c| c.name.as_str()).collect();
     // Current means every canonical column is present and the three
     // location columns are nullable. Extra columns do not force a rebuild.
-    let current = IMAGE_COLUMN_NAMES.iter().all(|name| names.contains(name))
+    let current = IMAGE_SCHEMA.iter().all(|(name, _)| names.contains(name))
         && columns
             .iter()
             .filter(|c| {
@@ -423,22 +454,23 @@ pub fn migrate_image_schema(conn: &Connection) -> Result<(), SessionError> {
 
     // Copy the canonical columns the old table already has, plus anything
     // else it carries, so no user column is dropped by the rebuild.
-    let mut shared: Vec<String> = IMAGE_COLUMN_NAMES
+    let mut shared: Vec<String> = IMAGE_SCHEMA
         .iter()
+        .map(|(name, _)| name)
         .filter(|name| names.contains(*name))
         .map(|name| quote_ident(name))
         .collect();
     let mut extra_ddl: Vec<String> = Vec::new();
     for column in &columns {
-        if !IMAGE_COLUMN_NAMES.contains(&column.name.as_str()) {
+        if !is_image_column(&column.name) {
             extra_ddl.push(column_ddl(column));
             shared.push(quote_ident(&column.name));
         }
     }
     if !names.contains(&"id") {
-        return Err(SessionError::Db(rusqlite::Error::InvalidColumnName(
-            "image table lacks an id column; cannot migrate".to_string(),
-        )));
+        return Err(SessionError::MigrationRefused(
+            "image table lacks an id column".to_string(),
+        ));
     }
     let shared_list = shared.join(", ");
     let mut ddl = IMAGE_TABLE_COLUMNS_DDL.to_string();
@@ -889,7 +921,9 @@ pub(crate) fn insert_images_and_recalculate(
         // would just be thrown away.
         let ids: Vec<Uuid> = images
             .iter()
-            .filter(|image| image.format.as_deref() != Some("dng"))
+            .filter(|image| {
+                image.format.as_deref().and_then(ImageFormat::from_db) != Some(ImageFormat::Dng)
+            })
             .map(|image| image.id)
             .collect();
         super::blur_queue::enqueue(conn, session_id, &ids)?;
@@ -1161,7 +1195,7 @@ pub fn insert_image(conn: &Connection, image: &Image) -> Result<(), SessionError
 /// [`SessionError::Db`] on any other database error.
 pub fn get_image(conn: &Connection, image_id: Uuid) -> Result<Image, SessionError> {
     conn.query_row(
-        &format!("SELECT {IMAGE_COLUMNS} FROM image WHERE id = ?1"),
+        &format!("SELECT {} FROM image WHERE id = ?1", IMAGE_COLUMNS.as_str()),
         params![image_id.to_string()],
         row_to_image,
     )
@@ -1182,7 +1216,10 @@ pub fn find_image_by_path(
 ) -> Result<Option<Image>, SessionError> {
     Ok(conn
         .query_row(
-            &format!("SELECT {IMAGE_COLUMNS} FROM image WHERE file_path = ?1"),
+            &format!(
+                "SELECT {} FROM image WHERE file_path = ?1",
+                IMAGE_COLUMNS.as_str()
+            ),
             params![file_path],
             row_to_image,
         )
@@ -1199,7 +1236,8 @@ pub fn get_images_by_session(
     session_id: Uuid,
 ) -> Result<Vec<Image>, SessionError> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {IMAGE_COLUMNS} FROM image WHERE session_id = ?1 ORDER BY file_path"
+        "SELECT {} FROM image WHERE session_id = ?1 ORDER BY file_path",
+        IMAGE_COLUMNS.as_str()
     ))?;
     let images = stmt
         .query_map(params![session_id.to_string()], row_to_image)?
@@ -1569,7 +1607,16 @@ fn row_to_session(row: &Row) -> rusqlite::Result<Session> {
                 naive_from_db(&value).map_err(|e| conversion_err(4, rusqlite::types::Type::Text, e))
             })
             .transpose()?,
-        status: SessionStatus::from_db(&status),
+        status: SessionStatus::from_db(&status).ok_or_else(|| {
+            conversion_err(
+                5,
+                rusqlite::types::Type::Text,
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("unknown session status {status:?}"),
+                ),
+            )
+        })?,
         created_at: created_at
             .parse()
             .map_err(|e| conversion_err(6, rusqlite::types::Type::Text, e))?,
@@ -2212,7 +2259,10 @@ mod tests {
 
         let old: Image = conn
             .query_row(
-                &format!("SELECT {IMAGE_COLUMNS} FROM image WHERE file_path = '/photos/old.jpg'"),
+                &format!(
+                    "SELECT {} FROM image WHERE file_path = '/photos/old.jpg'",
+                    IMAGE_COLUMNS.as_str()
+                ),
                 [],
                 row_to_image,
             )
@@ -2325,7 +2375,10 @@ mod tests {
 
         let row: Image = conn
             .query_row(
-                &format!("SELECT {IMAGE_COLUMNS} FROM image WHERE file_path = '/library/old.jpg'"),
+                &format!(
+                    "SELECT {} FROM image WHERE file_path = '/library/old.jpg'",
+                    IMAGE_COLUMNS.as_str()
+                ),
                 [],
                 row_to_image,
             )
@@ -2415,6 +2468,37 @@ mod tests {
             .expect("defaults applied");
         assert!(imported_at.is_some(), "expression default must survive");
         assert_eq!(score, 7);
+    }
+
+    #[test]
+    fn migration_refusal_preserves_custom_checks_and_foreign_keys() {
+        for constraint in ["CHECK (extra > 0)", "REFERENCES session(id)"] {
+            let conn = Connection::open_in_memory().expect("database");
+            seeded_session(&conn);
+            let ddl =
+                format!("CREATE TABLE image (id TEXT PRIMARY KEY, extra INTEGER {constraint})");
+            conn.execute(&ddl, []).expect("legacy table");
+            let err = migrate_image_schema(&conn).expect_err("cannot preserve constraint");
+            assert_eq!(err.code(), "MIGRATION_REFUSED");
+            let stored: String = conn
+                .query_row(
+                    "SELECT sql FROM sqlite_schema WHERE name='image'",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("original schema");
+            assert_eq!(stored, ddl);
+        }
+    }
+
+    #[test]
+    fn unknown_session_status_is_reported_as_invalid_data() {
+        let conn = Connection::open_in_memory().expect("database");
+        let id = seeded_session(&conn);
+        conn.execute("UPDATE session SET status='unknown'", [])
+            .expect("legacy status");
+        let err = get_session(&conn, id.parse().expect("uuid")).expect_err("invalid status");
+        assert!(err.to_string().contains("unknown session status"));
     }
 
     #[test]
@@ -2508,7 +2592,10 @@ mod tests {
         let conn = Connection::open_in_memory().expect("in-memory db");
         let session_id = seeded_session(&conn);
         conn.execute(
-            &format!("CREATE TABLE image_new ({IMAGE_TABLE_COLUMNS_DDL})"),
+            &format!(
+                "CREATE TABLE image_new ({})",
+                IMAGE_TABLE_COLUMNS_DDL.as_str()
+            ),
             [],
         )
         .expect("image_new");
@@ -2541,12 +2628,15 @@ mod tests {
         let conn = Connection::open_in_memory().expect("in-memory db");
         let session_id = seeded_session(&conn);
         conn.execute(
-            &format!("CREATE TABLE image ({IMAGE_TABLE_COLUMNS_DDL})"),
+            &format!("CREATE TABLE image ({})", IMAGE_TABLE_COLUMNS_DDL.as_str()),
             [],
         )
         .expect("empty image table");
         conn.execute(
-            &format!("CREATE TABLE image_new ({IMAGE_TABLE_COLUMNS_DDL})"),
+            &format!(
+                "CREATE TABLE image_new ({})",
+                IMAGE_TABLE_COLUMNS_DDL.as_str()
+            ),
             [],
         )
         .expect("image_new");
@@ -2570,7 +2660,7 @@ mod tests {
         let conn = Connection::open_in_memory().expect("in-memory db");
         let session_id = seeded_session(&conn);
         conn.execute(
-            &format!("CREATE TABLE image ({IMAGE_TABLE_COLUMNS_DDL})"),
+            &format!("CREATE TABLE image ({})", IMAGE_TABLE_COLUMNS_DDL.as_str()),
             [],
         )
         .expect("image");
@@ -2580,7 +2670,10 @@ mod tests {
         )
         .expect("real row");
         conn.execute(
-            &format!("CREATE TABLE image_new ({IMAGE_TABLE_COLUMNS_DDL})"),
+            &format!(
+                "CREATE TABLE image_new ({})",
+                IMAGE_TABLE_COLUMNS_DDL.as_str()
+            ),
             [],
         )
         .expect("image_new");
@@ -2642,7 +2735,7 @@ mod tests {
     /// The `image` table exactly as the last commit on the main branch
     /// defines it: twelve columns, no metadata/hash pair columns. The team
     /// pinned this as the migration fixture everyone's checkout hits.
-    const MAIN_BRANCH_IMAGE_DDL: &str = "CREATE TABLE image (
+    const LEGACY_REQUIRED_METADATA_DDL: &str = "CREATE TABLE image (
         id TEXT PRIMARY KEY,
         session_id TEXT NOT NULL,
         file_path TEXT NOT NULL UNIQUE,
@@ -2658,11 +2751,11 @@ mod tests {
     )";
 
     #[test]
-    fn migrates_main_schema_preserving_rows_and_values() {
+    fn migrates_required_metadata_schema_preserving_rows_and_values() {
         let conn = Connection::open_in_memory().expect("in-memory db");
         let session_id = seeded_session(&conn);
-        conn.execute(MAIN_BRANCH_IMAGE_DDL, [])
-            .expect("main-branch table");
+        conn.execute(LEGACY_REQUIRED_METADATA_DDL, [])
+            .expect("legacy image table");
         conn.execute(
             "INSERT INTO image (id, session_id, file_path, location_lat, location_lon,
                                 captured_at, gps_altitude_m, width, height, format, make, camera_model)
@@ -2675,7 +2768,7 @@ mod tests {
         init_schema(&conn).expect("migrate");
 
         let columns = table_info(&conn, "image").expect("introspect");
-        for canonical in IMAGE_COLUMN_NAMES {
+        for (canonical, _) in IMAGE_SCHEMA {
             assert!(
                 columns.iter().any(|c| c.name == *canonical),
                 "column {canonical} present after migration"
@@ -2721,7 +2814,8 @@ mod tests {
     fn migration_keeps_user_indexes() {
         let conn = Connection::open_in_memory().expect("in-memory db");
         let session_id = seeded_session(&conn);
-        conn.execute(MAIN_BRANCH_IMAGE_DDL, []).expect("table");
+        conn.execute(LEGACY_REQUIRED_METADATA_DDL, [])
+            .expect("table");
         conn.execute(
             "INSERT INTO image (id, session_id, file_path) VALUES ('img-1', ?1, '/a.jpg')",
             params![session_id],

@@ -68,11 +68,12 @@ impl SessionStatus {
         }
     }
 
-    /// Inverse of [`as_str`](Self::as_str); unknown values read as `Active`.
-    pub fn from_db(raw: &str) -> Self {
+    /// Reads the stored status. Unknown values indicate an incompatible row.
+    pub fn from_db(raw: &str) -> Option<Self> {
         match raw {
-            "archived" => SessionStatus::Archived,
-            _ => SessionStatus::Active,
+            "active" => Some(Self::Active),
+            "archived" => Some(Self::Archived),
+            _ => None,
         }
     }
 }

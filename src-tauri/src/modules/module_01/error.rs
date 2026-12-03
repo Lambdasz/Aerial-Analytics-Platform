@@ -88,6 +88,10 @@ pub enum SessionError {
     #[error("image '{image_id}' not found")]
     ImageNotFound { image_id: uuid::Uuid },
 
+    /// A table rebuild would lose data or a constraint.
+    #[error("migration refused: {0}")]
+    MigrationRefused(String),
+
     /// The underlying SQLite operation failed.
     #[error("database error: {0}")]
     Db(#[from] rusqlite::Error),
@@ -111,6 +115,7 @@ impl SessionError {
             Self::NotFound { .. } => "SESSION_NOT_FOUND",
             Self::ProjectNotFound { .. } => "PROJECT_NOT_FOUND",
             Self::ImageNotFound { .. } => "IMAGE_NOT_FOUND",
+            Self::MigrationRefused(_) => "MIGRATION_REFUSED",
             Self::Db(_) => "DB_ERROR",
             Self::Storage(_) => "STORAGE_ERROR",
             Self::LockPoisoned(_) => "DB_LOCK_POISONED",

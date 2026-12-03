@@ -255,6 +255,15 @@ pub enum ImageFormat {
 }
 
 impl ImageFormat {
+    /// Recognizes the canonical database spellings. Legacy rows can lack a format.
+    pub fn from_db(raw: &str) -> Option<Self> {
+        match raw {
+            "jpeg" => Some(Self::Jpeg),
+            "dng" => Some(Self::Dng),
+            _ => None,
+        }
+    }
+
     /// Lowercase name used in the database and plugin payloads.
     pub fn as_str(self) -> &'static str {
         match self {
