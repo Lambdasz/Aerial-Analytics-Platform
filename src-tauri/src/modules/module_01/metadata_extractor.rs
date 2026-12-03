@@ -193,6 +193,14 @@ pub(crate) struct MetadataCompleteness {
 /// packet is not an error: it leaves the flight-telemetry fields `None`
 /// like a missing tag.
 pub(crate) fn extract_metadata(path: &Path) -> Result<ImageMetadata, MetadataError> {
+    extract_with_diagnostic(path).map(|(metadata, _)| metadata)
+}
+
+/// Extracts usable tags together with a diagnostic if an embedded EXIF block
+/// was damaged. An image with no EXIF block has no diagnostic.
+pub(super) fn extract_with_diagnostic(
+    path: &Path,
+) -> Result<(ImageMetadata, Option<&'static str>), MetadataError> {
     let mut file = std::fs::File::open(path)?;
     let extension = path
         .extension()
@@ -229,15 +237,14 @@ pub(crate) fn extract_metadata(path: &Path) -> Result<ImageMetadata, MetadataErr
     // Absent, corrupt or partially salvageable EXIF never fails the
     // extraction (see `read_exif`): whatever was recovered composes into
     // the tags, the rest stay `None`.
-    let exif = read_exif(&bytes)
-        .map(|exif| from_exif(&exif))
-        .unwrap_or_default();
+    let (exif, diagnostic) = read_exif(&bytes);
+    let exif = exif.map(|exif| from_exif(&exif)).unwrap_or_default();
     // Never fails: a malformed XMP packet leaves flight telemetry unset
     // instead of discarding the EXIF, GPS and dimensions above.
     let xmp = xmp_packet(&bytes, format)
         .map(parse_xmp_dji)
         .unwrap_or_default();
-    Ok(merge_tags(exif, xmp, dimensions, format))
+    Ok((merge_tags(exif, xmp, dimensions, format), diagnostic))
 }
 
 /// Reads a single DNG file from disk and returns its metadata.
@@ -286,7 +293,7 @@ pub(crate) fn extract_metadata(path: &Path) -> Result<ImageMetadata, MetadataErr
 /// # Module Contract
 ///
 /// **Module 1.3 → other modules (DNG read)**.
-pub(crate) fn read_dng(path: &Path) -> Result<ImageMetadata, MetadataError> {
+pub fn read_dng(path: &Path) -> Result<ImageMetadata, MetadataError> {
     require_dng_file(path)?;
     extract_metadata(path)
 }
@@ -755,12 +762,28 @@ fn tiff_dimensions(tiff: &[u8]) -> Result<PixelDimensions, MetadataError> {
 /// any recovery — in both cases the caller treats missing EXIF as
 /// absent tags, not an error. The XMP DJI packet is not an EXIF block
 /// and is not covered by this reader (see [`xmp_packet`]).
-fn read_exif(bytes: &[u8]) -> Option<exif::Exif> {
-    Reader::new()
-        .continue_on_error(true)
-        .read_from_container(&mut std::io::Cursor::new(bytes))
-        .or_else(|err| err.distill_partial_result(|_errors| {}))
-        .ok()
+fn read_exif(bytes: &[u8]) -> (Option<exif::Exif>, Option<&'static str>) {
+    let mut reader = Reader::new();
+    reader.continue_on_error(true);
+    let result = if bytes.starts_with(&[0xff, 0xd8]) {
+        let packet = jpeg_segments(bytes)
+            .filter_map(Result::ok)
+            .filter(|(marker, _)| *marker == 0xe1)
+            .find_map(|(_, data)| data.strip_prefix(b"Exif\0\0"));
+        let Some(packet) = packet else {
+            return (None, None);
+        };
+        reader.read_raw(packet.to_vec())
+    } else {
+        reader.read_from_container(&mut std::io::Cursor::new(bytes))
+    };
+    match result {
+        Ok(exif) => (Some(exif), None),
+        Err(err) => (
+            err.distill_partial_result(|_| {}).ok(),
+            Some("MALFORMED_EXIF"),
+        ),
+    }
 }
 
 /// Converts raw kamadak EXIF fields into [`RawExifTags`] (the
@@ -1701,8 +1724,9 @@ mod tests {
         let bytes = jpeg_with_sof(10, 10);
         // No EXIF block: the reader reports None, and the composed tags
         // are the defaults the pipeline stores — never an error.
-        assert!(read_exif(&bytes).is_none());
+        assert!(read_exif(&bytes).0.is_none());
         let tags = read_exif(&bytes)
+            .0
             .map(|exif| from_exif(&exif))
             .unwrap_or_default();
         assert_eq!(tags, RawExifTags::default());
@@ -1718,6 +1742,7 @@ mod tests {
         ];
         bytes.extend_from_slice(&[0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0xFF, 0xFF]);
         let tags = read_exif(&bytes)
+            .0
             .map(|exif| from_exif(&exif))
             .unwrap_or_default();
         assert_eq!(tags, RawExifTags::default());
@@ -1742,6 +1767,7 @@ mod tests {
         // A stale GPS pointer is not fatal: kamadak's continue_on_error
         // salvages the valid entries and the pipeline keeps their tags.
         let tags = read_exif(&tiff)
+            .0
             .map(|exif| from_exif(&exif))
             .unwrap_or_default();
         assert_eq!(tags.make.as_deref(), Some("TestCam"));
@@ -1763,7 +1789,7 @@ mod tests {
     #[test]
     fn exif_reads_make_from_tiff() {
         let bytes = tiff_le_with_make("TestCam");
-        let exif = read_exif(&bytes).expect("make");
+        let exif = read_exif(&bytes).0.expect("make");
         let tags = from_exif(&exif);
         assert_eq!(tags.make.as_deref(), Some("TestCam"));
     }
