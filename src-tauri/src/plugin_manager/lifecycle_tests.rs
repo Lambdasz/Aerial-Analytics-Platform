@@ -24,7 +24,7 @@ fn test_app_state(state_path: Option<PathBuf>, library_root: PathBuf) -> crate::
 
 fn create_test_app_state(temp_dir: &Path) -> crate::AppState {
     test_app_state(
-        Some(temp_dir.join("plugin_state.json")),
+        Some(temp_dir.join("plugin_state.yaml")),
         temp_dir.join("library"),
     )
 }
@@ -58,9 +58,6 @@ fn make_test_bundle(
                 dependencies_file: None,
                 healthcheck_flag: None,
             },
-            parameters: "parameters.json".to_string(),
-            inputs: "inputs.json".to_string(),
-            outputs: "outputs.json".to_string(),
             execution: None,
         },
         inputs_spec: InputsSpec {
@@ -103,17 +100,102 @@ fn sample_parameters_schema() -> serde_json::Value {
     })
 }
 
-fn make_dummy_manifest_json(plugin_id: &str) -> String {
+fn make_dummy_plugin_yaml(plugin_id: &str) -> String {
     format!(
+        r#"manifest_version: 1
+metadata:
+  id: "{plugin_id}"
+  name: "Test User Plugin"
+  version: "1.0.0"
+  description: "User test plugin"
+  category: "vegetation"
+  tags:
+    - "user"
+    - "test"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters:
+  - name: "threshold"
+    label: "Threshold"
+    type: "number"
+    default: 0.5
+    min: 0.0
+    max: 1.0
+  - name: "mode"
+    label: "Mode"
+    type: "select"
+    options:
+      - "FAST"
+      - "ACCURATE"
+    default: "FAST"
+inputs:
+  granularity: "single_image"
+  supported_mime_types:
+    - "image/jpeg"
+outputs:
+  metrics: []
+  artifacts: []
+"#
+    )
+}
+
+fn create_valid_zip_archive(zip_path: &Path, plugin_id: &str) {
+    let file = std::fs::File::create(zip_path).unwrap();
+    let mut writer = zip::ZipWriter::new(file);
+
+    let plugin_yaml = make_dummy_plugin_yaml(plugin_id);
+
+    writer
+        .start_file("plugin.yaml", SimpleFileOptions::default())
+        .unwrap();
+    writer.write_all(plugin_yaml.as_bytes()).unwrap();
+
+    writer
+        .start_file("main.py", SimpleFileOptions::default())
+        .unwrap();
+    writer.write_all(b"# entrypoint\nprint('hello')\n").unwrap();
+
+    writer.finish().unwrap();
+}
+
+fn create_valid_nested_zip_archive(zip_path: &Path, folder_name: &str, plugin_id: &str) {
+    let file = std::fs::File::create(zip_path).unwrap();
+    let mut writer = zip::ZipWriter::new(file);
+
+    let plugin_yaml = make_dummy_plugin_yaml(plugin_id);
+
+    writer
+        .start_file(
+            format!("{folder_name}/plugin.yaml"),
+            SimpleFileOptions::default(),
+        )
+        .unwrap();
+    writer.write_all(plugin_yaml.as_bytes()).unwrap();
+
+    writer
+        .start_file(
+            format!("{folder_name}/main.py"),
+            SimpleFileOptions::default(),
+        )
+        .unwrap();
+    writer.write_all(b"# entrypoint\nprint('hello')\n").unwrap();
+
+    writer.finish().unwrap();
+}
+
+fn create_legacy_json_zip_archive(zip_path: &Path, plugin_id: &str) {
+    let file = std::fs::File::create(zip_path).unwrap();
+    let mut writer = zip::ZipWriter::new(file);
+
+    let manifest = format!(
         r#"{{
             "manifest_version": 1,
             "metadata": {{
                 "id": "{plugin_id}",
-                "name": "Test User Plugin",
+                "name": "Legacy User Plugin",
                 "version": "1.0.0",
-                "description": "User test plugin",
-                "category": "vegetation",
-                "tags": ["user", "test"]
+                "description": "Legacy test plugin"
             }},
             "runtime": {{
                 "type": "python",
@@ -123,25 +205,10 @@ fn make_dummy_manifest_json(plugin_id: &str) -> String {
             "inputs": "inputs.json",
             "outputs": "outputs.json"
         }}"#
-    )
-}
-
-fn create_valid_zip_archive(zip_path: &Path, plugin_id: &str) {
-    let file = std::fs::File::create(zip_path).unwrap();
-    let mut writer = zip::ZipWriter::new(file);
-
-    let manifest = make_dummy_manifest_json(plugin_id);
+    );
     let parameters = serde_json::to_string_pretty(&sample_parameters_schema()).unwrap();
-
-    let inputs = r#"{
-        "granularity": "single_image",
-        "supported_mime_types": ["image/jpeg"]
-    }"#;
-
-    let outputs = r#"{
-        "metrics": {},
-        "artifacts": {}
-    }"#;
+    let inputs = r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#;
+    let outputs = r#"{"metrics": [], "artifacts": []}"#;
 
     writer
         .start_file("manifest.json", SimpleFileOptions::default())
@@ -237,7 +304,7 @@ fn test_verify_and_extract_entry_zip_slip() {
 #[test]
 fn test_load_plugin_state_nonexistent_returns_default() {
     let temp_dir = tempdir().unwrap();
-    let missing_path = temp_dir.path().join("plugin_state.json");
+    let missing_path = temp_dir.path().join("plugin_state.yaml");
     let store = load_plugin_state(&missing_path).expect("should return default on missing");
     assert_eq!(store.schema_version, 1);
     assert!(store.plugins.is_empty());
@@ -246,7 +313,7 @@ fn test_load_plugin_state_nonexistent_returns_default() {
 #[test]
 fn test_save_plugin_state_atomic_and_load_roundtrip() {
     let temp_dir = tempdir().unwrap();
-    let state_path = temp_dir.path().join("subdir").join("plugin_state.json");
+    let state_path = temp_dir.path().join("subdir").join("plugin_state.yaml");
 
     let mut store = PluginStateStore::default();
     store.plugins.insert(
@@ -267,6 +334,11 @@ fn test_save_plugin_state_atomic_and_load_roundtrip() {
         state_path.exists(),
         "State file should exist after atomic save"
     );
+    let raw = std::fs::read_to_string(&state_path).unwrap();
+    assert!(
+        !raw.trim_start().starts_with('{'),
+        "Saved plugin state must be YAML, not JSON: {raw}"
+    );
 
     let loaded = load_plugin_state(&state_path).expect("load_plugin_state should succeed");
     assert_eq!(loaded.schema_version, store.schema_version);
@@ -279,10 +351,63 @@ fn test_save_plugin_state_atomic_and_load_roundtrip() {
 }
 
 #[test]
-fn test_load_plugin_state_malformed_json_returns_state_error() {
+fn test_load_plugin_state_ignores_legacy_json_and_roundtrips_yaml() {
     let temp_dir = tempdir().unwrap();
-    let state_path = temp_dir.path().join("plugin_state.json");
-    std::fs::write(&state_path, "{ broken json").unwrap();
+    let legacy_json_path = temp_dir.path().join("plugin_state.json");
+    let yaml_path = temp_dir.path().join("plugin_state.yaml");
+
+    std::fs::write(
+        &legacy_json_path,
+        r#"{
+            "schema_version": 1,
+            "updated_at": "2026-10-01T00:00:00Z",
+            "plugins": {
+                "legacy-plugin": {
+                    "version": "1.0.0",
+                    "source": "user",
+                    "enabled": false,
+                    "installed_at": "2026-10-01T00:00:00Z"
+                }
+            }
+        }"#,
+    )
+    .unwrap();
+
+    // Missing plugin_state.yaml must return default empty store even when plugin_state.json exists
+    let empty_loaded = load_plugin_state(&yaml_path).expect("missing YAML returns default");
+    assert!(empty_loaded.plugins.is_empty());
+
+    let mut store = PluginStateStore::default();
+    store.plugins.insert(
+        "yaml-plugin".to_string(),
+        PluginStateRecord {
+            version: "2.1.0".to_string(),
+            source: PluginSource::User,
+            enabled: false,
+            installed_at: "2026-11-01T12:00:00Z".to_string(),
+            last_healthcheck: None,
+            custom_parameters: serde_json::json!({"mode": "ACCURATE"}),
+            stats: Default::default(),
+        },
+    );
+
+    save_plugin_state(&yaml_path, &store).expect("save YAML state");
+    let raw = std::fs::read_to_string(&yaml_path).unwrap();
+    assert!(!raw.trim_start().starts_with('{'));
+
+    let roundtripped = load_plugin_state(&yaml_path).expect("load YAML state");
+    let rec = roundtripped.plugins.get("yaml-plugin").unwrap();
+    assert_eq!(rec.version, "2.1.0");
+    assert_eq!(rec.source, PluginSource::User);
+    assert!(!rec.enabled);
+    assert_eq!(rec.custom_parameters["mode"], "ACCURATE");
+}
+
+#[test]
+fn test_load_plugin_state_malformed_yaml_returns_state_error() {
+    let temp_dir = tempdir().unwrap();
+    let state_path = temp_dir.path().join("plugin_state.yaml");
+    std::fs::write(&state_path, "schema_version: [broken").unwrap();
 
     let err = load_plugin_state(&state_path).unwrap_err();
     assert!(matches!(err, PluginError::StateError(_)));
@@ -291,7 +416,7 @@ fn test_load_plugin_state_malformed_json_returns_state_error() {
 #[tokio::test]
 async fn test_set_plugin_status_updates_registry_and_flushes_state_file() {
     let temp_dir = tempdir().unwrap();
-    let state_path = temp_dir.path().join("plugin_state.json");
+    let state_path = temp_dir.path().join("plugin_state.yaml");
     let app_state = create_test_app_state(temp_dir.path());
 
     {
@@ -362,15 +487,62 @@ async fn test_install_plugin_success() {
 
     // Filesystem verification
     let target_dir = temp_dir.path().join("user-test-plugin");
-    assert!(target_dir.join("manifest.json").exists());
+    assert!(target_dir.join("plugin.yaml").exists());
     assert!(target_dir.join("main.py").exists());
 
     // State persistence verification
-    let state_path = temp_dir.path().join("plugin_state.json");
+    let state_path = temp_dir.path().join("plugin_state.yaml");
     let store = load_plugin_state(&state_path).unwrap();
     let rec = store.plugins.get("user-test-plugin").unwrap();
     assert_eq!(rec.source, PluginSource::User);
     assert!(rec.enabled);
+}
+
+#[tokio::test]
+async fn test_install_plugin_nested_dir_success() {
+    let temp_dir = tempdir().unwrap();
+    let app_state = create_test_app_state(temp_dir.path());
+    let zip_path = temp_dir.path().join("nested-plugin.zip");
+    create_valid_nested_zip_archive(&zip_path, "wrapped-folder", "nested-test-plugin");
+
+    let summary = install_plugin_internal(&zip_path, &app_state)
+        .await
+        .expect("nested plugin.yaml installation should succeed");
+    assert_eq!(summary.id, "nested-test-plugin");
+    assert_eq!(summary.source, "user");
+    assert!(summary.enabled);
+
+    let target_dir = temp_dir.path().join("nested-test-plugin");
+    assert!(target_dir.join("plugin.yaml").exists());
+    assert!(target_dir.join("main.py").exists());
+
+    let state_path = temp_dir.path().join("plugin_state.yaml");
+    let store = load_plugin_state(&state_path).unwrap();
+    assert!(store.plugins.contains_key("nested-test-plugin"));
+}
+
+#[tokio::test]
+async fn test_install_plugin_rejects_legacy_manifest_json_only_zip() {
+    let temp_dir = tempdir().unwrap();
+    let app_state = create_test_app_state(temp_dir.path());
+    let zip_path = temp_dir.path().join("legacy-json-only.zip");
+    create_legacy_json_zip_archive(&zip_path, "legacy-json-plugin");
+
+    let err = install_plugin_internal(&zip_path, &app_state)
+        .await
+        .unwrap_err();
+    match err {
+        PluginError::ManifestInvalid { path, .. } => assert_eq!(path, "plugin.yaml"),
+        other => panic!("Expected ManifestInvalid for plugin.yaml, got {:?}", other),
+    }
+
+    assert!(!temp_dir.path().join("legacy-json-plugin").exists());
+    let entries: Vec<_> = std::fs::read_dir(temp_dir.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(entries, vec!["legacy-json-only.zip"]);
 }
 
 #[tokio::test]
@@ -463,7 +635,7 @@ async fn test_remove_user_plugin_success() {
     drop(reg);
 
     // Assert purged from state store
-    let state_path = temp_dir.path().join("plugin_state.json");
+    let state_path = temp_dir.path().join("plugin_state.yaml");
     let store = load_plugin_state(&state_path).unwrap();
     assert!(!store.plugins.contains_key("removable-plugin"));
 }
@@ -548,7 +720,7 @@ async fn test_update_plugin_config_success() {
     assert!(res.is_ok());
 
     // Check state file on disk
-    let state_path = temp_dir.path().join("plugin_state.json");
+    let state_path = temp_dir.path().join("plugin_state.yaml");
     let store = load_plugin_state(&state_path).unwrap();
     let rec = store.plugins.get("config-plugin").unwrap();
     assert_eq!(rec.custom_parameters["threshold"], 0.85);
@@ -733,20 +905,25 @@ async fn test_install_plugin_ambiguous_multiple_manifests_rejected() {
         let mut writer = zip::ZipWriter::new(file);
 
         writer
-            .start_file("plugin-a/manifest.json", SimpleFileOptions::default())
+            .start_file("plugin-a/plugin.yaml", SimpleFileOptions::default())
             .unwrap();
-        writer.write_all(b"{\"manifest_version\": 1}").unwrap();
+        writer.write_all(b"manifest_version: 1\n").unwrap();
 
         writer
-            .start_file("plugin-b/manifest.json", SimpleFileOptions::default())
+            .start_file("plugin-b/plugin.yaml", SimpleFileOptions::default())
             .unwrap();
-        writer.write_all(b"{\"manifest_version\": 1}").unwrap();
+        writer.write_all(b"manifest_version: 1\n").unwrap();
 
         writer.finish().unwrap();
     }
 
-    let res = install_plugin_internal(&zip_path, &app_state).await;
-    assert!(matches!(res, Err(PluginError::ManifestInvalid { .. })));
+    let err = install_plugin_internal(&zip_path, &app_state)
+        .await
+        .unwrap_err();
+    match err {
+        PluginError::ManifestInvalid { path, .. } => assert_eq!(path, "plugin.yaml"),
+        other => panic!("Expected ManifestInvalid for plugin.yaml, got {:?}", other),
+    }
 }
 
 #[tokio::test]
@@ -755,7 +932,7 @@ async fn test_install_plugin_state_save_failure_rolls_back_filesystem_and_regist
     let app_state = create_test_app_state(temp_dir.path());
 
     // Make state_path a directory so rename(&temp_file_path, state_path) fails with EISDIR
-    let state_path = temp_dir.path().join("plugin_state.json");
+    let state_path = temp_dir.path().join("plugin_state.yaml");
     std::fs::create_dir_all(&state_path).unwrap();
 
     let zip_path = temp_dir.path().join("rollback.zip");

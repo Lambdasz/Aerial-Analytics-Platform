@@ -2,7 +2,7 @@
 
 This plugin demonstrates a high-performance **native compiled binary** analytical plugin for the **Aerial Analytics Platform**.
 
-It implements the exact same 4-file domain contract and CLI interface (`--healthcheck`, `--input`, `--output`) as Python plugins, but compiles directly to native machine code for maximum throughput.
+It implements the unified `plugin.yaml` contract and standard CLI interface (`--healthcheck`, `--input`, `--output`) as Python plugins, using YAML for execution payloads/results while compiling directly to native machine code for maximum throughput.
 
 ---
 
@@ -47,28 +47,27 @@ Copy-Item plugins\mock_rust\target\release\mock_rust.exe plugins\mock_rust\bin\
 
 ### Execution Run
 
+Extract `examples.payload` from `plugins/mock_rust/plugin.yaml` into `/tmp/rust_payload.yaml` (or supply any valid `payload.yaml`), then run:
+
 ```bash
 ./plugins/mock_rust/bin/mock_rust \
-  --input plugins/mock_rust/execution_payload.json \
-  --output /tmp/rust_test_result.json
+  --input /tmp/rust_payload.yaml \
+  --output /tmp/rust_test_result.yaml
 ```
 
 ### Schema Validation
 
 ```bash
-check-jsonschema --schemafile schemas/plugin.schema.json plugins/mock_rust/manifest.json
-check-jsonschema --schemafile schemas/parameters.schema.json plugins/mock_rust/parameters.json
-check-jsonschema --schemafile schemas/inputs.schema.json plugins/mock_rust/inputs.json
-check-jsonschema --schemafile schemas/outputs.schema.json plugins/mock_rust/outputs.json
-check-jsonschema --schemafile schemas/execution_payload.schema.json plugins/mock_rust/execution_payload.json
-check-jsonschema --schemafile schemas/execution_result.schema.json plugins/mock_rust/execution_result.json
+check-jsonschema --schemafile schemas/plugin.schema.yaml plugins/mock_rust/plugin.yaml
+check-jsonschema --schemafile schemas/execution_payload.schema.yaml /tmp/rust_payload.yaml
+check-jsonschema --schemafile schemas/execution_result.schema.yaml /tmp/rust_test_result.yaml
 ```
 
 ---
 
 ## Specifications & Documentation
 
-For the full field-by-field schema reference of all contracts and test fixtures (`execution_payload.json`, `execution_result.json`, `manifest.json`, etc.), refer to:
+For the full field-by-field schema reference of the unified `plugin.yaml` contract and `examples.payload` / `examples.result` fixtures, refer to:
 
-- [`plugins/template/README.md`](../template/README.md#field-reference-contracts--execution-fixtures)
+- [`plugins/template/README.md`](../template/README.md#field-reference-unified-pluginyaml--execution-io)
 - [`schemas/`](../../schemas/)

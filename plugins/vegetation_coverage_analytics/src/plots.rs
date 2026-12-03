@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 
-use crate::coverage::{area_metrics, calculate_coverage, classify_coverage};
+use crate::coverage::{area_metrics, calculate_coverage, classification_style, classify_coverage};
 use crate::geo::pixel_centers;
 use crate::types::{BinaryMask, PlotComparison, PlotResult, PluginError, Result};
 use crate::zonation::round6;
@@ -114,6 +114,7 @@ pub fn plots_geojson(plots: &[PlotResult], rings: &[(String, Vec<(f64, f64)>)]) 
                 .chain(closing_point)
                 .map(|&(lon, lat)| vec![lon, lat])
                 .collect();
+            let style = classification_style(&plot.classification);
             json!({
                 "type": "Feature",
                 "geometry": { "type": "Polygon", "coordinates": [coords] },
@@ -124,6 +125,9 @@ pub fn plots_geojson(plots: &[PlotResult], rings: &[(String, Vec<(f64, f64)>)]) 
                     "coverage_percentage": round6(plot.coverage.coverage_percentage),
                     "vegetation_area_sqm": plot.vegetation_area_sqm.map(round6),
                     "classification": plot.classification,
+                    "fill": style.fill,
+                    "fill_opacity": style.fill_opacity,
+                    "stroke": style.stroke,
                 }
             })
         })
@@ -284,5 +288,43 @@ mod tests {
         assert_eq!(open_coords.len(), 4);
         assert_eq!(open_coords.first(), open_coords.last());
         assert_eq!(closed_coords.len(), 4);
+    }
+
+    #[test]
+    fn plots_geojson_includes_classification_styles() {
+        let plot = |id: &str, pct: f64, class: &str| PlotResult {
+            plot_id: id.into(),
+            coverage: Coverage {
+                total_pixels: 100,
+                vegetation_pixels: pct as usize,
+                coverage_percentage: pct,
+            },
+            vegetation_area_sqm: Some(pct),
+            classification: class.into(),
+        };
+        let rings = vec![
+            (
+                "low_plot".into(),
+                vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+            ),
+            (
+                "high_plot".into(),
+                vec![(1.0, 0.0), (2.0, 0.0), (2.0, 1.0), (1.0, 1.0)],
+            ),
+        ];
+        let geo = plots_geojson(
+            &[
+                plot("low_plot", 10.0, "low"),
+                plot("high_plot", 80.0, "high"),
+            ],
+            &rings,
+        );
+        let features = geo["features"].as_array().unwrap();
+        assert_eq!(features[0]["properties"]["fill"], "#ef4444");
+        assert_eq!(features[0]["properties"]["fill_opacity"], 0.4);
+        assert_eq!(features[0]["properties"]["stroke"], "#dc2626");
+        assert_eq!(features[1]["properties"]["fill"], "#10b981");
+        assert_eq!(features[1]["properties"]["fill_opacity"], 0.4);
+        assert_eq!(features[1]["properties"]["stroke"], "#059669");
     }
 }

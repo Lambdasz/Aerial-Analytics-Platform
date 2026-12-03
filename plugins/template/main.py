@@ -13,25 +13,32 @@ import sys
 import time
 from typing import Any, Dict, List, Tuple
 
+try:
+    import yaml
+except ImportError:
+    yaml = None  # type: ignore[assignment]
+
 
 def load_manifest_metadata() -> Tuple[str, str]:
     """
-    Dynamically read plugin ID and version from the adjacent manifest.json.
+    Dynamically read plugin ID and version from the adjacent plugin.yaml.
     Ensures healthcheck output always stays in sync with your manifest edits.
     """
     plugin_dir = os.path.dirname(os.path.abspath(__file__))
-    manifest_path = os.path.join(plugin_dir, "manifest.json")
+    manifest_path = os.path.join(plugin_dir, "plugin.yaml")
 
     plugin_id = "template-analysis-plugin"
     version = "1.0.0"
 
-    if os.path.exists(manifest_path):
+    if yaml is not None and os.path.exists(manifest_path):
         try:
             with open(manifest_path, "r", encoding="utf-8") as f:
-                manifest_data = json.load(f)
-                meta = manifest_data.get("metadata", {})
-                plugin_id = meta.get("id", plugin_id)
-                version = meta.get("version", version)
+                manifest_data = yaml.safe_load(f)
+                if isinstance(manifest_data, dict):
+                    meta = manifest_data.get("metadata", {})
+                    if isinstance(meta, dict):
+                        plugin_id = meta.get("id", plugin_id)
+                        version = meta.get("version", version)
         except Exception:
             pass  # Fall back to defaults if manifest cannot be read
 
@@ -44,10 +51,11 @@ def check_dependencies() -> Tuple[bool, Dict[str, str]]:
 
     CUSTOMIZATION INSTRUCTION:
     Add your third-party package import names to `required_modules` below
-    (e.g., ["numpy", "cv2", "rasterio", "torch"]).
+    (e.g., ["yaml", "numpy", "cv2", "rasterio", "torch"]).
     """
-    # Template: add your required third-party imports here
+    # Template: PyYAML is required for YAML payload/result I/O; add other imports here
     required_modules: List[str] = [
+        "yaml",
         # "numpy",
         # "cv2",
     ]
@@ -104,8 +112,15 @@ def handle_healthcheck() -> None:
 def run_analysis(input_path: str, output_path: str) -> None:
     """
     Main analytical execution pipeline.
-    Reads input payload, processes imagery, generates artifacts, and writes results.
+    Reads input YAML payload, processes imagery, generates artifacts, and writes YAML results.
     """
+    if yaml is None:
+        print(
+            "PyYAML is required to read/write YAML payloads. Run pip install -r requirements.txt",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     start_time = time.perf_counter()
 
     # 1. Verify input file existence
@@ -119,13 +134,15 @@ def run_analysis(input_path: str, output_path: str) -> None:
             "error": f"Input payload file not found: {input_path}",
         }
         with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(error_result, f, indent=2)
+            yaml.safe_dump(error_result, f, sort_keys=False)
         sys.exit(1)
 
     try:
         # 2. Parse execution payload
         with open(input_path, "r", encoding="utf-8") as f:
-            payload: Dict[str, Any] = json.load(f)
+            payload = yaml.safe_load(f)
+        if not isinstance(payload, dict):
+            raise ValueError("Input payload must be a YAML mapping")
 
         exec_id = payload.get("execution_id", "exec_unknown")
         raw_output_dir = payload.get("output_dir", "")
@@ -168,9 +185,9 @@ def run_analysis(input_path: str, output_path: str) -> None:
 
         duration_ms = int((time.perf_counter() - start_time) * 1000)
 
-        # 5. Build structured result conforming to schemas/execution_result.schema.json
-        # NOTE: Keys under "metrics" must match the keys declared in outputs.json!
-        # NOTE: Keys under "artifacts" must match the keys declared in outputs.json!
+        # 5. Build structured result conforming to schemas/execution_result.schema.yaml
+        # NOTE: Keys under "metrics" must match the keys declared in plugin.yaml outputs!
+        # NOTE: Keys under "artifacts" must match the keys declared in plugin.yaml outputs!
         result: Dict[str, Any] = {
             "execution_id": exec_id,
             "status": "success",
@@ -192,7 +209,7 @@ def run_analysis(input_path: str, output_path: str) -> None:
 
         # 6. Write final execution result to destination path
         with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(result, f, indent=2)
+            yaml.safe_dump(result, f, sort_keys=False)
 
         print(f"Analysis completed successfully in {duration_ms}ms")
         sys.exit(0)
@@ -200,7 +217,11 @@ def run_analysis(input_path: str, output_path: str) -> None:
     except Exception as exc:
         duration_ms = int((time.perf_counter() - start_time) * 1000)
         error_result = {
-            "execution_id": payload.get("execution_id", "unknown") if "payload" in locals() else "unknown",
+            "execution_id": (
+                payload.get("execution_id", "unknown")
+                if "payload" in locals() and isinstance(payload, dict)
+                else "unknown"
+            ),
             "status": "failure",
             "execution_time_ms": duration_ms,
             "metrics": {},
@@ -208,7 +229,7 @@ def run_analysis(input_path: str, output_path: str) -> None:
             "error": f"{type(exc).__name__}: {str(exc)}",
         }
         with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(error_result, f, indent=2)
+            yaml.safe_dump(error_result, f, sort_keys=False)
         print(f"Analysis failed: {exc}", file=sys.stderr)
         sys.exit(1)
 
@@ -225,12 +246,12 @@ def main() -> None:
     parser.add_argument(
         "--input",
         type=str,
-        help="Filesystem path to execution_payload.json",
+        help="Filesystem path to input payload YAML (e.g., payload.yaml)",
     )
     parser.add_argument(
         "--output",
         type=str,
-        help="Filesystem path to write execution_result.json",
+        help="Filesystem path to write execution result YAML (e.g., result.yaml)",
     )
 
     args = parser.parse_args()

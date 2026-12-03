@@ -46,7 +46,7 @@ export const PluginConfigModal: React.FC<PluginConfigModalProps> = ({
           if (Array.isArray((rawParams as { parameters?: ParameterDefinition[] }).parameters)) {
             defs = (rawParams as { parameters: ParameterDefinition[] }).parameters;
           } else if (Array.isArray(rawParams)) {
-            defs = rawParams as ParameterDefinition[];
+            defs = rawParams;
           }
         }
 
@@ -158,7 +158,7 @@ export const PluginConfigModal: React.FC<PluginConfigModalProps> = ({
           <NonIdealState
             icon="document"
             title="No Parameters Defined"
-            description="This plugin does not declare any configurable parameters in parameters.json."
+            description="This plugin does not declare any configurable parameters in plugin.yaml."
           />
         ) : (
           <DynamicParamForm

@@ -1,0 +1,175 @@
+$schema: https://aerial-analytics.local/schemas/plugin.v1.yaml
+manifest_version: 1
+metadata:
+  id: rgb-vegetation-detection
+  name: RGB Vegetation Detection
+  version: 1.0.0
+  author: PBL Team 2026
+  license: MIT
+  description: Extracts vegetation masks and calculates coverage using RGB Excess
+    Green (ExG), Excess Red (ExR), and VARI indices.
+  category: vegetation
+  tags:
+    - rgb
+    - vegetation
+    - indices
+    - exg
+    - exr
+    - vari
+    - rust
+  min_core_version: 0.1.0
+runtime:
+  type: binary
+  entrypoint: bin/main
+  dependencies_file: null
+  healthcheck_flag: --healthcheck
+execution:
+  timeout_seconds: 120
+  concurrency: sequential
+  gpu:
+    support: none
+    driver: null
+parameters:
+  - name: method
+    label: Vegetation Index Method
+    type: select
+    options:
+      - ExG
+      - ExR
+      - VARI
+    default: ExG
+    description: Rumus index vegetasi yang dipakai untuk menghitung nilai index per-pixel.
+  - name: threshold_value
+    label: Detection Threshold
+    type: number
+    default: 0.1
+    min: 0.0
+    max: 1.0
+    step: 0.01
+    description: "Nilai batas index: pixel dengan index di atas nilai ini dianggap vegetasi.
+      Rentang 0.0-1.0. Nilai awal yang disarankan per method: ExG 0.10, ExR 0.00, VARI
+      0.03."
+inputs:
+  granularity: single_image
+  supported_mime_types:
+    - image/jpeg
+    - image/png
+    - image/tiff
+  requires_metadata:
+    - resolution
+  optional_metadata:
+    - gps
+    - altitude
+    - timestamp
+  supports_aoi: true
+  aoi_format: geojson_polygon
+outputs:
+  metrics:
+    - key: green_coverage
+      label: Green Pixel Count
+      type: integer
+      unit: pixels
+      description: Jumlah mentah (raw count) pixel yang terdeteksi sebagai vegetasi.
+        Bukan persentase - perhitungan persentase yang telah diolah lebih lanjut adalah
+        tanggung jawab Module 5.
+    - key: mean_green
+      label: Mean Green Value
+      type: float
+      unit: ""
+      description: Rata-rata nilai channel hijau dari seluruh citra.
+    - key: std_green
+      label: Green Value Std Dev
+      type: float
+      unit: ""
+      description: Standar deviasi nilai channel hijau dari seluruh citra.
+    - key: max_green
+      label: Max Green Value
+      type: float
+      unit: ""
+      description: Nilai maksimum channel hijau dari seluruh citra.
+    - key: method_used
+      label: Vegetation Index Method Used
+      type: string
+      unit: ""
+      description: Index yang dipakai pada eksekusi ini (ExG/ExR/VARI), echo dari Plugin
+        Configuration untuk traceability.
+    - key: threshold_used
+      label: Threshold Value Used
+      type: float
+      unit: ""
+      description: Nilai threshold yang dipakai pada eksekusi ini, echo dari Plugin
+        Configuration untuk traceability.
+  artifacts:
+    - key: vegetation_mask
+      label: Vegetation Binary Mask
+      type: raster
+      format: image/png
+      optional: false
+      coordinate_system: pixel
+      layer_hint:
+        layer_type: raster_overlay
+        default_opacity: 0.6
+        color_palette: Greens
+    - key: detection_overlay
+      label: Detection Visualization Overlay
+      type: raster
+      format: image/png
+      optional: true
+      coordinate_system: pixel
+      layer_hint:
+        layer_type: raster_overlay
+        default_opacity: 0.8
+        color_palette: Greens
+examples:
+  payload:
+    execution_id: exec_20260914_001
+    session_id: session_20260914_01
+    output_dir: output/
+    target:
+      granularity: single_image
+      image_path: sample_aerial.jpg
+      mime_type: image/jpeg
+      metadata:
+        resolution:
+          - 4000
+          - 3000
+        gps:
+          lat: -1.2435
+          lon: 116.8523
+        altitude: 120.5
+        relative_altitude: 100.0
+        focal_length_35mm: 24.0
+        gimbal_pitch: -90.0
+        timestamp: "2026-09-14T10:30:00Z"
+    parameters:
+      method: ExG
+      threshold_value: 0.1
+  result:
+    execution_id: exec_20260914_001
+    status: success
+    execution_time_ms: 840
+    metrics:
+      green_coverage: 128000
+      mean_green: 142.7
+      std_green: 38.2
+      max_green: 255.0
+      method_used: ExG
+      threshold_used: 0.1
+    artifacts:
+      vegetation_mask:
+        file_path: /app_storage/runs/001/exec_20260914_001_vegetation_mask.png
+        format: image/png
+        bounds:
+          - 116.8523
+          - -1.246
+          - 116.855
+          - -1.2435
+      detection_overlay:
+        file_path: /app_storage/runs/001/exec_20260914_001_overlay.png
+        format: image/png
+        bounds:
+          - 116.8523
+          - -1.246
+          - 116.855
+          - -1.2435
+    error: null

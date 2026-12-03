@@ -28,31 +28,31 @@ use super::registry_core::PluginRegistry;
 
 /// Resolves the plugin root directory from staging inspection results.
 ///
-/// `has_root_manifest` indicates whether `manifest.json` exists directly in
+/// `has_root_plugin_yaml` indicates whether `plugin.yaml` exists directly in
 /// `staging_root`; `candidates` contains top-level subdirectories containing
-/// `manifest.json`.
+/// `plugin.yaml`.
 ///
 /// # Purity
 /// Pure deterministic path selection; performs no filesystem I/O or mutation.
 pub(crate) fn resolve_staged_plugin_root(
     staging_root: &Path,
-    has_root_manifest: bool,
+    has_root_plugin_yaml: bool,
     candidates: Vec<PathBuf>,
 ) -> Result<PathBuf, PluginError> {
-    if has_root_manifest {
+    if has_root_plugin_yaml {
         return Ok(staging_root.to_path_buf());
     }
     if candidates.is_empty() {
         return Err(PluginError::ManifestInvalid {
-            path: "manifest.json".to_string(),
-            message: "manifest.json not found in archive root or subdirectory".to_string(),
+            path: "plugin.yaml".to_string(),
+            message: "plugin.yaml not found in archive root or subdirectory".to_string(),
         });
     }
     if candidates.len() > 1 {
         return Err(PluginError::ManifestInvalid {
-            path: "manifest.json".to_string(),
+            path: "plugin.yaml".to_string(),
             message: format!(
-                "Ambiguous archive: multiple plugin directories with manifest.json found ({})",
+                "Ambiguous archive: multiple plugin directories with plugin.yaml found ({})",
                 candidates.len()
             ),
         });
@@ -131,7 +131,7 @@ pub(crate) fn assemble_user_plugin_bundle(
     }
 }
 
-/// Validates custom parameter overrides against constraints declared in `parameters.json`.
+/// Validates custom parameter overrides against constraints declared in `plugin.yaml`.
 ///
 /// Evaluates each `(key, value)` override lazily via iterator combinators
 /// without allocating intermediate collections or mutating inputs.
@@ -149,22 +149,18 @@ pub(crate) fn validate_custom_parameters(
     let custom_obj = custom_params
         .as_object()
         .ok_or_else(|| PluginError::SubcontractInvalid {
-            path: "parameters.json".to_string(),
-            message: "Custom parameters must be a JSON object".to_string(),
+            path: "plugin.yaml".to_string(),
+            message: "Custom parameters must be an object".to_string(),
         })?;
 
-    let defined_params = parameters_raw
-        .get("parameters")
-        .and_then(|p| p.as_array())
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
+    let defined_params = super::models::extract_parameters_slice(parameters_raw).unwrap_or(&[]);
 
     custom_obj.iter().try_for_each(|(key, val)| {
         let param_def = defined_params
             .iter()
             .find(|p| p.get("name").and_then(|n| n.as_str()) == Some(key))
             .ok_or_else(|| PluginError::SubcontractInvalid {
-                path: "parameters.json".to_string(),
+                path: "plugin.yaml".to_string(),
                 message: format!("Unknown parameter '{}'", key),
             })?;
 
@@ -174,7 +170,7 @@ pub(crate) fn validate_custom_parameters(
             "boolean" => {
                 if !val.is_boolean() {
                     return Err(PluginError::SubcontractInvalid {
-                        path: "parameters.json".to_string(),
+                        path: "plugin.yaml".to_string(),
                         message: format!("Parameter '{}' must be a boolean", key),
                     });
                 }
@@ -182,7 +178,7 @@ pub(crate) fn validate_custom_parameters(
             "string" => {
                 if !val.is_string() {
                     return Err(PluginError::SubcontractInvalid {
-                        path: "parameters.json".to_string(),
+                        path: "plugin.yaml".to_string(),
                         message: format!("Parameter '{}' must be a string", key),
                     });
                 }
@@ -191,7 +187,7 @@ pub(crate) fn validate_custom_parameters(
                 let str_val = val
                     .as_str()
                     .ok_or_else(|| PluginError::SubcontractInvalid {
-                        path: "parameters.json".to_string(),
+                        path: "plugin.yaml".to_string(),
                         message: format!(
                             "Parameter '{}' must be a string matching one of the options",
                             key
@@ -211,7 +207,7 @@ pub(crate) fn validate_custom_parameters(
                         .filter_map(|item| item.as_str())
                         .collect();
                     return Err(PluginError::SubcontractInvalid {
-                        path: "parameters.json".to_string(),
+                        path: "plugin.yaml".to_string(),
                         message: format!(
                             "Parameter '{}' value '{}' is not one of the allowed options: {:?}",
                             key, str_val, allowed
@@ -223,13 +219,13 @@ pub(crate) fn validate_custom_parameters(
                 let num = val
                     .as_f64()
                     .ok_or_else(|| PluginError::SubcontractInvalid {
-                        path: "parameters.json".to_string(),
+                        path: "plugin.yaml".to_string(),
                         message: format!("Parameter '{}' must be a number", key),
                     })?;
                 if let Some(min) = param_def.get("min").and_then(|m| m.as_f64()) {
                     if num < min {
                         return Err(PluginError::SubcontractInvalid {
-                            path: "parameters.json".to_string(),
+                            path: "plugin.yaml".to_string(),
                             message: format!(
                                 "Parameter '{}' value {} is below minimum {}",
                                 key, num, min
@@ -240,7 +236,7 @@ pub(crate) fn validate_custom_parameters(
                 if let Some(max) = param_def.get("max").and_then(|m| m.as_f64()) {
                     if num > max {
                         return Err(PluginError::SubcontractInvalid {
-                            path: "parameters.json".to_string(),
+                            path: "plugin.yaml".to_string(),
                             message: format!(
                                 "Parameter '{}' value {} exceeds maximum {}",
                                 key, num, max
@@ -251,7 +247,7 @@ pub(crate) fn validate_custom_parameters(
             }
             other => {
                 return Err(PluginError::SubcontractInvalid {
-                    path: "parameters.json".to_string(),
+                    path: "plugin.yaml".to_string(),
                     message: format!(
                         "Unsupported parameter type '{}' for parameter '{}'",
                         other, key
@@ -527,9 +523,6 @@ mod tests {
                 dependencies_file: None,
                 healthcheck_flag: None,
             },
-            parameters: "parameters.json".to_string(),
-            inputs: "inputs.json".to_string(),
-            outputs: "outputs.json".to_string(),
             execution: None,
         }
     }
@@ -581,6 +574,37 @@ mod tests {
         let sub2 = PathBuf::from("/staging/other-plugin");
         let res = resolve_staged_plugin_root(&root, false, vec![sub, sub2]);
         assert!(matches!(res, Err(PluginError::ManifestInvalid { .. })));
+    }
+
+    #[test]
+    fn test_resolve_staged_plugin_root_requires_plugin_yaml() {
+        let root = PathBuf::from("/staging");
+
+        match resolve_staged_plugin_root(&root, false, vec![]).unwrap_err() {
+            PluginError::ManifestInvalid { path, message } => {
+                assert_eq!(path, "plugin.yaml");
+                assert!(
+                    message.contains("plugin.yaml"),
+                    "Expected plugin.yaml in message, got: {message}"
+                );
+            }
+            other => panic!("Expected ManifestInvalid, got {:?}", other),
+        }
+
+        let candidates = vec![
+            PathBuf::from("/staging/plugin-a"),
+            PathBuf::from("/staging/plugin-b"),
+        ];
+        match resolve_staged_plugin_root(&root, false, candidates).unwrap_err() {
+            PluginError::ManifestInvalid { path, message } => {
+                assert_eq!(path, "plugin.yaml");
+                assert!(
+                    message.contains("plugin.yaml"),
+                    "Expected ambiguous plugin.yaml message, got: {message}"
+                );
+            }
+            other => panic!("Expected ManifestInvalid, got {:?}", other),
+        }
     }
 
     #[test]
@@ -801,6 +825,49 @@ mod tests {
             validate_custom_parameters(&schema, &serde_json::json!({ "broken_type": "x" })),
             Err(PluginError::SubcontractInvalid { .. })
         ));
+    }
+
+    #[test]
+    fn test_validate_custom_parameters_accepts_top_level_array_and_empty_array() {
+        let array_schema = serde_json::json!([
+            {
+                "name": "thresh",
+                "label": "T",
+                "type": "number",
+                "default": 0.5,
+                "min": 0.0,
+                "max": 1.0
+            }
+        ]);
+
+        assert!(
+            validate_custom_parameters(&array_schema, &serde_json::json!({ "thresh": 0.75 }))
+                .is_ok()
+        );
+        assert!(validate_custom_parameters(&array_schema, &serde_json::json!({})).is_ok());
+
+        match validate_custom_parameters(&array_schema, &serde_json::json!({ "thresh": 1.5 }))
+            .unwrap_err()
+        {
+            PluginError::SubcontractInvalid { path, .. } => assert_eq!(path, "plugin.yaml"),
+            other => panic!("Expected SubcontractInvalid, got {:?}", other),
+        }
+
+        match validate_custom_parameters(&array_schema, &serde_json::json!({ "unknown": 1 }))
+            .unwrap_err()
+        {
+            PluginError::SubcontractInvalid { path, .. } => assert_eq!(path, "plugin.yaml"),
+            other => panic!("Expected SubcontractInvalid, got {:?}", other),
+        }
+
+        let empty_schema = serde_json::json!([]);
+        assert!(validate_custom_parameters(&empty_schema, &serde_json::json!({})).is_ok());
+        match validate_custom_parameters(&empty_schema, &serde_json::json!({ "unknown": true }))
+            .unwrap_err()
+        {
+            PluginError::SubcontractInvalid { path, .. } => assert_eq!(path, "plugin.yaml"),
+            other => panic!("Expected SubcontractInvalid, got {:?}", other),
+        }
     }
 
     #[test]
