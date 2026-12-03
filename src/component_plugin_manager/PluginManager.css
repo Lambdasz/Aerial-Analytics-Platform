@@ -1,7 +1,11 @@
 @import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap");
 
-.plugin-shell {
-  min-height: 100%;
+main.plugin-shell {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   background: var(--color-studio-mist, #f5f5f7);
   color: var(--color-ink, #1d1d1f);
   font-family: var(--font-sf-pro-text, Manrope, sans-serif);
@@ -30,20 +34,35 @@
 }
 
 .plugin-shell .plugin-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   width: 100%;
   max-width: 1440px;
   min-width: 0;
   margin: 0 auto;
-  padding: 34px 38px;
+  padding: 20px 28px 16px;
 }
 
 .plugin-shell .topbar,
 .plugin-shell .panel-heading {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px 18px;
+}
+
+.plugin-shell .plugin-filters {
+  flex-shrink: 0;
+  display: flex;
+  gap: 12px;
+  margin-bottom: 14px;
+  align-items: center;
+  flex-wrap: wrap;
 }
 
 .plugin-shell h1,
@@ -71,10 +90,11 @@
 }
 
 .plugin-shell .stats-grid {
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
-  margin: 28px 0 12px;
+  margin: 18px 0 12px;
 }
 
 .plugin-shell .stats-grid > div,
@@ -101,18 +121,41 @@
 }
 
 .plugin-shell .manager-grid {
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(260px, 1.3fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 10px;
-  align-items: start;
+  align-items: stretch;
+  overflow: hidden;
 }
 
 .plugin-shell .plugin-panel,
 .plugin-shell .details-panel {
   padding: 16px;
   min-width: 0;
+  min-height: 0;
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+.plugin-shell .plugin-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.plugin-shell .plugin-list-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
 }
 
 .plugin-shell .bp6-callout,
@@ -122,11 +165,16 @@
   word-break: break-word;
 }
 
+.plugin-shell .plugin-content > .bp6-callout {
+  flex-shrink: 0;
+}
+
 .plugin-shell .bp6-tag {
   max-width: 100%;
 }
 
 .plugin-shell .plugin-card {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -175,13 +223,6 @@
   flex-shrink: 0;
 }
 
-.plugin-shell .details-action-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 16px;
-}
-
 .plugin-shell .panel-heading {
   margin-bottom: 14px;
 }
@@ -199,6 +240,10 @@
 
 .plugin-shell .details-panel {
   min-height: 220px;
+  max-height: 100%;
+  align-self: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .plugin-shell .details-panel h2 {
@@ -229,11 +274,26 @@
 }
 
 @media (max-width: 900px) {
+  main.plugin-shell {
+    overflow-y: auto;
+  }
   .plugin-shell .plugin-content {
-    padding: 24px 18px;
+    flex: 0 0 auto;
+    overflow: visible;
+    padding: 20px 18px;
   }
   .plugin-shell .manager-grid {
+    flex: 0 0 auto;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    overflow: visible;
+  }
+  .plugin-shell .plugin-panel {
+    height: auto;
+    max-height: 55vh;
+  }
+  .plugin-shell .details-panel {
+    max-height: none;
   }
 }
 

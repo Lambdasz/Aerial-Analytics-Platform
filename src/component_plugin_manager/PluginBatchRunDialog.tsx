@@ -23,6 +23,7 @@ import {
 import { CurrentProjectContext } from "../shell/currentProject";
 import type { PluginSummary } from "../types/plugin";
 import {
+  batchPluginIdsPayload,
   buildBatchScope,
   computeTargetCounts,
   fileNameOf,
@@ -30,9 +31,10 @@ import {
   isDngImage,
   isStandaloneDng,
   mimeTypeOf,
-  resolveActivePlugins,
   resolveExecutableSingleImage,
+  resolveSelectedPlugins,
   summarizeImages,
+  togglePluginSelection,
   type BatchScopeMode,
   type ImageCounts,
 } from "./batchRunUtils";
@@ -43,12 +45,6 @@ export interface PluginBatchRunDialogProps {
   isOpen: boolean;
   /** All currently enabled plugins from Plugin Manager. */
   enabledPlugins: PluginSummary[];
-  /**
-   * Optional focused plugin when opened from a specific plugin's "Run Plugin"
-   * button. Enables single-plugin batch runs and one-off parameter overrides on
-   * single images.
-   */
-  focusPlugin: PluginSummary | null;
   onClose: () => void;
   onBatchStarted: (snapshot: TaskSnapshot) => void;
   onOpenSinglePluginModal: (pluginId: string, target: PluginExecutionTarget) => void;
@@ -63,16 +59,15 @@ interface ProjectScopeData {
 export function PluginBatchRunDialog({
   isOpen,
   enabledPlugins,
-  focusPlugin,
   onClose,
   onBatchStarted,
   onOpenSinglePluginModal,
 }: PluginBatchRunDialogProps) {
   const activeAppProjectId = useContext(CurrentProjectContext)?.currentProjectId ?? null;
-  const [scopeMode, setScopeMode] = useState<BatchScopeMode>(() =>
-    focusPlugin ? "image" : "project",
+  const [scopeMode, setScopeMode] = useState<BatchScopeMode>("project");
+  const [selectedPluginIds, setSelectedPluginIds] = useState<string[]>(() =>
+    enabledPlugins.map((plugin) => plugin.id),
   );
-  const [useAllEnabled, setUseAllEnabled] = useState<boolean>(() => focusPlugin === null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectsLoaded, setProjectsLoaded] = useState<boolean>(false);
   const [scopeData, setScopeData] = useState<ProjectScopeData | null>(null);
@@ -174,9 +169,10 @@ export function PluginBatchRunDialog({
   );
 
   const activePlugins = useMemo<readonly PluginSummary[]>(
-    () => resolveActivePlugins(enabledPlugins, focusPlugin, useAllEnabled),
-    [enabledPlugins, focusPlugin, useAllEnabled],
+    () => resolveSelectedPlugins(enabledPlugins, selectedPluginIds),
+    [enabledPlugins, selectedPluginIds],
   );
+  const singleSelectedPlugin = activePlugins.length === 1 ? activePlugins[0] : null;
 
   const allProjectImages = useMemo<StoredImage[]>(
     () => sessions.flatMap((session) => imagesBySession[session.id] ?? []),
@@ -235,7 +231,7 @@ export function PluginBatchRunDialog({
     try {
       const snapshot = await startPluginBatch({
         scope,
-        pluginIds: focusPlugin && !useAllEnabled ? [focusPlugin.id] : undefined,
+        pluginIds: batchPluginIdsPayload(enabledPlugins, activePlugins),
       });
       onBatchStarted(snapshot);
       onClose();
@@ -247,9 +243,9 @@ export function PluginBatchRunDialog({
   };
 
   const handleOpenCustomParams = () => {
-    if (!focusPlugin || !resolvedSingleImage) return;
+    if (!singleSelectedPlugin || !resolvedSingleImage) return;
     const session = sessions.find((s) => s.id === resolvedSingleImage.sessionId);
-    onOpenSinglePluginModal(focusPlugin.id, {
+    onOpenSinglePluginModal(singleSelectedPlugin.id, {
       imagePath: resolvedSingleImage.filePath,
       imageId: resolvedSingleImage.id,
       mimeType: mimeTypeOf(resolvedSingleImage),
@@ -259,10 +255,11 @@ export function PluginBatchRunDialog({
     onClose();
   };
 
-  const dialogTitle =
-    focusPlugin && !useAllEnabled
-      ? `Run Plugin: ${focusPlugin.name}`
-      : `Run Enabled Plugins (${enabledPlugins.length})`;
+  const dialogTitle = singleSelectedPlugin
+    ? `Run Plugin: ${singleSelectedPlugin.name}`
+    : activePlugins.length > 1
+      ? `Run Plugin (${activePlugins.length} dipilih)`
+      : "Run Plugin";
 
   return (
     <Dialog
@@ -282,7 +279,7 @@ export function PluginBatchRunDialog({
           </Callout>
         )}
 
-        {/* Active plugin selector & preview tags */}
+        {/* Interactive plugin selector (1, subset, or all enabled plugins) */}
         <div style={{ marginBottom: 14 }}>
           <div
             style={{
@@ -295,39 +292,62 @@ export function PluginBatchRunDialog({
             }}
           >
             <span className="bp6-label" style={{ margin: 0 }}>
-              Plugin Aktif yang Akan Dijalankan ({activePlugins.length})
+              Pilih Plugin untuk Dijalankan ({activePlugins.length} dari {enabledPlugins.length}{" "}
+              aktif)
             </span>
-            {focusPlugin && enabledPlugins.length > 1 && (
-              <ButtonGroup>
+            {enabledPlugins.length > 1 && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <Button
                   small
-                  active={!useAllEnabled}
-                  intent={!useAllEnabled ? Intent.PRIMARY : Intent.NONE}
-                  text={focusPlugin.name}
-                  onClick={() => setUseAllEnabled(false)}
+                  minimal
+                  icon="tick-circle"
+                  text="Pilih Semua"
+                  disabled={activePlugins.length === enabledPlugins.length}
+                  onClick={() => setSelectedPluginIds(enabledPlugins.map((plugin) => plugin.id))}
                 />
                 <Button
                   small
-                  active={useAllEnabled}
-                  intent={useAllEnabled ? Intent.PRIMARY : Intent.NONE}
-                  text={`Semua Aktif (${enabledPlugins.length})`}
-                  onClick={() => setUseAllEnabled(true)}
+                  minimal
+                  icon="cross"
+                  text="Kosongkan"
+                  disabled={activePlugins.length === 0}
+                  onClick={() => setSelectedPluginIds([])}
                 />
-              </ButtonGroup>
+              </div>
             )}
           </div>
-          {activePlugins.length === 0 ? (
+          {enabledPlugins.length === 0 ? (
             <Callout intent={Intent.WARNING} style={{ marginTop: 6 }}>
               Tidak ada plugin aktif. Nyalakan minimal satu plugin terlebih dahulu.
             </Callout>
           ) : (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {activePlugins.map((plugin) => (
-                <Tag key={plugin.id} intent={Intent.PRIMARY} minimal multiline>
-                  {plugin.name} (v{plugin.version})
-                </Tag>
-              ))}
-            </div>
+            <>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {enabledPlugins.map((plugin) => {
+                  const isChosen = selectedPluginIds.includes(plugin.id);
+                  return (
+                    <Tag
+                      key={plugin.id}
+                      interactive
+                      icon={isChosen ? "tick" : "plus"}
+                      intent={isChosen ? Intent.PRIMARY : Intent.NONE}
+                      minimal={!isChosen}
+                      multiline
+                      onClick={() =>
+                        setSelectedPluginIds((prev) => togglePluginSelection(prev, plugin.id))
+                      }
+                    >
+                      {plugin.name} (v{plugin.version})
+                    </Tag>
+                  );
+                })}
+              </div>
+              {activePlugins.length === 0 && (
+                <Callout intent={Intent.WARNING} style={{ marginTop: 8 }}>
+                  Pilih minimal satu plugin di atas untuk dijalankan.
+                </Callout>
+              )}
+            </>
           )}
         </div>
 
@@ -567,11 +587,11 @@ export function PluginBatchRunDialog({
           }}
         >
           <div>
-            {focusPlugin && !useAllEnabled && scopeMode === "image" && (
+            {singleSelectedPlugin && scopeMode === "image" && (
               <Button
                 icon="settings"
                 text="Atur Parameter & Jalankan..."
-                disabled={!resolvedSingleImage || isSubmitting || !focusPlugin.enabled}
+                disabled={!resolvedSingleImage || isSubmitting}
                 onClick={handleOpenCustomParams}
               />
             )}

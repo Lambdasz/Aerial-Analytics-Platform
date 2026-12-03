@@ -64,9 +64,8 @@ export function PluginManager() {
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
   const [publishFailed, setPublishFailed] = useState(false);
 
-  // Unified batch / single run dialog state
+  // Unified run dialog state (single plugin, subset, or all enabled plugins)
   const [isBatchDialogOpen, setIsBatchDialogOpen] = useState<boolean>(false);
-  const [batchFocusPlugin, setBatchFocusPlugin] = useState<PluginSummary | null>(null);
 
   // Details modal state
   const [detailsPlugin, setDetailsPlugin] = useState<PluginDetailsDto | null>(null);
@@ -277,9 +276,8 @@ export function PluginManager() {
   };
 
   // 5. Run plugin(s): open unified Project / Session / Image dialog
-  const handleOpenBatchDialog = (focus: PluginSummary | null) => {
+  const handleOpenBatchDialog = () => {
     setErrorNotice(null);
-    setBatchFocusPlugin(focus);
     setIsBatchDialogOpen(true);
   };
 
@@ -409,9 +407,9 @@ export function PluginManager() {
             <Button
               icon="play"
               intent={Intent.SUCCESS}
-              text={`Run Enabled Plugins (${enabledCount})`}
+              text={enabledCount > 0 ? `Run Plugin (${enabledCount})` : "Run Plugin"}
               disabled={enabledCount === 0}
-              onClick={() => handleOpenBatchDialog(null)}
+              onClick={handleOpenBatchDialog}
             />
             <Button
               icon="cloud-upload"
@@ -483,15 +481,7 @@ export function PluginManager() {
         </section>
 
         {/* Filter controls */}
-        <div
-          style={{
-            display: "flex",
-            gap: 12,
-            marginBottom: 16,
-            alignItems: "center",
-            flexWrap: "wrap",
-          }}
-        >
+        <div className="plugin-filters">
           <div style={{ flex: "1 1 240px" }}>
             <InputGroup
               leftIcon="search"
@@ -613,7 +603,7 @@ export function PluginManager() {
                   <p className="bp6-text-muted">No plugins matched your filters.</p>
                 </div>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <div className="plugin-list-scroll">
                   {filteredPlugins.map((plugin) => {
                     const health = healthResults[plugin.id];
                     const isSelected = selectedPlugin?.id === plugin.id;
@@ -753,23 +743,14 @@ export function PluginManager() {
                   <PluginResultCard result={lastResult} onClear={() => setLastResult(null)} />
                 )}
 
-                <div className="details-action-row">
-                  <Button
-                    icon="play"
-                    intent={Intent.SUCCESS}
-                    text="Run Plugin"
-                    style={{ flex: "1 1 140px" }}
-                    disabled={!selectedPlugin.enabled}
-                    onClick={() => handleOpenBatchDialog(selectedPlugin)}
-                  />
-                  <Button
-                    icon="pulse"
-                    text="Run Healthcheck"
-                    style={{ flex: "1 1 140px" }}
-                    loading={healthCheckingId === selectedPlugin.id}
-                    onClick={() => void handleHealthCheck(selectedPlugin.id)}
-                  />
-                </div>
+                <Button
+                  icon="pulse"
+                  text="Run Healthcheck"
+                  loading={healthCheckingId === selectedPlugin.id}
+                  onClick={() => void handleHealthCheck(selectedPlugin.id)}
+                  fill
+                  style={{ marginTop: 16 }}
+                />
                 <Button
                   intent={Intent.PRIMARY}
                   text="Inspect Contract & Schemas"
@@ -803,16 +784,12 @@ export function PluginManager() {
           </section>
         )}
 
-        {/* Unified Batch & Single-Image Run Dialog */}
+        {/* Unified Run Dialog (1 plugin, subset, or all enabled plugins) */}
         {isBatchDialogOpen && (
           <PluginBatchRunDialog
             isOpen
             enabledPlugins={enabledPlugins}
-            focusPlugin={batchFocusPlugin}
-            onClose={() => {
-              setIsBatchDialogOpen(false);
-              setBatchFocusPlugin(null);
-            }}
+            onClose={() => setIsBatchDialogOpen(false)}
             onBatchStarted={handleBatchStarted}
             onOpenSinglePluginModal={(pluginId, target) => {
               setLastResult(null);

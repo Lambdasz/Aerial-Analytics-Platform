@@ -54,16 +54,33 @@ export function filterImagesByName(
   return images.filter((image) => fileNameOf(image.filePath).toLowerCase().includes(normalized));
 }
 
-/** Resolves which plugins will be executed for the dialog's current toggle state. */
-export function resolveActivePlugins(
+/** Immutably toggles `pluginId` inside the selected plugin ID list. */
+export function togglePluginSelection(selectedIds: readonly string[], pluginId: string): string[] {
+  return selectedIds.includes(pluginId)
+    ? selectedIds.filter((id) => id !== pluginId)
+    : [...selectedIds, pluginId];
+}
+
+/** Resolves the ordered subset of currently enabled plugins chosen for this run. */
+export function resolveSelectedPlugins(
   enabledPlugins: readonly PluginSummary[],
-  focusPlugin: PluginSummary | null,
-  useAllEnabled: boolean,
+  selectedIds: readonly string[],
 ): readonly PluginSummary[] {
-  if (focusPlugin && !useAllEnabled) {
-    return focusPlugin.enabled ? [focusPlugin] : [];
-  }
-  return enabledPlugins;
+  const chosen = new Set(selectedIds);
+  return enabledPlugins.filter((plugin) => chosen.has(plugin.id));
+}
+
+/**
+ * Produces the IPC `pluginIds` field: `undefined` when every enabled plugin is
+ * selected, or the explicit ID list when running 1 plugin or a chosen subset.
+ */
+export function batchPluginIdsPayload(
+  enabledPlugins: readonly PluginSummary[],
+  selectedPlugins: readonly PluginSummary[],
+): string[] | undefined {
+  return selectedPlugins.length === enabledPlugins.length
+    ? undefined
+    : selectedPlugins.map((plugin) => plugin.id);
 }
 
 /** Computes analysable/skipped image counts for the currently selected scope mode. */
