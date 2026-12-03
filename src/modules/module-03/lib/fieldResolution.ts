@@ -4,14 +4,24 @@ import type { FieldDef, FieldKind } from "../types/spatialResult";
 import { isReservedKey } from "./fieldValidation";
 
 let cachedStorageRoot: string | null = null;
+const storageRootListeners = new Set<() => void>();
 const SAFE_DATA_IMAGE_URL =
   /^data:image\/(?:avif|bmp|gif|jpe?g|png|webp);base64,[a-z0-9+/]+={0,2}$/i;
+
+function notifyStorageRootListeners(): void {
+  storageRootListeners.forEach((listener) => {
+    listener();
+  });
+}
 
 // Inisialisasi proaktif root path jika berjalan di lingkungan Tauri
 if (isTauri()) {
   void getStorageRootPath()
     .then((path) => {
-      cachedStorageRoot = path;
+      if (cachedStorageRoot !== path) {
+        cachedStorageRoot = path;
+        notifyStorageRootListeners();
+      }
     })
     .catch(() => {});
 }
@@ -20,11 +30,24 @@ if (isTauri()) {
  * Menyimpan path root storage dari backend untuk resolusi convertFileSrc di desktop.
  */
 export function setCachedStorageRoot(root: string | null): void {
-  cachedStorageRoot = root;
+  if (cachedStorageRoot !== root) {
+    cachedStorageRoot = root;
+    notifyStorageRootListeners();
+  }
 }
 
 export function getCachedStorageRoot(): string | null {
   return cachedStorageRoot;
+}
+
+/**
+ * Mendaftarkan listener saat path storage root selesai diinisialisasi dari backend Tauri.
+ */
+export function subscribeStorageRoot(listener: () => void): () => void {
+  storageRootListeners.add(listener);
+  return () => {
+    storageRootListeners.delete(listener);
+  };
 }
 
 function isSafeImageUrl(url: string): boolean {
@@ -266,12 +289,12 @@ export function resolveImageSrc(
     const relAfterStorage = trimmed.substring(storageIdx + "map_storage/".length);
     if (isTauri()) {
       const activeRoot = storageRoot || cachedStorageRoot;
-      if (activeRoot) {
-        const cleanRoot = activeRoot.replace(/\\/g, "/").replace(/\/$/, "");
-        const convertedUrl = convertFileSrc(`${cleanRoot}/${relAfterStorage}`);
-        return isSafeImageUrl(convertedUrl) ? convertedUrl : null;
+      if (!activeRoot) {
+        // Jangan gunakan path mentah /map_storage/... sebelum storage root backend siap
+        return null;
       }
-      const convertedUrl = convertFileSrc(trimmed);
+      const cleanRoot = activeRoot.replace(/\\/g, "/").replace(/\/$/, "");
+      const convertedUrl = convertFileSrc(`${cleanRoot}/${relAfterStorage}`);
       return isSafeImageUrl(convertedUrl) ? convertedUrl : null;
     }
     return `/${trimmed.substring(storageIdx)}`;

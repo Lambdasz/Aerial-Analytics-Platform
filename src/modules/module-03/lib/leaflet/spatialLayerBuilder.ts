@@ -1,18 +1,22 @@
+import { isTauri } from "@tauri-apps/api/core";
 import * as L from "leaflet";
 import type { LayerPayload, SpatialResult, LayerDisplayMode } from "../../types/map";
-import { resolveFeaturePhoto } from "../fieldResolution";
+import { getCachedStorageRoot, resolveFeaturePhoto } from "../fieldResolution";
 import { buildPopupHtml } from "../popupHtml";
 import { estimatePolygonArea } from "../geoJson";
 
 /**
  * Mengubah path / URL citra overlay agar dapat ditampilkan secara reliabel oleh browser / Leaflet.
  */
-export function resolveImageOverlayUrl(rawUrl: string): string {
+export function resolveImageOverlayUrl(rawUrl: string, storageRoot?: string | null): string {
   if (!rawUrl) return rawUrl;
-  const resolved = resolveFeaturePhoto(rawUrl, null);
+  const resolved = resolveFeaturePhoto(rawUrl, null, storageRoot);
   if (resolved) return resolved;
 
   const trimmed = rawUrl.trim().replace(/\\/g, "/");
+  if (isTauri() && trimmed.includes("map_storage/") && !(storageRoot ?? getCachedStorageRoot())) {
+    return "";
+  }
   if (!/^(https?:\/\/|data:|\/|asset:)/i.test(trimmed)) {
     return `/${trimmed}`;
   }
@@ -26,14 +30,17 @@ export function resolveImageOverlayUrl(rawUrl: string): string {
  * fungsi ini TIDAK akan menyusun 'display.tif' (karena browser tidak bisa merender TIFF),
  * melainkan mengarahkannya secara presisi ke 'display.jpg' atau 'display.png' pada direktori yang sama.
  */
-export function resolveOrthoDisplayUrl(img: {
-  id?: string;
-  thumbnail_url?: string;
-  file_path?: string;
-  extension?: string;
-}): string | null {
+export function resolveOrthoDisplayUrl(
+  img: {
+    id?: string;
+    thumbnail_url?: string;
+    file_path?: string;
+    extension?: string;
+  },
+  storageRoot?: string | null,
+): string | null {
   if (img.thumbnail_url && !/\.(tif|tiff)$/i.test(img.thumbnail_url)) {
-    return resolveImageOverlayUrl(img.thumbnail_url);
+    return resolveImageOverlayUrl(img.thumbnail_url, storageRoot) || null;
   }
 
   if (img.file_path) {
@@ -43,14 +50,17 @@ export function resolveOrthoDisplayUrl(img: {
       const baseDir = lastSlash !== -1 ? raw.substring(0, lastSlash) : "";
       // Gunakan display.png jika ekstensi citra png, selain itu default ke display.jpg
       const displayExt = img.extension?.toLowerCase() === "png" ? "png" : "jpg";
-      return resolveImageOverlayUrl(`${baseDir}/display.${displayExt}`);
+      return resolveImageOverlayUrl(`${baseDir}/display.${displayExt}`, storageRoot) || null;
     }
-    return resolveImageOverlayUrl(raw);
+    return resolveImageOverlayUrl(raw, storageRoot) || null;
   }
 
   if (img.id) {
     const displayExt = img.extension?.toLowerCase() === "png" ? "png" : "jpg";
-    return resolveImageOverlayUrl(`/map_storage/images/${img.id}/display.${displayExt}`);
+    return (
+      resolveImageOverlayUrl(`/map_storage/images/${img.id}/display.${displayExt}`, storageRoot) ||
+      null
+    );
   }
 
   return null;

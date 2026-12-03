@@ -905,15 +905,22 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
-            // Penguncian single instance aplikasi pada map_storage/.app.lock
+            // Resolved here, not in the command, so every import in this
+            // process writes below the same root. There is no silent cwd
+            // fallback: an import that later cannot be found again is worse
+            // than a startup error naming the real problem.
+            let app_data = app
+                .path()
+                .app_data_dir()
+                .map_err(|err| format!("cannot resolve the app-data directory: {err}"))?;
+            modules::module_03::storage_utils::init_storage_root(app_data.join("map_storage"));
+
+            // Penguncian single instance aplikasi pada <app-data-dir>/map_storage/.app.lock
             let is_primary_instance = match map_controller::ortho_source::instance_lock::acquire_global_instance_lock() {
                 Ok(()) => {
                     // Hanya instansi primer pemegang kunci yang boleh menjalankan pembersihan startup & rekonsiliasi
                     if let Err(e) = map_controller::ortho_source::job_manager::cleanup_stale_import_jobs() {
                         eprintln!("[WARN] cleanup_stale_import_jobs error: {}", e);
-                    }
-                    if let Err(e) = map_controller::ortho_source::store::reconcile_storage_layers() {
-                        eprintln!("[WARN] reconcile_storage_layers error: {}", e);
                     }
                     true
                 }
@@ -926,14 +933,6 @@ pub fn run() {
                     false
                 }
             };
-            // Resolved here, not in the command, so every import in this
-            // process writes below the same root. There is no silent cwd
-            // fallback: an import that later cannot be found again is worse
-            // than a startup error naming the real problem.
-            let app_data = app
-                .path()
-                .app_data_dir()
-                .map_err(|err| format!("cannot resolve the app-data directory: {err}"))?;
             // Absolute, never `aerial.db` in whatever directory the process
             // was started from. A relative database plus a sweep that deletes
             // unreferenced files is how the library gets wiped.
@@ -987,13 +986,17 @@ pub fn run() {
             } else {
                 eprintln!("info: module 03 map schema initialized successfully");
             }
-            modules::module_03::storage_utils::init_storage_root(app_data.join("map_storage"));
             let library_root = match std::env::var_os("AAP_LIBRARY_ROOT") {
                 Some(value) => absolute_path(PathBuf::from(value))?,
                 None => app_data.join("library"),
             };
             let db = Arc::new(Mutex::new(db_conn));
             modules::module_03::db_io::init_global_db(Arc::clone(&db));
+            if is_primary_instance {
+                if let Err(e) = map_controller::ortho_source::store::reconcile_storage_layers() {
+                    eprintln!("[WARN] reconcile_storage_layers error: {}", e);
+                }
+            }
             let library_root = Arc::new(library_root);
             let sweep_db = Arc::clone(&db);
             let sweep_root = Arc::clone(&library_root);
