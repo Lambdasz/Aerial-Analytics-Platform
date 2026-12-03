@@ -245,8 +245,10 @@
 //!   still link even when imported in two separate, later operations — the
 //!   same one-JPEG-one-DNG-per-stem ambiguity guard applies across batches
 //!   as within one.
-//! - `modules::module_01::flight_session` — flight session CRUD and the SQLite
-//!   `session`/`image` schema, including the crash-safe `image` table migration.
+//! - `modules::module_01::orm` — typed SQLite queries for routine project,
+//!   session, and image commands.
+//! - `modules::module_01::flight_session` — import and session transactions
+//!   and the SQLite schema, including the crash-safe image table migration.
 //! - `modules::module_01::blur_detection` — Laplacian-variance sharpness
 //!   scoring (`compute_blur_score`) on a grayscale buffer downscaled to a
 //!   1280px long edge when the source is larger — never upscaled, since that
@@ -288,6 +290,7 @@
 //! - `commands::image_preview` — serves a `.jpg`/`.jpeg`/`.dng` as a
 //!   base64-encoded JPEG preview over IPC.
 //! - `commands::background_tasks` — list, cancel and clear background tasks.
+//!   It also supports retrying durable blur finalization.
 //!
 //! ### Tauri Commands
 //!
@@ -304,7 +307,7 @@
 //! | `update_session_name` | Rename a session |
 //! | `update_session_status` | Update a session's status |
 //! | `assign_image_to_session` | Associate an image with a session |
-//! | `recalculate_session_date_range` | Recompute a session's date range from its images |
+//! | `recalculate_session_date_range` | Recompute optional capture dates from assigned images |
 //! | `delete_session` | Delete a session |
 //! | `delete_image` | Delete one image and move its library copy to the trash (requires `confirm`) |
 //! | `move_image_to_session` | Move one image (row and file) into another session of the same project |
@@ -312,6 +315,7 @@
 //! | `get_image_metadata` | Read EXIF and XMP from a stored image's file (exposure and DJI tags the row does not keep) |
 //! | `list_background_tasks` | List background tasks (blur scoring), live ones first |
 //! | `cancel_background_task` | Ask a running task to stop; unfinished images stay queued for the next launch |
+//! | `retry_blur_task` | Retry queued scoring or durable blur finalization for a session |
 //! | `clear_finished_background_tasks` | Forget finished tasks and return their ids |
 //!
 //! **Status**: Flight session commands, metadata extraction (JPEG and DNG),
@@ -322,25 +326,15 @@
 //! moved or deleted. `get_analysis_input` resolves the row a plugin may
 //! analyse; a DNG with no same-stem JPEG is imported but reported as not
 //! analysis-ready, because Module 1 does not decode raw pixels.
-//! `read_dng` is the crate's entry point for reading a DNG and
-//! `read_dng_preview` for reading its stored JPEG preview, so no module has
-//! to reach into Module 1's TIFF parser; no other module calls them yet.
-//! The `preview_image` command serves those previews over IPC.
-//! Blur detection (M1-29) is also implemented: every imported JPEG gets a
-//! `blur_score`/`is_blurry` pair persisted alongside it. Scoring is deferred
-//! so it never blocks the import: `import_images` returns once the files are
-//! copied and recorded, then a background task scores the queued JPEGs in
-//! parallel and reports progress through the `background-task-updated` event
-//! (watched in the app's status bar). Until an image is scored its
-//! `blur_score` is `None`. The task can be cancelled; images it did not reach
-//! stay queued and are scored on the next launch. A standalone DNG (no
-//! same-stem JPEG) is never scored — no raw decoder exists in this
-//! codebase — and the `TaskSnapshot.skipped` count the UI shows for such a
-//! session reports that as a deliberate skip rather than hiding it. Known,
-//! deliberate limitations: no sensor-noise pre-filtering is applied; the
-//! queue is per session and sessions are scored one after another.
-//! Surfacing quality flags in the UI (M1-32) is a separate, not-yet-
-//! implemented task.
+//! `read_dng` extracts metadata and `read_dng_preview` reads the embedded
+//! JPEG served by `preview_image`. The import report identifies skipped folders
+//! and damaged metadata. Capture ranges use dated images and are absent when a
+//! session has no known capture time.
+//!
+//! A background task scores imported JPEGs, mirrors scores to paired DNGs,
+//! and updates session-relative blur flags. Progress arrives through
+//! `background-task-updated`. Standalone DNGs count as skipped. A cancelled
+//! or failed pass retains unfinished work for the next launch or an explicit retry.
 //!
 //! ---
 //!
@@ -351,10 +345,12 @@
 //! core platform.
 //!
 //! - [`plugin_manager`] — module overview, architecture, purity boundary, and error isolation.
-//! - [`plugin_manager::registry`] / [`plugin_manager::registry_core`] — discovery I/O and pure manifest/compatibility index.
-//! - [`plugin_manager::lifecycle`] / [`plugin_manager::lifecycle_core`] — ZIP installation, state persistence, and pure planners.
-//! - [`plugin_manager::executor`] / [`plugin_manager::executor_core`] — async subprocess supervision, progress throttling, and payload/result parsing.
+//! - [`plugin_manager::models`] — pure domain models, DTOs, and `plugin.schema.yaml`-conforming types.
+//! - [`plugin_manager::registry`] — discovery I/O (`plugin.yaml`), registry indexing, compatibility queries, and health checks.
+//! - [`plugin_manager::lifecycle`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
+//! - [`plugin_manager::executor`] — async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
+//! - `commands::plugins` — thin Tauri IPC command wrappers for Module 2.
 //!
 //! ### Tauri Commands
 //!
@@ -362,11 +358,11 @@
 //! |---------|-------------|
 //! | `install_plugin` | Safe extraction and installation of plugin from `.zip` archive |
 //! | `remove_plugin` | Permanent uninstallation of user-installed plugin and state cleanup |
-//! | `set_plugin_status` | Toggle plugin enabled/disabled status and flush to `plugin_state.json` |
+//! | `set_plugin_status` | Toggle plugin enabled/disabled status and flush to `plugin_state.yaml` |
 //! | `update_plugin_config` | Update and persist user custom parameters overrides |
 //! | `get_installed_plugins` | Return summary list of all registered plugins |
 //! | `reload_plugins` | Rescan plugins directory from disk and rebuild in-memory registry |
-//! | `get_plugin_details` | Retrieve full contract schemas for a specific plugin |
+//! | `get_plugin_details` | Retrieve full unified `plugin.yaml` contract schemas for a specific plugin |
 //! | `query_compatible_plugins` | Filter enabled plugins compatible with target imagery or AOI |
 //! | `check_plugin_health` | Execute fast pre-flight dependency healthcheck |
 //! | `start_plugin_job` | Launch an async plugin subprocess |
@@ -424,11 +420,11 @@
 //! | Item | Value |
 //! |------|-------|
 //! | Architecture | Rust binary plugin (`plugins/rgb-vegetation-detection/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
+//! | Interface | `plugin.yaml` |
 //! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` or `--input <payload.json> --output <result.json>` |
+//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, result file on disk |
+//! | Progress | completion line on stdout, result YAML file on disk |
 //!
 //! Entrypoint:
 //!
@@ -437,7 +433,7 @@
 //! ```
 //!
 //! **Status**: Implemented (`rgb-vegetation-detection`). ExG/ExR/VARI with
-//! configurable threshold, mask + overlay artefacts, 7 unit tests. The build
+//! configurable threshold, mask + overlay artefacts, unit tests. The build
 //! step copying `target/release/main` to `bin/` is documented in the plugin
 //! README.
 //!
@@ -454,11 +450,11 @@
 //! | Item | Value |
 //! |------|-------|
 //! | Architecture | Rust binary plugin (`plugins/vegetation_coverage_analytics/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
+//! | Interface | `plugin.yaml` |
 //! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` or `--input <payload.json> --output <result.json>` |
+//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, artefacts on disk |
+//! | Progress | completion line on stdout, YAML result and GeoJSON/PNG artefacts on disk |
 //!
 //! Entrypoint:
 //!
@@ -469,7 +465,7 @@
 //! **Status**: Implemented (`vegetation-coverage-analytics`): modular functional
 //! architecture (`types`, `indices`, `coverage`, `geo`, `zonation`, `plots`, `pipeline`),
 //! mask source `auto` (ExG/ExR/VARI, default) or `file` (Module 4 mask), zonation GeoJSON, plot
-//! comparison, 24 unit tests. Artefacts carry WGS 84 bounds for the map.
+//! comparison, unit tests. Artefacts carry WGS 84 bounds for the map.
 //!
 //! ---
 //!
@@ -485,11 +481,11 @@
 //! | Item | Value |
 //! |------|-------|
 //! | Architecture | Rust binary plugin (`plugins/vegetation_condition_analysis/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
+//! | Interface | `plugin.yaml` |
 //! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` or `--input <payload.json> --output <result.json>` |
+//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, artefacts on disk |
+//! | Progress | completion line on stdout, YAML result and GeoJSON/PNG artefacts on disk |
 //!
 //! Entrypoint:
 //!
@@ -500,7 +496,7 @@
 //! **Status**: Implemented (`vegetation-condition-analysis`), ported from the
 //! Module 6 research implementation: canopy isolation, VARI, colour statistics,
 //! condition classes, yellowing/necrosis masks (tinted RGBA), zonation and plot
-//! summaries, 14 unit tests.
+//! summaries, unit tests.
 //!
 //! ---
 //!
@@ -512,30 +508,27 @@
 //!
 //! ### Plugin Contract
 //!
-//! Uses the Module 2 plugin template architecture (`plugins/template/`) —
-//! identical contract, runtime type is `binary` instead of `python`.
-//!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Module 2 plugin template (`plugins/template/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
-//! | Entrypoint | `plugins/mock_rust/src/main.rs` — `fn main()` (Rust binary) |
-//! | CLI | `--healthcheck` \| `--input <payload.json> --output <result.json>` |
-//! | Execution | isolated subprocess via Module 2 supervisor: `payload.json` in → `result.json` out |
+//! | Architecture | Rust binary plugin (`plugins/tree_detection/`); DeepForest inference via a Python bridge |
+//! | Interface | `plugin.yaml` |
+//! | Entrypoint | `bin/main` built from `src/main.rs` |
+//! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` |
+//! | Execution | isolated subprocess via the Module 2 supervisor; the binary starts `bridge/deepforest_bridge.py` as its own child for model inference only |
 //! | Progress | stdout `PROGRESS: {json}` lines parsed by Module 2 |
-//! | Runtime | `binary` (`manifest.json` → `runtime.entrypoint = "bin/mock_rust"`) |
 //!
-//! Entrypoint (`src/main.rs`, Rust binary):
+//! Entrypoint:
 //!
 //! ```rust,ignore
-//! fn main() {
-//!     // --healthcheck
-//!     // --input <payload.json> --output <result.json>
-//! }
+//! fn main() -> ExitCode { /* --healthcheck | --input / --output */ }
 //! ```
 //!
-//! **Status**: Mock Rust plugin at `plugins/mock_rust/` (tree-canopy-density).
-//! No real CV model integrated.
+//! **Status**: Implemented (`tree-detection-counting`) at `plugins/tree_detection/`:
+//! all eight features in Rust, `deepforest` (pre-trained RetinaNet, optional
+//! fine-tuned checkpoint) and `stub` detectors, PNG overlay, unit and CLI tests.
+//! The bridge needs the plugin's Python packages (`requirements.txt`); without
+//! them only `stub` runs. Reference `mock_rust` binary (`tree-canopy-density`)
+//! lives at `plugins/mock_rust/`.
 //!
 //! ---
 //!
@@ -552,23 +545,23 @@
 //!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Module 2 plugin template (`plugins/template/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
-//! | Entrypoint | `plugins/rgb-landcover-classification/main.py` — `def main() -> None` (Python) |
-//! | CLI | `--healthcheck` \| `--input <payload.json> --output <result.json>` |
-//! | Execution | isolated subprocess via Module 2 supervisor: `payload.json` in → `result.json` out |
-//! | Progress | stdout `PROGRESS: {json}` lines parsed by Module 2 |
+//! | Architecture | Python plugin (`plugins/rgb-landcover-classification/`) |
+//! | Interface | `plugin.yaml` (plus internal `model.json`) |
+//! | Entrypoint | `plugins/rgb-landcover-classification/main.py` — `def main() -> int` (Python) |
+//! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` |
+//! | Execution | isolated subprocess via Module 2 supervisor: `payload.yaml` in → `result.yaml` out |
+//! | Progress | stdout `PROGRESS:{json}` lines parsed by Module 2 |
 //!
 //! Entrypoint (`main.py`, Python):
 //!
 //! ```python
-//! def main() -> None:
+//! def main() -> int:
 //!     # --healthcheck
-//!     # --input <payload.json> --output <result.json>
+//!     # --input <payload.yaml> --output <result.yaml>
 //! ```
 //!
 //! **Status**: Python plugin at `plugins/rgb-landcover-classification/` with
-//! Random Forest classifier. Model weights not yet trained.
+//! DeepLabV3+ classifier. Model weights not yet trained.
 //!
 //! ---
 //!
@@ -651,8 +644,8 @@
 //! | `get_change_magnitudes` / `get_significant_change_areas` | Magnitude and thresholded areas per location (10.6 / 10.7) |
 //!
 //! **Status**: 10.1-10.3 and 10.7 implemented; 10.4/10.5 exist as pure
-//! per-location functions awaiting producers (tree detection is still a
-//! placeholder detector, land-cover needs trained weights). Spatial detection
+//! per-location functions awaiting producers (tree detection needs the
+//! DeepForest bridge installed, land-cover needs trained weights). Spatial detection
 //! uses nearest-neighbour alignment and axis-aligned boxes, documented as a
 //! limitation — it needs two dates with GPS and altitude to produce output.
 //!
@@ -715,7 +708,7 @@ pub struct AppState {
     pub plugins: Arc<RwLock<PluginRegistry>>,
     /// Active and recently completed plugin jobs (Role 1 — executor.rs).
     pub jobs: Arc<RwLock<ActiveJobTracker>>,
-    /// Optional path to plugin_state.json for state persistence.
+    /// Optional path to `plugin_state.yaml` for state persistence.
     pub state_path: Option<std::path::PathBuf>,
     /// SQLite connection shared across commands that need persistence
     /// (currently: Flight Session Management, Module 1.4).
@@ -731,7 +724,7 @@ pub struct AppState {
     /// user moving or deleting the folder it came from. Override with the
     /// `AAP_LIBRARY_ROOT` environment variable; otherwise this is
     /// `<app-data-dir>/library`. See
-    /// [`modules::module_01::import_io::session_images_dir`] for the layout.
+    /// `modules::module_01::import_io::session_images_dir` for the layout.
     pub library_root: Arc<PathBuf>,
 }
 
@@ -754,7 +747,7 @@ pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
         }
     }
 
-    let state_file = dir.join("plugin_state.json");
+    let state_file = dir.join("plugin_state.yaml");
     if let Ok(store) = plugin_manager::lifecycle::load_plugin_state(&state_file) {
         plugin_manager::lifecycle::apply_state_to_registry(&mut registry, &store);
     }
@@ -836,6 +829,34 @@ fn plan_db_location(
         return DbLocation::Adopted { target, legacy };
     }
     DbLocation::Fresh(target)
+}
+
+/// Opens the database and returns the filename or URI for other connections.
+fn open_app_database(path: PathBuf) -> Result<(PathBuf, rusqlite::Connection), String> {
+    let parent = path.parent().filter(|parent| {
+        !parent.as_os_str().is_empty() && !path.as_os_str().as_encoded_bytes().starts_with(b"file:")
+    });
+    if let Some(parent) = parent {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("cannot create '{}': {err}", parent.display()))?;
+    }
+    let open = |path: &std::path::Path| {
+        rusqlite::Connection::open(path)
+            .map_err(|err| format!("failed to open '{}': {err}", path.display()))
+    };
+    let conn = open(&path)?;
+    // SQLite reports an empty filename for ephemeral databases, including
+    // private memory URIs. Give the app's two connections a common URI.
+    if conn.path() == Some("") {
+        let uri = PathBuf::from(format!(
+            "file:aap-{}?mode=memory&cache=shared",
+            uuid::Uuid::new_v4()
+        ));
+        let conn = open(&uri)?;
+        Ok((uri, conn))
+    } else {
+        Ok((path, conn))
+    }
 }
 
 /// Copies a legacy database from the working directory into the app-data
@@ -962,14 +983,7 @@ pub fn run() {
                     target
                 }
             };
-            if let Some(parent) = db_path.parent() {
-                if !parent.as_os_str().is_empty() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|err| format!("cannot create '{}': {err}", parent.display()))?;
-                }
-            }
-            let db_conn = rusqlite::Connection::open(&db_path)
-                .map_err(|err| format!("failed to open '{}': {err}", db_path.display()))?;
+            let (db_path, db_conn) = open_app_database(db_path)?;
             eprintln!("info: database opened at '{}'", db_path.display());
             // A schema that cannot be initialised must not stop the desktop
             // app from opening: Modules 2-11 do not need it.
@@ -1018,6 +1032,7 @@ pub fn run() {
             let registry = init_plugin_registry();
 
             app.manage(services::background_tasks::BackgroundTasks::default());
+            app.manage(modules::module_01::orm::SessionStore::new(db_path));
             app.manage(AppState {
                 plugins: Arc::new(RwLock::new(registry)),
                 jobs: Arc::new(RwLock::new(ActiveJobTracker::new())),
@@ -1058,22 +1073,23 @@ pub fn run() {
             // Background tasks
             commands::background_tasks::list_background_tasks,
             commands::background_tasks::cancel_background_task,
+            commands::background_tasks::retry_blur_task,
             commands::background_tasks::clear_finished_background_tasks,
             // Role 1 — Subprocess Supervisor & Isolation Engineer
-            plugin_manager::executor::start_plugin_job,
-            plugin_manager::executor::abort_plugin_job,
-            plugin_manager::executor::get_job_status,
-            plugin_manager::executor::get_job_result,
+            commands::plugins::start_plugin_job,
+            commands::plugins::abort_plugin_job,
+            commands::plugins::get_job_status,
+            commands::plugins::get_job_result,
             // Role 2 — Plugin Lifecycle & Package Manager (Discovery & Registry)
-            plugin_manager::registry::get_installed_plugins,
-            plugin_manager::registry::reload_plugins,
-            plugin_manager::registry::get_plugin_details,
-            plugin_manager::registry::query_compatible_plugins,
-            plugin_manager::registry::check_plugin_health,
-            plugin_manager::lifecycle::set_plugin_status,
-            plugin_manager::lifecycle::install_plugin,
-            plugin_manager::lifecycle::remove_plugin,
-            plugin_manager::lifecycle::update_plugin_config,
+            commands::plugins::get_installed_plugins,
+            commands::plugins::reload_plugins,
+            commands::plugins::get_plugin_details,
+            commands::plugins::query_compatible_plugins,
+            commands::plugins::check_plugin_health,
+            commands::plugins::set_plugin_status,
+            commands::plugins::install_plugin,
+            commands::plugins::remove_plugin,
+            commands::plugins::update_plugin_config,
             // Module 3 — Geometry & Measurement
             map_controller::geometry::commands::measure_distance,
             map_controller::geometry::commands::measure_area,
@@ -1196,23 +1212,26 @@ mod tests {
         std::fs::create_dir_all(&plugin_dir).unwrap();
 
         std::fs::write(
-            plugin_dir.join("manifest.json"),
-            r#"{
-                "manifest_version": 1,
-                "metadata": {"id": "my-test-plugin", "name": "My Plugin", "version": "1.0.0", "description": "Desc"},
-                "runtime": {"type": "python", "entrypoint": "main.py"},
-                "parameters": "parameters.json",
-                "inputs": "inputs.json",
-                "outputs": "outputs.json"
-            }"#,
-        ).unwrap();
-        std::fs::write(plugin_dir.join("parameters.json"), r#"{"parameters": []}"#).unwrap();
-        std::fs::write(
-            plugin_dir.join("inputs.json"),
-            r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
+            plugin_dir.join("plugin.yaml"),
+            r#"manifest_version: 1
+metadata:
+  id: "my-test-plugin"
+  name: "My Plugin"
+  version: "1.0.0"
+  description: "Desc"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters: []
+inputs:
+  granularity: "single_image"
+  supported_mime_types:
+    - "image/jpeg"
+outputs:
+  metrics: []
+"#,
         )
         .unwrap();
-        std::fs::write(plugin_dir.join("outputs.json"), r#"{}"#).unwrap();
 
         let registry = init_plugin_registry_from_dir(temp_dir.path());
         assert_eq!(registry.get_summaries().len(), 1);
@@ -1222,11 +1241,20 @@ mod tests {
     #[test]
     fn test_init_plugin_registry_discovers_builtin_plugins() {
         let registry = init_plugin_registry();
-        // Repository has plugins/ directory with real plugins
-        assert!(
-            registry.plugins.contains_key("rgb-vegetation-detection"),
-            "Built-in plugins should be discovered on startup"
-        );
+        for expected_id in [
+            "template-analysis-plugin",
+            "tree-canopy-density",
+            "rgb-vegetation-detection",
+            "vegetation-coverage-analytics",
+            "vegetation-condition-analysis",
+            "tree-detection-counting",
+            "rgb-landcover-classification",
+        ] {
+            assert!(
+                registry.plugins.contains_key(expected_id),
+                "Built-in plugin '{expected_id}' should be discovered on startup"
+            );
+        }
     }
 
     #[test]
@@ -1236,52 +1264,50 @@ mod tests {
         std::fs::create_dir_all(&plugin_dir).unwrap();
 
         std::fs::write(
-            plugin_dir.join("manifest.json"),
-            r#"{
-                "manifest_version": 1,
-                "metadata": {"id": "my-test-plugin", "name": "My Plugin", "version": "1.0.0", "description": "Desc"},
-                "runtime": {"type": "python", "entrypoint": "main.py"},
-                "parameters": "parameters.json",
-                "inputs": "inputs.json",
-                "outputs": "outputs.json"
-            }"#,
-        ).unwrap();
-        std::fs::write(
-            plugin_dir.join("parameters.json"),
-            r#"{"parameters": [{"name": "p1", "label": "P1", "type": "number", "default": 1}]}"#,
+            plugin_dir.join("plugin.yaml"),
+            r#"manifest_version: 1
+metadata:
+  id: "my-test-plugin"
+  name: "My Plugin"
+  version: "1.0.0"
+  description: "Desc"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters:
+  - name: "p1"
+    label: "P1"
+    type: "number"
+    default: 1
+inputs:
+  granularity: "single_image"
+  supported_mime_types:
+    - "image/jpeg"
+outputs:
+  metrics: []
+"#,
         )
         .unwrap();
-        std::fs::write(
-            plugin_dir.join("inputs.json"),
-            r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
-        )
-        .unwrap();
-        std::fs::write(plugin_dir.join("outputs.json"), r#"{}"#).unwrap();
 
         // Write persisted plugin state where my-test-plugin is disabled and unhealthy
-        let state_json = r#"{
-            "schema_version": 1,
-            "updated_at": "2026-10-20T10:00:00Z",
-            "plugins": {
-                "my-test-plugin": {
-                    "version": "1.0.0",
-                    "source": "builtin",
-                    "enabled": false,
-                    "installed_at": "2026-10-20T09:00:00Z",
-                    "last_healthcheck": {
-                        "status": "unhealthy",
-                        "checked_at": "2026-10-20T09:30:00Z",
-                        "message": "Missing dependencies"
-                    },
-                    "custom_parameters": {},
-                    "stats": {
-                        "execution_count": 0,
-                        "last_executed_at": null
-                    }
-                }
-            }
-        }"#;
-        std::fs::write(temp_dir.path().join("plugin_state.json"), state_json).unwrap();
+        let state_yaml = r#"schema_version: 1
+updated_at: "2026-10-20T10:00:00Z"
+plugins:
+  my-test-plugin:
+    version: "1.0.0"
+    source: builtin
+    enabled: false
+    installed_at: "2026-10-20T09:00:00Z"
+    last_healthcheck:
+      status: unhealthy
+      checked_at: "2026-10-20T09:30:00Z"
+      message: "Missing dependencies"
+    custom_parameters: {}
+    stats:
+      execution_count: 0
+      last_executed_at: null
+"#;
+        std::fs::write(temp_dir.path().join("plugin_state.yaml"), state_yaml).unwrap();
 
         let registry = init_plugin_registry_from_dir(temp_dir.path());
         let details = registry

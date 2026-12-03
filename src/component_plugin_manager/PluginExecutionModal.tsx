@@ -93,7 +93,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
           if (Array.isArray((rawParams as { parameters?: ParameterDefinition[] }).parameters)) {
             defs = (rawParams as { parameters: ParameterDefinition[] }).parameters;
           } else if (Array.isArray(rawParams)) {
-            defs = rawParams as ParameterDefinition[];
+            defs = rawParams;
           }
         }
 

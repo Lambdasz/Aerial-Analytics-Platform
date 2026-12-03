@@ -16,6 +16,7 @@ from training.train_deepforest import (
     Box,
     Tile,
     csv_rows,
+    deepforest_scale,
     grid,
     is_validation,
     parse_voc,
@@ -69,6 +70,11 @@ class FetchTest(unittest.TestCase):
 
 
 class TilingTest(unittest.TestCase):
+    def test_photos_are_scaled_to_the_training_resolution(self) -> None:
+        self.assertEqual(deepforest_scale(10.0), 1.0)
+        self.assertAlmostEqual(deepforest_scale(5.0), 0.5)
+        self.assertEqual(deepforest_scale(0.01), 0.08)
+
     def test_grid_keeps_only_full_tiles(self) -> None:
         self.assertEqual(grid(900, 450, 400), (Tile(0, 0), Tile(400, 0)))
 

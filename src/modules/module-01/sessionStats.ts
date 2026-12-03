@@ -16,6 +16,8 @@ export interface SessionStats {
   latestActivityTimeLabel: string;
 }
 
+export const unknownCaptureDate = "Tanggal pengambilan tidak diketahui";
+
 export type SessionStage = 1 | 2 | 3;
 
 export interface TimelinePosition {
@@ -215,7 +217,7 @@ export function calculateSessionStats(
   const { periodLabel, durationLabel } = hasImageData
     ? describeRange(overallMinEpoch, overallMaxEpoch)
     : hasAnyImages
-      ? { periodLabel: "Waktu citra tidak ada", durationLabel: "—" }
+      ? { periodLabel: unknownCaptureDate, durationLabel: "—" }
       : { periodLabel: "Belum ada citra", durationLabel: "—" };
 
   const latestActivityDateLabel = latestSession ? formatTimestamp(latestSession.updatedAt) : "—";
@@ -270,29 +272,11 @@ export function calculateTimelinePosition(
   return { leftPercent, widthPercent };
 }
 
-/**
- * True when the session's date range reflects real capture times. The
- * `Session` type has no image count, so this is the fallback for callers
- * without one: an empty session has `dateStart = dateEnd = createdAt` (naive
- * UTC), and any other range — including a single image or images sharing one
- * timestamp — means dated images exist. It cannot see images without a
- * capture time; callers that know the count must prefer it.
- */
-export function hasImageRange(session: Session): boolean {
-  const start = parseCameraDate(session.dateStart);
-  const end = parseCameraDate(session.dateEnd);
-  const created = parseTimestamp(session.createdAt).getTime();
-  const startAsUtc = Date.UTC(
-    start.getFullYear(),
-    start.getMonth(),
-    start.getDate(),
-    start.getHours(),
-    start.getMinutes(),
-    start.getSeconds(),
-  );
-  const isPlaceholderRange =
-    start.getTime() === end.getTime() && Math.abs(startAsUtc - created) < 2000;
-  return !isPlaceholderRange;
+/** Both endpoints are present when the session contains a dated image. */
+export function hasImageRange(
+  session: Session,
+): session is Session & { dateStart: string; dateEnd: string } {
+  return session.dateStart !== null && session.dateEnd !== null;
 }
 
 /**

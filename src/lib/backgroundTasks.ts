@@ -73,6 +73,11 @@ export function cancelBackgroundTask(taskId: string): Promise<void> {
   return invoke<void>("cancel_background_task", { taskId });
 }
 
+/** Retries pending scoring or finalization for a session. */
+export function retryBlurTask(sessionId: string): Promise<void> {
+  return invoke<void>("retry_blur_task", { sessionId });
+}
+
 /** Forgets every finished task and returns the removed ids. */
 export function clearFinishedBackgroundTasks(): Promise<string[]> {
   return invoke<string[]>("clear_finished_background_tasks");

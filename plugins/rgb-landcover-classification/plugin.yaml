@@ -1,0 +1,203 @@
+manifest_version: 1
+metadata:
+  id: rgb-landcover-classification
+  name: RGB Land-Cover Classification (DeepLabV3+)
+  version: 1.0.0
+  author: Aerial Analytics Platform
+  description: Classify visible land-cover types from RGB aerial imagery.
+  category: land_cover
+  tags:
+    - rgb
+    - land-cover
+    - classification
+    - semantic-segmentation
+    - deeplabv3plus
+  min_core_version: 0.1.0
+runtime:
+  type: binary
+  entrypoint: bin/rgb-landcover-classification
+  dependencies_file: null
+  healthcheck_flag: --healthcheck
+execution:
+  timeout_seconds: 300
+  provides_output_dir_arg: true
+  concurrency: sequential
+  gpu:
+    support: optional
+    driver: cuda
+parameters:
+  - name: backbone
+    label: DeepLabV3+ Backbone
+    type: select
+    options:
+      - resnet101
+      - xception
+    default: resnet101
+  - name: weights_path
+    label: Model Weights
+    type: string
+    default: models/deeplabv3plus_resnet101.onnx
+  - name: min_confidence
+    label: Minimum Confidence
+    type: number
+    default: 0.5
+    min: 0
+    max: 1
+    step: 0.05
+  - name: gsd_m_per_px
+    label: GSD (m/px)
+    type: number
+    default: 0
+    min: 0
+    step: 0.001
+  - name: classes_json
+    label: Custom Classes (JSON)
+    type: string
+    default: ""
+  - name: plots_json
+    label: Comparison Plots (GeoJSON)
+    description: Optional GeoJSON FeatureCollection or list of named plot polygons for
+      plot-based land-cover comparison.
+    type: string
+    default: ""
+  - name: tile_size
+    label: Inference Tile Size (px)
+    description: Sliding-window tile size for per-pixel inference (0 uses checkpoint
+      default).
+    type: number
+    default: 512
+    min: 0
+    step: 64
+  - name: tile_overlap
+    label: Tile Overlap (px)
+    description: Overlap between adjacent inference tiles for smooth per-pixel probability
+      blending.
+    type: number
+    default: 64
+    min: 0
+    step: 16
+  - name: grid_rows
+    label: Auto-Grid Rows
+    description: Optional number of rows to automatically divide the image into sub-areas
+      when plots_json is empty.
+    type: number
+    default: 0
+    min: 0
+    step: 1
+  - name: grid_cols
+    label: Auto-Grid Columns
+    description: Optional number of columns to automatically divide the image into sub-areas
+      when plots_json is empty.
+    type: number
+    default: 0
+    min: 0
+    step: 1
+  - name: spectral_refinement
+    label: Per-Pixel Spectral Refinement
+    description: Refine per-pixel DeepLabV3+ probabilities using RGB spectral indices
+      to suppress false water and sharpen roofs, soil, and vegetation.
+    type: boolean
+    default: true
+  - name: image_bounds
+    label: Image WGS84 Bounds Override
+    description: Optional WGS84 bounds 'min_lon,min_lat,max_lon,max_lat' when source
+      image has no GPS/georeference metadata so layers appear on Map Explorer.
+    type: string
+    default: ""
+inputs:
+  granularity: single_image
+  supported_mime_types:
+    - image/jpeg
+    - image/png
+    - image/tiff
+  requires_metadata:
+    - resolution
+  optional_metadata:
+    - gps
+    - altitude
+    - timestamp
+  supports_aoi: true
+  aoi_format: geojson_polygon
+outputs:
+  metrics:
+    - key: vegetation_pct
+      label: Vegetation Coverage
+      type: float
+      unit: "%"
+    - key: vegetation_area_m2
+      label: Vegetation Area
+      type: float
+      unit: m2
+    - key: bare_soil_pct
+      label: Bare Soil Coverage
+      type: float
+      unit: "%"
+    - key: bare_soil_area_m2
+      label: Bare Soil Area
+      type: float
+      unit: m2
+    - key: water_pct
+      label: Water Coverage
+      type: float
+      unit: "%"
+    - key: water_area_m2
+      label: Water Area
+      type: float
+      unit: m2
+    - key: built_up_pct
+      label: Built-up Coverage
+      type: float
+      unit: "%"
+    - key: built_up_area_m2
+      label: Built-up Area
+      type: float
+      unit: m2
+    - key: other_pct
+      label: Other Coverage
+      type: float
+      unit: "%"
+    - key: other_area_m2
+      label: Other Area
+      type: float
+      unit: m2
+    - key: unclassified_pct
+      label: Unclassified
+      type: float
+      unit: "%"
+    - key: total_pixels_analyzed
+      label: Pixels Analyzed
+      type: integer
+      unit: px
+    - key: gsd_m_per_px
+      label: Ground Sampling Distance
+      type: float
+      unit: m/px
+  artifacts:
+    - key: mask_raster
+      label: Land-Cover Mask
+      type: raster
+      format: image/png
+      optional: false
+      coordinate_system: crs
+      layer_hint:
+        layer_type: raster_overlay
+        default_opacity: 0.65
+    - key: boundary_vector
+      label: Class Boundaries
+      type: vector
+      format: application/geo+json
+      optional: true
+      coordinate_system: crs
+      layer_hint:
+        layer_type: polygon_boundary
+        fill_opacity: 0.2
+    - key: class_statistics
+      label: Per-Class Statistics
+      type: table
+      format: application/json
+      optional: false
+    - key: plot_analysis
+      label: Plot-Based Land-Cover Comparison
+      type: table
+      format: application/json
+      optional: true
