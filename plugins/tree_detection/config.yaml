@@ -1,30 +1,14 @@
-# Module 7 overlay and detection defaults (platform contract lives in plugin.yaml).
-
-module:
-  id: tree-detection-counting
-  name: Tree Detection & Counting
-  version: 1.0.0
-  python_target: "3.12"
-
-detection:
-  default_detector: deepforest
-  confidence_threshold: 0.20
-  iou_threshold: 0.35
-  fallback_gsd_cm: 2.0
-  deepforest:
-    pretrained_model: weecology/deepforest-tree
-    training_gsd_cm: 10.0
-    patch_px: 400
+# Module 7 detection overlay style (detection_overlay.png). Colours are RGB.
+# Detection parameters and their defaults live in plugin.yaml.
 
 overlay:
-  format: image/png
-  box_color_bgr: [55, 195, 55]
-  dry_box_color_bgr: [30, 140, 255]
+  box_color_rgb: [55, 195, 55]
+  dry_box_color_rgb: [255, 140, 30]
   dry_green_ratio_threshold: 0.25
-  center_color_bgr: [0, 230, 255]
-  aoi_color_bgr: [0, 180, 255]
-  label_bg_bgr: [20, 20, 20]
-  label_fg_bgr: [255, 255, 255]
+  center_color_rgb: [255, 230, 0]
+  aoi_color_rgb: [255, 180, 0]
+  label_bg_rgb: [20, 20, 20]
+  label_fg_rgb: [255, 255, 255]
   line_thickness: 3
   show_confidence: true
   show_summary_bar: true

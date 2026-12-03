@@ -1,22 +1,25 @@
 # Module 7 Contract: Tree Detection & Counting
 
 > For: the Module 2 (Plugin Manager), 3 (Map Explorer), 9 (Area & Plot), 10 (Temporal), and 11 (Dashboard) teams.
-> Status: **v1.0.0**. `deepforest` (pre-trained RetinaNet) is the primary detector, with `stub`
-> available for offline pipeline checks. Field names and defaults in this document match
-> `plugin.yaml` and the code exactly.
+> Status: **v1.1.0**. A Rust binary plugin; `deepforest` (pre-trained RetinaNet, run through a
+> Python bridge) is the primary detector, with `stub` available for offline pipeline checks. Field
+> names and defaults in this document match `plugin.yaml` and the code exactly.
 
 This document describes what Module 7 **accepts** and **produces**. Other modules do not need to
-read Module 7's Python code to use it.
+read Module 7's code to use it.
 
 ## 1. How Module 7 is called
 
-Module 7 does not expose functions that Rust or React call directly. The plugin is run by
-Module 2 as a **separate process**, following the `plugins/template` template:
+Module 7 does not expose functions that the core or React call directly. The plugin is run by
+Module 2 as a **separate process** (`runtime.type: binary`, like Modules 4–6):
 
 ```text
-python main.py --healthcheck                                  → exit 0 healthy / 1 unhealthy
-python main.py --input <payload.yaml> --output <result.yaml>  → exit 0 finished / 1 failed
+bin/main --healthcheck                                  → exit 0 healthy / 1 unhealthy
+bin/main --input <payload.yaml> --output <result.yaml>  → exit 0 finished / 1 failed
 ```
+
+For the `deepforest` detector the binary starts `bridge/deepforest_bridge.py` as its own child
+process for model inference only. Module 2 sees one plugin process; its timeout covers both.
 
 Runtime execution exchange uses YAML files validated against the schemas in `schemas/`:
 
@@ -124,7 +127,7 @@ One `Feature` per counted tree. Coordinates are `[longitude, latitude]` in EPSG:
 
 ### 3.3 `plugin_output`: full structure
 
-Matches the `PluginOutput` model in the Module 7 progress report (`treedet/models.py`):
+Matches the `PluginOutput` type in `src/output.rs`:
 
 ```json
 {
@@ -179,31 +182,32 @@ Matches the `PluginOutput` model in the Module 7 progress report (`treedet/model
 
 ## 5. Public functions inside the plugin
 
-For fellow Python developers or testers, the `treedet` package exports the functions from the
-Module 7 progress report. All of them are pure, except `detect_trees`.
+The `treedet` Rust library (`src/lib.rs`) exports the functions from the Module 7 progress report.
+All of them are pure: `detect_trees` takes the model as its `predict` argument, so only the
+shell (`src/shell.rs`) and the bridge (`src/bridge.rs`) do I/O.
 
-| Feature                 | Function                                                                                   |
-| :---------------------- | :----------------------------------------------------------------------------------------- |
-| 1 Tree Detection        | `detect_trees(input_data, model_config) -> DetectionOutput`                                |
-| 2 Tree Counting         | `count_trees(detections, image_id, counted_at) -> CountOutput`                             |
-| 3 Confidence Filtering  | `filter_by_confidence(detections, threshold) -> FilteredOutput`                            |
-| 4 Tree Location Mapping | `map_tree_locations(detections, image_metadata) -> LocationOutput`                         |
-| 5 Area-Based Counting   | `count_trees_in_area(tree_points, plot_boundary) -> AreaCountOutput`                       |
-| 6 Tree Density          | `calculate_tree_density(tree_count, area_m2, unit="per_ha") -> DensityOutput`              |
-| 7 Detection Review      | `apply_review(detections, corrections) -> ReviewOutput`                                    |
-| 8 Plugin Output         | `build_plugin_output(detections, count, density, locations, run_metadata) -> PluginOutput` |
-| M9 connector            | `plot_summaries(tree_points, plot_boundaries, unit="per_ha") -> tuple[dict, ...]`          |
-| M10 connector           | `compare_plot_summaries(before, after) -> tuple[dict, ...]`                                |
-| Artifact reader         | `tree_points_of(tree_points_geojson) -> tuple[GeoCoordinate, ...]`                         |
+| Feature                 | Function                                                                         |
+| :---------------------- | :------------------------------------------------------------------------------- |
+| 1 Tree Detection        | `detection::detect_trees(photo, image_id, settings, predict) -> DetectionOutput` |
+| 2 Tree Counting         | `analysis::count_trees(trees) -> TreeCount`                                      |
+| 3 Confidence Filtering  | `analysis::filter_by_confidence(detections, threshold) -> Filtered`              |
+| 4 Tree Location Mapping | `location::locate(detection, georef)`, `location::tree_points_geojson(trees)`    |
+| 5 Area-Based Counting   | `geometry::count_trees_in_area(tree_points, plot_boundary) -> AreaCount`         |
+| 6 Tree Density          | `analysis::calculate_tree_density(tree_count, area_m2, unit) -> Density`         |
+| 7 Detection Review      | `review::apply_review(detections, corrections) -> ReviewOutput`                  |
+| 8 Plugin Output         | `output::build_plugin_output(...)`, `output::execution_result(...)`              |
+| M9 connector            | `integration::plot_summaries(tree_points, plot_boundaries, unit)`                |
+| M10 connector           | `integration::compare_plot_summaries(before, after)`                             |
+| Artifact reader         | `integration::tree_points_of(tree_points_geojson)`                               |
 
 Differences from the progress report, with the reasons:
 
 - Historical split contract fields (`input_schema`, `output_schema`, `config`) from the
   earlier report appendix are unified under `inputs`, `outputs`, and `parameters` in `plugin.yaml`.
-- `count_trees` takes `image_id` and `counted_at` as arguments. Without them, `image_id` cannot be
-  known when there are no detections, and reading the clock inside the function makes it impure.
-- `TreeDetection.center` and `area_m2` are `null` before Feature 4 runs, because the detector only
-  knows pixel positions.
+- `analyze` takes the timestamp (`counted_at`) as an argument; reading the clock inside would make
+  it impure.
+- Pixel detections (`Detection`) and placed trees (`LocatedTree`, with `center` and `area_m2`) are
+  separate types, because the detector only knows pixel positions.
 - `image_id` and `project_id` are not in the official payload schema, so they are taken from
   `target.metadata.image_id` (or the file name) and `session_id`.
 - The `partial`/`failed` statuses are mapped to `warning`/`failure` per the official result schema.
@@ -223,6 +227,7 @@ Differences from the progress report, with the reasons:
 
 | Version | Date       | Changes                                                                                                           |
 | :------ | :--------- | :---------------------------------------------------------------------------------------------------------------- |
+| 1.1.0   | 2026-12-03 | Rewritten in Rust (`runtime: binary`); Python only runs DeepForest inference via a bridge. Contract unchanged     |
 | 1.0.0   | 2026-12-03 | Unified `plugin.yaml` contract, 4-scale DeepForest TTA, PNG overlay, altitude GSD estimation, FP refactor         |
 | 0.5.0   | 2026-11-01 | `deepforest` detector (released model or a fine-tuned checkpoint via `model_path`)                                |
 | 0.4.0   | 2026-10-21 | M9/M10 connectors (`plot_summaries`, `compare_plot_summaries`, `tree_points_of`); metrics and artifacts unchanged |

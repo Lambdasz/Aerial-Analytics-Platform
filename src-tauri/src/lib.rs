@@ -514,25 +514,25 @@
 //!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Python plugin (`plugins/tree_detection/`) |
+//! | Architecture | Rust binary plugin (`plugins/tree_detection/`); DeepForest inference via a Python bridge |
 //! | Interface | `plugin.yaml` |
-//! | Entrypoint | `plugins/tree_detection/main.py` — `def main() -> None` (`python`) |
+//! | Entrypoint | `bin/main` built from `src/main.rs` |
 //! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` |
-//! | Execution | isolated subprocess via Module 2 supervisor: `payload.yaml` in → `result.yaml` out |
-//! | Runtime | `python` (`plugin.yaml` → `runtime.entrypoint = "main.py"`) |
+//! | Execution | isolated subprocess via the Module 2 supervisor; the binary starts `bridge/deepforest_bridge.py` as its own child for model inference only |
+//! | Progress | stdout `PROGRESS: {json}` lines parsed by Module 2 |
 //!
-//! Entrypoint (`main.py`, Python):
+//! Entrypoint:
 //!
-//! ```python
-//! def main() -> None:
-//!     # --healthcheck
-//!     # --input <payload.yaml> --output <result.yaml>
+//! ```rust,ignore
+//! fn main() -> ExitCode { /* --healthcheck | --input / --output */ }
 //! ```
 //!
-//! **Status**: Implemented (`tree-detection-counting`) at `plugins/tree_detection/`
-//! (`opencv_watershed` default detector plus `deepforest`, `deeplabv3plus`, and
-//! `stub` fallback); reference `mock_rust` binary (`tree-canopy-density`) lives
-//! at `plugins/mock_rust/`.
+//! **Status**: Implemented (`tree-detection-counting`) at `plugins/tree_detection/`:
+//! all eight features in Rust, `deepforest` (pre-trained RetinaNet, optional
+//! fine-tuned checkpoint) and `stub` detectors, PNG overlay, unit and CLI tests.
+//! The bridge needs the plugin's Python packages (`requirements.txt`); without
+//! them only `stub` runs. Reference `mock_rust` binary (`tree-canopy-density`)
+//! lives at `plugins/mock_rust/`.
 //!
 //! ---
 //!
@@ -648,8 +648,8 @@
 //! | `get_change_magnitudes` / `get_significant_change_areas` | Magnitude and thresholded areas per location (10.6 / 10.7) |
 //!
 //! **Status**: 10.1-10.3 and 10.7 implemented; 10.4/10.5 exist as pure
-//! per-location functions awaiting producers (tree detection is still a
-//! placeholder detector, land-cover needs trained weights). Spatial detection
+//! per-location functions awaiting producers (tree detection needs the
+//! DeepForest bridge installed, land-cover needs trained weights). Spatial detection
 //! uses nearest-neighbour alignment and axis-aligned boxes, documented as a
 //! limitation — it needs two dates with GPS and altitude to produce output.
 //!

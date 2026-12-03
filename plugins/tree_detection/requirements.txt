@@ -1,6 +1,4 @@
-# Python dependencies for the Tree Detection & Counting plugin (Module 7).
-pydantic>=2,<3
-pyyaml>=6.0
+# Python packages for the DeepForest bridge (bridge/deepforest_bridge.py).
+# The Rust plugin itself needs none; without them only the 'stub' detector runs.
 numpy>=1.26
-opencv-python-headless>=4.8
 deepforest>=2.1,<3

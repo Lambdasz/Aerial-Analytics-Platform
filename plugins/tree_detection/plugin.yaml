@@ -3,13 +3,14 @@ manifest_version: 1
 metadata:
   id: tree-detection-counting
   name: Tree Detection & Counting
-  version: 1.0.0
+  version: 1.1.0
   author: PBL Team 2026 - Module 7
   license: MIT
   description: >-
     Detects individual tree crowns in RGB aerial imagery using DeepForest,
     filters them by confidence, maps them to WGS84 coordinates, renders an
-    annotated PNG overlay, and reports tree counts and density.
+    annotated PNG overlay, and reports tree counts and density. Rust binary;
+    DeepForest inference runs through a Python bridge.
   category: tree_detection
   tags:
     - rgb
@@ -18,11 +19,11 @@ metadata:
     - counting
     - density
     - deepforest
+    - rust
   min_core_version: 0.1.0
 runtime:
-  type: python
-  min_python_version: "3.10"
-  entrypoint: main.py
+  type: binary
+  entrypoint: bin/main
   dependencies_file: requirements.txt
   healthcheck_flag: --healthcheck
 execution:
