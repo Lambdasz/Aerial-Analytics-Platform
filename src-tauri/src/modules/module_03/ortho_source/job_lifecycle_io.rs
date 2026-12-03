@@ -1,5 +1,9 @@
 //! Berkas ini berisi manajemen siklus hidup pekerjaan (job) impor asinkron, registri atomik, pembatalan, RAII guard direktori staging, dan pembersihan crash saat startup.
 //!
+//! Catatan fungsi bawaan Rust: memanfaatkan `std::sync::{Arc, Mutex, OnceLock, atomic::AtomicBool}`,
+//! trait `core::ops::Drop` (RAII `StagingGuard` & `JobRegistrationGuard`), `std::time::SystemTime`,
+//! `std::cmp::Reverse` untuk pengurutan retensi histori, serta `std::fs` untuk pembersihan disk.
+//!
 //! Daftar Struktur & Fungsi:
 //! - `CancellationToken`: Token pembatalan thread-safe untuk alur kerja impor citra berdurasi panjang.
 //! - `JobRegistrationGuard`: RAII guard untuk mendaftarkan dan merelease active cancellation token.

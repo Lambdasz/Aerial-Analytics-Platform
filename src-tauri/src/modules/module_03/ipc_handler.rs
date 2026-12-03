@@ -3,6 +3,9 @@
 //! Fungsi handler higher-order membungkus validasi instance primer, koneksi SQLite terpusat,
 //! pemetaan error domain ke `CommandError`, serta emisi event Tauri tanpa mutabilitas lokal
 //! yang tidak diperlukan.
+//!
+//! Catatan fungsi bawaan Rust: memanfaatkan trait `core::convert::From`/`Into`, `FnOnce`, serta
+//! `Result::map_err` untuk abstraksi handler IPC dan JSON lintas domain.
 
 use rusqlite::Connection;
 use serde::{de::DeserializeOwned, Serialize};

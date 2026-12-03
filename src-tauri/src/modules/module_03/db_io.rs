@@ -3,6 +3,9 @@
 //! Seluruh IPC command di Modul 03 memanggil `get_db_connection` atau
 //! `with_db_connection` agar penguncian mutex dan pemetaan error `DATABASE_ERROR`
 //! tidak diduplikasi pada masing-masing berkas command.
+//!
+//! Catatan fungsi bawaan Rust: koneksi SQLite global dikelola memakai primitif `std::sync::{Arc,
+//! Mutex, MutexGuard, OnceLock}` serta combinator `Option::ok_or_else` dan `Result::map_err`.
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 

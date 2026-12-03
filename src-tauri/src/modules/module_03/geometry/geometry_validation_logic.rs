@@ -1,5 +1,9 @@
 //! Berkas ini berisi logika validasi murni untuk koordinat geografis dan geometri GeoJSON.
 //!
+//! Catatan fungsi bawaan Rust: memanfaatkan `f64::is_finite` (`core::f64`) untuk menolak nilai
+//! `NaN`/`Infinity`, range check bawaan `core::ops::RangeInclusive::contains`, serta `enumerate`
+//! dan `iter` untuk memvalidasi setiap ring poligon.
+//!
 //! Komponen dan fungsi yang didefinisikan dalam berkas ini:
 //! - `validate_coordinate`: Memastikan nilai lintang dan bujur finite dan dalam rentang sah WGS84.
 //! - `validate_fixed_ring`: Memastikan cincin poligon koordinat tetap tertutup dan minimal 4 titik.

@@ -1,8 +1,8 @@
 //! Berkas ini berisi logika matematika murni perhitungan jarak geodesik menggunakan formula Haversine.
 //!
-//! Catatan konversi sudut: pemanggilan `f64::to_radians` di berkas ini merupakan method
-//! bawaan pustaka standar Rust (`core::f64`, stabil sejak Rust 1.7.0, ekuivalen `deg * (PI / 180.0)`),
-//! bukan fungsi buatan sendiri.
+//! Catatan fungsi bawaan Rust: pemanggilan `f64::to_radians` (serta `sin`, `cos`, `atan2`, `sqrt`,
+//! dan `powi` di fungsi `calculate_distance`) merupakan method bawaan pustaka standar Rust (`core::f64`,
+//! stabil sejak Rust 1.7.0, ekuivalen `deg * (PI / 180.0)`), bukan fungsi buatan sendiri.
 //!
 //! Komponen dan konstanta yang didefinisikan dalam berkas ini:
 //! - `EARTH_RADIUS_M`: Jari-jari rata-rata bola bumi WGS84 (6.371.008,8 meter).

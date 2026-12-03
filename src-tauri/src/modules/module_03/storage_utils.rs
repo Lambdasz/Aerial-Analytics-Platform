@@ -1,4 +1,8 @@
 //! Utilitas umum untuk penyimpanan atomic Modul 03 di luar folder repositori.
+//!
+//! Catatan fungsi bawaan Rust: menggunakan `std::sync::OnceLock` untuk root storage statis,
+//! `std::env::{var, temp_dir}`, `std::path::{Path, PathBuf}`, `std::fs` (penulisan atomik via
+//! `temp -> sync_all -> rename`), serta `std::time::{SystemTime, UNIX_EPOCH}` untuk ID unik.
 
 use std::fs;
 use std::path::{Path, PathBuf};
