@@ -16,7 +16,7 @@ use serde::Serialize;
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::models::{Image, SessionStatus};
+use crate::models::Image;
 use crate::modules::module_01::error::SessionError;
 use crate::modules::module_01::flight_session;
 use crate::modules::module_09::{indicators as plot_indicators, plots as plot_store};
@@ -597,19 +597,37 @@ pub fn compare_project_timeline_impl(
 
     let session_observations: Vec<(Uuid, String, ImageObservation)> = {
         let conn = state.db.lock().map_err(lock_err)?;
-        let sessions = flight_session::get_sessions_by_project(&conn, project_id)?;
+        let mut stmt = conn
+            .prepare("SELECT id, name FROM session WHERE project_id = ?1 AND status = 'active'")
+            .map_err(|e| CommandError {
+                code: "TEMPORAL_STORAGE_ERROR".to_string(),
+                message: e.to_string(),
+            })?;
+        let active_sessions: Vec<(Uuid, String)> = stmt
+            .query_map([project_id.to_string()], |row| {
+                let id_str: String = row.get(0)?;
+                let name: String = row.get(1)?;
+                Ok((id_str, name))
+            })
+            .map_err(|e| CommandError {
+                code: "TEMPORAL_STORAGE_ERROR".to_string(),
+                message: e.to_string(),
+            })?
+            .filter_map(|row| {
+                let (id_str, name) = row.ok()?;
+                let id = Uuid::parse_str(&id_str).ok()?;
+                Some((id, name))
+            })
+            .collect();
         let mut dated = Vec::new();
-        for sess in sessions
-            .into_iter()
-            .filter(|s| s.status == SessionStatus::Active)
-        {
-            let images = flight_session::get_images_by_session(&conn, sess.id)?;
+        for (sess_id, sess_name) in active_sessions {
+            let images = flight_session::get_images_by_session(&conn, sess_id)?;
             if let Some(obs) = observations_from_images(&images)
                 .observations
                 .into_iter()
                 .max_by(|a, b| a.captured_at.cmp(&b.captured_at))
             {
-                dated.push((sess.id, sess.name, obs));
+                dated.push((sess_id, sess_name, obs));
             }
         }
         dated
@@ -780,7 +798,7 @@ pub fn detect_change_areas_impl(
     use crate::modules::module_03::sp_result::types::{
         FieldDef, LayerDisplayMode, LayerPayload, SpatialGeometry, SpatialProperties, SpatialResult,
     };
-    use crate::modules::module_03::state::get_global_state;
+    let _ = &state;
     use tauri::Emitter;
 
     crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
@@ -940,7 +958,10 @@ pub fn detect_change_areas_impl(
             concurrency_token: None,
             extra: serde_json::Map::new(),
         };
-        if let Ok(saved) = get_global_state().save_spatial_result(payload) {
+        if let Ok(saved) = crate::modules::module_03::db_io::with_db_connection(state, |conn| {
+            crate::modules::module_03::sp_result::sqlite_store::save_spatial_result(conn, &payload)
+                .map(|()| payload)
+        }) {
             if let Some(handle) = app {
                 let _ = handle.emit("spatial_result:saved", &saved);
             }

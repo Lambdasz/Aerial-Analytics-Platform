@@ -7,6 +7,7 @@
 //! - `layer_storage_io`: Operasi I/O disk untuk persistensi konfigurasi layer di `map_storage/layers/`.
 
 pub mod layer_ipc_cmd;
+pub mod layer_orm_struct;
 pub mod layer_state_logic;
 pub mod layer_state_struct;
 pub mod layer_storage_io;

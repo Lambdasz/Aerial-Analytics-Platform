@@ -2,7 +2,6 @@ import type { SpatialResult } from "../types/map";
 import type { AoiFeature } from "../types/aoi";
 import type { AnnotationFeature } from "../types/layer";
 import type { StoredImageMetadata } from "../types/storage";
-import { calculateLineLengthMeters, calculateGeodesicAreaMeters } from "./geoJson";
 
 import type { FieldDef } from "../types/spatialResult";
 import { resolveDisplayFields, formatFieldValue, resolveFeaturePhoto } from "./fieldResolution";
@@ -324,7 +323,7 @@ export function buildAnnotationPopupHtml(annotation: AnnotationFeature): string 
     `;
   } else if (geomType === "LineString") {
     const coords = annotation.geometry.coordinates;
-    const lengthMeters = calculateLineLengthMeters(coords);
+    const lengthMeters = annotation.calculated_length_m ?? 0;
     const lengthStr =
       lengthMeters >= 1000
         ? `${(lengthMeters / 1000).toFixed(2)} km`
@@ -335,7 +334,7 @@ export function buildAnnotationPopupHtml(annotation: AnnotationFeature): string 
     `;
   } else if (geomType === "Polygon") {
     const ring = (annotation.geometry.coordinates[0] || []) as [number, number][];
-    const areaSqm = calculateGeodesicAreaMeters(ring);
+    const areaSqm = annotation.calculated_area_sq_m ?? 0;
     const areaStr =
       areaSqm >= 10000
         ? `${(areaSqm / 10000).toFixed(2)} ha`

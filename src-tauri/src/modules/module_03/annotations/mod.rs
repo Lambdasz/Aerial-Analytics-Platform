@@ -11,6 +11,7 @@ pub mod annotation_builder_logic;
 pub mod annotation_entity_struct;
 pub mod annotation_ipc_cmd;
 pub mod annotation_ipc_struct;
+pub mod annotation_orm_struct;
 pub mod annotation_storage_io;
 
 pub use annotation_builder_logic::*;

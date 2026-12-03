@@ -15,6 +15,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::image_pipeline::process_image_import;
+pub use super::ortho_layer_sync_io::{
+    get_ortho_cascade_summary, get_ortho_cascade_summary_with_conn, reconcile_storage_layers,
+    reconcile_storage_layers_in_dir, reconcile_storage_layers_with_conn, register_ortho_layer,
+};
 use super::ortho_metadata_struct::{ImportImagePayload, StoredImageMetadata};
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::storage_utils::{get_storage_root, sanitize_filename};
@@ -431,72 +435,21 @@ pub fn update_ortho_image(
     let meta_str = serde_json::to_string_pretty(&current_meta)?;
     crate::modules::module_03::storage_utils::write_atomic(&meta_file, &meta_str)?;
 
-    // Sinkronkan layer di map_storage/layers/{id}.json jika ada
-    let layer_file = get_storage_root()
-        .join("layers")
-        .join(format!("{}.json", payload.id));
-    if layer_file.exists() {
-        if let Ok(layer_content) = fs::read_to_string(&layer_file) {
-            if let Ok(mut layer_state) = serde_json::from_str::<
-                crate::modules::module_03::layers::types::LayerState,
-            >(&layer_content)
-            {
-                layer_state.layer_name = current_meta.filename.clone();
-                let _ = crate::modules::module_03::storage_utils::write_atomic(
-                    &layer_file,
-                    &serde_json::to_string_pretty(&layer_state).unwrap_or_default(),
-                );
-            }
-        }
-    }
+    // Sinkronkan nama layer pada tabel SQLite `layer` jika ada
+    let _ = crate::modules::module_03::db_io::with_global_db_connection(|conn| {
+        crate::modules::module_03::layers::store::update_layer_name(
+            conn,
+            &payload.id,
+            &current_meta.filename,
+        )
+    });
 
     Ok(current_meta)
 }
 
-/// Menghitung data cascade (layer dan anotasi terikat) sebelum penghapusan citra.
-pub fn get_ortho_cascade_summary(
-    id: &str,
-) -> Result<super::types::DeleteOrthoSummary, MapControllerError> {
-    validate_ortho_id(id)?;
-
-    let layer_file = get_storage_root()
-        .join("layers")
-        .join(format!("{}.json", id));
-    let layer_exists = layer_file.exists();
-
-    let mut anno_count = 0;
-    let anno_dir = get_storage_root().join("annotations");
-    if anno_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&anno_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("json") {
-                    if let Ok(content) = fs::read_to_string(&path) {
-                        if let Ok(anno) = serde_json::from_str::<
-                            crate::modules::module_03::annotations::types::AnnotationFeature,
-                        >(&content)
-                        {
-                            if anno.image_id.as_deref() == Some(id) {
-                                anno_count += 1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    Ok(super::types::DeleteOrthoSummary {
-        id: id.to_string(),
-        image_deleted: false,
-        layer_deleted: layer_exists,
-        annotations_deleted_count: anno_count,
-    })
-}
-
 /// Menghapus satu citra orthomosaic secara tuntas dengan mekanisme 2 fase:
 /// 1. Rename folder ke folder karantina sementara (.trash_{id}_{timestamp})
-/// 2. Hapus layer dan anotasi terikat (image_id == id)
+/// 2. Hapus layer dan anotasi terikat (image_id == id) dalam satu transaksi Diesel ORM
 /// 3. Hapus permanen folder karantina.
 ///
 /// Jika ada error pada langkah 2, rollback rename folder karantina kembali ke nama aslinya.
@@ -525,43 +478,8 @@ pub fn delete_ortho_image_single(
         MapControllerError::StorageError(format!("Gagal memindahkan folder ke karantina: {}", e))
     })?;
 
-    // Langkah 2: Hapus data turunan
-    let dep_result: Result<(bool, usize), MapControllerError> = (|| {
-        // Hapus layer terkait jika ada
-        let layer_file = get_storage_root()
-            .join("layers")
-            .join(format!("{}.json", id));
-        let mut layer_deleted = false;
-        if layer_file.exists() {
-            fs::remove_file(&layer_file)?;
-            layer_deleted = true;
-        }
-
-        // Hapus anotasi terikat (image_id == id)
-        let mut anno_count = 0;
-        let anno_dir = get_storage_root().join("annotations");
-        if anno_dir.is_dir() {
-            for entry in fs::read_dir(&anno_dir)? {
-                let entry = entry?;
-                let path = entry.path();
-                if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("json") {
-                    if let Ok(content) = fs::read_to_string(&path) {
-                        if let Ok(anno) = serde_json::from_str::<
-                            crate::modules::module_03::annotations::types::AnnotationFeature,
-                        >(&content)
-                        {
-                            if anno.image_id.as_deref() == Some(id) {
-                                fs::remove_file(&path)?;
-                                anno_count += 1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Ok((layer_deleted, anno_count))
-    })();
+    // Langkah 2: Hapus data turunan (layer & anotasi terikat) dalam satu transaksi Diesel ORM
+    let dep_result = super::ortho_layer_sync_io::delete_ortho_db_dependents(id);
 
     match dep_result {
         Ok((layer_deleted, anno_count)) => {
@@ -611,188 +529,13 @@ pub fn delete_saved_image(category: &str, filename: &str) -> Result<bool, MapCon
         deleted = true;
     }
 
-    // Hapus layer terkait jika ada
-    let _ = crate::modules::module_03::layers::store::delete_saved_layer_disk(filename);
-    let _ = crate::modules::module_03::layers::store::delete_saved_layer_disk(stem);
-    let _ = crate::modules::module_03::layers::store::delete_saved_layer_disk(&safe_id);
+    // Hapus layer terkait dari SQLite jika ada
+    let _ = crate::modules::module_03::db_io::with_global_db_connection(|conn| {
+        let _ = crate::modules::module_03::layers::store::delete_saved_layer(conn, filename);
+        let _ = crate::modules::module_03::layers::store::delete_saved_layer(conn, stem);
+        let _ = crate::modules::module_03::layers::store::delete_saved_layer(conn, &safe_id);
+        Ok(())
+    });
 
     Ok(deleted)
-}
-
-/// Rekonsiliasi konsistensi storage saat startup aplikasi:
-/// 1. Penanganan folder karantina `.trash_*`:
-///    - Jika file `layers/{id}.json` masih ada, pulihkan kembali `.trash_*` ke `images/{id}`.
-///    - Jika file `layers/{id}.json` sudah terhapus, tuntaskan penghapusan permanen `.trash_*`.
-/// 2. Kasus A (Auto-heal layer hilang):
-///    - Jika folder `images/{id}/` ada dengan `meta.json` valid namun `layers/{id}.json` belum ada,
-///      daftarkan ulang layer default secara otomatis.
-/// 3. Kasus B (Hapus layer yatim):
-///    - Jika file `layers/{id}.json` bertipe raster ada namun folder `images/{id}/` tidak ada,
-///      hapus berkas layer yatim tersebut agar tidak merender layer hantu di Leaflet.
-pub fn reconcile_storage_layers() -> Result<(), MapControllerError> {
-    let images_dir = get_images_dir();
-    let layers_dir = crate::modules::module_03::layers::store::get_layers_dir();
-
-    // 1. Tangani sisa folder karantina .trash_*
-    if images_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&images_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    if name.starts_with(".trash_") {
-                        // Format penamaan: .trash_{id}_{timestamp}
-                        // Contoh: .trash_ortho_1792850000000_1792850005000
-                        let without_prefix = match name.strip_prefix(".trash_") {
-                            Some(w) => w,
-                            None => continue,
-                        };
-                        let image_id = if let Some(last_under) = without_prefix.rfind('_') {
-                            &without_prefix[..last_under]
-                        } else {
-                            without_prefix
-                        };
-
-                        let layer_file = layers_dir.join(format!("{}.json", image_id));
-                        if layer_file.exists() {
-                            let restored_dir = images_dir.join(image_id);
-                            if !restored_dir.exists() {
-                                let _ = fs::rename(&path, &restored_dir);
-                            } else {
-                                let _ = fs::remove_dir_all(&path);
-                            }
-                        } else {
-                            let _ = fs::remove_dir_all(&path);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 2. Kasus A (Auto-heal layer hilang)
-    if images_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&images_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    let folder_name = entry.file_name().to_string_lossy().to_string();
-                    if folder_name.starts_with('.') {
-                        continue;
-                    }
-                    let is_ortho = validate_ortho_id(&folder_name).is_ok();
-                    let is_raster = folder_name.starts_with("raster_");
-                    if !is_ortho && !is_raster {
-                        continue;
-                    }
-
-                    let layer_file = layers_dir.join(format!("{}.json", folder_name));
-                    if !layer_file.exists() {
-                        let meta_file = path.join("meta.json");
-                        if meta_file.exists() {
-                            if let Ok(content) = fs::read_to_string(&meta_file) {
-                                if let Ok(meta) =
-                                    serde_json::from_str::<StoredImageMetadata>(&content)
-                                {
-                                    let layer_state =
-                                        crate::modules::module_03::layers::types::LayerState {
-                                            layer_id: folder_name.clone(),
-                                            layer_name: meta.filename.clone(),
-                                            category: "raster".to_string(),
-                                            is_visible: true,
-                                            opacity: 1.0,
-                                            z_index: 10,
-                                            source_type: Some("raster".to_string()),
-                                            source_id: Some(folder_name.clone()),
-                                        };
-                                    let _ =
-                                        crate::modules::module_03::layers::store::save_layer_disk(
-                                            layer_state,
-                                        );
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 3. Kasus B (Hapus layer yatim - HANYA untuk layer bertipe raster/ortho)
-    if layers_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&layers_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("json") {
-                    let file_stem = path
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or_default();
-                    let is_ortho = validate_ortho_id(file_stem).is_ok();
-                    let is_raster = file_stem.starts_with("raster_");
-                    if is_ortho || is_raster {
-                        // Verifikasi isi file layer: hanya proses jika category bernilai "raster"
-                        if let Ok(content) = fs::read_to_string(&path) {
-                            if let Ok(layer_state) = serde_json::from_str::<
-                                crate::modules::module_03::layers::types::LayerState,
-                            >(&content)
-                            {
-                                // Lindungi layer non-raster (mis. vektor, aoi, anotasi) agar tidak terhapus
-                                if layer_state.category != "raster" {
-                                    continue;
-                                }
-
-                                let image_folder = images_dir.join(file_stem);
-                                if !image_folder.exists() {
-                                    let result_img_dir = images_dir.join("result_image");
-                                    let mut found_in_result = false;
-                                    if result_img_dir.is_dir() {
-                                        if let Ok(r_entries) = fs::read_dir(&result_img_dir) {
-                                            for r_entry in r_entries.flatten() {
-                                                let r_name = r_entry
-                                                    .file_name()
-                                                    .to_string_lossy()
-                                                    .to_string();
-                                                if r_name.starts_with(file_stem) {
-                                                    found_in_result = true;
-                                                    break;
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if !found_in_result {
-                                        let _ = fs::remove_file(&path);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    Ok(())
-}
-
-/// Mendaftarkan konfigurasi layer orthomosaic baru ke `map_storage/layers/{id}.json` secara atomik
-/// (menulis ke file .tmp terlebih dahulu sebelum di-rename secara atomik).
-pub fn register_ortho_layer(
-    image_id: &str,
-    layer_name: &str,
-) -> Result<crate::modules::module_03::layers::types::LayerState, MapControllerError> {
-    validate_ortho_id(image_id)?;
-
-    let layer_state = crate::modules::module_03::layers::types::LayerState {
-        layer_id: image_id.to_string(),
-        layer_name: layer_name.to_string(),
-        category: "raster".to_string(),
-        is_visible: true,
-        opacity: 1.0,
-        z_index: 10,
-        source_type: Some("raster".to_string()),
-        source_id: Some(image_id.to_string()),
-    };
-
-    crate::modules::module_03::layers::store::save_layer_disk(layer_state)
 }

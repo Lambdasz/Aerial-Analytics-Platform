@@ -140,7 +140,7 @@ pub fn export_dashboard_plot_csv(
     run_tracked_export(
         &app,
         &tasks,
-        "Export CSV (Plugin results)",
+        "Ekspor CSV (Hasil plugin)",
         &project_name,
         || {
             write_plot_indicators_csv_to(
@@ -169,20 +169,14 @@ pub fn export_dashboard_plots_geojson(
     }
     let project_name = DashboardRepository::new(&conn).project_name(&project_id);
     let target_dir = default_download_dir(&app);
-    run_tracked_export(
-        &app,
-        &tasks,
-        "Export GeoJSON (Plots)",
-        &project_name,
-        || {
-            write_plots_geojson_to(
-                &conn,
-                &project_id,
-                &target_dir,
-                output_path.as_deref().map(Path::new),
-            )
-        },
-    )
+    run_tracked_export(&app, &tasks, "Ekspor GeoJSON (Plot)", &project_name, || {
+        write_plots_geojson_to(
+            &conn,
+            &project_id,
+            &target_dir,
+            output_path.as_deref().map(Path::new),
+        )
+    })
 }
 
 /// Exports the dashboard snapshot as JSON (or returns the JSON text when `preview_only` is true).
@@ -204,7 +198,7 @@ pub fn export_dashboard_json(
     run_tracked_export(
         &app,
         &tasks,
-        "Export JSON (Dashboard snapshot)",
+        "Ekspor JSON (Ringkasan dasbor)",
         &project_name,
         || {
             write_dashboard_json_to(
@@ -233,7 +227,7 @@ pub fn generate_dashboard_report(
     }
     let project_name = DashboardRepository::new(&conn).project_name(&project_id);
     let target_dir = default_download_dir(&app);
-    run_tracked_export(&app, &tasks, "Export HTML (Report)", &project_name, || {
+    run_tracked_export(&app, &tasks, "Ekspor HTML (Laporan)", &project_name, || {
         write_report_to(
             &conn,
             &project_id,

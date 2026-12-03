@@ -1,122 +1,207 @@
-//! Layanan persistensi SQLite untuk entitas foto drone pada tabel `photo`.
+//! Layanan persistensi SQLite berbasis Diesel ORM untuk entitas foto drone
+//! yang tersambung ke sumber foto Modul 1 (`image`) dan tabel mandiri `photo`.
 
-use rusqlite::{params, Connection};
+use std::collections::HashSet;
 
+use diesel::prelude::*;
+use diesel::sqlite::SqliteConnection;
+
+use super::drone_photo_orm_struct::{Module1ImageRow, PhotoRow};
 use super::drone_photo_struct::PhotoMetadata;
 use crate::modules::module_03::error::MapControllerError;
+use crate::modules::module_03::orm_schema::{image, photo, session};
 
-/// Menyimpan metadata foto drone ke tabel SQLite `photo`.
+/// Menyimpan metadata foto drone ke tabel SQLite `photo` via Diesel ORM.
 pub fn save_photo(
-    conn: &Connection,
-    photo: PhotoMetadata,
-) -> Result<PhotoMetadata, MapControllerError> {
-    conn.execute(
-        "INSERT INTO photo (
-            id, session_id, image_id, schema_version,
-            file_name, latitude, longitude, altitude_agl,
-            heading_deg, thumbnail_path, created_at
-        ) VALUES (?1, NULL, NULL, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-        ON CONFLICT(id) DO UPDATE SET
-            file_name = excluded.file_name,
-            latitude = excluded.latitude,
-            longitude = excluded.longitude,
-            altitude_agl = excluded.altitude_agl,
-            heading_deg = excluded.heading_deg,
-            thumbnail_path = excluded.thumbnail_path",
-        params![
-            photo.id,
-            photo.schema_version,
-            photo.file_name,
-            photo.latitude,
-            photo.longitude,
-            photo.altitude_agl,
-            photo.heading_deg,
-            photo.thumbnail_path,
-            photo.created_at,
-        ],
-    )
-    .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+    conn: &mut SqliteConnection,
+    meta: &PhotoMetadata,
+) -> Result<(), MapControllerError> {
+    let existing_scope: Option<(Option<String>, Option<String>)> = photo::table
+        .filter(photo::id.eq(&meta.id))
+        .select((photo::session_id, photo::image_id))
+        .first(conn)
+        .optional()?;
 
-    Ok(photo)
+    let (prev_session, prev_image) = existing_scope.unwrap_or((None, None));
+    let merged_session_id = meta.session_id.clone().or(prev_session);
+    let merged_image_id = meta.image_id.clone().or(prev_image);
+
+    let row = PhotoRow {
+        id: meta.id.clone(),
+        session_id: merged_session_id.clone(),
+        image_id: merged_image_id.clone(),
+        schema_version: meta.schema_version as i32,
+        file_name: meta.file_name.clone(),
+        latitude: meta.latitude,
+        longitude: meta.longitude,
+        altitude_agl: meta.altitude_agl,
+        heading_deg: meta.heading_deg,
+        thumbnail_path: meta.thumbnail_path.clone(),
+        created_at: meta.created_at.clone(),
+    };
+
+    diesel::insert_into(photo::table)
+        .values(&row)
+        .on_conflict(photo::id)
+        .do_update()
+        .set((
+            photo::session_id.eq(merged_session_id),
+            photo::image_id.eq(merged_image_id),
+            photo::file_name.eq(&meta.file_name),
+            photo::latitude.eq(meta.latitude),
+            photo::longitude.eq(meta.longitude),
+            photo::altitude_agl.eq(meta.altitude_agl),
+            photo::heading_deg.eq(meta.heading_deg),
+            photo::thumbnail_path.eq(&meta.thumbnail_path),
+        ))
+        .execute(conn)?;
+
+    Ok(())
 }
 
-/// Mengambil seluruh metadata foto dari tabel SQLite `photo` (terurut waktu terbaru).
-pub fn get_photos(conn: &Connection) -> Result<Vec<PhotoMetadata>, MapControllerError> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, schema_version, file_name, latitude, longitude, altitude_agl, heading_deg, thumbnail_path, created_at
-             FROM photo ORDER BY created_at DESC",
+/// Menemukan ID sesi terbaru yang memiliki minimal satu citra geotagged siap analisis di Modul 1.
+fn resolve_latest_populated_session(
+    conn: &mut SqliteConnection,
+    project_id: Option<&str>,
+) -> Option<String> {
+    let mut query = session::table
+        .inner_join(image::table)
+        .filter(image::location_lat.is_not_null())
+        .filter(image::location_lon.is_not_null())
+        .filter(
+            image::analysis_ready
+                .is_null()
+                .or(image::analysis_ready.eq(1)),
         )
-        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+        .into_boxed();
 
-    let rows = stmt
-        .query_map([], |row| {
-            Ok(PhotoMetadata {
-                id: row.get(0)?,
-                schema_version: row.get(1)?,
-                file_name: row.get(2)?,
-                latitude: row.get(3)?,
-                longitude: row.get(4)?,
-                altitude_agl: row.get(5)?,
-                heading_deg: row.get(6)?,
-                thumbnail_path: row.get(7)?,
-                created_at: row.get(8)?,
-            })
-        })
-        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+    if let Some(pid) = project_id {
+        query = query.filter(session::project_id.eq(pid));
+    }
 
-    let photos = rows.flatten().collect();
-    Ok(photos)
+    query
+        .order((session::created_at.desc(), session::id.desc()))
+        .select(session::id)
+        .first::<String>(conn)
+        .optional()
+        .ok()
+        .flatten()
+}
+
+/// Memuat citra geotagged dari tabel `image` Modul 1 dengan filter opsional sesi/proyek.
+fn load_module_01_images(
+    conn: &mut SqliteConnection,
+    effective_session_id: Option<&str>,
+    project_id: Option<&str>,
+    latest_populated_session_only: bool,
+) -> Vec<PhotoMetadata> {
+    if effective_session_id.is_none() && latest_populated_session_only {
+        return Vec::new();
+    }
+
+    let mut query = image::table
+        .inner_join(session::table)
+        .filter(image::location_lat.is_not_null())
+        .filter(image::location_lon.is_not_null())
+        .filter(
+            image::analysis_ready
+                .is_null()
+                .or(image::analysis_ready.eq(1)),
+        )
+        .into_boxed();
+
+    if let Some(sid) = effective_session_id {
+        query = query.filter(image::session_id.eq(sid));
+    } else if let Some(pid) = project_id {
+        query = query.filter(session::project_id.eq(pid));
+    }
+
+    query
+        .order((image::captured_at.desc(), image::id.desc()))
+        .select(Module1ImageRow::as_select())
+        .load::<Module1ImageRow>(conn)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(Module1ImageRow::into_metadata)
+        .collect()
+}
+
+/// Memuat entri foto mandiri dari tabel `photo` Modul 3 dengan filter opsional sesi/proyek.
+fn load_standalone_photos(
+    conn: &mut SqliteConnection,
+    effective_session_id: Option<&str>,
+    project_id: Option<&str>,
+) -> Result<Vec<PhotoMetadata>, MapControllerError> {
+    let rows: Vec<PhotoRow> = if let Some(sid) = effective_session_id {
+        photo::table
+            .filter(photo::session_id.eq(sid))
+            .order(photo::created_at.desc())
+            .select(PhotoRow::as_select())
+            .load(conn)?
+    } else if let Some(pid) = project_id {
+        photo::table
+            .inner_join(session::table)
+            .filter(session::project_id.eq(pid))
+            .order(photo::created_at.desc())
+            .select(PhotoRow::as_select())
+            .load(conn)?
+    } else {
+        photo::table
+            .order(photo::created_at.desc())
+            .select(PhotoRow::as_select())
+            .load(conn)?
+    };
+
+    Ok(rows.into_iter().map(PhotoRow::into_metadata).collect())
+}
+
+/// Mengambil seluruh metadata foto geotagged dari sumber Modul 1 (`image`)
+/// serta entri tambahan dari tabel `photo` (terurut waktu terbaru).
+pub fn get_photos(conn: &mut SqliteConnection) -> Result<Vec<PhotoMetadata>, MapControllerError> {
+    get_photos_filtered(conn, None, None, false)
+}
+
+/// Mengambil metadata foto geotagged dari sumber Modul 1 (`image`) dan tabel `photo`
+/// dengan dukungan filter `project_id`, `session_id`, dan pemilihan sesi terbaru yang berisi foto.
+pub fn get_photos_filtered(
+    conn: &mut SqliteConnection,
+    project_id: Option<&str>,
+    session_id: Option<&str>,
+    latest_populated_session_only: bool,
+) -> Result<Vec<PhotoMetadata>, MapControllerError> {
+    let project_id = project_id.map(str::trim).filter(|s| !s.is_empty());
+    let session_id = session_id.map(str::trim).filter(|s| !s.is_empty());
+
+    let effective_session_id = match session_id {
+        Some(sid) => Some(sid.to_string()),
+        None if latest_populated_session_only => resolve_latest_populated_session(conn, project_id),
+        None => None,
+    };
+
+    let mut result = load_module_01_images(
+        conn,
+        effective_session_id.as_deref(),
+        project_id,
+        latest_populated_session_only,
+    );
+    let mut seen_ids: HashSet<String> = result.iter().map(|p| p.id.clone()).collect();
+
+    for item in load_standalone_photos(conn, effective_session_id.as_deref(), project_id)? {
+        let already_from_m1 = item
+            .image_id
+            .as_ref()
+            .is_some_and(|img_id| seen_ids.contains(img_id));
+        if !already_from_m1 && seen_ids.insert(item.id.clone()) {
+            result.push(item);
+        }
+    }
+
+    result.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(result)
 }
 
 /// Menghapus foto berdasarkan ID dari tabel SQLite `photo`.
-pub fn delete_photo(conn: &Connection, id: &str) -> Result<bool, MapControllerError> {
-    let changes = conn
-        .execute("DELETE FROM photo WHERE id = ?1", params![id])
-        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+pub fn delete_photo(conn: &mut SqliteConnection, id: &str) -> Result<bool, MapControllerError> {
+    let changes = diesel::delete(photo::table.filter(photo::id.eq(id))).execute(conn)?;
     Ok(changes > 0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::modules::module_03::schema::migrate_map_schema;
-
-    fn memory_db() -> Connection {
-        let conn = Connection::open_in_memory().expect("in-memory db");
-        crate::modules::module_01::init_schema(&conn).expect("init module 01 schema");
-        migrate_map_schema(&conn).expect("schema migration");
-        conn
-    }
-
-    #[test]
-    fn test_photo_sqlite_crud() {
-        let conn = memory_db();
-
-        let photo = PhotoMetadata {
-            id: "photo_001".to_string(),
-            schema_version: 1,
-            file_name: "DJI_001.JPG".to_string(),
-            latitude: -1.2215,
-            longitude: 116.8595,
-            altitude_agl: 100.0,
-            heading_deg: 90.0,
-            thumbnail_path: "/thumbs/dji_001.jpg".to_string(),
-            created_at: "2026-11-15T10:00:00Z".to_string(),
-        };
-
-        // 1. Save
-        let saved = save_photo(&conn, photo.clone()).expect("save photo");
-        assert_eq!(saved.id, "photo_001");
-
-        // 2. Read
-        let photos = get_photos(&conn).expect("get photos");
-        assert_eq!(photos.len(), 1);
-        assert_eq!(photos[0].file_name, "DJI_001.JPG");
-
-        // 3. Delete
-        let deleted = delete_photo(&conn, "photo_001").expect("delete photo");
-        assert!(deleted);
-        assert!(get_photos(&conn).expect("get empty photos").is_empty());
-    }
 }

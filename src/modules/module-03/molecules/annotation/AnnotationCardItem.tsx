@@ -2,7 +2,6 @@ import React from "react";
 import { Button, Tooltip } from "@blueprintjs/core";
 import type { AnnotationFeature } from "../../types/layer";
 import { GeomTypePill } from "../../atoms/GeomTypePill";
-import { calculateLineLengthMeters, calculateGeodesicAreaMeters } from "../../lib/geoJson";
 
 export interface AnnotationCardItemProps {
   annotation: AnnotationFeature;
@@ -29,12 +28,12 @@ export const AnnotationCardItem: React.FC<AnnotationCardItemProps> = ({
     const [lng, lat] = geometry.coordinates;
     metaText = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
   } else if (geometry.type === "LineString") {
-    const len = calculateLineLengthMeters(geometry.coordinates);
+    const len = annotation.calculated_length_m ?? 0;
     const lenStr = len >= 1000 ? `${(len / 1000).toFixed(2)} km` : `${len.toFixed(0)} m`;
     metaText = `${geometry.coordinates.length} titik • ${lenStr}`;
   } else if (geometry.type === "Polygon") {
     const ring = (geometry.coordinates[0] || []) as [number, number][];
-    const area = calculateGeodesicAreaMeters(ring);
+    const area = annotation.calculated_area_sq_m ?? 0;
     const areaStr = area >= 10000 ? `${(area / 10000).toFixed(2)} ha` : `${area.toFixed(0)} m²`;
     metaText = `${ring.length} sudut • ${areaStr}`;
   }

@@ -1,0 +1,307 @@
+import type { TargetDescriptorDto } from "../../../types/plugin";
+import type { AoiFeature, Polygon } from "../types/aoi";
+import type { DroneImageMetadata } from "../types/marker";
+import type { StoredImageMetadata } from "../types/storage";
+import { isPointInPolygon, isValidWgs84Bounds } from "./geoJson";
+import { estimatePhotoBounds } from "./photoFootprint";
+
+/** WGS84 bounding box in `[minLon, minLat, maxLon, maxLat]` order. */
+export type Wgs84BBox = [number, number, number, number];
+
+export interface MatchedSessionPhoto {
+  kind: "session_photo";
+  id: string;
+  label: string;
+  marker: DroneImageMetadata;
+  /** Footprint `[minLon, minLat, maxLon, maxLat]` when altitude/GPS exist. */
+  bounds: Wgs84BBox | null;
+  mimeType: string;
+  overlapRatio: number;
+  hasGps: boolean;
+  hasAltitude: boolean;
+  hasResolution: boolean;
+}
+
+export interface MatchedOrthomosaic {
+  kind: "orthomosaic";
+  id: string;
+  label: string;
+  ortho: StoredImageMetadata;
+  /** Georeferenced raster bounds `[minLon, minLat, maxLon, maxLat]`. */
+  bounds: Wgs84BBox;
+  mimeType: string;
+  overlapRatio: number;
+}
+
+export type AoiMatchedImagery = MatchedSessionPhoto | MatchedOrthomosaic;
+
+/** Computes the axis-aligned WGS84 bounding box of a GeoJSON polygon outer ring. Pure. */
+export function polygonBoundingBox(coordinates: Polygon): Wgs84BBox | null {
+  const ring = coordinates[0];
+  if (!ring || ring.length < 3) return null;
+
+  let minLon = Infinity;
+  let minLat = Infinity;
+  let maxLon = -Infinity;
+  let maxLat = -Infinity;
+
+  for (const [lon, lat] of ring) {
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+    if (lon < minLon) minLon = lon;
+    if (lon > maxLon) maxLon = lon;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+  }
+
+  if (!Number.isFinite(minLon) || minLon >= maxLon || minLat >= maxLat) {
+    return null;
+  }
+  return [minLon, minLat, maxLon, maxLat];
+}
+
+/** Converts Leaflet `[[south, west], [north, east]]` into `[minLon, minLat, maxLon, maxLat]`. Pure. */
+export function leafletBoundsToWgs84(bounds: [[number, number], [number, number]]): Wgs84BBox {
+  const [[south, west], [north, east]] = bounds;
+  return [
+    Math.min(west, east),
+    Math.min(south, north),
+    Math.max(west, east),
+    Math.max(south, north),
+  ];
+}
+
+/** 2D orientation helper for segment intersection checks. Pure. */
+function cross2d(ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number {
+  return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+}
+
+/** Checks whether point C lies on closed segment AB (assuming collinearity). Pure. */
+function onSegment(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+): boolean {
+  return (
+    cx >= Math.min(ax, bx) - 1e-12 &&
+    cx <= Math.max(ax, bx) + 1e-12 &&
+    cy >= Math.min(ay, by) - 1e-12 &&
+    cy <= Math.max(ay, by) + 1e-12
+  );
+}
+
+/** Checks whether closed 2D segments AB and CD intersect. Pure. */
+function segmentsIntersect(
+  a: [number, number],
+  b: [number, number],
+  c: [number, number],
+  d: [number, number],
+): boolean {
+  const d1 = cross2d(c[0], c[1], d[0], d[1], a[0], a[1]);
+  const d2 = cross2d(c[0], c[1], d[0], d[1], b[0], b[1]);
+  const d3 = cross2d(a[0], a[1], b[0], b[1], c[0], c[1]);
+  const d4 = cross2d(a[0], a[1], b[0], b[1], d[0], d[1]);
+
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+    return true;
+  }
+  if (Math.abs(d1) < 1e-12 && onSegment(c[0], c[1], d[0], d[1], a[0], a[1])) return true;
+  if (Math.abs(d2) < 1e-12 && onSegment(c[0], c[1], d[0], d[1], b[0], b[1])) return true;
+  if (Math.abs(d3) < 1e-12 && onSegment(a[0], a[1], b[0], b[1], c[0], c[1])) return true;
+  if (Math.abs(d4) < 1e-12 && onSegment(a[0], a[1], b[0], b[1], d[0], d[1])) return true;
+  return false;
+}
+
+/**
+ * Checks whether an axis-aligned WGS84 rectangle `[minLon, minLat, maxLon, maxLat]`
+ * intersects a GeoJSON polygon. Pure.
+ */
+export function doesRectIntersectPolygon(rect: Wgs84BBox, polygon: Polygon): boolean {
+  const polyBBox = polygonBoundingBox(polygon);
+  if (!polyBBox) return false;
+
+  const [rMinLon, rMinLat, rMaxLon, rMaxLat] = rect;
+  const [pMinLon, pMinLat, pMaxLon, pMaxLat] = polyBBox;
+
+  // Fast AABB rejection
+  if (rMaxLon < pMinLon || rMinLon > pMaxLon || rMaxLat < pMinLat || rMinLat > pMaxLat) {
+    return false;
+  }
+
+  // 1. Any vertex of the polygon inside the rectangle
+  const outerRing = polygon[0];
+  for (const [lon, lat] of outerRing) {
+    if (lon >= rMinLon && lon <= rMaxLon && lat >= rMinLat && lat <= rMaxLat) {
+      return true;
+    }
+  }
+
+  // 2. Any corner (or center) of the rectangle inside the polygon
+  const rectCorners: [number, number][] = [
+    [rMinLon, rMinLat],
+    [rMaxLon, rMinLat],
+    [rMaxLon, rMaxLat],
+    [rMinLon, rMaxLat],
+  ];
+  const rectCenter: [number, number] = [(rMinLon + rMaxLon) / 2, (rMinLat + rMaxLat) / 2];
+  if (isPointInPolygon(rectCenter, polygon)) {
+    return true;
+  }
+  for (const corner of rectCorners) {
+    if (isPointInPolygon(corner, polygon)) {
+      return true;
+    }
+  }
+
+  // 3. Any rectangle edge crosses any outer polygon edge
+  const rectEdges: Array<[[number, number], [number, number]]> = [
+    [rectCorners[0], rectCorners[1]],
+    [rectCorners[1], rectCorners[2]],
+    [rectCorners[2], rectCorners[3]],
+    [rectCorners[3], rectCorners[0]],
+  ];
+  for (let i = 0; i < outerRing.length - 1; i++) {
+    const p1 = outerRing[i];
+    const p2 = outerRing[i + 1];
+    for (const [r1, r2] of rectEdges) {
+      if (segmentsIntersect(p1, p2, r1, r2)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Estimates the fraction `[0..1]` of the AOI bounding box covered by `rect`. Pure.
+ */
+export function estimateBboxOverlapRatio(rect: Wgs84BBox, polygon: Polygon): number {
+  const polyBBox = polygonBoundingBox(polygon);
+  if (!polyBBox) return 0;
+
+  const [rMinLon, rMinLat, rMaxLon, rMaxLat] = rect;
+  const [pMinLon, pMinLat, pMaxLon, pMaxLat] = polyBBox;
+
+  const interLon = Math.max(0, Math.min(rMaxLon, pMaxLon) - Math.max(rMinLon, pMinLon));
+  const interLat = Math.max(0, Math.min(rMaxLat, pMaxLat) - Math.max(rMinLat, pMinLat));
+  const aoiArea = (pMaxLon - pMinLon) * (pMaxLat - pMinLat);
+  if (aoiArea <= 0) return 0;
+
+  return Math.min(1, (interLon * interLat) / aoiArea);
+}
+
+/** Infers MIME type from a file path or format token. Pure. */
+export function inferImageMimeType(pathOrName: string, formatHint?: string | null): string {
+  const fmt = (formatHint ?? "").toLowerCase();
+  const ext = pathOrName.split(".").pop()?.toLowerCase() ?? "";
+  if (fmt === "png" || ext === "png") return "image/png";
+  if (fmt === "tiff" || fmt === "tif" || ext === "tif" || ext === "tiff") return "image/tiff";
+  return "image/jpeg";
+}
+
+/**
+ * Finds all session flight photos and saved orthomosaics that spatially intersect an AOI.
+ * Results are ranked with orthomosaics first (highest overlap), followed by session photos
+ * (highest overlap). Pure.
+ */
+export function findImageryForAoi(
+  aoi: AoiFeature,
+  markers: ReadonlyArray<DroneImageMetadata>,
+  hiddenPhotoIds: ReadonlySet<string> | undefined,
+  orthoImages: ReadonlyArray<StoredImageMetadata>,
+): AoiMatchedImagery[] {
+  const polygon = aoi.geometry.coordinates;
+  if (!polygon || polygon.length === 0 || polygon[0].length < 3) {
+    return [];
+  }
+
+  const matchedOrthos: MatchedOrthomosaic[] = [];
+  for (const ortho of orthoImages) {
+    if (
+      ortho.is_corrupted ||
+      ortho.category === "raster" ||
+      ortho.file_path?.includes("result_image") ||
+      !ortho.id ||
+      !ortho.bounds ||
+      !isValidWgs84Bounds(ortho.bounds)
+    ) {
+      continue;
+    }
+
+    const rect = leafletBoundsToWgs84(ortho.bounds);
+    if (!doesRectIntersectPolygon(rect, polygon)) continue;
+
+    matchedOrthos.push({
+      kind: "orthomosaic",
+      id: ortho.id,
+      label: ortho.filename || ortho.id,
+      ortho,
+      bounds: rect,
+      // Clipped orthomosaic staging outputs are written as PNG by `prepare_aoi_ortho_clip`.
+      mimeType: "image/png",
+      overlapRatio: estimateBboxOverlapRatio(rect, polygon),
+    });
+  }
+  matchedOrthos.sort((a, b) => b.overlapRatio - a.overlapRatio);
+
+  const matchedPhotos: MatchedSessionPhoto[] = [];
+  for (const marker of markers) {
+    if (!marker.file_path || hiddenPhotoIds?.has(marker.image_id)) continue;
+
+    const hasGps = Number.isFinite(marker.latitude) && Number.isFinite(marker.longitude);
+    const hasAltitude = Number.isFinite(marker.altitude_agl) && marker.altitude_agl > 0;
+    const hasResolution =
+      marker.width != null && marker.height != null && marker.width > 0 && marker.height > 0;
+
+    const rawBounds = estimatePhotoBounds(marker);
+    const rect = rawBounds ? leafletBoundsToWgs84(rawBounds) : null;
+
+    const centerInside = hasGps && isPointInPolygon([marker.longitude, marker.latitude], polygon);
+    const footprintIntersects = rect !== null && doesRectIntersectPolygon(rect, polygon);
+
+    if (!centerInside && !footprintIntersects) continue;
+
+    const overlapRatio = rect ? estimateBboxOverlapRatio(rect, polygon) : centerInside ? 0.5 : 0;
+
+    matchedPhotos.push({
+      kind: "session_photo",
+      id: marker.image_id,
+      label: marker.file_name || marker.file_path.split(/[/\\]/).pop() || marker.image_id,
+      marker,
+      bounds: rect,
+      mimeType: inferImageMimeType(marker.file_path),
+      overlapRatio,
+      hasGps,
+      hasAltitude,
+      hasResolution,
+    });
+  }
+  matchedPhotos.sort((a, b) => b.overlapRatio - a.overlapRatio);
+
+  return [...matchedOrthos, ...matchedPhotos];
+}
+
+/** Projects a matched imagery candidate into a Plugin Registry compatibility descriptor. Pure. */
+export function toTargetDescriptor(imagery: AoiMatchedImagery): TargetDescriptorDto {
+  if (imagery.kind === "orthomosaic") {
+    return {
+      granularity: "single_image",
+      mime_type: imagery.mimeType,
+      has_gps: true,
+      has_altitude: false,
+      has_aoi: true,
+      has_resolution: true,
+    };
+  }
+  return {
+    granularity: "single_image",
+    mime_type: imagery.mimeType,
+    has_gps: imagery.hasGps,
+    has_altitude: imagery.hasAltitude,
+    has_aoi: true,
+    has_resolution: imagery.hasResolution || true,
+  };
+}

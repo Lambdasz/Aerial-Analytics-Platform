@@ -1,5 +1,9 @@
 //! Berkas ini berisi manajemen siklus hidup pekerjaan (job) impor asinkron, registri atomik, pembatalan, RAII guard direktori staging, dan pembersihan crash saat startup.
 //!
+//! Catatan fungsi bawaan Rust: memanfaatkan `std::sync::{Arc, Mutex, OnceLock, atomic::AtomicBool}`,
+//! trait `core::ops::Drop` (RAII `StagingGuard` & `JobRegistrationGuard`), `std::time::SystemTime`,
+//! `std::cmp::Reverse` untuk pengurutan retensi histori, serta `std::fs` untuk pembersihan disk.
+//!
 //! Daftar Struktur & Fungsi:
 //! - `CancellationToken`: Token pembatalan thread-safe untuk alur kerja impor citra berdurasi panjang.
 //! - `JobRegistrationGuard`: RAII guard untuk mendaftarkan dan merelease active cancellation token.
@@ -240,7 +244,7 @@ pub fn get_jobs_dir() -> PathBuf {
 pub fn save_job_record(record: &JobRecord) -> Result<(), OrthoImportError> {
     let jobs_dir = get_jobs_dir();
     let job_file = jobs_dir.join(format!("{}.json", record.job_id));
-    let json_str = serde_json::to_string_pretty(record)
+    let json_str = crate::modules::module_03::ipc_handler::serialize_json_pretty(record)
         .map_err(|e| OrthoImportError::InternalError(format!("Gagal serialisasi job: {}", e)))?;
     write_atomic(&job_file, &json_str)
         .map_err(|e| OrthoImportError::InternalError(format!("Gagal menulis berkas job: {}", e)))?;
@@ -255,7 +259,7 @@ pub fn load_job_record(job_id: &str) -> Result<Option<JobRecord>, OrthoImportErr
     }
     let content = fs::read_to_string(&job_file)
         .map_err(|e| OrthoImportError::InternalError(format!("Gagal membaca berkas job: {}", e)))?;
-    let record: JobRecord = serde_json::from_str(&content)
+    let record: JobRecord = crate::modules::module_03::ipc_handler::deserialize_json(&content)
         .map_err(|e| OrthoImportError::FileKorup(format!("Berkas status job korup: {}", e)))?;
     Ok(Some(record))
 }
@@ -282,14 +286,22 @@ pub fn cleanup_stale_import_jobs() -> Result<(), OrthoImportError> {
 
                     // Periksa apakah job berstatus "running"
                     if let Ok(content) = fs::read_to_string(&path) {
-                        if let Ok(mut record) = serde_json::from_str::<JobRecord>(&content) {
+                        if let Ok(mut record) =
+                            crate::modules::module_03::ipc_handler::deserialize_json::<JobRecord>(
+                                &content,
+                            )
+                        {
                             if record.status == "running" {
                                 record.status = "interrupted".to_string();
                                 record.message =
                                     "Proses impor terputus akibat penutupan/crash aplikasi"
                                         .to_string();
                                 record.updated_at = chrono::Utc::now().to_rfc3339();
-                                if let Ok(updated_json) = serde_json::to_string_pretty(&record) {
+                                if let Ok(updated_json) =
+                                    crate::modules::module_03::ipc_handler::serialize_json_pretty(
+                                        &record,
+                                    )
+                                {
                                     let _ = write_atomic(&path, &updated_json);
                                 }
                             }

@@ -135,3 +135,16 @@ export function isLandCoverProperties(p: SpatialProperties): p is LandCoverPrope
 export function isInspectionPathProperties(p: SpatialProperties): p is InspectionPathProperties {
   return "path_id" in p;
 }
+
+/** Mode alat ukur spasial interaktif di atas kanvas peta. */
+export type MeasurementMode = "off" | "distance" | "area" | "rectangle";
+
+/** Koordinat titik `[latitude, longitude]` pada interaksi Leaflet. */
+export type LatLngPoint = readonly [number, number];
+
+/** Hasil kalkulasi geodesik dari backend Rust (`measure_distance`, `measure_area`, `measure_perimeter`). */
+export interface MeasurementMetrics {
+  readonly distanceMeters: number | null;
+  readonly areaSquareMeters: number | null;
+  readonly perimeterMeters: number | null;
+}

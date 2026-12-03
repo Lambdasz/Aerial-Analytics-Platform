@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use super::models::{
     DashboardCounts, IndicatorAggregate, PlotIndicatorRow, PluginResultRow, PluginUsage,
-    ProjectDashboard, RawPluginRun,
+    ProjectDashboard, RawPluginRun, SessionStat,
 };
 use crate::modules::module_09::indicators::default_unit;
 use crate::modules::module_10::comparisons::ComparisonRecord;
@@ -210,6 +210,25 @@ pub fn build_dashboard_from_parts(
         indicator_aggregates,
         plugins,
         latest_comparison,
+        session_stats: Vec::new(),
+        plot_indicators: Vec::new(),
+        comparisons: Vec::new(),
+    }
+}
+
+/// Attaches session statistics, per-plot indicators, and temporal comparison
+/// history to an assembled [`ProjectDashboard`]. Pure.
+pub fn with_dashboard_details(
+    dashboard: ProjectDashboard,
+    session_stats: Vec<SessionStat>,
+    plot_indicators: Vec<PlotIndicatorRow>,
+    comparisons: Vec<ComparisonRecord>,
+) -> ProjectDashboard {
+    ProjectDashboard {
+        session_stats,
+        plot_indicators,
+        comparisons,
+        ..dashboard
     }
 }
 

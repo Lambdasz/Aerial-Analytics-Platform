@@ -30,6 +30,25 @@ export interface ComparisonRecord {
   createdAt: string;
 }
 
+export interface SessionStat {
+  sessionId: string;
+  sessionName: string;
+  images: number;
+  geotaggedImages: number;
+  dateStart: string | null;
+}
+
+export interface PlotIndicatorRow {
+  plot: string;
+  plugin: string;
+  executionId: string | null;
+  indicator: string;
+  unit: string | null;
+  value: number | null;
+  textValue: string | null;
+  createdAt: string;
+}
+
 export interface ProjectDashboard {
   projectId: string;
   sessions: number;
@@ -41,6 +60,9 @@ export interface ProjectDashboard {
   indicatorAggregates: IndicatorAggregate[];
   plugins: PluginUsage[];
   latestComparison: ComparisonRecord | null;
+  sessionStats: SessionStat[];
+  plotIndicators: PlotIndicatorRow[];
+  comparisons: ComparisonRecord[];
 }
 
 export interface PluginResultRow {

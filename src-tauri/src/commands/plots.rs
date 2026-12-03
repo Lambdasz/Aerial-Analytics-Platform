@@ -212,7 +212,6 @@ pub fn publish_plots_layer(
     project_id: Option<String>,
     layer_name: Option<String>,
 ) -> Result<LayerPayload, CommandError> {
-    use crate::modules::module_03::state::get_global_state;
     use tauri::Emitter;
 
     crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
@@ -235,7 +234,10 @@ pub fn publish_plots_layer(
         &indicators,
         chrono::Utc::now().to_rfc3339(),
     );
-    let saved = get_global_state().save_spatial_result(payload)?;
+    let saved = crate::modules::module_03::db_io::with_db_connection(&state, |conn| {
+        crate::modules::module_03::sp_result::sqlite_store::save_spatial_result(conn, &payload)
+            .map(|()| payload)
+    })?;
     let _ = app.emit("spatial_result:saved", &saved);
     Ok(saved)
 }
@@ -255,7 +257,8 @@ pub fn sync_plots_layer(
     project_id: Option<String>,
     create_if_missing: bool,
 ) -> Result<Option<LayerPayload>, CommandError> {
-    use crate::modules::module_03::state::get_global_state;
+    use crate::modules::module_03::db_io::with_db_connection;
+    use crate::modules::module_03::sp_result::sqlite_store;
     use tauri::Emitter;
 
     crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
@@ -265,8 +268,9 @@ pub fn sync_plots_layer(
         project,
     } = plot_layer_inputs(&state, project_id.as_deref())?;
     let layer_id = plot_layer_id(project_id.as_deref());
-    let map_store = get_global_state();
-    let layer_exists = map_store.get_saved_spatial_result(&layer_id).is_ok();
+    let layer_exists = with_db_connection(&state, |conn| {
+        Ok::<_, CommandError>(sqlite_store::get_saved_spatial_result(conn, &layer_id).is_ok())
+    })?;
 
     match plot_layer_sync(rows.len(), layer_exists, create_if_missing) {
         LayerSync::Publish => {
@@ -277,12 +281,16 @@ pub fn sync_plots_layer(
                 &indicators,
                 chrono::Utc::now().to_rfc3339(),
             );
-            let saved = map_store.save_spatial_result(payload)?;
+            let saved = with_db_connection(&state, |conn| {
+                sqlite_store::save_spatial_result(conn, &payload).map(|()| payload)
+            })?;
             let _ = app.emit("spatial_result:saved", &saved);
             Ok(Some(saved))
         }
         LayerSync::Remove => {
-            map_store.delete_saved_spatial_result(&layer_id)?;
+            with_db_connection(&state, |conn| {
+                sqlite_store::delete_saved_spatial_result(conn, &layer_id)
+            })?;
             let _ = app.emit(
                 "spatial_result:deleted",
                 serde_json::json!({ "id": layer_id }),

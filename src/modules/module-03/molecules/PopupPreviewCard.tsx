@@ -95,7 +95,7 @@ export const PopupPreviewCard: React.FC<PopupPreviewCardProps> = ({
           }}
         >
           <img
-            src={encodeURI(resolvedPhoto)}
+            src={resolvedPhoto}
             alt="Pratinjau"
             style={{
               width: "100%",
