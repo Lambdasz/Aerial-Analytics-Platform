@@ -1654,63 +1654,65 @@ pub(crate) fn trash_session_folder(
     project_id: &str,
     session_id: &str,
 ) -> bool {
-    let images = session_images_dir(library_root, project_id, session_id);
-    if !images.is_dir() {
-        return true;
-    }
     let batch = new_trash_batch(library_root);
+    rescue_session_into(library_root, project_id, session_id, &batch)
+}
+
+fn rescue_session_into(
+    library_root: &Path,
+    project_id: &str,
+    session_id: &str,
+    batch: &Path,
+) -> bool {
+    let images = session_images_dir(library_root, project_id, session_id);
+    match fs::symlink_metadata(&images) {
+        Err(err) => return err.kind() == io::ErrorKind::NotFound,
+        Ok(metadata) if !metadata.is_dir() => return false,
+        Ok(_) => {}
+    }
     let dest = batch
         .join(project_id)
         .join("sessions")
         .join(session_id)
         .join("images");
-    if let Some(dest_parent) = dest.parent() {
-        let _ = fs::create_dir_all(dest_parent);
+    let renamed = dest.parent().is_some_and(|parent| {
+        fs::create_dir_all(parent).is_ok() && fs::rename(&images, &dest).is_ok()
+    });
+    if !renamed && !rescue_directory(&images, library_root, batch) {
+        return false;
     }
-    let mut all_moved = fs::rename(&images, &dest).is_ok();
-    if !all_moved {
-        for file in files_under(&images) {
-            if let Err(err) = trash_orphan(&file, library_root, &batch) {
-                let name = file
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                eprintln!("warning: could not rescue '{name}' into trash: {err}");
-                all_moved = false;
-            }
+    for parent in images.ancestors().skip(1).take(3) {
+        if fs::remove_dir(parent).is_err() {
+            break;
         }
     }
-    if all_moved {
-        // The session's records are gone, so this chain is the app's own
-        // layout; remove_dir fails silently on anything still holding files.
-        let project_dir = library_root.join("projects").join(project_id);
-        let session_dir = project_dir.join("sessions").join(session_id);
-        let _ = fs::remove_dir(session_dir.join("images"));
-        let _ = fs::remove_dir(&session_dir);
-        let _ = fs::remove_dir(project_dir.join("sessions"));
-        let _ = fs::remove_dir(&project_dir);
-    }
-    all_moved
+    true
 }
 
-/// Every file below `dir`, depth first.
-fn files_under(dir: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(current) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&current) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else {
-                files.push(path);
+/// Rescue regular files and empty subdirectories. A successful final rmdir
+/// proves that no unreadable or concurrently added entry was left behind.
+fn rescue_directory(dir: &Path, library_root: &Path, batch: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() => {
+                rescue_directory(&path, library_root, batch);
             }
+            Ok(kind) if kind.is_file() => {
+                if let Err(err) = trash_orphan(&path, library_root, batch) {
+                    eprintln!(
+                        "warning: could not rescue a session file ({:?})",
+                        err.kind()
+                    );
+                }
+            }
+            _ => {}
         }
     }
-    files
+    fs::remove_dir(dir).is_ok()
 }
 
 /// Files sitting in a known session's `images` folder, and nowhere else.
@@ -4462,6 +4464,32 @@ mod tests {
         assert!(!project_dir.exists());
         // The library root itself is never removed.
         assert!(library.path().is_dir());
+    }
+
+    #[test]
+    fn rescue_fallback_reports_remaining_files() {
+        let library = tempfile::tempdir().expect("library");
+        let images = session_images_dir(library.path(), "p", "s");
+        let batch = library.path().join(".trash/batch");
+        let dest = batch.join("p/sessions/s/images");
+        fs::create_dir_all(&dest).expect("trash folder");
+        fs::write(dest.join("kept"), b"existing").expect("force rename fallback");
+        fs::create_dir_all(images.join("nested")).expect("nested images");
+        fs::write(images.join("nested/a.jpg"), b"rescued").expect("image");
+        fs::write(images.join("b.jpg"), b"blocked").expect("second image");
+        fs::create_dir_all(dest.join("b.jpg")).expect("occupied");
+        // Block publication by replacing the nested target directory with a file.
+        fs::write(dest.join("nested"), b"occupied").expect("collision");
+        assert!(!rescue_session_into(library.path(), "p", "s", &batch));
+        assert!(images.join("nested/a.jpg").exists());
+        assert!(!images.join("b.jpg").exists());
+        fs::remove_file(dest.join("nested")).expect("unblock");
+        assert!(rescue_session_into(library.path(), "p", "s", &batch));
+        assert!(!images.exists());
+        assert_eq!(
+            fs::read(dest.join("nested/a.jpg")).expect("rescued"),
+            b"rescued"
+        );
     }
 
     #[cfg(unix)]
