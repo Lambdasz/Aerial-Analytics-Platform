@@ -55,6 +55,7 @@ pub fn write_report(conn: &Connection, project_id: &str, dir: &Path) -> Result<P
 fn build_report_html(conn: &Connection, project_id: &str) -> Result<String, Module11Error> {
     let repository = DashboardRepository::new(conn);
     let dashboard = build_project_dashboard(conn, project_id)?;
+    let plots = repository.list_plots(project_id)?;
     let comparisons = repository.list_comparisons(project_id, REPORT_COMPARISON_LIMIT)?;
     let indicators = repository.list_plot_indicator_rows(project_id)?;
     let explorer_rows: Vec<(String, String, String, String)> =
@@ -66,6 +67,7 @@ fn build_report_html(conn: &Connection, project_id: &str) -> Result<String, Modu
     Ok(render_report_html(
         &repository.project_name(project_id),
         &dashboard,
+        &plots,
         &comparisons,
         &indicators,
         &explorer_rows,
@@ -146,14 +148,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = write_report(&conn, "p1", dir.path()).unwrap();
         let html = std::fs::read_to_string(&path).unwrap();
-        assert!(html.contains("Aerial Analytics report"));
+        assert!(html.contains("Laporan Aerial Analytics"));
         assert!(
             html.contains("Demo &amp; &lt;Test&gt;"),
             "title must be escaped"
         );
-        assert!(html.contains("Indicator aggregates"));
-        assert!(html.contains("Temporal comparisons"));
-        assert!(html.contains("Plugin results"));
+        assert!(html.contains("Agregat indikator"));
+        assert!(html.contains("Perbandingan temporal"));
+        assert!(html.contains("Hasil plugin"));
+        assert!(!html.contains('—'), "report must not contain em dashes");
         assert!(!html.contains("<script"), "report must stay asset-free");
     }
 

@@ -16,7 +16,7 @@
 use rusqlite::{params, Connection, Params, Row};
 
 use super::models::{
-    IndicatorAggregate, Module11Error, PlotIndicatorRow, PluginUsage, RawPluginRun,
+    IndicatorAggregate, Module11Error, PlotIndicatorRow, PluginUsage, RawPluginRun, SessionStat,
 };
 use super::transform::clamp_result_limit;
 use crate::modules::module_09::plots::{self, PlotRecord};
@@ -87,6 +87,18 @@ impl FromRow for PlotIndicatorRow {
     }
 }
 
+impl FromRow for SessionStat {
+    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(SessionStat {
+            session_id: row.get(0)?,
+            session_name: row.get(1)?,
+            images: non_negative_count(row.get(2)?),
+            geotagged_images: non_negative_count(row.get(3)?),
+            date_start: row.get(4)?,
+        })
+    }
+}
+
 const COUNT_SESSIONS_SQL: &str = "SELECT COUNT(*) FROM session WHERE project_id = ?1";
 
 const COUNT_IMAGES_SQL: &str =
@@ -145,6 +157,16 @@ const PLOT_INDICATOR_ROWS_SQL: &str =
      FROM plot_indicator i JOIN plot p ON p.id = i.plot_id \
      WHERE p.project_id = ?1 OR p.project_id IS NULL \
      ORDER BY i.created_at, p.name, i.plugin_id, i.indicator";
+
+const SESSION_STATS_SQL: &str =
+    "SELECT s.id, s.name, COUNT(i.id), \
+            SUM(CASE WHEN i.location_lat IS NOT NULL AND i.location_lon IS NOT NULL THEN 1 ELSE 0 END), \
+            s.date_start \
+     FROM session s \
+     LEFT JOIN image i ON i.session_id = s.id \
+     WHERE s.project_id = ?1 \
+     GROUP BY s.id, s.name, s.date_start \
+     ORDER BY s.date_start, s.name";
 
 /// Read-only queries over a borrowed connection.
 ///
@@ -240,12 +262,17 @@ impl<'conn> DashboardRepository<'conn> {
         self.query_all(RAW_PLUGIN_RUNS_SQL, params![project_id, limit])
     }
 
-    /// The one query behind both the CSV export and the HTML report.
+    /// The one query behind plot comparison, CSV export, and the HTML report.
     pub fn list_plot_indicator_rows(
         &self,
         project_id: &str,
     ) -> Result<Vec<PlotIndicatorRow>, Module11Error> {
         self.query_all(PLOT_INDICATOR_ROWS_SQL, params![project_id])
+    }
+
+    /// Image and geotag counts per flight session for project/session statistics charts.
+    pub fn list_session_stats(&self, project_id: &str) -> Result<Vec<SessionStat>, Module11Error> {
+        self.query_all(SESSION_STATS_SQL, params![project_id])
     }
 
     /// Delegates to Module 9, which already has the query and its row mapper.

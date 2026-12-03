@@ -59,6 +59,17 @@ pub struct PluginUsage {
     pub last_run_at: Option<String>,
 }
 
+/// One flight session summary for project/session statistics charts.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionStat {
+    pub session_id: String,
+    pub session_name: String,
+    pub images: usize,
+    pub geotagged_images: usize,
+    pub date_start: Option<String>,
+}
+
 /// Everything the project dashboard shows.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -73,6 +84,12 @@ pub struct ProjectDashboard {
     pub indicator_aggregates: Vec<IndicatorAggregate>,
     pub plugins: Vec<PluginUsage>,
     pub latest_comparison: Option<ComparisonRecord>,
+    #[serde(default)]
+    pub session_stats: Vec<SessionStat>,
+    #[serde(default)]
+    pub plot_indicators: Vec<PlotIndicatorRow>,
+    #[serde(default)]
+    pub comparisons: Vec<ComparisonRecord>,
 }
 
 /// The scalar figures of a dashboard, as read from the database.
@@ -115,8 +132,9 @@ pub struct RawPluginRun {
     pub created_at: String,
 }
 
-/// One plot indicator row, shared by the CSV export and the HTML report.
-#[derive(Debug, Clone, PartialEq)]
+/// One plot indicator row, shared by the dashboard comparison view, CSV export, and HTML report.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct PlotIndicatorRow {
     pub plot: String,
     pub plugin: String,
