@@ -289,27 +289,32 @@ pub fn run(root: &Path, input: &Path, output: &Path) -> ExitCode {
     }
 }
 
-/// `--healthcheck`: healthy when the plugin's own files are usable. DeepForest
-/// readiness is reported, not required, since the `stub` detector runs without it.
+/// `--healthcheck`: probes the plugin files and the DeepForest bridge (I/O),
+/// then reports the pure [`health_verdict`]. The process fails only when the
+/// plugin's own files are broken; a missing DeepForest is reported as
+/// `unhealthy` on stdout, because the default `deepforest` detector cannot run.
 pub fn healthcheck(root: &Path) -> ExitCode {
     let manifest = read_text(&root.join("plugin.yaml"));
     let config = read_text(&root.join("config.yaml")).and_then(|text| parse_overlay_style(&text));
     let (plugin_id, version) = manifest_metadata(manifest.as_deref().unwrap_or_default());
-    let problems: Vec<String> = [manifest.err(), config.err()]
+    let file_problems: Vec<String> = [manifest.err(), config.err()]
         .into_iter()
         .flatten()
         .map(|e| e.to_string())
         .collect();
+    let python_bridge = bridge::probe(root);
+    let deepforest_ready = python_bridge["deepforest_ready"].as_bool().unwrap_or(false);
+    let (status, error) = health_verdict(&file_problems, deepforest_ready);
     let report = json!({
-        "status": if problems.is_empty() { "healthy" } else { "unhealthy" },
+        "status": status,
         "plugin_id": plugin_id,
         "version": version,
         "runtime": "rust",
-        "python_bridge": bridge::probe(root),
-        "error": (!problems.is_empty()).then(|| problems.join("; ")),
+        "python_bridge": python_bridge,
+        "error": error,
     });
     let text = serde_yaml::to_string(&report).unwrap_or_else(|_| report.to_string());
-    if problems.is_empty() {
+    if file_problems.is_empty() {
         print!("{text}");
         ExitCode::SUCCESS
     } else {
@@ -318,9 +323,44 @@ pub fn healthcheck(root: &Path) -> ExitCode {
     }
 }
 
+/// Health verdict from what the probe found. Pure.
+///
+/// Healthy only when the plugin's files are usable and DeepForest can run,
+/// since `deepforest` is the default detector; the `stub` detector alone is a
+/// pipeline check, not a working plugin.
+pub fn health_verdict(
+    file_problems: &[String],
+    deepforest_ready: bool,
+) -> (&'static str, Option<String>) {
+    let mut problems = file_problems.to_vec();
+    if !deepforest_ready {
+        problems.push(
+            "DeepForest is not installed, so the default 'deepforest' detector cannot run \
+             (only 'stub' works); run pip install -r requirements.txt"
+                .to_string(),
+        );
+    }
+    if problems.is_empty() {
+        ("healthy", None)
+    } else {
+        ("unhealthy", Some(problems.join("; ")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn health_requires_files_and_deepforest() {
+        assert_eq!(health_verdict(&[], true), ("healthy", None));
+        let (status, error) = health_verdict(&[], false);
+        assert_eq!(status, "unhealthy");
+        assert!(error.unwrap().contains("DeepForest is not installed"));
+        let (status, error) = health_verdict(&["bad config".to_string()], true);
+        assert_eq!(status, "unhealthy");
+        assert_eq!(error.as_deref(), Some("bad config"));
+    }
 
     #[test]
     fn timestamps_follow_the_gregorian_calendar() {
