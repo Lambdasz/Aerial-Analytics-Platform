@@ -1,234 +1,65 @@
-//! Module 11 — aggregation queries for the analytics dashboard.
+//! Module 11 — dashboard queries, as thin pipelines.
 //!
 //! Everything here is **read-only**: the dashboard summarises what Modules 1,
 //! 4-6, 9 and 10 already stored. Nothing is recomputed and no table is written.
 //!
 //! # Purity
 //!
-//! All functions take an open connection and only run `SELECT`s.
+//! Impure (reads). Each function is *read → transform*: the
+//! [`DashboardRepository`] runs the queries, and the pure functions in
+//! [`super::transform`] build the result.
 
-use rusqlite::{params, Connection};
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use rusqlite::Connection;
 
-use crate::modules::module_09::indicators::default_unit;
-use crate::modules::module_10::comparisons::{list_comparisons, ComparisonRecord};
-
-/// Aggregate of one indicator across a project's plots.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct IndicatorAggregate {
-    pub indicator: String,
-    pub unit: Option<String>,
-    pub plots: usize,
-    pub mean: f64,
-    pub min: f64,
-    pub max: f64,
-}
-
-/// One plugin and how many images it has results for.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct PluginUsage {
-    pub plugin_id: String,
-    pub images: usize,
-    pub last_run_at: Option<String>,
-}
-
-/// Everything the project dashboard shows.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectDashboard {
-    pub project_id: String,
-    pub sessions: usize,
-    pub images: usize,
-    pub geotagged_images: usize,
-    pub plots: usize,
-    pub plot_area_ha: f64,
-    pub plugin_results: usize,
-    pub indicator_aggregates: Vec<IndicatorAggregate>,
-    pub plugins: Vec<PluginUsage>,
-    pub latest_comparison: Option<ComparisonRecord>,
-}
-
-/// One metric of one plugin run on one image.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct PluginResultRow {
-    pub image_id: String,
-    pub file_path: String,
-    pub plugin_id: String,
-    pub metric: String,
-    pub unit: Option<String>,
-    pub value: Option<f64>,
-    pub text_value: Option<String>,
-    pub created_at: String,
-}
-
-fn count(conn: &Connection, sql: &str, project_id: &str) -> rusqlite::Result<usize> {
-    conn.query_row(sql, params![project_id], |row| {
-        let value: i64 = row.get(0)?;
-        Ok(value.max(0) as usize)
-    })
-}
+use super::models::DashboardCounts;
+pub use super::models::{
+    IndicatorAggregate, Module11Error, PluginResultRow, PluginUsage, ProjectDashboard,
+};
+use super::repository::DashboardRepository;
+use super::transform::{build_dashboard_from_parts, flatten_plugin_runs};
 
 /// Builds the project dashboard from stored data. Impure (reads).
 pub fn build_project_dashboard(
     conn: &Connection,
     project_id: &str,
-) -> rusqlite::Result<ProjectDashboard> {
-    let sessions = count(
-        conn,
-        "SELECT COUNT(*) FROM session WHERE project_id = ?1",
-        project_id,
-    )?;
-    let images = count(
-        conn,
-        "SELECT COUNT(*) FROM image i JOIN session s ON s.id = i.session_id \
-         WHERE s.project_id = ?1",
-        project_id,
-    )?;
-    let geotagged_images = count(
-        conn,
-        "SELECT COUNT(*) FROM image i JOIN session s ON s.id = i.session_id \
-         WHERE s.project_id = ?1 AND i.location_lat IS NOT NULL AND i.location_lon IS NOT NULL",
-        project_id,
-    )?;
-
-    // Plots keep the Module 9 rule: project matches or is unset.
-    let (plots, plot_area_m2): (usize, f64) = conn.query_row(
-        "SELECT COUNT(*), COALESCE(SUM(area_m2), 0) FROM plot \
-         WHERE project_id = ?1 OR project_id IS NULL",
-        params![project_id],
-        |row| {
-            let plots: i64 = row.get(0)?;
-            Ok((plots.max(0) as usize, row.get::<_, f64>(1)?))
-        },
-    )?;
-
-    let plugin_results = count(
-        conn,
-        "SELECT COUNT(*) FROM plugin_image_result r \
-         JOIN image i ON i.id = r.image_id \
-         JOIN session s ON s.id = i.session_id \
-         WHERE s.project_id = ?1",
-        project_id,
-    )?;
-
-    let mut indicator_statement = conn.prepare(
-        "SELECT i.indicator, i.unit, COUNT(DISTINCT i.plot_id), AVG(i.value), MIN(i.value), \
-                MAX(i.value) \
-         FROM plot_indicator i JOIN plot p ON p.id = i.plot_id \
-         WHERE (p.project_id = ?1 OR p.project_id IS NULL) AND i.value IS NOT NULL \
-         GROUP BY i.indicator, i.unit ORDER BY i.indicator",
-    )?;
-    let indicator_aggregates = indicator_statement
-        .query_map(params![project_id], |row| {
-            Ok(IndicatorAggregate {
-                indicator: row.get(0)?,
-                unit: row.get(1)?,
-                plots: row.get::<_, i64>(2)?.max(0) as usize,
-                mean: row.get(3)?,
-                min: row.get(4)?,
-                max: row.get(5)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let mut plugin_statement = conn.prepare(
-        "SELECT r.plugin_id, COUNT(*), MAX(r.created_at) FROM plugin_image_result r \
-         JOIN image i ON i.id = r.image_id \
-         JOIN session s ON s.id = i.session_id \
-         WHERE s.project_id = ?1 \
-         GROUP BY r.plugin_id ORDER BY r.plugin_id",
-    )?;
-    let plugins = plugin_statement
-        .query_map(params![project_id], |row| {
-            Ok(PluginUsage {
-                plugin_id: row.get(0)?,
-                images: row.get::<_, i64>(1)?.max(0) as usize,
-                last_run_at: row.get(2)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let latest_comparison = list_comparisons(conn, Some(project_id), 1)?
-        .into_iter()
-        .next();
-
-    Ok(ProjectDashboard {
-        project_id: project_id.to_string(),
-        sessions,
-        images,
-        geotagged_images,
+) -> Result<ProjectDashboard, Module11Error> {
+    let repository = DashboardRepository::new(conn);
+    let (plots, plot_area_m2) = repository.plot_totals(project_id)?;
+    let counts = DashboardCounts {
+        sessions: repository.count_sessions(project_id)?,
+        images: repository.count_images(project_id)?,
+        geotagged_images: repository.count_geotagged_images(project_id)?,
         plots,
-        plot_area_ha: plot_area_m2 / 10_000.0,
-        plugin_results,
-        indicator_aggregates,
-        plugins,
-        latest_comparison,
-    })
+        plugin_results: repository.count_plugin_results(project_id)?,
+        plot_area_m2,
+    };
+    Ok(build_dashboard_from_parts(
+        project_id,
+        counts,
+        repository.list_indicator_aggregates(project_id)?,
+        repository.list_plugin_usage(project_id)?,
+        repository
+            .list_comparisons(project_id, 1)?
+            .into_iter()
+            .next(),
+    ))
 }
 
-/// Flattens the stored metric objects into explorer rows, newest first. Impure.
+/// Flattens the stored metric objects into explorer rows, newest first.
+/// Impure (reads).
 pub fn list_plugin_results(
     conn: &Connection,
     project_id: &str,
     limit: usize,
-) -> rusqlite::Result<Vec<PluginResultRow>> {
-    let limit = limit.clamp(1, 500) as i64;
-    let mut statement = conn.prepare(
-        "SELECT r.image_id, i.file_path, r.plugin_id, r.metrics, r.created_at \
-         FROM plugin_image_result r \
-         JOIN image i ON i.id = r.image_id \
-         JOIN session s ON s.id = i.session_id \
-         WHERE s.project_id = ?1 \
-         ORDER BY r.created_at DESC LIMIT ?2",
-    )?;
-    let runs = statement
-        .query_map(params![project_id, limit], |row| {
-            let metrics: String = row.get(3)?;
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                metrics,
-                row.get::<_, String>(4)?,
-            ))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let mut rows = Vec::new();
-    for (image_id, file_path, plugin_id, metrics, created_at) in runs {
-        let parsed: Value = serde_json::from_str(&metrics).unwrap_or(Value::Null);
-        let Some(map) = parsed.as_object() else {
-            continue;
-        };
-        for (metric, value) in map {
-            let (number, text) = match value {
-                Value::Number(number) => (number.as_f64(), None),
-                Value::String(text) => (None, Some(text.clone())),
-                Value::Bool(flag) => (Some(f64::from(u8::from(*flag))), Some(flag.to_string())),
-                _ => continue,
-            };
-            rows.push(PluginResultRow {
-                image_id: image_id.clone(),
-                file_path: file_path.clone(),
-                plugin_id: plugin_id.clone(),
-                metric: metric.clone(),
-                unit: default_unit(metric).map(str::to_string),
-                value: number,
-                text_value: text,
-                created_at: created_at.clone(),
-            });
-        }
-    }
-    Ok(rows)
+) -> Result<Vec<PluginResultRow>, Module11Error> {
+    let runs = DashboardRepository::new(conn).list_raw_plugin_runs(project_id, limit)?;
+    Ok(flatten_plugin_runs(&runs))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::Connection;
     use serde_json::json;
 
     fn memory_db() -> Connection {

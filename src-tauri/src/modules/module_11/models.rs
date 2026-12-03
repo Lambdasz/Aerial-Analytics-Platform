@@ -1,0 +1,135 @@
+//! Module 11 — domain data and the module error type.
+//!
+//! # Purity
+//!
+//! Plain immutable data. The only behaviour here is
+//! [`PlotIndicatorRow::display`], which is pure.
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use super::transform::format_metric_value;
+use crate::modules::module_09::plots::PlotError;
+use crate::modules::module_10::comparisons::ComparisonRecord;
+
+/// Everything that can go wrong in Module 11.
+///
+/// `Database` and `Serialization` are `transparent`, so their messages read
+/// exactly like the underlying `rusqlite` / `serde_json` errors did before.
+#[derive(Debug, Error)]
+pub enum Module11Error {
+    #[error(transparent)]
+    Database(#[from] rusqlite::Error),
+    #[error("{0}")]
+    Plot(String),
+    #[error(transparent)]
+    Serialization(#[from] serde_json::Error),
+    #[error("{context}: {source}")]
+    Io {
+        context: &'static str,
+        #[source]
+        source: std::io::Error,
+    },
+}
+
+impl From<PlotError> for Module11Error {
+    fn from(error: PlotError) -> Self {
+        Module11Error::Plot(error.0)
+    }
+}
+
+/// Aggregate of one indicator across a project's plots.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct IndicatorAggregate {
+    pub indicator: String,
+    pub unit: Option<String>,
+    pub plots: usize,
+    pub mean: f64,
+    pub min: f64,
+    pub max: f64,
+}
+
+/// One plugin and how many images it has results for.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginUsage {
+    pub plugin_id: String,
+    pub images: usize,
+    pub last_run_at: Option<String>,
+}
+
+/// Everything the project dashboard shows.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDashboard {
+    pub project_id: String,
+    pub sessions: usize,
+    pub images: usize,
+    pub geotagged_images: usize,
+    pub plots: usize,
+    pub plot_area_ha: f64,
+    pub plugin_results: usize,
+    pub indicator_aggregates: Vec<IndicatorAggregate>,
+    pub plugins: Vec<PluginUsage>,
+    pub latest_comparison: Option<ComparisonRecord>,
+}
+
+/// The scalar figures of a dashboard, as read from the database.
+///
+/// Grouped into one `Copy` value so the pure assembler
+/// [`super::transform::build_dashboard_from_parts`] takes a few clear
+/// arguments instead of ten loose numbers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DashboardCounts {
+    pub sessions: usize,
+    pub images: usize,
+    pub geotagged_images: usize,
+    pub plots: usize,
+    pub plugin_results: usize,
+    pub plot_area_m2: f64,
+}
+
+/// One metric of one plugin run on one image.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginResultRow {
+    pub image_id: String,
+    pub file_path: String,
+    pub plugin_id: String,
+    pub metric: String,
+    pub unit: Option<String>,
+    pub value: Option<f64>,
+    pub text_value: Option<String>,
+    pub created_at: String,
+}
+
+/// One stored plugin run before its metrics JSON is flattened.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RawPluginRun {
+    pub image_id: String,
+    pub file_path: String,
+    pub plugin_id: String,
+    pub metrics_json: String,
+    pub created_at: String,
+}
+
+/// One plot indicator row, shared by the CSV export and the HTML report.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlotIndicatorRow {
+    pub plot: String,
+    pub plugin: String,
+    pub indicator: String,
+    pub unit: Option<String>,
+    pub value: Option<f64>,
+    pub text_value: Option<String>,
+    pub created_at: String,
+}
+
+impl PlotIndicatorRow {
+    /// Display value: the number (with its unit) when present, otherwise the
+    /// text. Pure.
+    pub fn display(&self) -> String {
+        format_metric_value(self.value, self.unit.as_deref(), self.text_value.as_deref())
+    }
+}
