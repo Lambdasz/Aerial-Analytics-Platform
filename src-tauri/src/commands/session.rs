@@ -107,9 +107,20 @@ pub(crate) fn get_image_metadata_impl(
 /// Lists the images stored in a session, including the metadata import recorded.
 #[tauri::command]
 pub fn get_images_by_session(
+    state: tauri::State<AppState>,
     store: tauri::State<SessionStore>,
     session_id: Uuid,
-) -> Result<Vec<crate::models::Image>, CommandError> {
+) -> Result<Vec<Image>, CommandError> {
+    get_images_by_session_impl(&state, &store, session_id)
+}
+
+pub(super) fn get_images_by_session_impl(
+    state: &AppState,
+    store: &SessionStore,
+    session_id: Uuid,
+) -> Result<Vec<Image>, CommandError> {
+    // A move holds this lock between relocating the file and updating its row.
+    let _guard = state.db.lock().map_err(lock_err)?;
     Ok(store.get_images_by_session(session_id)?)
 }
 
@@ -349,6 +360,20 @@ pub(crate) fn move_image_impl(
     image_id: Uuid,
     target_session_id: Uuid,
 ) -> Result<Uuid, CommandError> {
+    move_image_with(
+        state,
+        image_id,
+        target_session_id,
+        import_io::relocate_image_file,
+    )
+}
+
+pub(super) fn move_image_with(
+    state: &AppState,
+    image_id: Uuid,
+    target_session_id: Uuid,
+    relocate_image_file: impl FnOnce(&Path, &Path) -> Result<std::path::PathBuf, SessionError>,
+) -> Result<Uuid, CommandError> {
     let conn = state.db.lock().map_err(lock_err)?;
     let (image, source, target) = validate_image_and_target(&conn, image_id, target_session_id)?;
     // Moving touches the user's disk: only the app's own copies may leave
@@ -371,7 +396,7 @@ pub(crate) fn move_image_impl(
     // Compute the old thumbnail key before the file is relocated, since key
     // computation needs the file's metadata on disk.
     let old_thumb_key = thumbnail::thumbnail_cache_key(Path::new(&image.file_path)).ok();
-    let new_path = import_io::relocate_image_file(Path::new(&image.file_path), &dest_dir)?;
+    let new_path = relocate_image_file(Path::new(&image.file_path), &dest_dir)?;
     // Store the resolved form so later library checks never trip over a
     // symlinked library root. `dunce` matches what import stores: it leaves
     // the `\\?\` prefix off on Windows, so every stored path has one shape.

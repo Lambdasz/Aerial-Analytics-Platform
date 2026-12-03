@@ -28,7 +28,7 @@ use crate::AppState;
 use super::import::{get_analysis_input_impl, import_images_impl};
 use super::session::{
     copy_image_impl, delete_image_impl, delete_session_impl, get_image_metadata_impl,
-    move_image_impl, DeleteOutcome,
+    get_images_by_session_impl, move_image_impl, move_image_with, DeleteOutcome,
 };
 
 /// Resolves a path when the OS will, so assertions survive a library root that
@@ -1027,6 +1027,64 @@ fn e2e_delete_image_reclassifies_session_blur() {
         Some(false),
         "after deleting sharp images, it is no longer an outlier"
     );
+}
+
+#[test]
+fn e2e_image_listing_waits_for_a_move_to_commit() {
+    use std::sync::mpsc;
+
+    let env = test_env();
+    let source = env_session(&env);
+    let target = env_sibling_session(&env, source);
+    let jpeg = write_jpeg(env.source_dir.path(), "moving.JPG", 24);
+    import_images_impl(&env.state, source, &sources(&[jpeg]), false, |_, _, _| {}).unwrap();
+    let image = only_image(&env, source);
+
+    std::thread::scope(|scope| {
+        let (relocated, relocation_done) = mpsc::channel();
+        let (resume, resume_move) = mpsc::channel();
+        let state = &env.state;
+        let mover = scope.spawn(move || {
+            move_image_with(state, image.id, target, |from, to| {
+                let path = crate::modules::module_01::import_io::relocate_image_file(from, to)?;
+                relocated.send(()).unwrap();
+                resume_move.recv_timeout(Duration::from_secs(5)).unwrap();
+                Ok(path)
+            })
+        });
+
+        relocation_done
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        assert!(!std::path::Path::new(&image.file_path).exists());
+
+        let (listing_started, listing_ready) = mpsc::channel();
+        let (listed, listing_done) = mpsc::channel();
+        let store = &env.store;
+        let reader = scope.spawn(move || {
+            listing_started.send(()).unwrap();
+            listed
+                .send(get_images_by_session_impl(state, store, source))
+                .unwrap();
+        });
+        listing_ready.recv_timeout(Duration::from_secs(5)).unwrap();
+        let while_moving = listing_done.recv_timeout(Duration::from_millis(150));
+        resume.send(()).unwrap();
+
+        assert!(matches!(while_moving, Err(mpsc::RecvTimeoutError::Timeout)));
+        assert_eq!(mover.join().unwrap().unwrap(), source);
+        assert!(listing_done
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap()
+            .is_empty());
+        reader.join().unwrap();
+    });
+
+    let images = get_images_by_session_impl(&env.state, &env.store, target).unwrap();
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].id, image.id);
+    assert!(std::path::Path::new(&images[0].file_path).is_file());
 }
 
 #[test]
