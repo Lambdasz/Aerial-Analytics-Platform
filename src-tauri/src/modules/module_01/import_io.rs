@@ -1090,81 +1090,30 @@ fn persist_single(
 /// `rename` replaces its target. `hard_link` fails if the target exists, so
 /// a concurrent import that just claimed `to` keeps its file. Where hard
 /// links are unsupported (exFAT, SMB, cross-device), the content is copied
-/// to a `.partial` staging file and published with a copy-create/rename
-/// chain that still refuses an existing destination.
+/// to an owned staging file and published without replacing an existing destination.
 fn move_without_replace(from: &Path, to: &Path) -> Result<(), ImportError> {
     move_without_replace_with(from, to, |a, b| fs::hard_link(a, b))
 }
 
-/// Copy-based publication of `from` at `to`, refusing an existing target.
-///
-/// Used when [`fs::hard_link`] (and therefore [`move_without_replace`]'s
-/// atomic path) is unavailable. The staged `.partial` file is removed in
-/// every outcome, and `from` is only deleted after `to` is fully written.
-fn publish_copy_without_replace(from: &Path, to: &Path) -> Result<(), ImportError> {
-    let tmp = to.with_extension("partial");
-    let publish = (|| -> std::io::Result<()> {
-        let mut out = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)
-            .map_err(|err| {
-                if err.kind() == std::io::ErrorKind::AlreadyExists {
-                    std::io::Error::new(std::io::ErrorKind::AlreadyExists, err.to_string())
-                } else {
-                    err
-                }
-            })?;
-        io::copy(&mut fs::File::open(from)?, &mut out)?;
-        out.sync_all()?;
-        match fs::hard_link(&tmp, to) {
-            Ok(()) => Ok(()),
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Err(err),
-            // Linking failed for another reason; publish by no-replace rename.
-            Err(_) => {
-                let staged = tempfile::TempPath::try_from_path(&tmp)?;
-                staged.persist_noclobber(to).map_err(|err| err.error)?;
-                Ok(())
-            }
-        }
-    })();
-    let _ = fs::remove_file(&tmp);
-    match publish {
-        Ok(()) => {
-            remove_copy(from);
-            Ok(())
-        }
-        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-            Err(ImportError::DestinationExists {
-                path: to.display().to_string(),
-            })
-        }
-        Err(err) => Err(ImportError::CopyFailed {
-            path: file_label(from),
-            reason: err.to_string(),
-        }),
-    }
-}
-
-/// Publishes a destination for [`move_without_replace`], with the link
-/// attempt injectable for tests.
+/// Publishes a destination without replacing it. A caller can retry a name
+/// collision while retaining ownership of the source.
 fn move_without_replace_with(
     from: &Path,
     to: &Path,
-    try_link: impl Fn(&Path, &Path) -> std::io::Result<()>,
+    try_link: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> Result<(), ImportError> {
-    match try_link(from, to) {
-        Ok(()) => {
-            remove_copy(from);
-            Ok(())
-        }
-        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-            Err(ImportError::DestinationExists {
+    move_no_clobber_with(from, to, try_link).map_err(|err| {
+        if err.kind() == io::ErrorKind::AlreadyExists {
+            ImportError::DestinationExists {
                 path: to.display().to_string(),
-            })
+            }
+        } else {
+            ImportError::CopyFailed {
+                path: file_label(from),
+                reason: err.to_string(),
+            }
         }
-        Err(_) => publish_copy_without_replace(from, to),
-    }
+    })
 }
 
 /// Copies a JPEG/DNG pair under one shared suffix.
@@ -1637,50 +1586,31 @@ fn purge_old_trash_batches(library_root: &Path, now: std::time::SystemTime) {
     }
 }
 
-/// Moves `from` to `to` without replacing anything, cleaning up fully on
-/// failure.
-///
-/// Steps, in order of cost:
-///
-/// 1. `hard_link` publishes atomically and refuses an existing destination
-///    (`AlreadyExists`, reported so the caller can retry the next suffix),
-///    then removes the source. If **only** the source removal fails, the
-///    published link is undone: nothing half-moved survived.
-/// 2. Otherwise (EXDEV across filesystems, exFAT, SMB) the content is copied
-///    to `to.with_extension("partial")` and published by link or
-///    no-replace rename. The partial file is removed in every outcome.
-///
-/// Success is reported only when the source no longer exists; the caller's
-/// bookkeeping then matches the disk state.
-fn move_no_clobber(from: &Path, to: &Path) -> std::io::Result<()> {
-    match fs::hard_link(from, to) {
-        Ok(()) => return remove_source_and_unlink_target_on_failure(from, to),
-        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => return Err(err),
-        // Hard links unavailable where the trash lives; copy instead.
-        Err(_) => {}
-    }
-    let tmp = to.with_extension("partial");
-    let _ = fs::remove_file(&tmp); // a stale partial from a crashed run
-    let publish = (|| -> std::io::Result<()> {
-        let mut out = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)?;
-        io::copy(&mut fs::File::open(from)?, &mut out)?;
-        out.sync_all()?;
-        match fs::hard_link(&tmp, to) {
-            Ok(()) => Ok(()),
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Err(err),
-            // Linking inside `.trash` failed too; publish by no-replace rename.
-            Err(_) => {
-                let staged = tempfile::TempPath::try_from_path(&tmp)?;
-                staged.persist_noclobber(to).map_err(|err| err.error)?;
-                Ok(())
-            }
+/// Moves a file without overwriting a destination. Across filesystems,
+/// stage and sync a private copy beside the destination before publication.
+fn move_no_clobber(from: &Path, to: &Path) -> io::Result<()> {
+    move_no_clobber_with(from, to, |from, to| fs::hard_link(from, to))
+}
+
+fn move_no_clobber_with(
+    from: &Path,
+    to: &Path,
+    try_link: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    match try_link(from, to) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => return Err(err),
+        Err(_) => {
+            let parent = to.parent().ok_or(io::ErrorKind::InvalidInput)?;
+            let mut staged = NamedTempFile::new_in(parent)?;
+            io::copy(&mut fs::File::open(from)?, &mut staged)?;
+            staged.as_file().sync_all()?;
+            staged
+                .into_temp_path()
+                .persist_noclobber(to)
+                .map_err(|err| err.error)?;
         }
-    })();
-    let _ = fs::remove_file(&tmp);
-    publish?;
+    }
     remove_source_and_unlink_target_on_failure(from, to)
 }
 
@@ -3435,6 +3365,31 @@ mod tests {
             vec!["DJI_0031.JPG"],
             "no .partial staging file may remain: {leftovers:?}"
         );
+    }
+
+    #[test]
+    fn fallback_moves_preserve_same_stem_files_and_unrelated_partial() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let target = dir.path().join("library");
+        fs::create_dir(&target).expect("destination");
+        let partial = target.join("flight.partial");
+        fs::write(&partial, b"owned elsewhere").expect("existing partial");
+        std::thread::scope(|scope| {
+            for name in ["flight.jpg", "flight.dng"] {
+                let source = dir.path().join(name);
+                let dest = target.join(name);
+                fs::write(&source, name).expect("source");
+                scope.spawn(move || {
+                    move_no_clobber_with(&source, &dest, |_, _| {
+                        Err(io::ErrorKind::Unsupported.into())
+                    })
+                    .expect("copy fallback");
+                    assert_eq!(fs::read_to_string(dest).expect("published"), name);
+                    assert!(!source.exists());
+                });
+            }
+        });
+        assert_eq!(fs::read(&partial).expect("preserved"), b"owned elsewhere");
     }
 
     #[test]
