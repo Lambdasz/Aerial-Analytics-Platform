@@ -35,11 +35,20 @@
     "area_m2": 51897.194242599275,
     "area_ha": 5.189719424259928,
     "perimeter_m": 926.2059983409367,
+    "ind_vegetation_coverage_analytics_classification": "high",
+    "ind_template_analysis_plugin_count_metric": 128.0,
+    "ind_vegetation_coverage_analytics_coverage_percentage": 60.627178,
     "ind_rgb_vegetation_detection_green_coverage": 1076.0,
+    "ind_vegetation_coverage_analytics_grid_cells": 16.0,
+    "ind_vegetation_coverage_analytics_mask_source": "auto",
     "ind_rgb_vegetation_detection_max_green": 207.0,
     "ind_rgb_vegetation_detection_mean_green": 129.60826281732204,
     "ind_rgb_vegetation_detection_method_used": "ExG",
+    "ind_vegetation_coverage_analytics_plots_analyzed": 0.0,
+    "ind_template_analysis_plugin_primary_metric": 68.45,
     "ind_rgb_vegetation_detection_std_green": 27.98387773450721,
-    "ind_rgb_vegetation_detection_threshold_used": 0.1
+    "ind_rgb_vegetation_detection_threshold_used": 0.1,
+    "ind_vegetation_coverage_analytics_total_pixels": 2009.0,
+    "ind_vegetation_coverage_analytics_vegetation_pixels": 1218.0
   }
 }

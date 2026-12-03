@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "id": "202fe3d1-a260-476b-87c9-16edd760c4ae",
+  "source": "202fe3d1-a260-476b-87c9-16edd760c4ae",
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          116.87875986099245,
+          -1.18521581407909
+        ],
+        [
+          116.87873840332033,
+          -1.187425480574661
+        ],
+        [
+          116.88272953033449,
+          -1.187425480574661
+        ],
+        [
+          116.8824076652527,
+          -1.1851943609976698
+        ],
+        [
+          116.87875986099245,
+          -1.18521581407909
+        ]
+      ]
+    ]
+  },
+  "properties": {
+    "plot_id": "202fe3d1-a260-476b-87c9-16edd760c4ae",
+    "plot_name": "tes1",
+    "area_m2": 104855.93332855306,
+    "area_ha": 10.485593332855306,
+    "perimeter_m": 1345.608815213283,
+    "ind_vegetation_coverage_analytics_classification": "high",
+    "ind_vegetation_coverage_analytics_coverage_percentage": 89.130435,
+    "ind_vegetation_coverage_analytics_grid_cells": 16.0,
+    "ind_vegetation_coverage_analytics_mask_source": "auto",
+    "ind_vegetation_coverage_analytics_plots_analyzed": 0.0,
+    "ind_vegetation_coverage_analytics_total_pixels": 2990.0,
+    "ind_vegetation_coverage_analytics_vegetation_pixels": 2665.0
+  }
+}

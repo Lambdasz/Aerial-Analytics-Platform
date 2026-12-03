@@ -99,8 +99,70 @@ fn indicator_value(row: &IndicatorRecord) -> Option<Value> {
         .or_else(|| row.text_value.as_ref().map(|text| json!(text)))
 }
 
+/// Plugin Modul 5 yang menyimpan kelas tutupan vegetasi (`classification`) per plot.
+pub const COVERAGE_PLUGIN_ID: &str = "vegetation-coverage-analytics";
+
+/// Warna GeoJSON satu kelas tutupan: warna isi, transparansi, warna garis tepi.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CoverageStyle {
+    pub fill: &'static str,
+    pub fill_opacity: f64,
+    pub stroke: &'static str,
+}
+
+/// Pattern matching `match` (Week 10): kelas tutupan Modul 5 → warna, sama persis
+/// dengan `classification_style` di plugin Modul 5; kelas lain abu-abu. Pure.
+pub fn coverage_style(classification: &str) -> CoverageStyle {
+    match classification {
+        "low" => CoverageStyle {
+            fill: "#ef4444",
+            fill_opacity: 0.4,
+            stroke: "#dc2626",
+        },
+        "medium" => CoverageStyle {
+            fill: "#f59e0b",
+            fill_opacity: 0.4,
+            stroke: "#d97706",
+        },
+        "high" => CoverageStyle {
+            fill: "#10b981",
+            fill_opacity: 0.4,
+            stroke: "#059669",
+        },
+        _ => CoverageStyle {
+            fill: "#9ca3af",
+            fill_opacity: 0.4,
+            stroke: "#6b7280",
+        },
+    }
+}
+
+/// Option + iterator (Week 3/10): warna plot dari kelas yang sudah dihitung Modul 5,
+/// tanpa menghitung ulang; `None` bila plot belum dianalisis (tetap biru). Pure.
+pub fn plot_coverage_style(plot_id: &str, indicators: &[IndicatorRecord]) -> Option<CoverageStyle> {
+    indicators
+        .iter()
+        .find(|row| {
+            row.plot_id == plot_id
+                && row.plugin_id == COVERAGE_PLUGIN_ID
+                && row.indicator == "classification"
+        })
+        .and_then(|row| row.text_value.as_deref())
+        .map(coverage_style)
+}
+
+/// Immutability (Week 1): ubah warna menjadi properti GeoJSON `fill`, `fill_opacity`, `stroke`. Pure.
+fn style_properties(style: CoverageStyle) -> [(String, Value); 3] {
+    [
+        ("fill".to_string(), json!(style.fill)),
+        ("fill_opacity".to_string(), json!(style.fill_opacity)),
+        ("stroke".to_string(), json!(style.stroke)),
+    ]
+}
+
 /// Popup properties of one plot: name, area, perimeter and its latest
-/// indicators (FR-9.8.2, FR-9.8.3). Pure.
+/// indicators (FR-9.8.2, FR-9.8.3), plus the Module 5 coverage colours when
+/// the plot has a coverage class. Pure.
 pub fn plot_properties(
     plot: &PlotRecord,
     indicators: &[IndicatorRecord],
@@ -123,7 +185,10 @@ pub fn plot_properties(
                 )
             })
         });
-    base.into_iter().chain(measured).collect()
+    let styled = plot_coverage_style(&plot.id, indicators)
+        .into_iter()
+        .flat_map(style_properties);
+    base.into_iter().chain(measured).chain(styled).collect()
 }
 
 fn field(key: &str, label: &str, unit: Option<&str>, kind: &str) -> FieldDef {
@@ -329,6 +394,53 @@ mod tests {
         let props = plot_properties(&plot("a"), &rows);
         assert_eq!(props["ind_plugin_x_coverage_percentage"], 40.0);
         assert_eq!(props["ind_plugin_y_coverage_percentage"], 55.0);
+    }
+
+    fn classification(plot_id: &str, plugin_id: &str, class: &str) -> IndicatorRecord {
+        IndicatorRecord {
+            unit: None,
+            value: None,
+            text_value: Some(class.to_string()),
+            ..indicator(plot_id, plugin_id, "classification", 0.0)
+        }
+    }
+
+    #[test]
+    fn coverage_style_matches_module_5_table() {
+        assert_eq!(coverage_style("low").fill, "#ef4444");
+        assert_eq!(coverage_style("low").stroke, "#dc2626");
+        assert_eq!(coverage_style("medium").fill, "#f59e0b");
+        assert_eq!(coverage_style("medium").stroke, "#d97706");
+        assert_eq!(coverage_style("high").fill, "#10b981");
+        assert_eq!(coverage_style("high").stroke, "#059669");
+        assert_eq!(coverage_style("unknown").fill, "#9ca3af");
+        assert_eq!(coverage_style("high").fill_opacity, 0.4);
+    }
+
+    #[test]
+    fn plot_is_coloured_by_its_module_5_class() {
+        let rows = [
+            indicator("a", COVERAGE_PLUGIN_ID, "coverage_percentage", 70.0),
+            classification("a", COVERAGE_PLUGIN_ID, "high"),
+            classification("b", COVERAGE_PLUGIN_ID, "low"),
+        ];
+        let props = plot_properties(&plot("a"), &rows);
+        assert_eq!(props["fill"], "#10b981");
+        assert_eq!(props["fill_opacity"], 0.4);
+        assert_eq!(props["stroke"], "#059669");
+    }
+
+    #[test]
+    fn plot_without_module_5_class_has_no_colour() {
+        // Belum dianalisis, atau `classification` dari plugin lain: tetap biru.
+        let rows = [
+            indicator("a", "veg-cov", "coverage_percentage", 40.0),
+            classification("a", "other-plugin", "high"),
+        ];
+        let props = plot_properties(&plot("a"), &rows);
+        assert!(!props.contains_key("fill"));
+        assert!(!props.contains_key("stroke"));
+        assert_eq!(plot_coverage_style("a", &rows), None);
     }
 
     #[test]
