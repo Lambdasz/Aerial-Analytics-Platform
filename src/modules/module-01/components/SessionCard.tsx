@@ -3,6 +3,7 @@ import type { Session } from "../sessionCommands";
 import {
   shortId,
   formatSingleDate,
+  unknownCaptureDate,
   formatTimestamp,
   getSessionStage,
   hasImageRange,
@@ -271,27 +272,15 @@ export const SessionCard: FC<SessionCardProps> = ({
           </div>
           <div className="m1-session-card__fact">
             <dt>Tanggal mulai</dt>
-            {hasImages ? (
-              hasCaptureRange ? (
-                <dd>{formatSingleDate(session.dateStart, true)}</dd>
-              ) : (
-                <dd className="m1-session-card__fact-empty">waktu tidak ada</dd>
-              )
-            ) : (
-              <dd className="m1-session-card__fact-empty">Belum ada citra</dd>
-            )}
+            <dd>
+              {session.dateStart ? formatSingleDate(session.dateStart, true) : unknownCaptureDate}
+            </dd>
           </div>
           <div className="m1-session-card__fact">
             <dt>Tanggal selesai</dt>
-            {hasImages ? (
-              hasCaptureRange ? (
-                <dd>{formatSingleDate(session.dateEnd, true)}</dd>
-              ) : (
-                <dd className="m1-session-card__fact-empty">waktu tidak ada</dd>
-              )
-            ) : (
-              <dd className="m1-session-card__fact-empty">Belum ada citra</dd>
-            )}
+            <dd>
+              {session.dateEnd ? formatSingleDate(session.dateEnd, true) : unknownCaptureDate}
+            </dd>
           </div>
         </dl>
 

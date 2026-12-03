@@ -1,0 +1,25 @@
+[package]
+name = "rgb-landcover-classification"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Module 8 - RGB Land-Cover Classification Plugin (Functional Core in Rust + ONNX Inference)"
+
+[lib]
+name = "rgb_landcover_classification"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rgb-landcover-classification"
+path = "src/main.rs"
+
+[features]
+default = []
+onnx = ["dep:ort"]
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml = "0.9"
+ort = { version = "2.0.0-rc.10", optional = true }

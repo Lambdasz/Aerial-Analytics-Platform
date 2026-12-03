@@ -14,10 +14,9 @@ metadata:
     - deeplabv3plus
   min_core_version: 0.1.0
 runtime:
-  type: python
-  entrypoint: main.py
-  min_python_version: "3.10"
-  dependencies_file: requirements.txt
+  type: binary
+  entrypoint: bin/rgb-landcover-classification
+  dependencies_file: null
   healthcheck_flag: --healthcheck
 execution:
   timeout_seconds: 300
@@ -37,7 +36,7 @@ parameters:
   - name: weights_path
     label: Model Weights
     type: string
-    default: models/deeplabv3plus_resnet101.pt
+    default: models/deeplabv3plus_resnet101.onnx
   - name: min_confidence
     label: Minimum Confidence
     type: number

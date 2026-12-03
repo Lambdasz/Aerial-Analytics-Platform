@@ -245,8 +245,10 @@
 //!   still link even when imported in two separate, later operations — the
 //!   same one-JPEG-one-DNG-per-stem ambiguity guard applies across batches
 //!   as within one.
-//! - `modules::module_01::flight_session` — flight session CRUD and the SQLite
-//!   `session`/`image` schema, including the crash-safe `image` table migration.
+//! - `modules::module_01::orm` — typed SQLite queries for routine project,
+//!   session, and image commands.
+//! - `modules::module_01::flight_session` — import and session transactions
+//!   and the SQLite schema, including the crash-safe image table migration.
 //! - `modules::module_01::blur_detection` — Laplacian-variance sharpness
 //!   scoring (`compute_blur_score`) on a grayscale buffer downscaled to a
 //!   1280px long edge when the source is larger — never upscaled, since that
@@ -288,6 +290,7 @@
 //! - `commands::image_preview` — serves a `.jpg`/`.jpeg`/`.dng` as a
 //!   base64-encoded JPEG preview over IPC.
 //! - `commands::background_tasks` — list, cancel and clear background tasks.
+//!   It also supports retrying durable blur finalization.
 //!
 //! ### Tauri Commands
 //!
@@ -304,7 +307,7 @@
 //! | `update_session_name` | Rename a session |
 //! | `update_session_status` | Update a session's status |
 //! | `assign_image_to_session` | Associate an image with a session |
-//! | `recalculate_session_date_range` | Recompute a session's date range from its images |
+//! | `recalculate_session_date_range` | Recompute optional capture dates from assigned images |
 //! | `delete_session` | Delete a session |
 //! | `delete_image` | Delete one image and move its library copy to the trash (requires `confirm`) |
 //! | `move_image_to_session` | Move one image (row and file) into another session of the same project |
@@ -312,6 +315,7 @@
 //! | `get_image_metadata` | Read EXIF and XMP from a stored image's file (exposure and DJI tags the row does not keep) |
 //! | `list_background_tasks` | List background tasks (blur scoring), live ones first |
 //! | `cancel_background_task` | Ask a running task to stop; unfinished images stay queued for the next launch |
+//! | `retry_blur_task` | Retry queued scoring or durable blur finalization for a session |
 //! | `clear_finished_background_tasks` | Forget finished tasks and return their ids |
 //!
 //! **Status**: Flight session commands, metadata extraction (JPEG and DNG),
@@ -322,25 +326,15 @@
 //! moved or deleted. `get_analysis_input` resolves the row a plugin may
 //! analyse; a DNG with no same-stem JPEG is imported but reported as not
 //! analysis-ready, because Module 1 does not decode raw pixels.
-//! `read_dng` is the crate's entry point for reading a DNG and
-//! `read_dng_preview` for reading its stored JPEG preview, so no module has
-//! to reach into Module 1's TIFF parser; no other module calls them yet.
-//! The `preview_image` command serves those previews over IPC.
-//! Blur detection (M1-29) is also implemented: every imported JPEG gets a
-//! `blur_score`/`is_blurry` pair persisted alongside it. Scoring is deferred
-//! so it never blocks the import: `import_images` returns once the files are
-//! copied and recorded, then a background task scores the queued JPEGs in
-//! parallel and reports progress through the `background-task-updated` event
-//! (watched in the app's status bar). Until an image is scored its
-//! `blur_score` is `None`. The task can be cancelled; images it did not reach
-//! stay queued and are scored on the next launch. A standalone DNG (no
-//! same-stem JPEG) is never scored — no raw decoder exists in this
-//! codebase — and the `TaskSnapshot.skipped` count the UI shows for such a
-//! session reports that as a deliberate skip rather than hiding it. Known,
-//! deliberate limitations: no sensor-noise pre-filtering is applied; the
-//! queue is per session and sessions are scored one after another.
-//! Surfacing quality flags in the UI (M1-32) is a separate, not-yet-
-//! implemented task.
+//! `read_dng` extracts metadata and `read_dng_preview` reads the embedded
+//! JPEG served by `preview_image`. The import report identifies skipped folders
+//! and damaged metadata. Capture ranges use dated images and are absent when a
+//! session has no known capture time.
+//!
+//! A background task scores imported JPEGs, mirrors scores to paired DNGs,
+//! and updates session-relative blur flags. Progress arrives through
+//! `background-task-updated`. Standalone DNGs count as skipped. A cancelled
+//! or failed pass retains unfinished work for the next launch or an explicit retry.
 //!
 //! ---
 //!
@@ -351,10 +345,12 @@
 //! core platform.
 //!
 //! - [`plugin_manager`] — module overview, architecture, purity boundary, and error isolation.
-//! - [`plugin_manager::registry`] / [`plugin_manager::registry_core`] — discovery I/O (`plugin.yaml`) and pure manifest/compatibility index.
-//! - [`plugin_manager::lifecycle`] / [`plugin_manager::lifecycle_core`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
-//! - [`plugin_manager::executor`] / [`plugin_manager::executor_core`] — async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
+//! - [`plugin_manager::models`] — pure domain models, DTOs, and `plugin.schema.yaml`-conforming types.
+//! - [`plugin_manager::registry`] — discovery I/O (`plugin.yaml`), registry indexing, compatibility queries, and health checks.
+//! - [`plugin_manager::lifecycle`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
+//! - [`plugin_manager::executor`] — async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
+//! - `commands::plugins` — thin Tauri IPC command wrappers for Module 2.
 //!
 //! ### Tauri Commands
 //!
@@ -514,25 +510,25 @@
 //!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Python plugin (`plugins/tree_detection/`) |
+//! | Architecture | Rust binary plugin (`plugins/tree_detection/`); DeepForest inference via a Python bridge |
 //! | Interface | `plugin.yaml` |
-//! | Entrypoint | `plugins/tree_detection/main.py` — `def main() -> None` (`python`) |
+//! | Entrypoint | `bin/main` built from `src/main.rs` |
 //! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` |
-//! | Execution | isolated subprocess via Module 2 supervisor: `payload.yaml` in → `result.yaml` out |
-//! | Runtime | `python` (`plugin.yaml` → `runtime.entrypoint = "main.py"`) |
+//! | Execution | isolated subprocess via the Module 2 supervisor; the binary starts `bridge/deepforest_bridge.py` as its own child for model inference only |
+//! | Progress | stdout `PROGRESS: {json}` lines parsed by Module 2 |
 //!
-//! Entrypoint (`main.py`, Python):
+//! Entrypoint:
 //!
-//! ```python
-//! def main() -> None:
-//!     # --healthcheck
-//!     # --input <payload.yaml> --output <result.yaml>
+//! ```rust,ignore
+//! fn main() -> ExitCode { /* --healthcheck | --input / --output */ }
 //! ```
 //!
-//! **Status**: Implemented (`tree-detection-counting`) at `plugins/tree_detection/`
-//! (`opencv_watershed` default detector plus `deepforest`, `deeplabv3plus`, and
-//! `stub` fallback); reference `mock_rust` binary (`tree-canopy-density`) lives
-//! at `plugins/mock_rust/`.
+//! **Status**: Implemented (`tree-detection-counting`) at `plugins/tree_detection/`:
+//! all eight features in Rust, `deepforest` (pre-trained RetinaNet, optional
+//! fine-tuned checkpoint) and `stub` detectors, PNG overlay, unit and CLI tests.
+//! The bridge needs the plugin's Python packages (`requirements.txt`); without
+//! them only `stub` runs. Reference `mock_rust` binary (`tree-canopy-density`)
+//! lives at `plugins/mock_rust/`.
 //!
 //! ---
 //!
@@ -648,8 +644,8 @@
 //! | `get_change_magnitudes` / `get_significant_change_areas` | Magnitude and thresholded areas per location (10.6 / 10.7) |
 //!
 //! **Status**: 10.1-10.3 and 10.7 implemented; 10.4/10.5 exist as pure
-//! per-location functions awaiting producers (tree detection is still a
-//! placeholder detector, land-cover needs trained weights). Spatial detection
+//! per-location functions awaiting producers (tree detection needs the
+//! DeepForest bridge installed, land-cover needs trained weights). Spatial detection
 //! uses nearest-neighbour alignment and axis-aligned boxes, documented as a
 //! limitation — it needs two dates with GPS and altitude to produce output.
 //!
@@ -728,7 +724,7 @@ pub struct AppState {
     /// user moving or deleting the folder it came from. Override with the
     /// `AAP_LIBRARY_ROOT` environment variable; otherwise this is
     /// `<app-data-dir>/library`. See
-    /// [`modules::module_01::import_io::session_images_dir`] for the layout.
+    /// `modules::module_01::import_io::session_images_dir` for the layout.
     pub library_root: Arc<PathBuf>,
 }
 
@@ -833,6 +829,34 @@ fn plan_db_location(
         return DbLocation::Adopted { target, legacy };
     }
     DbLocation::Fresh(target)
+}
+
+/// Opens the database and returns the filename or URI for other connections.
+fn open_app_database(path: PathBuf) -> Result<(PathBuf, rusqlite::Connection), String> {
+    let parent = path.parent().filter(|parent| {
+        !parent.as_os_str().is_empty() && !path.as_os_str().as_encoded_bytes().starts_with(b"file:")
+    });
+    if let Some(parent) = parent {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("cannot create '{}': {err}", parent.display()))?;
+    }
+    let open = |path: &std::path::Path| {
+        rusqlite::Connection::open(path)
+            .map_err(|err| format!("failed to open '{}': {err}", path.display()))
+    };
+    let conn = open(&path)?;
+    // SQLite reports an empty filename for ephemeral databases, including
+    // private memory URIs. Give the app's two connections a common URI.
+    if conn.path() == Some("") {
+        let uri = PathBuf::from(format!(
+            "file:aap-{}?mode=memory&cache=shared",
+            uuid::Uuid::new_v4()
+        ));
+        let conn = open(&uri)?;
+        Ok((uri, conn))
+    } else {
+        Ok((path, conn))
+    }
 }
 
 /// Copies a legacy database from the working directory into the app-data
@@ -959,14 +983,7 @@ pub fn run() {
                     target
                 }
             };
-            if let Some(parent) = db_path.parent() {
-                if !parent.as_os_str().is_empty() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|err| format!("cannot create '{}': {err}", parent.display()))?;
-                }
-            }
-            let db_conn = rusqlite::Connection::open(&db_path)
-                .map_err(|err| format!("failed to open '{}': {err}", db_path.display()))?;
+            let (db_path, db_conn) = open_app_database(db_path)?;
             eprintln!("info: database opened at '{}'", db_path.display());
             // A schema that cannot be initialised must not stop the desktop
             // app from opening: Modules 2-11 do not need it.
@@ -1015,6 +1032,7 @@ pub fn run() {
             let registry = init_plugin_registry();
 
             app.manage(services::background_tasks::BackgroundTasks::default());
+            app.manage(modules::module_01::orm::SessionStore::new(db_path));
             app.manage(AppState {
                 plugins: Arc::new(RwLock::new(registry)),
                 jobs: Arc::new(RwLock::new(ActiveJobTracker::new())),
@@ -1055,22 +1073,23 @@ pub fn run() {
             // Background tasks
             commands::background_tasks::list_background_tasks,
             commands::background_tasks::cancel_background_task,
+            commands::background_tasks::retry_blur_task,
             commands::background_tasks::clear_finished_background_tasks,
             // Role 1 — Subprocess Supervisor & Isolation Engineer
-            plugin_manager::executor::start_plugin_job,
-            plugin_manager::executor::abort_plugin_job,
-            plugin_manager::executor::get_job_status,
-            plugin_manager::executor::get_job_result,
+            commands::plugins::start_plugin_job,
+            commands::plugins::abort_plugin_job,
+            commands::plugins::get_job_status,
+            commands::plugins::get_job_result,
             // Role 2 — Plugin Lifecycle & Package Manager (Discovery & Registry)
-            plugin_manager::registry::get_installed_plugins,
-            plugin_manager::registry::reload_plugins,
-            plugin_manager::registry::get_plugin_details,
-            plugin_manager::registry::query_compatible_plugins,
-            plugin_manager::registry::check_plugin_health,
-            plugin_manager::lifecycle::set_plugin_status,
-            plugin_manager::lifecycle::install_plugin,
-            plugin_manager::lifecycle::remove_plugin,
-            plugin_manager::lifecycle::update_plugin_config,
+            commands::plugins::get_installed_plugins,
+            commands::plugins::reload_plugins,
+            commands::plugins::get_plugin_details,
+            commands::plugins::query_compatible_plugins,
+            commands::plugins::check_plugin_health,
+            commands::plugins::set_plugin_status,
+            commands::plugins::install_plugin,
+            commands::plugins::remove_plugin,
+            commands::plugins::update_plugin_config,
             // Module 3 — Geometry & Measurement
             map_controller::geometry::commands::measure_distance,
             map_controller::geometry::commands::measure_area,

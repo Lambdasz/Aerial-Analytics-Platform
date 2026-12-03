@@ -1,0 +1,214 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use super::fixtures::make_bundle;
+use crate::plugin_manager::executor::parsing_and_guards::{
+    kill_target, parse_progress_line, should_emit_progress,
+};
+use crate::plugin_manager::executor::types_and_gating::{
+    build_execution_payload, extract_execution_target, verify_plugin_executable, JobProgress,
+    KillTarget, StartJobRequestDto,
+};
+use crate::plugin_manager::registry::PluginRegistry;
+
+mod kill_guard_tests {
+    use super::{kill_target, KillTarget};
+
+    #[test]
+    fn refuses_reserved_and_own_pids() {
+        assert_eq!(
+            kill_target(0, Some(0), 4242),
+            KillTarget::Refuse("reserved pid")
+        );
+        assert_eq!(
+            kill_target(1, Some(1), 4242),
+            KillTarget::Refuse("reserved pid")
+        );
+        assert_eq!(
+            kill_target(4242, Some(4242), 4242),
+            KillTarget::Refuse("would signal the app itself")
+        );
+    }
+
+    #[test]
+    fn signals_group_only_when_child_is_leader() {
+        assert_eq!(kill_target(1234, Some(1234), 4242), KillTarget::Group);
+        assert_eq!(kill_target(1234, Some(77), 4242), KillTarget::Process);
+        assert_eq!(kill_target(1234, None, 4242), KillTarget::Process);
+    }
+}
+
+#[test]
+fn test_parse_progress_line_accepts_flow_yaml_and_json_rejects_broken() {
+    let flow_yaml = r#"PROGRESS: {job_id: "exec_1", percent: 45, stage: "eval"}"#;
+    let p_yaml = parse_progress_line(flow_yaml).expect("flow-YAML progress should parse");
+    assert_eq!(p_yaml.job_id, "exec_1");
+    assert_eq!(p_yaml.percent, 45);
+    assert_eq!(p_yaml.stage, "eval");
+
+    let json_line = r#"PROGRESS: {"job_id":"exec_1","percent":45,"stage":"eval"}"#;
+    let p_json = parse_progress_line(json_line).expect("JSON progress should parse");
+    assert_eq!(p_json.job_id, "exec_1");
+    assert_eq!(p_json.percent, 45);
+    assert_eq!(p_json.stage, "eval");
+
+    assert!(parse_progress_line("PROGRESS: {broken").is_none());
+}
+
+#[test]
+fn test_parse_progress_line_lowercase() {
+    let line = r#"progress: {"job_id":"exec_20260916_abc","percent":60,"stage":"masking"}"#;
+    let result = parse_progress_line(line);
+    assert!(result.is_some());
+    let p = result.unwrap();
+    assert_eq!(p.percent, 60);
+    assert_eq!(p.stage, "masking");
+}
+
+#[test]
+fn test_parse_progress_line_non_progress() {
+    let line = "INFO: Loading image from /tmp/drone_001.jpg";
+    assert!(parse_progress_line(line).is_none());
+}
+
+#[test]
+fn test_parse_progress_line_malformed_json() {
+    let line = "PROGRESS: {broken json}";
+    assert!(parse_progress_line(line).is_none());
+}
+
+#[test]
+fn test_should_emit_progress_first_update_always_emits() {
+    let next = JobProgress {
+        job_id: "exec_test".to_string(),
+        percent: 10,
+        stage: "preprocessing".to_string(),
+    };
+    assert!(should_emit_progress(
+        None,
+        &next,
+        Instant::now(),
+        Duration::from_millis(200)
+    ));
+}
+
+#[test]
+fn test_should_emit_progress_suppresses_duplicate_within_interval() {
+    let last_at = Instant::now();
+    let same = JobProgress {
+        job_id: "exec_test".to_string(),
+        percent: 45,
+        stage: "evaluating".to_string(),
+    };
+    let now = last_at; // zero elapsed time, well within the interval
+    assert!(!should_emit_progress(
+        Some((45, "evaluating", last_at)),
+        &same,
+        now,
+        Duration::from_millis(200)
+    ));
+}
+
+#[test]
+fn test_should_emit_progress_emits_on_changed_stage_even_within_interval() {
+    let last_at = Instant::now();
+    let changed = JobProgress {
+        job_id: "exec_test".to_string(),
+        percent: 46,
+        stage: "saving_mask".to_string(),
+    };
+    assert!(should_emit_progress(
+        Some((45, "evaluating", last_at)),
+        &changed,
+        last_at,
+        Duration::from_millis(200)
+    ));
+}
+
+#[test]
+fn test_should_emit_progress_emits_after_interval_elapses_even_if_unchanged() {
+    let last_at = Instant::now();
+    let same = JobProgress {
+        job_id: "exec_test".to_string(),
+        percent: 45,
+        stage: "evaluating".to_string(),
+    };
+    let later = last_at + Duration::from_millis(250);
+    assert!(should_emit_progress(
+        Some((45, "evaluating", last_at)),
+        &same,
+        later,
+        Duration::from_millis(200)
+    ));
+}
+
+#[test]
+fn test_build_execution_payload_conforms_to_schema() {
+    let req = StartJobRequestDto {
+        plugin_id: "rgb-vegetation-exg".to_string(),
+        session_id: Some("session_001".to_string()),
+        target_image_path: "/data/images/drone_01.jpg".to_string(),
+        mime_type: "image/jpeg".to_string(),
+        aoi: None,
+        parameters: HashMap::from([("threshold".to_string(), serde_json::json!(0.35))]),
+        metadata: Some(serde_json::json!({ "resolution": [4000, 3000] })),
+    };
+    let output_dir = Path::new("/tmp/test_output");
+    let payload = build_execution_payload("exec_test_123", output_dir, &req).unwrap();
+
+    assert_eq!(payload.execution_id, "exec_test_123");
+    assert_eq!(payload.session_id, Some("session_001".to_string()));
+    assert_eq!(payload.target.granularity, "single_image");
+    assert_eq!(payload.target.image_path, "/data/images/drone_01.jpg");
+    assert_eq!(payload.target.mime_type, "image/jpeg");
+    assert_eq!(
+        payload.target.metadata,
+        Some(serde_json::json!({ "resolution": [4000, 3000] }))
+    );
+    assert_eq!(
+        payload.parameters.get("threshold"),
+        Some(&serde_json::json!(0.35))
+    );
+}
+
+#[test]
+fn test_execution_gating_unregistered_plugin_rejected() {
+    let registry = PluginRegistry::new();
+    let err = verify_plugin_executable("nonexistent-plugin", &registry).unwrap_err();
+    assert_eq!(err.code(), "PLUGIN_UNAVAILABLE");
+}
+
+#[test]
+fn test_execution_gating_disabled_plugin_rejected() {
+    let mut registry = PluginRegistry::new();
+    registry.register(make_bundle("disabled-plugin", false, None));
+
+    let err = verify_plugin_executable("disabled-plugin", &registry).unwrap_err();
+    assert_eq!(err.code(), "PLUGIN_UNAVAILABLE");
+}
+
+#[test]
+fn test_execution_gating_enabled_plugin_accepted() {
+    let mut registry = PluginRegistry::new();
+    registry.register(make_bundle("enabled-plugin", true, None));
+
+    let res = verify_plugin_executable("enabled-plugin", &registry);
+    assert!(res.is_ok());
+}
+
+#[test]
+fn test_extract_execution_target_returns_defaults_and_custom_timeout() {
+    let mut registry = PluginRegistry::new();
+    registry.register(make_bundle("default-timeout", true, None));
+    registry.register(make_bundle("custom-timeout", true, Some(180)));
+
+    let default_target = extract_execution_target("default-timeout", &registry).unwrap();
+    assert_eq!(default_target.plugin_dir, PathBuf::from("/mock/test"));
+    assert_eq!(default_target.entrypoint, "main.py");
+    assert_eq!(default_target.runtime_type, "python");
+    assert_eq!(default_target.timeout_seconds, 60);
+
+    let custom_target = extract_execution_target("custom-timeout", &registry).unwrap();
+    assert_eq!(custom_target.timeout_seconds, 180);
+}

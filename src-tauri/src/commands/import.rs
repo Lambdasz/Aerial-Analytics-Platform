@@ -24,10 +24,10 @@ use crate::plugin_manager::error::CommandError;
 use crate::plugin_manager::payload::ImageMetadata as PluginImageMetadata;
 use crate::AppState;
 
-/// Event emitted after every imported file.
+/// Event emitted after each approved candidate.
 ///
 /// Payload: `{ session_id, done, total, path }`, where `path` is the
-/// destination copy and `session_id` lets the UI ignore events from a
+/// destination on success or the source on failure, and `session_id` lets the UI ignore events from a
 /// different import that happens to run at the same time.
 pub const IMPORT_PROGRESS_EVENT: &str = "import-progress";
 

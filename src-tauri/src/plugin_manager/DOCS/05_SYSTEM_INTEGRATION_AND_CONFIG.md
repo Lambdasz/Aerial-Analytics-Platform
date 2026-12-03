@@ -5,156 +5,60 @@
 
 ---
 
-## 1. Cargo Dependencies (`src-tauri/Cargo.toml`)
+## 1. Cargo & Frontend Dependencies
 
-To implement Module 2 as designed, the following dependencies must be added to `src-tauri/Cargo.toml`:
+Module 2 uses dependencies already declared in `src-tauri/Cargo.toml` and `package.json`:
 
-```toml
-[dependencies]
-tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-
-# Asynchronous child process management & timeout guards
-tokio = { version = "1", features = ["process", "time", "sync", "rt", "fs", "macros"] }
-
-# Strongly typed, idiomatic domain errors
-thiserror = "2"
-
-# Safe ZIP archive extraction with Zip-Slip defense
-zip = { version = "2", default-features = false, features = ["deflate"] }
-
-# Unique execution ID generation (e.g. exec_20260916_uuid)
-uuid = { version = "1", features = ["v4"] }
-
-# Directory traversal for plugin discovery
-walkdir = "2"
-
-# Sandboxed temporary workspaces and staging directories
-tempfile = "3"
-
-# ISO 8601 timestamps for state persistence and telemetry
-chrono = "0.4"
-```
+- **Rust (`src-tauri/Cargo.toml`)**:
+  - Core & IPC: `tauri` (v2, `protocol-asset`), `serde`, `serde_json` (`preserve_order`), `serde_yaml` (`0.9`), `thiserror` (`2`).
+  - Async runtime & process isolation: `tokio` (`process`, `time`, `sync`, `rt`, `fs`, `macros`), `libc` (Unix process-group cancellation).
+  - Discovery, packaging & persistence: `rayon` (`1`, batch plugin discovery), `walkdir` (`2`), `zip` (`2`, `deflate`), `tempfile` (`3`), `uuid` (`1`, `v4`, `serde`), `chrono` (`0.4`, `serde`), `rusqlite` (`0.32`, `bundled`, `plugin_image_result` & image metadata lookup).
+- **Frontend (`package.json`)**:
+  - `@blueprintjs/core`, `@tauri-apps/api`, `@tauri-apps/plugin-dialog`, and `js-yaml` (Raw YAML inspection).
 
 ---
 
 ## 2. Tauri 2 Capability Manifest (`src-tauri/capabilities/default.json`)
 
-In Tauri 2's permission model, all commands exposed by Module 2 must be explicitly authorized for the `main` window:
-
-```json
-{
-  "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "default",
-  "description": "Permissions for main application window",
-  "windows": ["main"],
-  "permissions": [
-    "core:default",
-    "opener:default",
-    "allow-get-installed-plugins",
-    "allow-get-plugin-details",
-    "allow-query-compatible-plugins",
-    "allow-check-plugin-health",
-    "allow-install-plugin",
-    "allow-remove-plugin",
-    "allow-set-plugin-status",
-    "allow-update-plugin-config",
-    "allow-start-plugin-job",
-    "allow-abort-plugin-job",
-    "allow-get-job-status",
-    "allow-get-job-result"
-  ]
-}
-```
+- `src-tauri/capabilities/default.json` grants core and Tauri plugin permissions only (`core:default`, `opener:default`, `dialog:default`, `core:window:default`, `core:path:default`).
+- **Custom application `#[tauri::command]` handlers MUST NOT be listed as `allow-*` entries in `capabilities/default.json`**: custom commands are auto-allowed by Tauri 2, and unknown `allow-*` entries fail the Tauri build script.
 
 ---
 
 ## 3. Tauri Managed State & Command Registration (`src-tauri/src/lib.rs`)
 
-```rust
-use std::sync::Arc;
-use tokio::sync::RwLock;
-use crate::plugins::registry::PluginRegistry;
-use crate::plugins::executor::ActiveJobTracker;
-
-pub struct AppState {
-    pub plugins: Arc<RwLock<PluginRegistry>>,
-    pub jobs: Arc<RwLock<ActiveJobTracker>>,
-}
-
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
-        .manage(AppState {
-            plugins: Arc::new(RwLock::new(PluginRegistry::new())),
-            jobs: Arc::new(RwLock::new(ActiveJobTracker::new())),
-        })
-        .invoke_handler(tauri::generate_handler![
-            crate::plugins::get_installed_plugins,
-            crate::plugins::get_plugin_details,
-            crate::plugins::query_compatible_plugins,
-            crate::plugins::check_plugin_health,
-            crate::plugins::install_plugin,
-            crate::plugins::remove_plugin,
-            crate::plugins::set_plugin_status,
-            crate::plugins::update_plugin_config,
-            crate::plugins::start_plugin_job,
-            crate::plugins::abort_plugin_job,
-            crate::plugins::get_job_status,
-            crate::plugins::get_job_result,
-        ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
-}
-```
+- **`AppState` (`src-tauri/src/lib.rs`)**:
+  - `plugins: Arc<RwLock<PluginRegistry>>` — initialized at startup from `discover_plugins` + `load_plugin_state` (`plugin_state.yaml`) + `apply_state_to_registry`.
+  - `jobs: Arc<RwLock<ActiveJobTracker>>` — in-memory tracker for active and completed plugin jobs.
+  - `state_path: Option<PathBuf>` — optional path override for `plugin_state.yaml` persistence.
+  - `db: Arc<Mutex<rusqlite::Connection>>` — shared SQLite connection (migrates `plugin_image_result` via `plugin_manager::result_store::migrate_result_schema` at startup).
+  - `library_root: Arc<PathBuf>` — app-owned image library root.
+- **Command Registration**:
+  - All 13 Module 2 `#[tauri::command]` handlers reside in `src-tauri/src/commands/plugins.rs` (exported via `src-tauri/src/commands/mod.rs`) and are registered in `tauri::generate_handler![]` in `src-tauri/src/lib.rs`: `start_plugin_job`, `abort_plugin_job`, `get_job_status`, `get_job_result`, `get_installed_plugins`, `reload_plugins`, `get_plugin_details`, `query_compatible_plugins`, `check_plugin_health`, `set_plugin_status`, `install_plugin`, `remove_plugin`, `update_plugin_config`.
+  - `src-tauri/src/plugin_manager.rs` remains the Module 2 crate root (never create `src-tauri/src/plugin_manager/mod.rs` alongside it).
 
 ---
 
-## 4. Quality Assurance & Pre-commit Gates
+## 4. Quality Assurance, Testing & Pre-Commit Gates
 
-Before opening a pull request or committing code, the `.husky/pre-commit` hook enforces four mandatory gates in sequence. All four **MUST** pass:
+Before committing or opening a PR, `.husky/pre-commit` enforces four gates in order:
 
-```bash
-# 1. Frontend TypeScript & ESLint (flat config)
-npm run lint
+1. `npm run lint` — ESLint across TypeScript/TSX sources.
+2. `npm run lint:rust` — `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`.
+3. `npm run format:check` — Prettier formatting check.
+4. `npm run format:rust:check` — `cargo fmt --manifest-path src-tauri/Cargo.toml --check`.
 
-# 2. Rust Clippy (Zero warnings allowed: -D warnings)
-npm run lint:rust
+Additional verification commands documented in `AGENTS.md`:
 
-# 3. Prettier Formatting Check
-npm run format:check
-
-# 4. Rust Formatting Check
-npm run format:rust:check
-```
-
-### Automatic Formatting & Fixes:
-
-```bash
-npm run lint:fix
-npm run format
-npm run format:rust
-```
+- Quick format/fix: `npm run lint:fix`, `npm run format`, `npm run format:rust`.
+- Typecheck & frontend bundle: `npm run build` (`tsc && vite build`).
+- Rust unit & doc-tests: `cargo test --manifest-path src-tauri/Cargo.toml`.
 
 ---
 
 ## 5. Git Commit Conventions (Conventional Commits)
 
-Commit messages are validated against Conventional Commits (`.husky/commit-msg`):
+Commit messages are validated by `.husky/commit-msg` (`commitlint.config.js`):
 
-```text
-<type>[optional scope]: <description>
-
-[optional body]
-
-[optional footer(s)]
-```
-
-- **Allowed types**: `feat`, `fix`, `chore`, `docs`, `refactor`, `perf`, `test`, `style`, `ci`, `build`.
-- **Examples**:
-  - `feat(plugins): implement zip-slip safe archive extraction`
-  - `fix(executor): prevent zombie processes by killing child on timeout`
-  - `docs(plugins): add dynamic parameter form specification`
+- Header format: `<type>[optional scope]: <description>` (blank line required before optional body and optional footer).
+- Allowed types: `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`.

@@ -1,0 +1,22 @@
+[package]
+name = "tree-detection-counting"
+version = "1.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Module 7 - Tree Detection & Counting Plugin"
+
+[lib]
+name = "treedet"
+path = "src/lib.rs"
+
+[[bin]]
+name = "main"
+path = "src/main.rs"
+
+[dependencies]
+font8x8 = "0.3"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml = "0.9"
+tempfile = "3"

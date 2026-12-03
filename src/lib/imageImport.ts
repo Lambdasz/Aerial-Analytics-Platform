@@ -2,19 +2,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 /**
- * Event name emitted after every imported file.
+ * Event name emitted after each approved candidate.
  *
  * Kept in sync with `commands::import::IMPORT_PROGRESS_EVENT`.
  */
 export const IMPORT_PROGRESS_EVENT = "import-progress";
 
-/** Progress for one imported file. */
+/** Progress for one approved candidate. */
 export type ImportProgress = {
   /** Session being imported into; lets the UI ignore another run's events. */
   session_id: string;
   done: number;
   total: number;
-  /** Destination path of the copy that was just recorded. */
+  /** Destination of a recorded copy or source of a skipped candidate. */
   path: string;
 };
 
@@ -58,6 +58,7 @@ export type ImportReport = {
   imported_image_ids: string[];
   duplicates: DuplicateFlag[];
   rejected: RejectedFile[];
+  warnings: { source_path: string; reason: string }[];
   /** Imported DNGs with no JPEG sibling: not analysable yet. */
   not_analysis_ready: string[];
 };
@@ -77,9 +78,9 @@ export type AnalysisInput = {
 
 /** Options for {@link importImages}. */
 export type ImportOptions = {
-  /** Scan each source folder (non-recursive) instead of treating it as a file. */
+  /** Scan each source folder recursively instead of treating it as a file. */
   fromFolder?: boolean;
-  /** Called after every imported file. */
+  /** Called after each approved candidate. */
   onProgress?: (progress: ImportProgress) => void;
 };
 
