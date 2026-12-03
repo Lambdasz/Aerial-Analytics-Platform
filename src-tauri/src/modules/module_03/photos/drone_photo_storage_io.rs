@@ -9,10 +9,7 @@ use super::drone_photo_struct::PhotoMetadata;
 use crate::modules::module_03::error::MapControllerError;
 
 /// Menyimpan metadata foto drone ke tabel SQLite `photo`.
-pub fn save_photo(
-    conn: &Connection,
-    photo: PhotoMetadata,
-) -> Result<PhotoMetadata, MapControllerError> {
+pub fn save_photo(conn: &Connection, photo: &PhotoMetadata) -> Result<(), MapControllerError> {
     conn.execute(
         "INSERT INTO photo (
             id, session_id, image_id, schema_version,
@@ -44,7 +41,7 @@ pub fn save_photo(
     )
     .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
 
-    Ok(photo)
+    Ok(())
 }
 
 /// Mengambil seluruh metadata foto geotagged dari sumber Modul 1 (`image`)
@@ -180,8 +177,7 @@ mod tests {
             created_at: "2026-11-15T12:00:00Z".to_string(),
         };
 
-        let saved = save_photo(&conn, photo.clone()).expect("save");
-        assert_eq!(saved.id, "photo_001");
+        save_photo(&conn, &photo).expect("save");
 
         let list = get_photos(&conn).expect("get_photos");
         assert_eq!(list.len(), 1);

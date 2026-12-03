@@ -71,8 +71,8 @@ pub fn save_new_aoi_cmd(
                 perimeter_m,
             });
 
-            let saved = aoi_storage_io::save_aoi(conn, aoi_feature)?;
-            Ok(AoiFeatureResponse { aoi: saved })
+            aoi_storage_io::save_aoi(conn, &aoi_feature)?;
+            Ok(AoiFeatureResponse { aoi: aoi_feature })
         },
     )
 }
@@ -106,8 +106,8 @@ pub fn save_aoi(
                 perimeter_m,
             });
 
-            let saved = aoi_storage_io::save_aoi(conn, aoi_feature)?;
-            Ok(AoiFeatureResponse { aoi: saved })
+            aoi_storage_io::save_aoi(conn, &aoi_feature)?;
+            Ok(AoiFeatureResponse { aoi: aoi_feature })
         },
     )
 }

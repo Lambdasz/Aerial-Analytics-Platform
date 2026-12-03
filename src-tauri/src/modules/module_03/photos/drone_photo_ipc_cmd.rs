@@ -42,8 +42,17 @@ pub fn import_photo(
             .unwrap_or("photo.jpg");
 
         let bytes = fs::read(path).map_err(MapControllerError::from)?;
-        let photo = pure::parse_exif(&bytes, file_name)?;
+        let id = format!(
+            "photo_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0)
+        );
+        let created_at = chrono::Utc::now().to_rfc3339();
+        let photo = pure::parse_exif(&bytes, file_name, id, created_at)?;
 
-        Ok(store::save_photo(conn, photo)?)
+        store::save_photo(conn, &photo)?;
+        Ok(photo)
     })
 }

@@ -26,7 +26,7 @@ pub fn create_annotation_cmd(
     ipc_handler::handle_db_write_command(&state, |conn| {
         let annotation =
             annotation_builder_logic::create_annotation(annotation_id, text, geometry, created_at)?;
-        annotation_storage_io::save_annotation(conn, annotation)
+        annotation_storage_io::save_annotation(conn, &annotation).map(|()| annotation)
     })
 }
 
@@ -57,7 +57,7 @@ pub fn update_annotation_cmd(
 ) -> Result<AnnotationFeature, CommandError> {
     ipc_handler::handle_db_write_command(&state, |conn| {
         let recomputed = annotation_builder_logic::recompute_annotation_metrics(annotation)?;
-        annotation_storage_io::update_annotation(conn, recomputed)
+        annotation_storage_io::update_annotation(conn, &recomputed).map(|()| recomputed)
     })
 }
 

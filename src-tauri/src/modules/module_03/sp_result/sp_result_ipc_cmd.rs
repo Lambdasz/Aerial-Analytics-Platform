@@ -29,7 +29,7 @@ pub fn save_spatial_result(
         &app,
         &state,
         "spatial_result:saved",
-        |conn| sqlite_store::save_spatial_result(conn, payload),
+        |conn| sqlite_store::save_spatial_result(conn, &payload).map(|()| payload),
         Clone::clone,
     )
 }

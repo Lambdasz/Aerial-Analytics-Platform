@@ -13,14 +13,14 @@ use rusqlite::{params, Connection};
 /// Menyimpan atau memperbarui satu kesatuan layer Spatial Result dan seluruh fiturnya ke SQLite.
 pub fn save_spatial_result(
     conn: &Connection,
-    payload: LayerPayload,
-) -> Result<LayerPayload, MapControllerError> {
+    payload: &LayerPayload,
+) -> Result<(), MapControllerError> {
     payload.validate()?;
 
     let disp_pref_str = ipc_handler::serialize_json(&payload.display_preference)?;
     let extra_str = ipc_handler::serialize_json_or_default(&payload.extra, "{}");
     let now = Utc::now().to_rfc3339();
-    let updated_at = payload.updated_at.clone().unwrap_or_else(|| now.clone());
+    let updated_at = payload.updated_at.as_deref().unwrap_or(&now);
 
     // 1. Simpan header layer sp_result
     conn.execute(
@@ -110,7 +110,7 @@ pub fn save_spatial_result(
         .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
     }
 
-    Ok(payload)
+    Ok(())
 }
 
 /// Mengambil satu data Spatial Result lengkap berdasarkan layer ID dari database SQLite.
@@ -376,7 +376,8 @@ pub fn update_saved_spatial_result(
     }
 
     current.updated_at = Some(Utc::now().to_rfc3339());
-    save_spatial_result(conn, current)
+    save_spatial_result(conn, &current)?;
+    Ok(current)
 }
 
 /// Menghitung dependensi sebelum penghapusan spatial result di SQLite.
@@ -526,9 +527,9 @@ mod tests {
         };
 
         // 1. Save
-        let saved = save_spatial_result(&conn, payload).expect("save");
-        assert_eq!(saved.layer_id, "res_trees_01");
-        assert_eq!(saved.spatial_results.len(), 2);
+        save_spatial_result(&conn, &payload).expect("save");
+        assert_eq!(payload.layer_id, "res_trees_01");
+        assert_eq!(payload.spatial_results.len(), 2);
 
         // 2. Read
         let fetched = get_saved_spatial_result(&conn, "res_trees_01").expect("fetch");

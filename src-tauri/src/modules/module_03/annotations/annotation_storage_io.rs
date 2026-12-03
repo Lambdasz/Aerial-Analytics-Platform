@@ -10,8 +10,8 @@ use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 /// Menyimpan data anotasi ke tabel SQLite `annotation`.
 pub fn save_annotation(
     conn: &Connection,
-    annotation: AnnotationFeature,
-) -> Result<AnnotationFeature, MapControllerError> {
+    annotation: &AnnotationFeature,
+) -> Result<(), MapControllerError> {
     let geom_str = ipc_handler::serialize_json(&annotation.geometry)?;
     let now = chrono::Utc::now().to_rfc3339();
 
@@ -42,7 +42,7 @@ pub fn save_annotation(
     )
     .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
 
-    Ok(annotation)
+    Ok(())
 }
 
 /// Mengambil seluruh data anotasi dari tabel SQLite `annotation` (terurut waktu terbaru).
@@ -145,8 +145,8 @@ pub fn get_annotation_by_id(
 /// Mengupdate data anotasi yang sudah ada di database SQLite.
 pub fn update_annotation(
     conn: &Connection,
-    annotation: AnnotationFeature,
-) -> Result<AnnotationFeature, MapControllerError> {
+    annotation: &AnnotationFeature,
+) -> Result<(), MapControllerError> {
     // Validasi keberadaan terlebih dahulu
     let _ = get_annotation_by_id(conn, &annotation.id)?;
     save_annotation(conn, annotation)
@@ -158,6 +158,35 @@ pub fn delete_saved_annotation(conn: &Connection, id: &str) -> Result<bool, MapC
         .execute("DELETE FROM annotation WHERE id = ?1", params![id])
         .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
     Ok(changes > 0)
+}
+
+/// Menghitung jumlah anotasi yang terhubung ke ID citra tertentu di tabel SQLite `annotation`.
+pub fn count_annotations_by_image_id(
+    conn: &Connection,
+    image_id: &str,
+) -> Result<usize, MapControllerError> {
+    let count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM annotation WHERE image_id = ?1",
+            params![image_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+    Ok(count.max(0) as usize)
+}
+
+/// Menghapus seluruh anotasi yang terhubung ke ID citra tertentu dari tabel SQLite `annotation`.
+pub fn delete_annotations_by_image_id(
+    conn: &Connection,
+    image_id: &str,
+) -> Result<usize, MapControllerError> {
+    let changes = conn
+        .execute(
+            "DELETE FROM annotation WHERE image_id = ?1",
+            params![image_id],
+        )
+        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+    Ok(changes)
 }
 
 #[cfg(test)]
@@ -190,8 +219,7 @@ mod tests {
         };
 
         // 1. Save
-        let saved = save_annotation(&conn, anno.clone()).expect("save");
-        assert_eq!(saved.id, "anno_001");
+        save_annotation(&conn, &anno).expect("save");
 
         // 2. Read by ID
         let found = get_annotation_by_id(&conn, "anno_001").expect("find");
@@ -203,7 +231,7 @@ mod tests {
             text: "Pohon sudah dibersihkan".to_string(),
             ..found
         };
-        update_annotation(&conn, updated).expect("update");
+        update_annotation(&conn, &updated).expect("update");
         let found_updated = get_annotation_by_id(&conn, "anno_001").expect("find updated");
         assert_eq!(found_updated.text, "Pohon sudah dibersihkan");
 

@@ -1,5 +1,9 @@
 //! Berkas ini berisi logika fungsional murni pembentukan dan perhitungan metrik anotasi peta (zero I/O).
 //!
+//! Catatan fungsi bawaan Rust: memanfaatkan iterator `core::iter::Iterator` (`map`, `collect` ke
+//! `Result<Vec<_>, _>`, `sum`) dan `core::slice::windows(2)` untuk menyusun poligon serta
+//! menghitung panjang geodesik tanpa mutasi lokal.
+//!
 //! Komponen dan fungsi yang didefinisikan dalam berkas ini:
 //! - `compute_annotation_metrics`: Memvalidasi geometri WGS84 serta menghitung luas/panjang geodesik di backend.
 //! - `create_annotation`: Membentuk struct `AnnotationFeature` secara deterministik dengan metrik terhitung.
@@ -13,6 +17,7 @@ use crate::modules::module_03::geometry::{
 };
 use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 
+/// Mengonversi slice `[lon, lat]` menjadi `Coordinate` dan memvalidasi rentang WGS84.
 fn vec_to_coordinate(coords: &[f64]) -> Result<Coordinate, MapControllerError> {
     if coords.len() < 2 {
         return Err(MapControllerError::InvalidGeometry(
@@ -24,15 +29,16 @@ fn vec_to_coordinate(coords: &[f64]) -> Result<Coordinate, MapControllerError> {
     Ok(pt)
 }
 
+/// Mengonversi array ring koordinat menjadi `Polygon` tervalidasi secara fungsional.
 fn to_polygon(rings: &[Vec<Vec<f64>>]) -> Result<Polygon, MapControllerError> {
-    let mut polygon: Polygon = Vec::with_capacity(rings.len());
-    for ring in rings {
-        let mut pts = Vec::with_capacity(ring.len());
-        for pt in ring {
-            pts.push(vec_to_coordinate(pt)?);
-        }
-        polygon.push(pts);
-    }
+    let polygon: Polygon = rings
+        .iter()
+        .map(|ring| {
+            ring.iter()
+                .map(|pt| vec_to_coordinate(pt))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     validate_polygon(&polygon)?;
     Ok(polygon)
 }
@@ -52,10 +58,10 @@ pub fn compute_annotation_metrics(
                     "LineString minimal memiliki 2 titik koordinat".to_string(),
                 ));
             }
-            let mut points = Vec::with_capacity(coordinates.len());
-            for pt in coordinates {
-                points.push(vec_to_coordinate(pt)?);
-            }
+            let points: Vec<Coordinate> = coordinates
+                .iter()
+                .map(|pt| vec_to_coordinate(pt))
+                .collect::<Result<Vec<_>, _>>()?;
             let total_length_m: f64 = points
                 .windows(2)
                 .map(|pair| calculate_distance(pair[0], pair[1]))
@@ -93,12 +99,14 @@ pub fn create_annotation(
 
 /// Menghitung ulang metrik geodesik pada entitas `AnnotationFeature` yang sudah ada.
 pub fn recompute_annotation_metrics(
-    mut annotation: AnnotationFeature,
+    annotation: AnnotationFeature,
 ) -> Result<AnnotationFeature, MapControllerError> {
     let (area, length) = compute_annotation_metrics(&annotation.geometry)?;
-    annotation.calculated_area_sq_m = area;
-    annotation.calculated_length_m = length;
-    Ok(annotation)
+    Ok(AnnotationFeature {
+        calculated_area_sq_m: area,
+        calculated_length_m: length,
+        ..annotation
+    })
 }
 
 #[cfg(test)]

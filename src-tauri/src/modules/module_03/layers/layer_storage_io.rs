@@ -6,7 +6,7 @@ use super::types::LayerState;
 use crate::modules::module_03::error::MapControllerError;
 
 /// Menyimpan atau memperbarui konfigurasi layer ke database SQLite.
-pub fn save_layer(conn: &Connection, layer: LayerState) -> Result<LayerState, MapControllerError> {
+pub fn save_layer(conn: &Connection, layer: &LayerState) -> Result<(), MapControllerError> {
     let now = chrono::Utc::now().to_rfc3339();
 
     conn.execute(
@@ -39,7 +39,35 @@ pub fn save_layer(conn: &Connection, layer: LayerState) -> Result<LayerState, Ma
     )
     .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
 
-    Ok(layer)
+    Ok(())
+}
+
+/// Memperbarui nama layer berdasarkan ID pada tabel SQLite `layer`.
+pub fn update_layer_name(
+    conn: &Connection,
+    layer_id: &str,
+    new_name: &str,
+) -> Result<bool, MapControllerError> {
+    let now = chrono::Utc::now().to_rfc3339();
+    let changes = conn
+        .execute(
+            "UPDATE layer SET name = ?1, updated_at = ?2 WHERE id = ?3",
+            params![new_name, now, layer_id],
+        )
+        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+    Ok(changes > 0)
+}
+
+/// Memeriksa apakah definisi layer dengan ID tertentu ada pada tabel SQLite `layer`.
+pub fn layer_exists(conn: &Connection, layer_id: &str) -> Result<bool, MapControllerError> {
+    let exists: i64 = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM layer WHERE id = ?1)",
+            params![layer_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+    Ok(exists != 0)
 }
 
 /// Membaca seluruh definisi layer dari tabel SQLite `layer` terurut berdasarkan `z_index`.
@@ -115,8 +143,7 @@ mod tests {
         };
 
         // 1. Save
-        let saved = save_layer(&conn, layer.clone()).expect("save layer");
-        assert_eq!(saved.layer_id, "layer_ortho_1");
+        save_layer(&conn, &layer).expect("save layer");
 
         // 2. Read
         let layers = get_saved_layers(&conn).expect("get layers");

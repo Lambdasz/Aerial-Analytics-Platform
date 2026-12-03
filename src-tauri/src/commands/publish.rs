@@ -231,7 +231,8 @@ pub fn publish_plugin_run(
     let mut saved_layers = Vec::with_capacity(payloads.len());
     for payload in payloads {
         let saved = crate::modules::module_03::db_io::with_db_connection(&state, |conn| {
-            crate::modules::module_03::sp_result::sqlite_store::save_spatial_result(conn, payload)
+            crate::modules::module_03::sp_result::sqlite_store::save_spatial_result(conn, &payload)
+                .map(|()| payload)
         })?;
         let _ = app.emit("spatial_result:saved", &saved);
         saved_layers.push(saved);

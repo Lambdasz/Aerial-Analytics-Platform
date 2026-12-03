@@ -7,11 +7,11 @@ use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::ipc_handler;
 
 /// Menyimpan atau memperbarui entitas AOI ke dalam database SQLite.
-pub fn save_aoi(conn: &Connection, mut aoi: AoiFeature) -> Result<AoiFeature, MapControllerError> {
+pub fn save_aoi(conn: &Connection, aoi: &AoiFeature) -> Result<(), MapControllerError> {
     crate::modules::module_03::geometry::validate_polygon(&aoi.geometry.coordinates)?;
-    aoi.properties.calculated_area_sq_m =
+    let calculated_area_sq_m =
         crate::modules::module_03::geometry::calculate_area(&aoi.geometry.coordinates);
-    aoi.properties.perimeter_m =
+    let perimeter_m =
         crate::modules::module_03::geometry::calculate_perimeter(&aoi.geometry.coordinates);
 
     let geom_str = ipc_handler::serialize_json(&aoi.geometry.coordinates)
@@ -38,8 +38,8 @@ pub fn save_aoi(conn: &Connection, mut aoi: AoiFeature) -> Result<AoiFeature, Ma
             aoi.properties.session_id,
             aoi.properties.name,
             aoi.properties.aoi_type,
-            aoi.properties.calculated_area_sq_m,
-            aoi.properties.perimeter_m,
+            calculated_area_sq_m,
+            perimeter_m,
             geom_str,
             aoi.properties.created_at,
             now,
@@ -47,7 +47,7 @@ pub fn save_aoi(conn: &Connection, mut aoi: AoiFeature) -> Result<AoiFeature, Ma
     )
     .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
 
-    Ok(aoi)
+    Ok(())
 }
 
 /// Mengambil seluruh data AOI yang tersimpan di SQLite, terurut berdasarkan waktu pembuatan terbaru.
@@ -146,8 +146,7 @@ mod tests {
         };
 
         // 1. Save
-        let saved = save_aoi(&conn, aoi.clone()).expect("save aoi");
-        assert_eq!(saved.properties.aoi_id, "aoi_test_1");
+        save_aoi(&conn, &aoi).expect("save aoi");
 
         // 2. Read
         let aois = get_saved_aois(&conn).expect("get aois");
