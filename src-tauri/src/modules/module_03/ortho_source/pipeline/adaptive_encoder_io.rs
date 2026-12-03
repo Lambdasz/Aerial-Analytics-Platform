@@ -10,9 +10,12 @@
 //! - `encode_single_png_pass`: Eksekusi penulisan berkas PNG satu putaran dengan dimensi target.
 
 use std::fs::{self, File};
-use std::io::{BufWriter, Seek, Write};
-use std::path::{Path, PathBuf};
+use std::io::{BufWriter, Write};
+use std::path::Path;
 
+pub use super::adaptive_encoder_struct::{
+    AdaptiveEncodeResult, CancellableWriter, PngEncodeSettings,
+};
 use crate::modules::module_03::error::OrthoImportError;
 use crate::modules::module_03::ortho_source::constants::{
     DISPLAY_MAX_BYTES_JPEG, DISPLAY_MAX_BYTES_PNG_ALPHA, DISPLAY_MIN_DIMENSION_PX,
@@ -22,71 +25,6 @@ use crate::modules::module_03::ortho_source::job_manager::CancellationToken;
 use crate::modules::module_03::ortho_source::pipeline::image_resampling_logic::{
     resample_dynamic_image_box_filter, resample_rgb_image_box_filter,
 };
-
-/// Hasil dari loop kompresi adaptif display.
-#[derive(Debug, Clone)]
-pub struct AdaptiveEncodeResult {
-    pub display_path: PathBuf,
-    pub display_size_bytes: u64,
-    pub final_dimensions: [u32; 2],
-    pub format: String,
-    pub warnings: Vec<String>,
-}
-
-/// Wrapper `std::io::Write` + `std::io::Seek` yang memeriksa `CancellationToken` pada setiap blok write.
-/// Memungkinkan pembatalan segera (latensi rendah) bahkan saat proses encode JPEG / PNG
-/// monolitik berukuran besar sedang berjalan.
-pub struct CancellableWriter<'a, W: Write> {
-    inner: W,
-    token: Option<&'a CancellationToken>,
-}
-
-impl<'a, W: Write> CancellableWriter<'a, W> {
-    /// Creates a new `CancellableWriter` wrapping an inner writer with an optional cancellation token.
-    pub fn new(inner: W, token: Option<&'a CancellationToken>) -> Self {
-        Self { inner, token }
-    }
-}
-
-impl<'a, W: Write> Write for CancellableWriter<'a, W> {
-    /// Writes buffer to inner writer, returning error if cancelled.
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if let Some(t) = self.token {
-            if t.is_cancelled() {
-                return Err(std::io::Error::other(
-                    "Operasi dibatalkan saat proses kompresi display",
-                ));
-            }
-        }
-        self.inner.write(buf)
-    }
-
-    /// Flushes inner writer, returning error if cancelled.
-    fn flush(&mut self) -> std::io::Result<()> {
-        if let Some(t) = self.token {
-            if t.is_cancelled() {
-                return Err(std::io::Error::other(
-                    "Operasi dibatalkan saat proses kompresi display",
-                ));
-            }
-        }
-        self.inner.flush()
-    }
-}
-
-impl<'a, W: Write + Seek> Seek for CancellableWriter<'a, W> {
-    /// Seeks inner writer, returning error if cancelled.
-    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
-        if let Some(t) = self.token {
-            if t.is_cancelled() {
-                return Err(std::io::Error::other(
-                    "Operasi dibatalkan saat proses kompresi display",
-                ));
-            }
-        }
-        self.inner.seek(pos)
-    }
-}
 
 /// Batas ukuran berkas display dalam bytes (MiB, basis 1024): JPEG 5 MiB, PNG ber-alpha 10 MiB.
 pub fn display_limit_bytes(has_alpha: bool) -> u64 {
@@ -128,25 +66,6 @@ pub fn png_next_dimension(cur_dim: u32, size: u64, limit_bytes: u64) -> u32 {
                 .find(|&d| d < cur_dim)
                 .unwrap_or(DISPLAY_MIN_DIMENSION_PX)
         })
-}
-
-/// Parameter encode PNG (kompresi dan filter).
-#[derive(Debug, Clone, Copy)]
-pub struct PngEncodeSettings {
-    pub compression: png::Compression,
-    pub filter: png::FilterType,
-    pub adaptive: png::AdaptiveFilterType,
-}
-
-impl Default for PngEncodeSettings {
-    /// Returns default PNG encoding settings (Default compression, Sub filter, Adaptive).
-    fn default() -> Self {
-        Self {
-            compression: png::Compression::Default,
-            filter: png::FilterType::Sub,
-            adaptive: png::AdaptiveFilterType::Adaptive,
-        }
-    }
 }
 
 /// Jumlah baris per band saat menulis PNG; token pembatalan diperiksa di antara band.

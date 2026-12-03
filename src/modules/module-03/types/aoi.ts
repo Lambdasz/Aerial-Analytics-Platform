@@ -15,6 +15,8 @@ export type Polygon = Coordinate[][];
 /** AOI metadata (mirrors `AoiProperties` in Rust). */
 export interface AoiProperties {
   aoi_id: string;
+  project_id?: string | null;
+  session_id?: string | null;
   name: string;
   aoi_type?: string;
   tpe?: string;

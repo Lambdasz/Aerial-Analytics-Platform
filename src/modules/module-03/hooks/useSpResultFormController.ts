@@ -141,11 +141,27 @@ export function useSpResultFormController({
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    const allowedImageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+    if (!allowedImageTypes.has(file.type)) {
+      setErrorMessage("Format file tidak didukung. Gunakan JPG, PNG, atau WebP.");
+      e.currentTarget.value = "";
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    if (!objectUrl.startsWith("blob:")) {
+      setErrorMessage("Gagal memproses file gambar.");
+      e.currentTarget.value = "";
+      return;
+    }
+
     setSelectedFilePath(file.name);
     setSelectedFileName(file.name);
-    setPreviewUrl(URL.createObjectURL(file));
+    setPreviewUrl(objectUrl);
     setImageAction("replace");
     setErrorMessage(null);
+    e.currentTarget.value = "";
   };
 
   const handleDeletePhoto = () => {

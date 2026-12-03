@@ -37,3 +37,19 @@
 .annotation-polygon-path:hover {
   cursor: pointer;
 }
+
+/* Mode gambar AOI / Anotasi: foto & ortho tembus klik agar titik bisa ditaruh di atas citra */
+.map-drawing-passthrough .aap-raster-click-layer,
+.map-drawing-passthrough .aap-raster-click-layer * {
+  pointer-events: none !important;
+}
+
+/* Mode alat ukur spasial: foto, ortho, AOI, dan overlay hasil tembus klik agar pengukuran bebas hambatan */
+.map-measuring-passthrough .aap-raster-click-layer,
+.map-measuring-passthrough .aap-raster-click-layer *,
+.map-measuring-passthrough .aap-aoi-click-layer,
+.map-measuring-passthrough .aap-aoi-click-layer *,
+.map-measuring-passthrough .leaflet-overlay-pane,
+.map-measuring-passthrough .leaflet-overlay-pane * {
+  pointer-events: none !important;
+}

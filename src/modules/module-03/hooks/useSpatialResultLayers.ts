@@ -432,7 +432,11 @@ export function useSpatialResultLayers(
           new CustomEvent("spatial_result:saved", { detail: event.payload }),
         );
       }).then((fn) => {
-        unlistenSaved = fn;
+        if (cancelled) {
+          fn();
+        } else {
+          unlistenSaved = fn;
+        }
       });
 
       void listen<{ id: string }>("spatial_result:deleted", (event) => {
@@ -440,7 +444,11 @@ export function useSpatialResultLayers(
           new CustomEvent("spatial_result:deleted", { detail: event.payload }),
         );
       }).then((fn) => {
-        unlistenDeleted = fn;
+        if (cancelled) {
+          fn();
+        } else {
+          unlistenDeleted = fn;
+        }
       });
     }
 

@@ -24,7 +24,7 @@ use crate::modules::module_03::ortho_source::job_manager::{
     save_job_record, CancellationToken, JobRegistrationGuard, StagingGuard,
 };
 use crate::modules::module_03::ortho_source::pipeline::adaptive_encoder_io::adaptive_encode_display;
-use crate::modules::module_03::ortho_source::pipeline::image_resampling_logic::{
+use crate::modules::module_03::ortho_source::pipeline::image_decoder_io::{
     decode_and_scale_jpeg_idct, decode_and_scale_png, detect_jpeg_progressive_and_dimensions,
 };
 use crate::modules::module_03::ortho_source::pipeline::pipeline_validation_logic::{

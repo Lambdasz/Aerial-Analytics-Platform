@@ -1,145 +1,111 @@
-//! Layanan persistensi SQLite untuk konfigurasi layer peta.
+//! Layanan persistensi SQLite berbasis Diesel ORM untuk konfigurasi layer peta.
 
-use std::fs;
-use std::path::PathBuf;
+use diesel::dsl::exists;
+use diesel::prelude::*;
+use diesel::sqlite::SqliteConnection;
 
-use rusqlite::{params, Connection};
-
+use super::layer_orm_struct::LayerRow;
 use super::types::LayerState;
 use crate::modules::module_03::error::MapControllerError;
-use crate::modules::module_03::storage_utils::{get_storage_root, sanitize_filename, write_atomic};
+use crate::modules::module_03::orm_schema::layer;
 
-/// Mengembalikan direktori penyimpanan layer disk legacy (`map_storage/layers/`).
-pub fn get_layers_dir() -> PathBuf {
-    let dir = get_storage_root().join("layers");
-    if !dir.exists() {
-        let _ = fs::create_dir_all(&dir);
-    }
-    dir
-}
-
-/// Menyimpan atau memperbarui konfigurasi layer ke database SQLite.
-pub fn save_layer(conn: &Connection, layer: LayerState) -> Result<LayerState, MapControllerError> {
+/// Menyimpan atau memperbarui konfigurasi layer ke database SQLite via Diesel ORM.
+pub fn save_layer(
+    conn: &mut SqliteConnection,
+    state: &LayerState,
+) -> Result<(), MapControllerError> {
     let now = chrono::Utc::now().to_rfc3339();
+    let is_visible = if state.is_visible { 1 } else { 0 };
+    let z_index = state.z_index as i64;
 
-    conn.execute(
-        "INSERT INTO layer (
-            id, project_id, session_id, name, category,
-            is_visible, opacity, z_index, source_type, source_id,
-            created_at, updated_at
-        ) VALUES (?1, NULL, NULL, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-        ON CONFLICT(id) DO UPDATE SET
-            name = excluded.name,
-            category = excluded.category,
-            is_visible = excluded.is_visible,
-            opacity = excluded.opacity,
-            z_index = excluded.z_index,
-            source_type = excluded.source_type,
-            source_id = excluded.source_id,
-            updated_at = excluded.updated_at",
-        params![
-            layer.layer_id,
-            layer.layer_name,
-            layer.category,
-            if layer.is_visible { 1 } else { 0 },
-            layer.opacity,
-            layer.z_index as i64,
-            layer.source_type,
-            layer.source_id,
-            now,
-            now,
-        ],
-    )
-    .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+    let row = LayerRow {
+        id: state.layer_id.clone(),
+        project_id: None,
+        session_id: None,
+        name: state.layer_name.clone(),
+        category: state.category.clone(),
+        is_visible,
+        opacity: state.opacity,
+        z_index,
+        source_type: state.source_type.clone(),
+        source_id: state.source_id.clone(),
+        created_at: now.clone(),
+        updated_at: now.clone(),
+    };
 
-    Ok(layer)
+    diesel::insert_into(layer::table)
+        .values(&row)
+        .on_conflict(layer::id)
+        .do_update()
+        .set((
+            layer::name.eq(&state.layer_name),
+            layer::category.eq(&state.category),
+            layer::is_visible.eq(is_visible),
+            layer::opacity.eq(state.opacity),
+            layer::z_index.eq(z_index),
+            layer::source_type.eq(&state.source_type),
+            layer::source_id.eq(&state.source_id),
+            layer::updated_at.eq(&now),
+        ))
+        .execute(conn)?;
+
+    Ok(())
 }
 
-/// Membaca seluruh definisi layer dari tabel SQLite `layer` terurut berdasarkan `z_index`.
-pub fn get_saved_layers(conn: &Connection) -> Result<Vec<LayerState>, MapControllerError> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, name, category, is_visible, opacity, z_index, source_type, source_id
-             FROM layer ORDER BY z_index ASC",
-        )
-        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
-
-    let rows = stmt
-        .query_map([], |row| {
-            let layer_id: String = row.get(0)?;
-            let layer_name: String = row.get(1)?;
-            let category: String = row.get(2)?;
-            let is_visible_i: i64 = row.get(3)?;
-            let opacity: f64 = row.get(4)?;
-            let z_index_i: i64 = row.get(5)?;
-            let source_type: Option<String> = row.get(6)?;
-            let source_id: Option<String> = row.get(7)?;
-
-            Ok(LayerState {
-                layer_id,
-                layer_name,
-                category,
-                is_visible: is_visible_i != 0,
-                opacity,
-                z_index: z_index_i as usize,
-                source_type,
-                source_id,
-            })
-        })
-        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
-
-    let layers = rows.flatten().collect();
-    Ok(layers)
-}
-
-/// Menghapus file layer berdasarkan ID dari tabel SQLite `layer`.
-pub fn delete_saved_layer(conn: &Connection, layer_id: &str) -> Result<bool, MapControllerError> {
-    let changes = conn
-        .execute("DELETE FROM layer WHERE id = ?1", params![layer_id])
-        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+/// Memperbarui nama layer berdasarkan ID pada tabel SQLite `layer`.
+pub fn update_layer_name(
+    conn: &mut SqliteConnection,
+    layer_id: &str,
+    new_name: &str,
+) -> Result<bool, MapControllerError> {
+    let now = chrono::Utc::now().to_rfc3339();
+    let changes = diesel::update(layer::table.filter(layer::id.eq(layer_id)))
+        .set((layer::name.eq(new_name), layer::updated_at.eq(&now)))
+        .execute(conn)?;
     Ok(changes > 0)
 }
 
-/// Menyimpan layer ke disk JSON (kompatibilitas backward untuk ortho_source pipeline).
-pub fn save_layer_disk(layer: LayerState) -> Result<LayerState, MapControllerError> {
-    let dir = get_layers_dir();
-    let safe_id = sanitize_filename(&layer.layer_id);
-    let target_file = dir.join(format!("{}.json", safe_id));
-    let json_content = serde_json::to_string(&layer)?;
-    write_atomic(&target_file, &json_content)?;
-    Ok(layer)
+/// Memeriksa apakah definisi layer dengan ID tertentu ada pada tabel SQLite `layer`.
+pub fn layer_exists(
+    conn: &mut SqliteConnection,
+    layer_id: &str,
+) -> Result<bool, MapControllerError> {
+    let found: bool =
+        diesel::select(exists(layer::table.filter(layer::id.eq(layer_id)))).get_result(conn)?;
+    Ok(found)
 }
 
-/// Menghapus file layer dari disk JSON (kompatibilitas backward untuk ortho_source pipeline).
-pub fn delete_saved_layer_disk(layer_id: &str) -> Result<bool, MapControllerError> {
-    let dir = get_layers_dir();
-    let safe_id = sanitize_filename(layer_id);
-    let target_file = dir.join(format!("{}.json", safe_id));
-    if target_file.exists() {
-        fs::remove_file(target_file)?;
-        Ok(true)
-    } else {
-        Ok(false)
-    }
+/// Membaca seluruh definisi layer dari tabel SQLite `layer` terurut berdasarkan `z_index`.
+pub fn get_saved_layers(
+    conn: &mut SqliteConnection,
+) -> Result<Vec<LayerState>, MapControllerError> {
+    let rows: Vec<LayerRow> = layer::table
+        .order(layer::z_index.asc())
+        .select(LayerRow::as_select())
+        .load(conn)?;
+
+    Ok(rows.into_iter().map(LayerRow::into_state).collect())
+}
+
+/// Menghapus layer berdasarkan ID dari tabel SQLite `layer`.
+pub fn delete_saved_layer(
+    conn: &mut SqliteConnection,
+    layer_id: &str,
+) -> Result<bool, MapControllerError> {
+    let changes = diesel::delete(layer::table.filter(layer::id.eq(layer_id))).execute(conn)?;
+    Ok(changes > 0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::module_03::schema::migrate_map_schema;
-
-    fn memory_db() -> Connection {
-        let conn = Connection::open_in_memory().expect("in-memory db");
-        crate::modules::module_01::init_schema(&conn).expect("init module 01 schema");
-        migrate_map_schema(&conn).expect("schema migration");
-        conn
-    }
+    use crate::modules::module_03::db_io::open_in_memory_orm_db;
 
     #[test]
     fn test_layer_sqlite_crud() {
-        let conn = memory_db();
+        let mut conn = open_in_memory_orm_db();
 
-        let layer = LayerState {
+        let state = LayerState {
             layer_id: "layer_ortho_1".to_string(),
             layer_name: "Balikpapan Ortho".to_string(),
             category: "raster".to_string(),
@@ -150,21 +116,18 @@ mod tests {
             source_id: Some("ortho_001".to_string()),
         };
 
-        // 1. Save
-        let saved = save_layer(&conn, layer.clone()).expect("save layer");
-        assert_eq!(saved.layer_id, "layer_ortho_1");
+        save_layer(&mut conn, &state).expect("save layer");
 
-        // 2. Read
-        let layers = get_saved_layers(&conn).expect("get layers");
+        let layers = get_saved_layers(&mut conn).expect("get layers");
         assert_eq!(layers.len(), 1);
         assert_eq!(layers[0].layer_name, "Balikpapan Ortho");
         assert!(layers[0].is_visible);
         assert_eq!(layers[0].z_index, 2);
+        assert!(layer_exists(&mut conn, "layer_ortho_1").expect("exists"));
 
-        // 3. Delete
-        let deleted = delete_saved_layer(&conn, "layer_ortho_1").expect("delete layer");
+        let deleted = delete_saved_layer(&mut conn, "layer_ortho_1").expect("delete layer");
         assert!(deleted);
-        assert!(get_saved_layers(&conn)
+        assert!(get_saved_layers(&mut conn)
             .expect("get layers empty")
             .is_empty());
     }

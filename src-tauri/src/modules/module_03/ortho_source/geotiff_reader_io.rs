@@ -19,6 +19,7 @@ use tiff::decoder::{ChunkType, Decoder, DecodingResult};
 use tiff::tags::Tag;
 use tiff::ColorType;
 
+pub use super::geotiff_struct::{GeoTiffGeoreference, GeoTiffHeaderSummary};
 use super::job_lifecycle_io::CancellationToken;
 use super::ortho_constants::{
     DISPLAY_TARGET_DIMENSION_PX, MAX_OPTION_B_PIXELS, MAX_TIFF_DIMENSION_PX,
@@ -28,33 +29,6 @@ use super::ortho_metadata_struct::TiffTechnicalDetails;
 use super::streaming_resampler_logic::StreamingResampler;
 use crate::modules::module_03::error::OrthoImportError;
 use crate::modules::module_03::geometry::geospatial_projection_logic::compute_wgs84_envelope_from_corners;
-
-/// Ringkasan header berkas GeoTIFF setelah validasi awal.
-#[derive(Debug, Clone)]
-pub struct GeoTiffHeaderSummary {
-    pub width: u32,
-    pub height: u32,
-    pub bit_depth: u32,
-    pub samples_per_pixel: u32,
-    pub color_type: ColorType,
-    pub chunk_type: ChunkType,
-    pub tile_dimensions: Option<(u32, u32)>,
-    pub compression_name: String,
-    pub has_alpha: bool,
-    pub nodata_value: Option<f64>,
-    pub is_min_is_white: bool,
-}
-
-/// Informasi georeferensi yang diekstrak dari tag GeoTIFF.
-#[derive(Debug, Clone)]
-pub struct GeoTiffGeoreference {
-    pub crs_code: u32,
-    pub crs_string: String,
-    pub bounds: [[f64; 2]; 2],
-    pub pixel_scale: (f64, f64),
-    pub tiepoint: (f64, f64),
-    pub is_point_raster: bool,
-}
 
 // ============================================================================
 // 1. VALIDASI FAST-FAIL HEADER

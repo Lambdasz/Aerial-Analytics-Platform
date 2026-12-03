@@ -233,3 +233,40 @@ export function isPointInPolygon(
 
   return true;
 }
+
+/**
+ * Memvalidasi apakah koordinat bounding box berada dalam rentang WGS84 derajat sah (-90..90, -180..180).
+ * Mencegah browser / Leaflet membeku bila menerima koordinat proyeksi UTM (dalam meter).
+ */
+export function isValidWgs84Bounds(
+  bounds?: [[number, number], [number, number]] | number[][],
+): boolean {
+  if (!bounds || bounds.length !== 2) return false;
+  const [sw, ne] = bounds;
+  if (!sw || !ne || sw.length !== 2 || ne.length !== 2) return false;
+  const [south, west] = sw;
+  const [north, east] = ne;
+  if (
+    typeof south !== "number" ||
+    typeof west !== "number" ||
+    typeof north !== "number" ||
+    typeof east !== "number" ||
+    Number.isNaN(south) ||
+    Number.isNaN(west) ||
+    Number.isNaN(north) ||
+    Number.isNaN(east)
+  ) {
+    return false;
+  }
+  return (
+    south >= -90 &&
+    south <= 90 &&
+    north >= -90 &&
+    north <= 90 &&
+    west >= -180 &&
+    west <= 180 &&
+    east >= -180 &&
+    east <= 180 &&
+    south <= north
+  );
+}

@@ -250,11 +250,9 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&image_dir);
-        let _ = fs::remove_file(
-            get_storage_root()
-                .join("layers")
-                .join(format!("{}.json", result.id)),
-        );
+        let _ = crate::modules::module_03::db_io::with_global_db_connection(|conn| {
+            crate::modules::module_03::layers::store::delete_saved_layer(conn, &result.id)
+        });
         let _ = fs::remove_file(
             get_storage_root()
                 .join(".jobs")

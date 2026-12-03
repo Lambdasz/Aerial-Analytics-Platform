@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import * as L from "leaflet";
+import { listen } from "@tauri-apps/api/event";
+import { isTauri } from "@tauri-apps/api/core";
 import { Button, Icon, Spinner, NonIdealState } from "@blueprintjs/core";
 import type {
   DeleteSpatialResultSummary,
@@ -54,10 +56,15 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     fetchItems();
 
-    const handleSaved = () => fetchItems();
-    const handleDeleted = () => fetchItems();
+    const handleSaved = () => {
+      if (!cancelled) fetchItems();
+    };
+    const handleDeleted = () => {
+      if (!cancelled) fetchItems();
+    };
     const handleSelectResult = (e: Event) => {
       const customEvent = e as CustomEvent<{ id?: string }>;
       if (customEvent.detail?.id) {
@@ -116,10 +123,38 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
     window.addEventListener("spatial_result:deleted", handleDeleted);
     window.addEventListener("open-results-tab", handleSelectResult);
 
+    let unlistenSaved: (() => void) | undefined;
+    let unlistenDeleted: (() => void) | undefined;
+
+    if (isTauri()) {
+      void listen("spatial_result:saved", () => {
+        handleSaved();
+      }).then((fn) => {
+        if (cancelled) {
+          fn();
+        } else {
+          unlistenSaved = fn;
+        }
+      });
+
+      void listen("spatial_result:deleted", () => {
+        handleDeleted();
+      }).then((fn) => {
+        if (cancelled) {
+          fn();
+        } else {
+          unlistenDeleted = fn;
+        }
+      });
+    }
+
     return () => {
+      cancelled = true;
       window.removeEventListener("spatial_result:saved", handleSaved);
       window.removeEventListener("spatial_result:deleted", handleDeleted);
       window.removeEventListener("open-results-tab", handleSelectResult);
+      unlistenSaved?.();
+      unlistenDeleted?.();
     };
   }, [fetchItems, map]);
 

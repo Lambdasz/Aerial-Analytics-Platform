@@ -216,12 +216,14 @@ pub fn calculate_verified_value(
                 ));
             }
 
-            let mut total_distance_m = 0.0;
-            for i in 0..(coords.len() - 1) {
-                let p1 = [coords[i][0], coords[i][1]];
-                let p2 = [coords[i + 1][0], coords[i + 1][1]];
-                total_distance_m += calculate_distance(p1, p2);
-            }
+            let total_distance_m: f64 = coords
+                .windows(2)
+                .map(|pair| {
+                    let p1 = [pair[0][0], pair[0][1]];
+                    let p2 = [pair[1][0], pair[1][1]];
+                    calculate_distance(p1, p2)
+                })
+                .sum();
 
             Ok((total_distance_m, "m".to_string()))
         }

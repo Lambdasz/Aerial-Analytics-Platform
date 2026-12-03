@@ -19,6 +19,10 @@ pub type Polygon = Vec<Vec<Coordinate>>;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AoiProperties {
     pub aoi_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
     pub name: String,
     #[serde(default, alias = "tpe", alias = "tipe", alias = "type")]
     pub aoi_type: Option<String>,
@@ -40,4 +44,18 @@ pub struct AoiFeature {
     pub r#type: String,
     pub properties: AoiProperties,
     pub geometry: AoiGeometry,
+}
+
+/// Parameter input terstruktur untuk pembentukan entitas `AoiFeature` pada `create_aoi`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CreateAoiInput {
+    pub aoi_id: String,
+    pub project_id: Option<String>,
+    pub session_id: Option<String>,
+    pub name: String,
+    pub aoi_type: Option<String>,
+    pub polygon: Polygon,
+    pub created_at: String,
+    pub area_sq_m: f64,
+    pub perimeter_m: f64,
 }

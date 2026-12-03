@@ -26,6 +26,7 @@ pub use crate::modules::module_03::error::MapControllerError as GeometryError;
 
 // Re-export untuk kompatibilitas doctest dan kode eksisting
 pub use crate::modules::module_03::aoi::aoi_builder_logic::create_aoi;
+pub use crate::modules::module_03::aoi::aoi_entity_struct::CreateAoiInput;
 pub use crate::modules::module_03::aoi::aoi_entity_struct::{
     AoiFeature, AoiGeometry, AoiProperties, Coordinate, Polygon,
 };
@@ -116,15 +117,17 @@ mod tests {
 
     #[test]
     fn create_aoi_shape() {
-        let aoi = create_aoi(
-            "aoi_001".into(),
-            "Test".into(),
-            None,
-            sample_square(),
-            "2026-09-14T19:00:15Z".into(),
-            12500.5,
-            500.0,
-        );
+        let aoi = create_aoi(CreateAoiInput {
+            aoi_id: "aoi_001".into(),
+            project_id: None,
+            session_id: None,
+            name: "Test".into(),
+            aoi_type: None,
+            polygon: sample_square(),
+            created_at: "2026-09-14T19:00:15Z".into(),
+            area_sq_m: 12500.5,
+            perimeter_m: 500.0,
+        });
         assert_eq!(aoi.r#type, "Feature");
         assert_eq!(aoi.geometry.r#type, "Polygon");
         assert_eq!(aoi.properties.aoi_id, "aoi_001");
