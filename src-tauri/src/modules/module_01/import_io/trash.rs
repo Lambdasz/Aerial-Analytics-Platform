@@ -10,19 +10,34 @@ use super::{publish::suffixed_name, session_images_dir};
 /// Deletes one stored image file from the library.
 ///
 /// A failed direct removal rescues the file into a fresh `.trash` batch
-/// instead (the user can still undo); `Err(())` only when even that fails,
+/// instead (the user can still undo); `Err` only when even that fails,
 /// which the caller reports as copies left on disk.
 ///
 /// # Purity
 ///
 /// Impure — removes or moves a file.
-pub(crate) fn discard_image_file(library_root: &Path, path: &Path) -> Result<(), ()> {
+pub(crate) fn discard_image_file(library_root: &Path, path: &Path) -> io::Result<()> {
+    let root = dunce::canonicalize(library_root)?;
+    let resolved_path;
+    let path = if let Ok(relative) = path.strip_prefix(library_root) {
+        resolved_path = root.join(relative);
+        &resolved_path
+    } else {
+        path
+    };
+    let library_root = root.as_path();
+    if !is_safe_session_path(library_root, path, true) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "unsafe library path",
+        ));
+    }
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(_) => {
             let batch = new_trash_batch(library_root);
-            trash_orphan(path, library_root, &batch).map_err(|_| ())
+            trash_orphan(path, library_root, &batch)
         }
     }
 }
@@ -36,18 +51,20 @@ pub(crate) fn discard_image_file(library_root: &Path, path: &Path) -> Result<(),
 /// # Returns
 ///
 /// `true` when the session folder is gone (including "was already absent"),
-/// `false` when it could not be removed; the failure is logged.
+/// `false` when it could not be removed.
 pub(crate) fn remove_session_files(
     library_root: &Path,
     project_id: &str,
     session_id: &str,
 ) -> bool {
     let images = session_images_dir(library_root, project_id, session_id);
+    if !is_safe_session_path(library_root, &images, true) {
+        return false;
+    }
     if let Err(err) = fs::remove_dir_all(&images) {
         if err.kind() == std::io::ErrorKind::NotFound {
             return true;
         }
-        eprintln!("warning: could not remove session image folder: {err}");
         return false;
     }
     // images -> session -> sessions -> project, each removable only if empty.
@@ -161,11 +178,18 @@ pub(crate) fn cleanup_orphaned_copies_older_than(
 /// rather than replaced, so two same-named orphans (drone folders repeat
 /// `DJI_0001.JPG` in every session) can never overwrite each other.
 pub(super) fn trash_orphan(path: &Path, library_root: &Path, batch: &Path) -> std::io::Result<()> {
+    if !is_safe_session_path(library_root, path, false) || !is_safe_batch_path(library_root, batch)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "unsafe trash path",
+        ));
+    }
     let rel = path
         .strip_prefix(library_root.join("projects"))
-        .map_err(|_| std::io::ErrorKind::InvalidInput)?;
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
     let dir = batch.join(rel.parent().unwrap_or_else(|| Path::new("")));
-    fs::create_dir_all(&dir)?;
+    create_safe_trash_parent(library_root, batch, &dir)?;
     let name = path
         .file_name()
         .ok_or(std::io::ErrorKind::InvalidInput)?
@@ -214,12 +238,16 @@ pub(super) fn purge_old_trash_batches(library_root: &Path, now: std::time::Syste
         .duration_since(std::time::UNIX_EPOCH)
         .map(|age| age.as_secs())
         .unwrap_or_default();
-    let Ok(batches) = fs::read_dir(library_root.join(".trash")) else {
+    let trash_root = library_root.join(".trash");
+    if !is_real_directory(&trash_root) {
+        return;
+    }
+    let Ok(batches) = fs::read_dir(&trash_root) else {
         return;
     };
     for batch in batches.flatten() {
         let path = batch.path();
-        if !path.is_dir() {
+        if !entry_is_real_directory(&batch) {
             // Not a batch folder (e.g. a stray file) — none of our business.
             continue;
         }
@@ -285,7 +313,13 @@ pub(super) fn scope_of(path: &Path, library_root: &Path) -> Option<(String, Stri
     let rel = path.strip_prefix(library_root.join("projects")).ok()?;
     let mut components = rel.iter();
     let project = components.next()?.to_string_lossy().into_owned();
+    if components.next()? != "sessions" {
+        return None;
+    }
     let session = components.next()?.to_string_lossy().into_owned();
+    if components.next()? != "images" || components.next().is_none() {
+        return None;
+    }
     Some((project, session))
 }
 
@@ -319,6 +353,9 @@ pub(super) fn rescue_session_into(
     batch: &Path,
 ) -> bool {
     let images = session_images_dir(library_root, project_id, session_id);
+    if !is_safe_session_path(library_root, &images, true) {
+        return false;
+    }
     match fs::symlink_metadata(&images) {
         Err(err) => return err.kind() == io::ErrorKind::NotFound,
         Ok(metadata) if !metadata.is_dir() => return false,
@@ -330,7 +367,8 @@ pub(super) fn rescue_session_into(
         .join(session_id)
         .join("images");
     let renamed = dest.parent().is_some_and(|parent| {
-        fs::create_dir_all(parent).is_ok() && fs::rename(&images, &dest).is_ok()
+        create_safe_trash_parent(library_root, batch, parent).is_ok()
+            && fs::rename(&images, &dest).is_ok()
     });
     if !renamed && !rescue_directory(&images, library_root, batch) {
         return false;
@@ -378,15 +416,26 @@ pub(super) fn library_image_files(
     known_scopes: &std::collections::HashSet<(String, String)>,
 ) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    let Ok(projects) = fs::read_dir(library_root.join("projects")) else {
+    let projects_root = library_root.join("projects");
+    if !is_real_directory(&projects_root) {
+        return files;
+    }
+    let Ok(projects) = fs::read_dir(&projects_root) else {
         return files;
     };
     for project in projects.flatten() {
         if !is_layout_id(&project.file_name()) {
             continue;
         }
+        if !entry_is_real_directory(&project) {
+            continue;
+        }
         let project_id = project.file_name().to_string_lossy().into_owned();
-        let Ok(sessions) = fs::read_dir(project.path().join("sessions")) else {
+        let sessions_dir = project.path().join("sessions");
+        if !is_real_directory(&sessions_dir) {
+            continue;
+        }
+        let Ok(sessions) = fs::read_dir(&sessions_dir) else {
             continue;
         };
         for session in sessions.flatten() {
@@ -394,16 +443,23 @@ pub(super) fn library_image_files(
                 continue;
             }
             let session_id = session.file_name().to_string_lossy().into_owned();
+            if !entry_is_real_directory(&session) {
+                continue;
+            }
             if !known_scopes.contains(&(project_id.clone(), session_id)) {
                 // Not in this database — leave untouched.
                 continue;
             }
-            let Ok(images) = fs::read_dir(session.path().join("images")) else {
+            let images_dir = session.path().join("images");
+            if !is_real_directory(&images_dir) {
+                continue;
+            }
+            let Ok(images) = fs::read_dir(&images_dir) else {
                 continue;
             };
             for image in images.flatten() {
                 let path = image.path();
-                if path.is_file() {
+                if image.file_type().is_ok_and(|kind| kind.is_file()) {
                     files.push(path);
                 }
             }
@@ -436,14 +492,120 @@ pub(super) fn prune_session_layout_dirs(
     known_scopes: &std::collections::HashSet<(String, String)>,
 ) {
     let projects_root = library_root.join("projects");
+    if !is_real_directory(&projects_root) {
+        return;
+    }
     for (project_id, session_id) in known_scopes {
         let session_dir = projects_root
             .join(project_id)
             .join("sessions")
             .join(session_id);
+        if !is_safe_session_path(library_root, &session_dir.join("images"), true) {
+            continue;
+        }
         let _ = fs::remove_dir(session_dir.join("images"));
         let _ = fs::remove_dir(&session_dir);
         let _ = fs::remove_dir(projects_root.join(project_id).join("sessions"));
         let _ = fs::remove_dir(projects_root.join(project_id));
     }
+}
+
+fn entry_is_real_directory(entry: &fs::DirEntry) -> bool {
+    entry.file_type().is_ok_and(|kind| kind.is_dir())
+}
+
+fn is_real_directory(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_dir())
+}
+
+// The library root may itself be a symlink. Every component below it must be
+// a real directory so known project/session paths cannot escape through links.
+fn is_safe_session_path(library_root: &Path, path: &Path, allow_missing_leaf: bool) -> bool {
+    let Ok(rel) = path.strip_prefix(library_root.join("projects")) else {
+        return false;
+    };
+    let parts: Vec<_> = rel.iter().collect();
+    if parts.len() < 4 || parts[1] != "sessions" || parts[3] != "images" {
+        return false;
+    }
+    if !is_layout_id(parts[0]) || !is_layout_id(parts[2]) {
+        return false;
+    }
+    let mut current = library_root.join("projects");
+    match fs::symlink_metadata(&current) {
+        Ok(meta) if meta.is_dir() => {}
+        Err(err) if allow_missing_leaf && err.kind() == io::ErrorKind::NotFound => return true,
+        _ => return false,
+    }
+    for (index, part) in parts.iter().enumerate() {
+        current.push(part);
+        match fs::symlink_metadata(&current) {
+            Ok(meta) => {
+                let final_component = index + 1 == parts.len();
+                if meta.file_type().is_symlink() || (!final_component && !meta.file_type().is_dir())
+                {
+                    return false;
+                }
+            }
+            Err(err) if allow_missing_leaf && err.kind() == io::ErrorKind::NotFound => return true,
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+fn is_safe_batch_path(library_root: &Path, batch: &Path) -> bool {
+    if batch.parent() != Some(library_root.join(".trash").as_path()) {
+        return false;
+    }
+    let trash_root = library_root.join(".trash");
+    if fs::symlink_metadata(&trash_root).is_err()
+        && fs::create_dir(&trash_root).is_err_and(|err| err.kind() != io::ErrorKind::AlreadyExists)
+    {
+        return false;
+    }
+    if !is_real_directory(&trash_root) {
+        return false;
+    }
+    match fs::symlink_metadata(batch) {
+        Ok(meta) => meta.file_type().is_dir(),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => fs::create_dir(batch)
+            .or_else(|err| {
+                if err.kind() == io::ErrorKind::AlreadyExists && is_real_directory(batch) {
+                    Ok(())
+                } else {
+                    Err(err)
+                }
+            })
+            .is_ok(),
+        Err(_) => false,
+    }
+}
+
+fn create_safe_trash_parent(library_root: &Path, batch: &Path, target: &Path) -> io::Result<()> {
+    if !target.starts_with(batch) || !is_safe_batch_path(library_root, batch) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "unsafe trash path",
+        ));
+    }
+    let rel = target
+        .strip_prefix(batch)
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
+    let mut current = batch.to_path_buf();
+    for part in rel {
+        current.push(part);
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_dir() => {}
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "unsafe trash path",
+                ))
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => fs::create_dir(&current)?,
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
 }

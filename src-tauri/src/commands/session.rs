@@ -193,6 +193,15 @@ pub(crate) fn delete_session_impl(
     session_id: Uuid,
     confirm: bool,
 ) -> Result<DeleteOutcome, CommandError> {
+    delete_session_with(state, session_id, confirm, import_io::remove_session_files)
+}
+
+pub(super) fn delete_session_with(
+    state: &AppState,
+    session_id: Uuid,
+    confirm: bool,
+    remove_session_files: impl FnOnce(&Path, &str, &str) -> bool,
+) -> Result<DeleteOutcome, CommandError> {
     if !confirm {
         return Err(CommandError {
             code: "CONFIRMATION_REQUIRED".to_string(),
@@ -212,7 +221,7 @@ pub(crate) fn delete_session_impl(
     }
     let project = project_id.to_string();
     let session = session_id.to_string();
-    if import_io::remove_session_files(&state.library_root, &project, &session) {
+    if remove_session_files(&state.library_root, &project, &session) {
         return Ok(DeleteOutcome { files_left: false });
     }
     // Removing failed part-way. The rows are gone, so the background sweep
@@ -290,8 +299,20 @@ pub(crate) fn delete_image_impl(
     let path = Path::new(&file_path);
     let cache_dir = state.library_root.join(".thumbs");
     crate::modules::module_01::thumbnail::discard_thumbnail(path, &cache_dir);
-    let files_left = import_io::is_library_copy(&state.library_root, path)
-        && import_io::discard_image_file(&state.library_root, path).is_err();
+    let files_left = if import_io::is_library_copy(&state.library_root, path) {
+        match import_io::discard_image_file(&state.library_root, path) {
+            Ok(()) => false,
+            Err(err) => {
+                eprintln!(
+                    "warning: could not remove or rescue image copy ({:?})",
+                    err.kind()
+                );
+                true
+            }
+        }
+    } else {
+        false
+    };
     Ok((DeleteImageOutcome { files_left }, session_id))
 }
 
