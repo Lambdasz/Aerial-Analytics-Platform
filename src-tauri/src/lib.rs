@@ -351,10 +351,12 @@
 //! core platform.
 //!
 //! - [`plugin_manager`] — module overview, architecture, purity boundary, and error isolation.
-//! - [`plugin_manager::registry`] / [`plugin_manager::registry_core`] — discovery I/O (`plugin.yaml`) and pure manifest/compatibility index.
-//! - [`plugin_manager::lifecycle`] / [`plugin_manager::lifecycle_core`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
-//! - [`plugin_manager::executor`] / [`plugin_manager::executor_core`] — async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
+//! - [`plugin_manager::models`] — pure domain models, DTOs, and `plugin.schema.yaml`-conforming types.
+//! - [`plugin_manager::registry`] — discovery I/O (`plugin.yaml`), registry indexing, compatibility queries, and health checks.
+//! - [`plugin_manager::lifecycle`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
+//! - [`plugin_manager::executor`] — async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
+//! - `commands::plugins` — thin Tauri IPC command wrappers for Module 2.
 //!
 //! ### Tauri Commands
 //!
@@ -1054,20 +1056,20 @@ pub fn run() {
             commands::background_tasks::cancel_background_task,
             commands::background_tasks::clear_finished_background_tasks,
             // Role 1 — Subprocess Supervisor & Isolation Engineer
-            plugin_manager::executor::start_plugin_job,
-            plugin_manager::executor::abort_plugin_job,
-            plugin_manager::executor::get_job_status,
-            plugin_manager::executor::get_job_result,
+            commands::plugins::start_plugin_job,
+            commands::plugins::abort_plugin_job,
+            commands::plugins::get_job_status,
+            commands::plugins::get_job_result,
             // Role 2 — Plugin Lifecycle & Package Manager (Discovery & Registry)
-            plugin_manager::registry::get_installed_plugins,
-            plugin_manager::registry::reload_plugins,
-            plugin_manager::registry::get_plugin_details,
-            plugin_manager::registry::query_compatible_plugins,
-            plugin_manager::registry::check_plugin_health,
-            plugin_manager::lifecycle::set_plugin_status,
-            plugin_manager::lifecycle::install_plugin,
-            plugin_manager::lifecycle::remove_plugin,
-            plugin_manager::lifecycle::update_plugin_config,
+            commands::plugins::get_installed_plugins,
+            commands::plugins::reload_plugins,
+            commands::plugins::get_plugin_details,
+            commands::plugins::query_compatible_plugins,
+            commands::plugins::check_plugin_health,
+            commands::plugins::set_plugin_status,
+            commands::plugins::install_plugin,
+            commands::plugins::remove_plugin,
+            commands::plugins::update_plugin_config,
             // Module 3 — Geometry & Measurement
             map_controller::geometry::commands::measure_distance,
             map_controller::geometry::commands::measure_area,

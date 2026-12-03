@@ -1,4 +1,4 @@
-# Domain 2: Lifecycle & State Persistence (Rust Core)
+# Domain 2: Lifecycle & State Persistence (Rust Backend)
 
 > **Module 2: Plugin Architecture & Extension Manager**  
 > **Parent Guide**: [README.md](README.md)
@@ -7,150 +7,62 @@
 
 ## 1. Domain Purpose & Overview
 
-Domain 2 manages the physical lifecycle of plugins (safe extraction of `.zip` packages, uninstallation) and the atomic persistence of mutable runtime states (enabled/disabled toggles, user-configured parameter overrides, and execution telemetry).
+Domain 2 manages the physical lifecycle of plugins (staging, validating, and installing `.zip` archives; uninstalling user plugins) and atomic persistence of mutable runtime state (`plugin_state.yaml`: enabled flags, source provenance, custom parameter overrides, cached healthchecks, and execution counters).
 
 ---
 
-## 2. Function Specification Matrix
+## 2. Module Layout
 
-| Function Name              | Scope             | Input Parameters                                                      | Output Type                             | Purity / Category                        | Pre-condition                                                                  | Post-condition                                                                                                                           | Description                                                                                |
-| :------------------------- | :---------------- | :-------------------------------------------------------------------- | :-------------------------------------- | :--------------------------------------- | :----------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------- |
-| **`install_plugin`**       | `pub (IPC Tauri)` | `archive_path: String, state: State<'_, AppState>`                    | `Result<PluginSummaryDto, String>`      | **I/O (Extract, Validate, Atomic Move)** | `archive_path` points to a valid `.zip` file.                                  | Safe extraction into `plugins/<id>/`; `plugin.yaml` validated against `plugin.schema.yaml`. Corrupt archives leave zero disk remnants.   | Installs a new plugin from a `.zip` file with Zip-Slip protection and schema verification. |
-| **`remove_plugin`**        | `pub (IPC Tauri)` | `plugin_id: String, state: State<'_, AppState>`                       | `Result<(), String>`                    | **I/O (Delete FS & Update State)**       | Plugin exists; plugin source is `user` (not `builtin`); plugin is not running. | Plugin directory deleted; entry purged from `plugin_state.yaml`.                                                                         | Permanently uninstalls an existing plugin and cleans up its stored configuration.          |
-| **`load_plugin_state`**    | `pub(crate)`      | `state_path: &Path`                                                   | `Result<PluginStateStore, PluginError>` | **I/O (Read FS)**                        | `state_path` is accessible (returns empty default if file missing).            | Returns strongly-typed `PluginStateStore` loaded into memory.                                                                            | Reads and parses `plugin_state.yaml` from OS AppData directory on startup.                 |
-| **`save_plugin_state`**    | `pub(crate)`      | `state_path: &Path, state: &PluginStateStore`                         | `Result<(), PluginError>`               | **I/O (Atomic Write FS)**                | Parent directory exists and is writable.                                       | Serializes state to `.tmp` file and atomically renames to `plugin_state.yaml`.                                                           | Safely persists current plugin states and custom parameters to disk.                       |
-| **`set_plugin_status`**    | `pub (IPC Tauri)` | `plugin_id: String, enabled: bool, state: State<'_, AppState>`        | `Result<(), String>`                    | **I/O (Update Memory & Write FS)**       | `plugin_id` is registered in memory.                                           | In-memory state updated; changes flushed to `plugin_state.yaml`.                                                                         | Enables or disables a plugin for UI selection and job execution.                           |
-| **`update_plugin_config`** | `pub (IPC Tauri)` | `plugin_id: String, custom_params: Value, state: State<'_, AppState>` | `Result<(), String>`                    | **Pure Validation + I/O (Write FS)**     | `plugin_id` exists; parameters match `plugin.yaml` `parameters` constraints.   | Validated parameters stored in state and written to disk (`plugin_state.yaml`).                                                          | Saves user-configured default parameter overrides for a specific plugin.                   |
-
----
-
-## 3. Canonical State Schema & Rust Models (`plugin_state.yaml`)
-
-To prevent data loss and support rich metrics without crawling disk logs, `plugin_state.yaml` tracks operational state:
-
-```yaml
-schema_version: 1
-updated_at: "2026-09-15T15:30:00Z"
-plugins:
-  rgb-vegetation-exg:
-    version: "1.0.0"
-    source: builtin
-    enabled: true
-    installed_at: "2026-09-15T14:32:00Z"
-    last_healthcheck:
-      status: healthy
-      checked_at: "2026-09-15T14:35:00Z"
-      message: null
-    custom_parameters:
-      index_type: ExG
-      threshold: 0.35
-      export_mask: true
-    stats:
-      execution_count: 8
-      last_executed_at: "2026-09-15T15:20:00Z"
-```
-
-```rust
-use std::collections::HashMap;
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum PluginSource {
-    Builtin, // Shipped with core platform (cannot be uninstalled)
-    User,    // Uploaded as .zip by user
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CachedHealthcheck {
-    pub status: String, // "healthy" | "unhealthy"
-    pub checked_at: String,
-    pub message: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct PluginStats {
-    pub execution_count: u64,
-    pub last_executed_at: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PluginStateRecord {
-    pub version: String,
-    pub source: PluginSource,
-    pub enabled: bool,
-    pub installed_at: String,
-    #[serde(default)]
-    pub last_healthcheck: Option<CachedHealthcheck>,
-    #[serde(default)]
-    pub custom_parameters: serde_json::Value,
-    #[serde(default)]
-    pub stats: PluginStats,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PluginStateStore {
-    pub schema_version: u32,
-    pub updated_at: String,
-    pub plugins: HashMap<String, PluginStateRecord>,
-}
-```
+| Submodule / File | Purity | Responsibility |
+| :--- | :--- | :--- |
+| `src-tauri/src/commands/plugins.rs` | Imperative (IPC) | Thin Tauri command wrappers (`install_plugin`, `remove_plugin`, `set_plugin_status`, `update_plugin_config`) |
+| `src-tauri/src/plugin_manager/lifecycle/mod.rs` | Facade | Re-exports `*_internal` operations and state-store I/O helpers |
+| `src-tauri/src/plugin_manager/lifecycle/install_validator.rs` | Pure Core | Staged root resolution (`plugin.yaml` at root or single top-level dir), install preconditions, bundle assembly, and `validate_custom_parameters` |
+| `src-tauri/src/plugin_manager/lifecycle/state_planner.rs` | Pure Core | Immutable `PluginStateStore` transition planners (`with_*_state`) and `plan_plugin_removal` |
+| `src-tauri/src/plugin_manager/lifecycle/state_io.rs` | Imperative Shell | `plugin_state.yaml` load/atomic save, state path resolution, `apply_state_to_registry`, `spawn_blocking` wrappers, and active-job checks |
+| `src-tauri/src/plugin_manager/lifecycle/archive_io.rs` | Imperative Shell | Safe ZIP staging, Zip-Slip & symlink defenses (`verify_and_extract_entry`), Unix executable permission preservation, and atomic/recursive directory commit |
+| `src-tauri/src/plugin_manager/lifecycle/operations_io.rs` | Imperative Shell | End-to-end async orchestrators (`install_plugin_internal`, `remove_plugin_internal`, `set_plugin_status_internal`, `update_plugin_config_internal`) |
+| `src-tauri/src/plugin_manager/lifecycle/tests/` | Tests | Split unit and integration test suites for pure validators, planners, archive/state I/O, install, removal, config, and status |
 
 ---
 
-## 4. Security & Safety Protocols
+## 3. Function Specification Matrix
 
-### 4.1 Zip-Slip Path Traversal Defense (`installer.rs`)
+| Function Name | Scope & Location | Input Parameters | Output Type | Purity / Category | Behavior Summary |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`install_plugin`** | `#[tauri::command]` (`commands/plugins.rs`) | `archive_path: String, state: State<'_, AppState>` | `Result<PluginSummaryDto, CommandError>` | **Blocking ZIP/FS + Write Lock** | Extracts `.zip` to a temp staging dir, validates `plugin.yaml` strictly, rejects builtin overwrites or active jobs, commits to `plugins/<id>/`, persists `plugin_state.yaml`, and registers the bundle. |
+| **`remove_plugin`** | `#[tauri::command]` (`commands/plugins.rs`) | `plugin_id: String, state: State<'_, AppState>` | `Result<(), CommandError>` | **Pure Plan + Blocking FS + Write Lock** | Validates ID safety (`is_valid_plugin_id`), blocks removal of `builtin` plugins or plugins with running jobs, deletes `plugins/<id>/`, updates `plugin_state.yaml`, and removes from memory. |
+| **`set_plugin_status`** | `#[tauri::command]` (`commands/plugins.rs`) | `plugin_id: String, enabled: bool, state: State<'_, AppState>` | `Result<(), CommandError>` | **Pure Plan + Blocking State Write + Write Lock** | Computes updated `PluginStateStore` via `with_status_update`, atomically persists `plugin_state.yaml` first, then updates `PluginRegistry`. |
+| **`update_plugin_config`** | `#[tauri::command]` (`commands/plugins.rs`) | `plugin_id: String, custom_params: Value, state: State<'_, AppState>` | `Result<(), CommandError>` | **Pure Validation + Blocking State Write** | Validates parameter overrides against `plugin.yaml` (`min`, `max`, `options`, types) via `validate_custom_parameters`, persists `plugin_state.yaml`, and updates in-memory defaults. |
+| **`load_plugin_state`** | `pub(crate)` (`lifecycle/state_io.rs`) | `state_path: &Path` | `Result<PluginStateStore, PluginError>` | **I/O (Read FS)** | Reads and parses `plugin_state.yaml` (returning `PluginStateStore::default()` when absent; ignores legacy `plugin_state.json`). |
+| **`save_plugin_state`** | `pub(crate)` (`lifecycle/state_io.rs`) | `state_path: &Path, state: &PluginStateStore` | `Result<(), PluginError>` | **I/O (Atomic Write FS)** | Serializes YAML to a PID-scoped temp file (`plugin_state.yaml.tmp.<pid>`), calls `sync_all()`, and atomically renames over `plugin_state.yaml`. |
+| **`apply_state_to_registry`** | `pub(crate)` (`lifecycle/state_io.rs`) | `registry: &mut PluginRegistry, store: &PluginStateStore` | `()` | **In-memory Mutation** | Applies persisted `enabled`, `source`, `custom_parameters`, and `last_healthcheck` flags onto discovered registry bundles. |
 
-When decompressing user-provided archives, all entry names are checked to ensure they cannot escape the target directory:
+---
 
-```rust
-pub fn verify_and_extract_entry(
-    entry: &mut zip::read::ZipFile,
-    dest_dir: &Path,
-) -> Result<PathBuf, PluginError> {
-    // 1. Enforce enclosed name (rejects '../', absolute paths, and drive letters)
-    let enclosed = entry
-        .enclosed_name()
-        .ok_or_else(|| PluginError::SecurityViolation(format!("Zip-Slip attempt: {}", entry.name())))?;
+## 4. Canonical State Schema (`plugin_state.yaml`)
 
-    let target_path = dest_dir.join(enclosed);
+State models live in `src-tauri/src/plugin_manager/models/state_store.rs` (`impl Default for PluginStateStore` lives in `models/mod.rs`):
 
-    // 2. Verify target is within destination sandbox
-    if target_path.starts_with(dest_dir) {
-        Ok(target_path)
-    } else {
-        Err(PluginError::SecurityViolation(format!("Path escapes sandbox: {}", entry.name())))
-    }
-}
-```
+- **Root (`PluginStateStore`)**: `schema_version` (`1`), `updated_at` (ISO 8601), `plugins` (map of `plugin_id` -> `PluginStateRecord`).
+- **Per-plugin record (`PluginStateRecord`)**:
+  - `version`: installed plugin semver string.
+  - `source`: `PluginSource` (`builtin` or `user`).
+  - `enabled`: boolean toggle governing execution availability.
+  - `installed_at`: ISO 8601 installation timestamp.
+  - `last_healthcheck` (`Option<CachedHealthcheck>`): `status` (`"healthy"` | `"unhealthy"`), `checked_at`, `message`.
+  - `custom_parameters`: persisted JSON/YAML object of user-configured parameter overrides.
+  - `stats` (`PluginStats`): `execution_count` and `last_executed_at`.
 
-### 4.2 Staging & Atomic Rollback Protocol
+---
 
-1. **Extract**: ZIP archive is unpacked into a temporary folder (`tempfile::tempdir_in(plugins_dir)?`).
-2. **Validate**:
-   - Unified `plugin.yaml` is parsed and validated against `plugin.schema.yaml` (covering metadata, runtime, parameters, inputs, and outputs in one contract).
-   - Verified that `metadata.id` does not overwrite a `builtin` core plugin.
-3. **Commit**: Folder is renamed to `plugins/<id>`.
-4. **Rollback**: If validation fails at any point, the `TempDir` handle is dropped, automatically wiping all temporary files from disk.
+## 5. Security, Atomicity & Purity Protocols
 
-### 4.3 Atomic State File Persistence (`save_plugin_state`)
-
-To protect `plugin_state.yaml` from corruption during power cuts or crashes:
-
-```rust
-pub fn save_plugin_state(state_path: &Path, state: &PluginStateStore) -> Result<(), PluginError> {
-    let parent = state_path.parent().unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(parent)?;
-
-    let temp_file_path = state_path.with_extension("tmp");
-    let serialized = serde_yaml::to_string(state)?;
-
-    let mut file = std::fs::File::create(&temp_file_path)?;
-    file.write_all(serialized.as_bytes())?;
-    file.sync_all()?; // Flush buffer to physical storage
-
-    std::fs::rename(&temp_file_path, state_path)?; // Atomic filesystem replacement
-    Ok(())
-}
-```
+- **Zip-Slip & Symlink Defense (`verify_and_extract_entry` in `lifecycle/archive_io.rs`)**:
+  - Rejects archive entries failing `enclosed_name()` (blocks `..`, absolute paths, and Windows drive prefixes) and verifies joined targets remain inside the staging directory.
+  - Rejects symlinks by checking `entry.unix_mode()` (`(mode & 0o170000) == 0o120000`).
+  - Preserves Unix executable permission bits when extracting binary/script entrypoints.
+- **Staging & Rollback**:
+  - `.zip` archives extract into a `tempfile::tempdir_in(&plugins_dir)` staging directory; `resolve_staged_plugin_root` accepts `plugin.yaml` either at archive root or inside one unambiguous top-level directory (rejecting multi-manifest archives or `manifest.json`-only archives).
+  - If validation fails or a state write fails after commit (`commit_staged_plugin`), temporary/staged directories are cleaned up and no partial plugin remains registered.
+- **State-First Persistence**: All state-mutating operations (`set_plugin_status_internal`, `install_plugin_internal`, `remove_plugin_internal`, `update_plugin_config_internal`) persist `plugin_state.yaml` on `spawn_blocking` before committing in-memory `PluginRegistry` updates.
