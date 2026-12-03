@@ -429,6 +429,7 @@ pub(crate) fn import_images(
         duplicates,
         rejected,
         not_analysis_ready: Vec::new(),
+        warnings: Vec::new(),
     })
 }
 

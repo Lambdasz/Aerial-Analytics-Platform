@@ -58,6 +58,7 @@ export type ImportReport = {
   imported_image_ids: string[];
   duplicates: DuplicateFlag[];
   rejected: RejectedFile[];
+  warnings: { source_path: string; reason: string }[];
   /** Imported DNGs with no JPEG sibling: not analysable yet. */
   not_analysis_ready: string[];
 };
@@ -77,7 +78,7 @@ export type AnalysisInput = {
 
 /** Options for {@link importImages}. */
 export type ImportOptions = {
-  /** Scan each source folder (non-recursive) instead of treating it as a file. */
+  /** Scan each source folder recursively instead of treating it as a file. */
   fromFolder?: boolean;
   /** Called after every imported file. */
   onProgress?: (progress: ImportProgress) => void;

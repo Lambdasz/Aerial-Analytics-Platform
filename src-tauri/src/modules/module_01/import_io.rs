@@ -72,7 +72,7 @@ use uuid::Uuid;
 
 use crate::models::image::{
     ContentHash, DuplicateFlag, ImageFormat, ImageMetadata, ImportCandidate, ImportError,
-    ImportReport, ImportRequest, RejectedFile, SessionTarget,
+    ImportReport, ImportRequest, ImportWarning, RejectedFile, SessionTarget,
 };
 use crate::models::Image;
 use crate::plugin_manager::error::CommandError;
@@ -350,11 +350,21 @@ pub(crate) fn run_import(
     // 256 file descriptors.
     let mut rejected = Vec::new();
     let mut candidates = Vec::new();
-    for entry in scan_sources(sources, from_folder) {
+    let mut warnings = Vec::new();
+    for entry in scan_sources(sources, from_folder, &mut warnings) {
         match entry {
             Ok(candidate) => candidates.push(candidate),
             Err(rejection) => rejected.push(rejection),
         }
+    }
+
+    if candidates.is_empty() && (!warnings.is_empty() || !rejected.is_empty()) {
+        return Ok(ImportReport {
+            session_id: session_id.to_string(),
+            rejected,
+            warnings,
+            ..ImportReport::default()
+        });
     }
 
     let request = ImportRequest {
@@ -369,6 +379,7 @@ pub(crate) fn run_import(
         known_hashes_for_project(&conn, session.project_id)?
     };
     let mut report = import_images(&request, &known)?;
+    report.warnings = warnings;
     let mut all_rejected = rejected;
     all_rejected.append(&mut report.rejected);
     report.rejected = all_rejected;
@@ -1818,27 +1829,16 @@ fn lock_db(db: &Mutex<Connection>) -> Result<MutexGuard<'_, Connection>, Session
 fn scan_sources(
     sources: &[String],
     from_folder: bool,
+    warnings: &mut Vec<ImportWarning>,
 ) -> Vec<Result<ImportCandidate, RejectedFile>> {
     let mut entries: Vec<Result<ImportCandidate, RejectedFile>> = Vec::new();
     let mut files: Vec<PathBuf> = Vec::new();
     if from_folder {
         for source in sources {
             let mut here: Vec<PathBuf> = Vec::new();
-            match collect_image_files(Path::new(source), 1, &mut here) {
-                Ok(()) => {
-                    // One stable order across every level, so the same folder
-                    // imports in the same sequence every time.
-                    here.sort();
-                    files.extend(here);
-                }
-                Err(err) => entries.push(Err(RejectedFile {
-                    source_path: source.clone(),
-                    reason: ImportError::CopyFailed {
-                        path: source.clone(),
-                        reason: format!("cannot read folder: {err}"),
-                    },
-                })),
-            }
+            collect_image_files(Path::new(source), 1, &mut here, warnings);
+            here.sort();
+            files.extend(here);
         }
     } else {
         for source in sources {
@@ -1888,29 +1888,16 @@ fn hash_all(files: Vec<PathBuf>) -> Vec<Result<ImportCandidate, RejectedFile>> {
     if files.len() < 2 {
         return files.into_iter().map(|path| hash_file(&path)).collect();
     }
-    let workers = SCAN_WORKERS.min(files.len());
-    let slots: Mutex<Vec<Option<Result<ImportCandidate, RejectedFile>>>> =
-        Mutex::new((0..files.len()).map(|_| None).collect());
+    let chunk_size = files.len().div_ceil(SCAN_WORKERS);
+    let mut results = Vec::new();
     std::thread::scope(|scope| {
-        for worker in 0..workers {
-            let files = &files;
-            let slots = &slots;
-            scope.spawn(move || {
-                let mut index = worker;
-                while index < files.len() {
-                    let outcome = hash_file(&files[index]);
-                    slots.lock().expect("scan slots are never poisoned")[index] = Some(outcome);
-                    index += workers;
-                }
-            });
+        let chunks: Vec<_> = files.chunks(chunk_size).collect();
+        results.resize_with(chunks.len(), Vec::new);
+        for (chunk, output) in chunks.into_iter().zip(&mut results) {
+            scope.spawn(move || output.extend(chunk.iter().map(|path| hash_file(path))));
         }
     });
-    slots
-        .into_inner()
-        .expect("scan slots are never poisoned")
-        .into_iter()
-        .map(|slot| slot.expect("every scanned file has a result"))
-        .collect()
+    results.into_iter().flatten().collect()
 }
 
 /// The deepest subfolder level a folder import walks.
@@ -1926,33 +1913,65 @@ const MAX_FOLDER_DEPTH: usize = 6;
 /// directories are not traversed (preventing loops and runaway traversal). Symlinked
 /// image files pointing to regular files are accepted. Unreadable subfolders are skipped
 /// without aborting.
-fn collect_image_files(dir: &Path, depth: usize, files: &mut Vec<PathBuf>) -> std::io::Result<()> {
+fn collect_image_files(
+    dir: &Path,
+    depth: usize,
+    files: &mut Vec<PathBuf>,
+    warnings: &mut Vec<ImportWarning>,
+) {
+    let warning = |path: &Path, reason: String| ImportWarning {
+        source_path: path.display().to_string(),
+        reason,
+    };
     if depth > MAX_FOLDER_DEPTH {
-        return Ok(());
+        warnings.push(warning(
+            dir,
+            format!("folder exceeds scan depth {MAX_FOLDER_DEPTH}"),
+        ));
+        return;
     }
-    let entries = fs::read_dir(dir)?;
-    for entry in entries.filter_map(Result::ok) {
-        let path = entry.path();
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) => {
+            warnings.push(warning(dir, format!("cannot scan folder: {}", err.kind())));
+            return;
+        }
+    };
+    for result in entries {
+        let entry = match result {
+            Ok(entry) => entry,
+            Err(err) => {
+                warnings.push(warning(
+                    dir,
+                    format!("cannot read folder entry: {}", err.kind()),
+                ));
+                continue;
+            }
+        };
         if entry.file_name().to_string_lossy().starts_with('.') {
             continue;
         }
-        let Ok(ft) = entry.file_type() else {
-            continue;
-        };
-        if ft.is_dir() {
-            let _ = collect_image_files(&path, depth + 1, files);
-        } else if ft.is_symlink() {
-            // Include symlinked image files without following symlinked directories
-            if let Ok(meta) = fs::metadata(&path) {
-                if meta.is_file() && is_import_extension(&path) {
-                    files.push(path);
+        let path = entry.path();
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() => collect_image_files(&path, depth + 1, files, warnings),
+            Ok(kind) if kind.is_file() && is_import_extension(&path) => files.push(path),
+            Ok(kind) if kind.is_symlink() && is_import_extension(&path) => {
+                match fs::metadata(&path) {
+                    Ok(meta) if meta.is_file() => files.push(path),
+                    Err(err) => warnings.push(warning(
+                        &path,
+                        format!("cannot inspect linked file: {}", err.kind()),
+                    )),
+                    _ => {}
                 }
             }
-        } else if ft.is_file() && is_import_extension(&path) {
-            files.push(path);
+            Err(err) => warnings.push(warning(
+                &path,
+                format!("cannot inspect entry: {}", err.kind()),
+            )),
+            _ => {}
         }
     }
-    Ok(())
 }
 
 /// A path's file name, or an empty string when it has none.
@@ -3402,7 +3421,11 @@ mod tests {
     #[test]
     fn picked_folder_is_not_a_file() {
         let source_dir = tempfile::tempdir().expect("source dir");
-        let entries = scan_sources(&sources(&[source_dir.path().to_path_buf()]), false);
+        let entries = scan_sources(
+            &sources(&[source_dir.path().to_path_buf()]),
+            false,
+            &mut Vec::new(),
+        );
         assert!(matches!(
             &entries[0],
             Err(RejectedFile {
@@ -3935,13 +3958,42 @@ mod tests {
     }
 
     #[test]
+    fn folder_import_reports_skipped_subtrees_even_without_candidates() {
+        let source = tempfile::tempdir().expect("source");
+        let library = tempfile::tempdir().expect("library");
+        let db = test_db();
+        let session_id = session(&db);
+        let deep = source.path().join("1/2/3/4/5/6");
+        fs::create_dir_all(&deep).expect("deep subtree");
+        write_jpeg(&deep, "hidden-by-depth.jpg");
+        let absent = source.path().join("removed");
+        let report = run_import(
+            &db,
+            library.path(),
+            session_id,
+            &sources(&[source.path().to_owned(), absent.clone()]),
+            true,
+            |_, _, _| {},
+        )
+        .expect("scan report");
+        assert!(report.imported_image_ids.is_empty());
+        assert_eq!(report.warnings.len(), 2);
+        assert_eq!(report.warnings[0].source_path, deep.display().to_string());
+        assert_eq!(report.warnings[1].source_path, absent.display().to_string());
+    }
+
+    #[test]
     fn folder_scan_ignores_other_extensions() {
         let source_dir = tempfile::tempdir().expect("source dir");
         write_jpeg(source_dir.path(), "keep.JPG");
         write_dng(source_dir.path(), "keep.DNG", 10, 10);
         fs::write(source_dir.path().join("notes.txt"), b"ignore me").expect("txt");
 
-        let entries = scan_sources(&sources(&[source_dir.path().to_path_buf()]), true);
+        let entries = scan_sources(
+            &sources(&[source_dir.path().to_path_buf()]),
+            true,
+            &mut Vec::new(),
+        );
         assert_eq!(entries.len(), 2);
         assert!(entries.iter().all(Result::is_ok));
     }
@@ -3960,7 +4012,11 @@ mod tests {
         fs::create_dir_all(&hidden).expect("hidden");
         write_jpeg(&hidden, "old.JPG");
 
-        let entries = scan_sources(&sources(&[source_dir.path().to_path_buf()]), true);
+        let entries = scan_sources(
+            &sources(&[source_dir.path().to_path_buf()]),
+            true,
+            &mut Vec::new(),
+        );
         assert_eq!(
             entries.len(),
             3,
@@ -4044,7 +4100,11 @@ mod tests {
         let symlinked_dir = source_dir.path().join("symdir");
         std::os::unix::fs::symlink(&outside_sub, &symlinked_dir).expect("symlink dir");
 
-        let entries = scan_sources(&sources(&[source_dir.path().to_path_buf()]), true);
+        let entries = scan_sources(
+            &sources(&[source_dir.path().to_path_buf()]),
+            true,
+            &mut Vec::new(),
+        );
         assert_eq!(
             entries.len(),
             1,
@@ -4119,7 +4179,7 @@ mod tests {
         let video = source_dir.path().join("flight.mp4");
         fs::write(&video, b"not an image").expect("video");
 
-        let entries = scan_sources(&sources(&[video]), false);
+        let entries = scan_sources(&sources(&[video]), false, &mut Vec::new());
         assert_eq!(entries.len(), 1);
         match &entries[0] {
             Err(RejectedFile {

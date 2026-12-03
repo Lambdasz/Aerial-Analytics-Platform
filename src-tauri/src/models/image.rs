@@ -96,8 +96,15 @@ pub struct IncompleteMetadataFlag {
     pub missing: Vec<String>,
 }
 
-/// Outcome of one [`ImportRequest`].
+/// A recoverable problem encountered during scanning or metadata extraction.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImportWarning {
+    pub source_path: String,
+    pub reason: String,
+}
+
+/// Outcome of one [`ImportRequest`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ImportReport {
     /// Session the import landed in (created or existing, per [`SessionTarget`]).
     pub session_id: String,
@@ -107,6 +114,8 @@ pub struct ImportReport {
     pub duplicates: Vec<DuplicateFlag>,
     /// Candidates that failed to import, with reasons.
     pub rejected: Vec<RejectedFile>,
+    #[serde(default)]
+    pub warnings: Vec<ImportWarning>,
     /// Ids of imported images that need a raw decode before analysis: DNG
     /// files with no same-stem JPEG to stand in for them.
     ///

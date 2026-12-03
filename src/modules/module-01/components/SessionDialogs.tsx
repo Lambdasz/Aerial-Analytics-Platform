@@ -180,6 +180,7 @@ function emptyReport(sessionId: string): ImportReport {
     imported_image_ids: [],
     duplicates: [],
     rejected: [],
+    warnings: [],
     not_analysis_ready: [],
   };
 }
@@ -190,6 +191,7 @@ function mergeReports(left: ImportReport, right: ImportReport): ImportReport {
     imported_image_ids: [...left.imported_image_ids, ...right.imported_image_ids],
     duplicates: [...left.duplicates, ...right.duplicates],
     rejected: [...left.rejected, ...right.rejected],
+    warnings: [...left.warnings, ...right.warnings],
     not_analysis_ready: [...left.not_analysis_ready, ...right.not_analysis_ready],
   };
 }
@@ -200,6 +202,9 @@ function reportSummary(report: ImportReport): string {
   if (report.rejected.length > 0) parts.push(`${report.rejected.length} ditolak`);
   if (report.not_analysis_ready.length > 0) {
     parts.push(`${report.not_analysis_ready.length} belum siap analisa`);
+  }
+  for (const warning of report.warnings) {
+    parts.push(`${fileNameOf(warning.source_path)} (${warning.reason})`);
   }
   return parts.join(", ");
 }
@@ -358,6 +363,10 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
           report,
           await importImages(session.id, [folder], { fromFolder: true, onProgress }),
         );
+      }
+      if (report.imported_image_ids.length === 0 && report.warnings.length > 0) {
+        setError(reportSummary(report));
+        return;
       }
       if (report.imported_image_ids.length === 0 && report.rejected.length > 0) {
         const first = report.rejected[0];
