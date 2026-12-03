@@ -1,5 +1,3 @@
-#![allow(unused_variables)]
-
 use std::path::Path;
 
 use uuid::Uuid;
@@ -7,7 +5,7 @@ use uuid::Uuid;
 use crate::commands::background_tasks::spawn_blur_tasks;
 use crate::models::{Image, Session, SessionStatus};
 use crate::modules::module_01::error::SessionError;
-use crate::modules::module_01::{self as flight_session, import_io, thumbnail};
+use crate::modules::module_01::{self as flight_session, blur_queue, import_io, thumbnail};
 use crate::plugin_manager::error::CommandError;
 use crate::AppState;
 
@@ -285,6 +283,7 @@ pub(crate) fn delete_image_impl(
         let conn = state.db.lock().map_err(lock_err)?;
         let image = flight_session::get_image(&conn, image_id)?;
         flight_session::delete_image_row(&conn, image_id)?;
+        blur_queue::finalize_after_change(&conn, image.session_id);
         (image.file_path, image.session_id)
     };
     // Only files inside the app-owned project layout are removed.
@@ -383,6 +382,8 @@ pub(crate) fn move_image_impl(
     if let Some(key) = old_thumb_key {
         thumbnail::discard_by_key(&key, &cache_dir);
     }
+    blur_queue::finalize_after_change(&conn, source.id);
+    blur_queue::finalize_after_change(&conn, target_session_id);
     Ok(source.id)
 }
 
@@ -438,14 +439,14 @@ pub(crate) fn copy_image_impl(
         &target.project_id.to_string(),
         &target_session_id.to_string(),
     );
+    // A copy of an image that is still waiting for its blur score has no
+    // score either, so it must wait in the queue too.
+    let source_queued = crate::modules::module_01::blur_queue::is_queued(&conn, image.id)?;
     let new_path = import_io::copy_image_file(Path::new(&image.file_path), &dest_dir)?;
     // Store the resolved form so later library checks never trip over a
     // symlinked library root. `dunce` matches what import stores: it leaves
     // the `\\?\` prefix off on Windows, so every stored path has one shape.
     let stored_path = dunce::canonicalize(&new_path).unwrap_or_else(|_| new_path.clone());
-    // A copy of an image that is still waiting for its blur score has no
-    // score either, so it must wait in the queue too.
-    let source_queued = crate::modules::module_01::blur_queue::is_queued(&conn, image.id)?;
     let copy = Image {
         id: Uuid::new_v4(),
         session_id: target_session_id,
@@ -468,11 +469,7 @@ pub(crate) fn copy_image_impl(
         }
         return Err(err.into());
     }
-    if let Err(err) =
-        crate::modules::module_01::blur_queue::finalize_session(&conn, target_session_id)
-    {
-        eprintln!("warning: could not finalize session blur state: {err}");
-    }
+    blur_queue::finalize_after_change(&conn, target_session_id);
     Ok(())
 }
 

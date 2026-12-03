@@ -221,6 +221,14 @@ pub(crate) fn finalize_session(conn: &Connection, session_id: Uuid) -> Result<()
     })
 }
 
+/// Refreshes flags after a committed image change. If it fails, the marker
+/// remains available to the session task and its Retry action.
+pub(crate) fn finalize_after_change(conn: &Connection, session_id: Uuid) {
+    if let Err(err) = finalize_session(conn, session_id) {
+        eprintln!("warning: could not finalize session blur state: {err}");
+    }
+}
+
 pub(crate) fn finalization_pending(
     conn: &Connection,
     session_id: Uuid,
