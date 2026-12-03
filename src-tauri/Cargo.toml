@@ -56,6 +56,7 @@ tiff = "0.9"
 jpeg-decoder = "=0.3.2"
 png = "0.17"
 fs4 = "1.1"
+rayon = "1"
 
 [profile.dev.package.tiff]
 opt-level = 3
