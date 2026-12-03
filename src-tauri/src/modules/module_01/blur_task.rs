@@ -16,7 +16,6 @@ use uuid::Uuid;
 use super::blur_detection;
 use super::blur_queue::{self, PendingImage};
 use super::error::SessionError;
-use super::flight_session::reclassify_session_blur;
 
 /// Upper bound on concurrent scoring threads.
 ///
@@ -57,18 +56,6 @@ fn worker_count(total: usize) -> usize {
 fn lock(db: &Mutex<Connection>) -> Result<std::sync::MutexGuard<'_, Connection>, SessionError> {
     db.lock()
         .map_err(|err| SessionError::LockPoisoned(err.to_string()))
-}
-
-/// Number of images [`score_pending`] would process for `session_id`.
-///
-/// Computed from the same work list `score_pending` uses, so the two cannot
-/// disagree about what is pending.
-pub(crate) fn pending_total(
-    db: &Mutex<Connection>,
-    session_id: Uuid,
-) -> Result<usize, SessionError> {
-    let conn = lock(db)?;
-    Ok(blur_queue::pending_for_session(&conn, session_id)?.len())
 }
 
 /// Scores every queued image of `session_id`, a few at a time.
@@ -117,6 +104,7 @@ pub(crate) fn score_pending_with(
 ) -> Result<BlurSummary, SessionError> {
     let work: Vec<PendingImage> = {
         let conn = lock(db)?;
+        blur_queue::prune_unscorable_for_session(&conn, session_id)?;
         blur_queue::pending_for_session(&conn, session_id)?
     };
     let total = work.len();
@@ -167,25 +155,9 @@ pub(crate) fn score_pending_with(
         }
     });
 
-    // Re-derive every `is_blurry` flag from the scores stored so far — also
-    // when a worker failed, so the images that were scored do not keep stale
-    // flags. Stored scores stay valid if this pass fails, so it is logged
-    // rather than failing the run.
-    match lock(db) {
-        Ok(conn) => {
-            // A paired DNG was never queued (see `insert_images_and_recalculate`),
-            // so its score only exists once copied from its scored JPEG sibling.
-            if let Err(err) = blur_queue::copy_paired_dng_scores(&conn, session_id) {
-                eprintln!("warning: could not copy paired dng blur scores: {err}");
-            }
-            if let Err(err) =
-                reclassify_session_blur(&conn, session_id, blur_detection::classify_with_stats)
-            {
-                eprintln!("warning: could not reclassify session blur flags: {err}");
-            }
-        }
-        Err(err) => eprintln!("warning: could not reclassify session blur flags: {err}"),
-    }
+    // Finalization is durable and atomic. Keep its marker on any failure so
+    // startup or an explicit retry can run it again without rescoring images.
+    lock(db).and_then(|conn| blur_queue::finalize_session(&conn, session_id))?;
 
     if let Some(err) = failure.into_inner().ok().flatten() {
         return Err(err);

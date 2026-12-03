@@ -177,7 +177,7 @@ fn table_is_empty(conn: &Connection, table: &str) -> Result<bool, SessionError> 
 /// this module's public functions take `&Connection` and must keep doing
 /// so. `IMMEDIATE` takes the write lock up front, so the DDL sequence below
 /// it cannot interleave with another writer.
-fn with_immediate_transaction<T>(
+pub(super) fn with_immediate_transaction<T>(
     conn: &Connection,
     body: impl FnOnce(&Connection) -> Result<T, SessionError>,
 ) -> Result<T, SessionError> {
@@ -672,6 +672,7 @@ pub fn assign_image_to_session(
             "UPDATE image SET session_id = ?1 WHERE id = ?2",
             params![session_id.to_string(), image_id.to_string()],
         )?;
+        super::blur_queue::queue_finalization(conn, session_id)?;
 
         recalculate_session_date_range(conn, session_id)?;
 
@@ -679,6 +680,7 @@ pub fn assign_image_to_session(
             .ok()
             .filter(|previous| *previous != session_id)
         {
+            super::blur_queue::queue_finalization(conn, previous)?;
             // The previous session may be gone (the image row outlived a
             // `delete_session`); there is nothing to recalculate then.
             match recalculate_session_date_range(conn, previous) {
@@ -927,6 +929,9 @@ pub(crate) fn insert_images_and_recalculate(
             .map(|image| image.id)
             .collect();
         super::blur_queue::enqueue(conn, session_id, &ids)?;
+        // Also mark the session when this batch contains only DNGs: a newly
+        // linked DNG may need its existing JPEG score mirrored atomically.
+        super::blur_queue::queue_finalization(conn, session_id)?;
         recalculate_session_date_range(conn, session_id)?;
         Ok(None)
     })
@@ -1183,6 +1188,22 @@ pub fn insert_image(conn: &Connection, image: &Image) -> Result<(), SessionError
     Ok(())
 }
 
+/// Inserts a copied image and its blur queue state atomically.
+pub(crate) fn insert_copied_image(
+    conn: &Connection,
+    image: &Image,
+    queue_blur_score: bool,
+) -> Result<(), SessionError> {
+    with_immediate_transaction(conn, |conn| {
+        insert_image(conn, image)?;
+        if queue_blur_score && image.format.as_deref() == Some("jpeg") {
+            super::blur_queue::enqueue(conn, image.session_id, &[image.id])?;
+        }
+        super::blur_queue::queue_finalization(conn, image.session_id)?;
+        recalculate_session_date_range(conn, image.session_id)
+    })
+}
+
 /// Fetches a single persisted image by id, including its stored metadata.
 ///
 /// # Purity
@@ -1375,6 +1396,7 @@ pub fn delete_image_row(conn: &Connection, image_id: Uuid) -> Result<(), Session
         if let Some(sibling_id) = image.raw_sibling_id {
             unlink_sibling(conn, sibling_id)?;
         }
+        super::blur_queue::queue_finalization(conn, image.session_id)?;
         Ok(())
     })
 }
@@ -1418,6 +1440,8 @@ pub fn move_image_row(
         if let Some(sibling_id) = image.raw_sibling_id {
             unlink_sibling(conn, sibling_id)?;
         }
+        super::blur_queue::queue_finalization(conn, image.session_id)?;
+        super::blur_queue::queue_finalization(conn, target_session_id)?;
         Ok(())
     })
 }
@@ -1471,41 +1495,50 @@ pub fn reclassify_session_blur(
     classify: impl Fn(f64, &SessionBlurStats) -> bool,
 ) -> Result<(), SessionError> {
     with_immediate_transaction(conn, |conn| {
-        let scored: Vec<(String, f64)> = {
-            let mut stmt = conn.prepare(
-                "SELECT id, blur_score FROM image
+        reclassify_session_blur_in_transaction(conn, session_id, classify)
+    })
+}
+
+/// Reclassifies blur flags within a caller-owned transaction.
+pub(crate) fn reclassify_session_blur_in_transaction(
+    conn: &Connection,
+    session_id: Uuid,
+    classify: impl Fn(f64, &SessionBlurStats) -> bool,
+) -> Result<(), SessionError> {
+    let scored: Vec<(String, f64)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, blur_score FROM image
                  WHERE session_id = ?1 AND blur_score IS NOT NULL
                    AND (format IS NULL OR format != 'dng')",
-            )?;
-            let rows = stmt.query_map(params![session_id.to_string()], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?;
-            rows.collect::<Result<_, _>>()?
-        };
-        let scores: Vec<f64> = scored.iter().map(|(_, score)| *score).collect();
-        let stats = super::blur_detection::leave_one_out_stats(&scores);
-        let mut update = conn.prepare("UPDATE image SET is_blurry = ?1 WHERE id = ?2")?;
-        for ((id, score), stats) in scored.iter().zip(stats.iter()) {
-            update.execute(params![i64::from(classify(*score, stats)), id])?;
-        }
-        // A paired DNG is the same capture as its JPEG: mirror its flag.
-        conn.execute(
-            "UPDATE image SET is_blurry =
+        )?;
+        let rows = stmt.query_map(params![session_id.to_string()], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        rows.collect::<Result<_, _>>()?
+    };
+    let scores: Vec<f64> = scored.iter().map(|(_, score)| *score).collect();
+    let stats = super::blur_detection::leave_one_out_stats(&scores);
+    let mut update = conn.prepare("UPDATE image SET is_blurry = ?1 WHERE id = ?2")?;
+    for ((id, score), stats) in scored.iter().zip(stats.iter()) {
+        update.execute(params![i64::from(classify(*score, stats)), id])?;
+    }
+    // A paired DNG is the same capture as its JPEG: mirror its flag.
+    conn.execute(
+        "UPDATE image SET is_blurry =
                  (SELECT j.is_blurry FROM image j WHERE j.id = image.raw_sibling_id)
              WHERE session_id = ?1 AND format = 'dng' AND raw_sibling_id IS NOT NULL",
-            params![session_id.to_string()],
-        )?;
-        // A DNG with no JPEG partner is never classified (see the query
-        // above), so clear any flag left over from before it was excluded
-        // or unlinked — a stale flag from a prior score-it-independently
-        // pass, or one orphaned when its JPEG was deleted or moved away.
-        conn.execute(
-            "UPDATE image SET is_blurry = NULL
+        params![session_id.to_string()],
+    )?;
+    // A DNG with no JPEG partner is never classified (see the query
+    // above), so clear any flag left over from before it was excluded
+    // or unlinked — a stale flag from a prior score-it-independently
+    // pass, or one orphaned when its JPEG was deleted or moved away.
+    conn.execute(
+        "UPDATE image SET is_blurry = NULL
              WHERE session_id = ?1 AND format = 'dng' AND raw_sibling_id IS NULL",
-            params![session_id.to_string()],
-        )?;
-        Ok(())
-    })
+        params![session_id.to_string()],
+    )?;
+    Ok(())
 }
 
 /// Lists the content hashes of every image already stored in a project.

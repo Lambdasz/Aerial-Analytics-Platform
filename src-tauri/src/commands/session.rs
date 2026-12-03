@@ -127,14 +127,16 @@ pub fn get_images_by_session(
 /// Called when the user uploads an image and picks an existing session.
 #[tauri::command]
 pub fn assign_image_to_session(
+    handle: tauri::AppHandle,
     state: tauri::State<AppState>,
     session_id: Uuid,
     image_id: Uuid,
 ) -> Result<(), CommandError> {
     let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::assign_image_to_session(
-        &conn, session_id, image_id,
-    )?)
+    let result = flight_session::assign_image_to_session(&conn, session_id, image_id);
+    drop(conn);
+    crate::commands::background_tasks::resume_pending_blur_tasks(&handle);
+    Ok(result?)
 }
 
 /// Recomputes date_start/date_end from the EXIF captured_at of every image
@@ -244,14 +246,25 @@ pub struct DeleteImageOutcome {
 /// originals are the user's.
 #[tauri::command]
 pub async fn delete_image(
+    handle: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     image_id: Uuid,
     confirm: bool,
 ) -> Result<DeleteImageOutcome, CommandError> {
     let app = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || delete_image_impl(&app, image_id, confirm))
-        .await
-        .map_err(join_err)?
+    let result =
+        tauri::async_runtime::spawn_blocking(move || delete_image_impl(&app, image_id, confirm))
+            .await
+            .map_err(|err| {
+                if confirm {
+                    crate::commands::background_tasks::resume_pending_blur_tasks(&handle);
+                }
+                join_err(err)
+            })?;
+    if confirm {
+        crate::commands::background_tasks::resume_pending_blur_tasks(&handle);
+    }
+    result
 }
 
 /// Testable core of [`delete_image`]: identical behaviour against an owned
@@ -274,13 +287,6 @@ pub(crate) fn delete_image_impl(
         let image = flight_session::get_image(&conn, image_id)?;
         flight_session::delete_image_row(&conn, image_id)?;
         flight_session::recalculate_session_date_range(&conn, image.session_id)?;
-        if let Err(err) = flight_session::reclassify_session_blur(
-            &conn,
-            image.session_id,
-            crate::modules::module_01::blur_detection::classify_with_stats,
-        ) {
-            eprintln!("warning: could not reclassify session blur flags: {err}");
-        }
         image.file_path
     };
     // Only files inside the app-owned project layout are removed.
@@ -320,13 +326,20 @@ pub async fn move_image_to_session(
         move_image_impl(&app, image_id, target_session_id)
     })
     .await
-    .map_err(join_err)?;
-    if result.is_ok() {
-        // An image that was still waiting for its blur score now belongs to
-        // the target session; make sure that session is scored.
-        spawn_blur_tasks(&handle, vec![target_session_id]);
+    .map_err(|err| {
+        crate::commands::background_tasks::resume_pending_blur_tasks(&handle);
+        join_err(err)
+    })?;
+    match result {
+        Ok(source_session_id) => {
+            spawn_blur_tasks(&handle, vec![source_session_id, target_session_id]);
+            Ok(())
+        }
+        Err(err) => {
+            crate::commands::background_tasks::resume_pending_blur_tasks(&handle);
+            Err(err)
+        }
     }
-    result
 }
 
 /// Testable core of [`move_image_to_session`].
@@ -334,7 +347,7 @@ pub(crate) fn move_image_impl(
     state: &AppState,
     image_id: Uuid,
     target_session_id: Uuid,
-) -> Result<(), CommandError> {
+) -> Result<Uuid, CommandError> {
     let conn = state.db.lock().map_err(lock_err)?;
     let (image, source, target) = validate_image_and_target(&conn, image_id, target_session_id)?;
     // Moving touches the user's disk: only the app's own copies may leave
@@ -385,21 +398,7 @@ pub(crate) fn move_image_impl(
     }
     flight_session::recalculate_session_date_range(&conn, source.id)?;
     flight_session::recalculate_session_date_range(&conn, target_session_id)?;
-    if let Err(err) = flight_session::reclassify_session_blur(
-        &conn,
-        source.id,
-        crate::modules::module_01::blur_detection::classify_with_stats,
-    ) {
-        eprintln!("warning: could not reclassify session blur flags: {err}");
-    }
-    if let Err(err) = flight_session::reclassify_session_blur(
-        &conn,
-        target_session_id,
-        crate::modules::module_01::blur_detection::classify_with_stats,
-    ) {
-        eprintln!("warning: could not reclassify session blur flags: {err}");
-    }
-    Ok(())
+    Ok(source.id)
 }
 
 /// Copies one image into another session of the same project.
@@ -470,7 +469,9 @@ pub(crate) fn copy_image_impl(
         analysis_ready: Some(image.format.as_deref() == Some("jpeg")),
         ..image
     };
-    if let Err(err) = flight_session::insert_image(&conn, &copy) {
+    if let Err(err) =
+        crate::modules::module_01::flight_session::insert_copied_image(&conn, &copy, source_queued)
+    {
         // The row is the source of truth; a copy that never got one is
         // removed again. If even that fails, say so — the file is an orphan
         // the background sweep will collect.
@@ -482,20 +483,10 @@ pub(crate) fn copy_image_impl(
         }
         return Err(err.into());
     }
-    if source_queued {
-        if let Err(err) =
-            crate::modules::module_01::blur_queue::enqueue(&conn, target_session_id, &[copy.id])
-        {
-            eprintln!("warning: could not queue the copy for blur scoring: {err}");
-        }
-    }
-    flight_session::recalculate_session_date_range(&conn, target_session_id)?;
-    if let Err(err) = flight_session::reclassify_session_blur(
-        &conn,
-        target_session_id,
-        crate::modules::module_01::blur_detection::classify_with_stats,
-    ) {
-        eprintln!("warning: could not reclassify session blur flags: {err}");
+    if let Err(err) =
+        crate::modules::module_01::blur_queue::finalize_session(&conn, target_session_id)
+    {
+        eprintln!("warning: could not finalize session blur state: {err}");
     }
     Ok(())
 }

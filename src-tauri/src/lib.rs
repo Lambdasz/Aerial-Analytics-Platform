@@ -288,6 +288,7 @@
 //! - `commands::image_preview` — serves a `.jpg`/`.jpeg`/`.dng` as a
 //!   base64-encoded JPEG preview over IPC.
 //! - `commands::background_tasks` — list, cancel and clear background tasks.
+//!   It also supports retrying durable blur finalization.
 //!
 //! ### Tauri Commands
 //!
@@ -312,6 +313,7 @@
 //! | `get_image_metadata` | Read EXIF and XMP from a stored image's file (exposure and DJI tags the row does not keep) |
 //! | `list_background_tasks` | List background tasks (blur scoring), live ones first |
 //! | `cancel_background_task` | Ask a running task to stop; unfinished images stay queued for the next launch |
+//! | `retry_blur_task` | Retry queued scoring or durable blur finalization for a session |
 //! | `clear_finished_background_tasks` | Forget finished tasks and return their ids |
 //!
 //! **Status**: Flight session commands, metadata extraction (JPEG and DNG),
@@ -1055,6 +1057,7 @@ pub fn run() {
             // Background tasks
             commands::background_tasks::list_background_tasks,
             commands::background_tasks::cancel_background_task,
+            commands::background_tasks::retry_blur_task,
             commands::background_tasks::clear_finished_background_tasks,
             // Role 1 — Subprocess Supervisor & Isolation Engineer
             plugin_manager::executor::start_plugin_job,

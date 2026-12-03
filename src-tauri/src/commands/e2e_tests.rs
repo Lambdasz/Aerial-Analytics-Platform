@@ -948,6 +948,129 @@ fn queued(env: &TestEnv) -> i64 {
 }
 
 #[test]
+fn e2e_failed_blur_finalization_is_durable_and_retryable_without_scoring() {
+    use crate::modules::module_01::blur_queue;
+
+    let env = test_env();
+    let session_id = env_session(&env);
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        blur_queue::queue_finalization(&conn, session_id).expect("queue finalization");
+        conn.execute_batch(
+            "CREATE TRIGGER fail_blur_finalize BEFORE DELETE ON blur_finalize_queue
+             BEGIN SELECT RAISE(ABORT, 'injected finalize failure'); END;",
+        )
+        .expect("install failure trigger");
+    }
+
+    let tasks = BackgroundTasks::default();
+    let failed = run_blur_task_impl(&env.state.db, &tasks, session_id, |_| {})
+        .expect("task registration")
+        .expect("durable work exists");
+    assert_eq!(failed.state, TaskState::Failed);
+    assert!(
+        blur_queue::finalization_pending(&env.state.db.lock().expect("db lock"), session_id)
+            .expect("marker remains")
+    );
+
+    let failed_again = run_blur_task_impl(
+        &env.state.db,
+        &BackgroundTasks::default(),
+        session_id,
+        |_| {},
+    )
+    .expect("second task registration")
+    .expect("failed finalization remains queued");
+    assert_eq!(failed_again.state, TaskState::Failed);
+
+    env.state
+        .db
+        .lock()
+        .expect("db lock")
+        .execute_batch("DROP TRIGGER fail_blur_finalize")
+        .expect("remove failure trigger");
+    let retried = run_blur_task_impl(
+        &env.state.db,
+        &BackgroundTasks::default(),
+        session_id,
+        |_| {},
+    )
+    .expect("retry")
+    .expect("pending finalization retried");
+    assert_eq!(retried.state, TaskState::Done);
+    assert!(
+        !blur_queue::finalization_pending(&env.state.db.lock().expect("db lock"), session_id)
+            .expect("marker cleared")
+    );
+    assert!(run_blur_task_impl(
+        &env.state.db,
+        &BackgroundTasks::default(),
+        session_id,
+        |_| {}
+    )
+    .expect("empty queue after retry")
+    .is_none());
+}
+
+#[test]
+fn e2e_finalization_only_pass_picks_up_work_queued_during_finalization() {
+    use crate::modules::module_01::blur_queue;
+
+    let env = test_env();
+    let session_id = env_session(&env);
+    write_scorable_jpeg(env.source_dir.path(), "DJI_0042.JPG", 42);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[env.source_dir.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import JPEG");
+    let image_id = {
+        let conn = env.state.db.lock().expect("db lock");
+        flight_session::get_images_by_session(&conn, session_id).expect("images")[0].id
+    };
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        conn.execute(
+            "DELETE FROM blur_queue WHERE image_id = ?1",
+            [image_id.to_string()],
+        )
+        .expect("make this finalization-only initially");
+        blur_queue::queue_finalization(&conn, session_id).expect("queue finalization");
+        conn.execute_batch(&format!(
+            "CREATE TABLE test_blur_queue_gate (armed INTEGER NOT NULL);
+             INSERT INTO test_blur_queue_gate VALUES (1);
+             CREATE TRIGGER add_work_during_finalize AFTER DELETE ON blur_finalize_queue
+             WHEN (SELECT armed FROM test_blur_queue_gate) = 1
+             BEGIN
+               UPDATE test_blur_queue_gate SET armed = 0;
+               INSERT INTO blur_queue(image_id, session_id, queued_at)
+                 VALUES ('{image_id}', '{session_id}', 'now');
+             END;",
+        ))
+        .expect("install one-shot work trigger");
+    }
+
+    let finished = run_blur_task_impl(
+        &env.state.db,
+        &BackgroundTasks::default(),
+        session_id,
+        |_| {},
+    )
+    .expect("task runs")
+    .expect("task had finalization work");
+    assert_eq!(finished.state, TaskState::Done);
+    assert_eq!((finished.done, finished.total), (1, 1));
+    assert_eq!(
+        queued(&env),
+        0,
+        "late queue insertion was drained in same run"
+    );
+}
+
+#[test]
 fn e2e_import_then_blur_task_scores_every_image_and_reports_progress() {
     let env = test_env();
     let session_id = env_session(&env);

@@ -78,13 +78,11 @@ use crate::models::Image;
 use crate::plugin_manager::error::CommandError;
 use crate::plugin_manager::payload::ImageMetadata as PluginImageMetadata;
 
-use super::blur_detection;
 use super::blur_queue;
 use super::error::SessionError;
 use super::flight_session::{
     get_image, get_session, image_from_metadata, insert_images_and_recalculate,
-    known_hashes_for_project, reclassify_session_blur, unpaired_images_for_session,
-    ExistingContent,
+    known_hashes_for_project, unpaired_images_for_session, ExistingContent,
 };
 use super::image_importer::{
     classify_file, dest_basename, extension_of, find_retroactive_sibling, folding_for_os,
@@ -549,29 +547,20 @@ fn import_planned(
         }
     }
 
-    // Mirror blur scores onto any DNG freshly linked above (retroactively or
-    // as part of a same-batch pair) whose sibling already has a score — a
-    // sibling imported in an earlier run may already be fully scored, and
-    // without this the mirrored score would otherwise wait for some future,
-    // unrelated import to trigger a scoring pass for this session. Then
-    // re-derive the session's `is_blurry` flags from the scores stored so
-    // far: new rows are still unscored (the background task scores them and
-    // runs this pass again), but earlier imports into the same session may
-    // already have scores, and the flags must not depend on import order.
-    // Failures here are logged, not propagated: the import itself already
-    // succeeded.
+    // Imported rows queue finalization inside their insert transaction. Try
+    // the pass now so healthy imports immediately expose mirrored scores;
+    // failures leave the durable marker for startup or explicit retry.
     match lock_db(db) {
-        Ok(conn) => {
-            if let Err(err) = blur_queue::copy_paired_dng_scores(&conn, session_id) {
-                eprintln!("warning: could not copy paired dng blur scores: {err}");
+        Ok(conn) => match blur_queue::finalization_pending(&conn, session_id) {
+            Ok(true) => {
+                if let Err(err) = blur_queue::finalize_session(&conn, session_id) {
+                    eprintln!("warning: could not finalize session blur state: {err}");
+                }
             }
-            if let Err(err) =
-                reclassify_session_blur(&conn, session_id, blur_detection::classify_with_stats)
-            {
-                eprintln!("warning: could not reclassify session blur flags: {err}");
-            }
-        }
-        Err(_) => eprintln!("warning: could not reclassify session blur flags: db lock"),
+            Ok(false) => {}
+            Err(err) => eprintln!("warning: could not inspect blur finalization: {err}"),
+        },
+        Err(_) => eprintln!("warning: could not finalize session blur state: db lock"),
     }
 
     report.session_id = session_id.to_string();
@@ -2145,7 +2134,7 @@ mod tests {
     use crate::modules::module_01::flight_session::{
         create_session, get_images_by_session, init_schema, insert_image,
     };
-    use crate::modules::module_01::metadata_extractor::extract_metadata;
+    use crate::modules::module_01::{blur_detection, metadata_extractor::extract_metadata};
 
     /// Minimal little-endian TIFF with ImageWidth/ImageLength, enough for
     /// `read_dng` to report dimensions without decoding pixels.
@@ -2866,6 +2855,8 @@ mod tests {
             let work = super::super::blur_queue::pending_for_session(&conn, session_id)
                 .expect("work list");
             assert!(work.is_empty(), "an unknown format cannot be scored");
+            super::super::blur_queue::prune_unscorable_for_session(&conn, session_id)
+                .expect("prune unscorable row");
         }
         assert_eq!(
             queued_count(&db),
@@ -2899,6 +2890,10 @@ mod tests {
         );
         crate::modules::module_01::flight_session::delete_image_row(&conn, image_id)
             .expect("delete row");
+        super::super::blur_queue::prune_orphaned(&conn).expect("prune orphan");
+        super::super::blur_queue::prune_unscorable(&conn).expect("prune legacy rows");
+        super::super::blur_queue::finalize_session(&conn, session_id)
+            .expect("clear durable finalization");
         assert!(
             super::super::blur_queue::pending_sessions(&conn)
                 .expect("pending")
