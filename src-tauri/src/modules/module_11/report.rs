@@ -55,6 +55,7 @@ pub fn write_report(conn: &Connection, project_id: &str, dir: &Path) -> Result<P
 fn build_report_html(conn: &Connection, project_id: &str) -> Result<String, Module11Error> {
     let repository = DashboardRepository::new(conn);
     let dashboard = build_project_dashboard(conn, project_id)?;
+    let plots = repository.list_plots(project_id)?;
     let comparisons = repository.list_comparisons(project_id, REPORT_COMPARISON_LIMIT)?;
     let indicators = repository.list_plot_indicator_rows(project_id)?;
     let explorer_rows: Vec<(String, String, String, String)> =
@@ -66,6 +67,7 @@ fn build_report_html(conn: &Connection, project_id: &str) -> Result<String, Modu
     Ok(render_report_html(
         &repository.project_name(project_id),
         &dashboard,
+        &plots,
         &comparisons,
         &indicators,
         &explorer_rows,

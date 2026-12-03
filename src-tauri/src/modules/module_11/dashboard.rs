@@ -18,7 +18,7 @@ pub use super::models::{
 use super::repository::DashboardRepository;
 use super::transform::{
     build_dashboard_from_parts, flatten_plugin_runs, merge_plugin_result_rows, merge_plugin_usage,
-    plot_indicator_to_result_row,
+    plot_indicator_to_result_row, with_dashboard_details,
 };
 
 /// Builds the project dashboard from stored data. Impure (reads).
@@ -41,15 +41,22 @@ pub fn build_project_dashboard(
         &repository.list_plugin_usage(project_id)?,
         &repository.list_plot_plugin_usage(project_id)?,
     );
-    Ok(build_dashboard_from_parts(
+    let comparisons = repository.list_comparisons(project_id, 50)?;
+    let latest_comparison = comparisons.first().cloned();
+    let session_stats = repository.list_session_stats(project_id)?;
+    let plot_indicators = repository.list_plot_indicator_rows(project_id)?;
+    let base = build_dashboard_from_parts(
         project_id,
         counts,
         repository.list_indicator_aggregates(project_id)?,
         plugins,
-        repository
-            .list_comparisons(project_id, 1)?
-            .into_iter()
-            .next(),
+        latest_comparison,
+    );
+    Ok(with_dashboard_details(
+        base,
+        session_stats,
+        plot_indicators,
+        comparisons,
     ))
 }
 
@@ -177,6 +184,11 @@ mod tests {
         assert!((coverage.mean - 40.0).abs() < 1e-9);
         assert_eq!(dashboard.plugins.len(), 1);
         assert_eq!(dashboard.plugins[0].images, 2);
+        assert_eq!(dashboard.session_stats.len(), 1);
+        assert_eq!(dashboard.session_stats[0].images, 1);
+        assert_eq!(dashboard.session_stats[0].geotagged_images, 1);
+        assert_eq!(dashboard.plot_indicators.len(), 2);
+        assert!(dashboard.comparisons.is_empty());
         assert!(dashboard.latest_comparison.is_none());
     }
 

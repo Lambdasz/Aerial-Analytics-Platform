@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use super::models::{IndicatorAggregate, PlotIndicatorRow, PluginUsage, ProjectDashboard};
 use super::transform::format_signed_delta;
+use crate::modules::module_09::plots::PlotRecord;
 use crate::modules::module_10::comparisons::ComparisonRecord;
 
 /// Escapes text for HTML text nodes and attributes. Pure.
@@ -58,6 +59,144 @@ pub fn render_bar_chart(items: &[(String, f64)]) -> String {
         })
         .collect();
     format!("<div class=\"bar-chart\">{rows}</div>")
+}
+
+type Ring = Vec<(f64, f64)>;
+
+/// Extracts exterior polygon rings `(lon, lat)` from a GeoJSON geometry value. Pure.
+fn extract_polygon_rings(geometry: &Value) -> Vec<Ring> {
+    let parse_ring = |ring: &Value| -> Ring {
+        ring.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|pt| {
+                let coords = pt.as_array()?;
+                let lon = coords.first()?.as_f64()?;
+                let lat = coords.get(1)?.as_f64()?;
+                if lon.is_finite() && lat.is_finite() {
+                    Some((lon, lat))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+
+    match geometry.get("type").and_then(Value::as_str) {
+        Some("Polygon") => geometry
+            .get("coordinates")
+            .and_then(Value::as_array)
+            .and_then(|rings| rings.first())
+            .map(parse_ring)
+            .filter(|ring| ring.len() >= 3)
+            .into_iter()
+            .collect(),
+        Some("MultiPolygon") => geometry
+            .get("coordinates")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|poly| poly.as_array()?.first().map(parse_ring))
+            .filter(|ring| ring.len() >= 3)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Renders an inline SVG overview map of all plot boundaries. Pure, no JS or tiles.
+pub fn render_plots_map_svg(plots: &[PlotRecord]) -> String {
+    let entries: Vec<(&PlotRecord, Vec<Ring>)> = plots
+        .iter()
+        .map(|plot| (plot, extract_polygon_rings(&plot.geometry)))
+        .filter(|(_, rings)| !rings.is_empty())
+        .collect();
+
+    if entries.is_empty() {
+        return "<p class=\"muted\">Belum ada batas plot untuk dipetakan.</p>".to_string();
+    }
+
+    let (min_lon, max_lon, min_lat, max_lat) = entries
+        .iter()
+        .flat_map(|(_, rings)| rings.iter().flat_map(|ring| ring.iter().copied()))
+        .fold(
+            (
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+            ),
+            |(min_x, max_x, min_y, max_y), (x, y)| {
+                (min_x.min(x), max_x.max(x), min_y.min(y), max_y.max(y))
+            },
+        );
+
+    let width = 640.0_f64;
+    let height = 240.0_f64;
+    let pad = 24.0_f64;
+    let span_x = (max_lon - min_lon).max(1e-9);
+    let span_y = (max_lat - min_lat).max(1e-9);
+    let scale = ((width - 2.0 * pad) / span_x).min((height - 2.0 * pad) / span_y);
+    let offset_x = (width - span_x * scale) * 0.5;
+    let offset_y = (height - span_y * scale) * 0.5;
+
+    let project = |(lon, lat): (f64, f64)| -> (f64, f64) {
+        let x = offset_x + (lon - min_lon) * scale;
+        let y = height - (offset_y + (lat - min_lat) * scale);
+        (x, y)
+    };
+
+    const PALETTE: [&str; 6] = [
+        "#2563eb", "#16a34a", "#d97706", "#9333ea", "#0891b2", "#dc2626",
+    ];
+
+    let shapes: String = entries
+        .iter()
+        .enumerate()
+        .map(|(index, (plot, rings))| {
+            let color = PALETTE[index % PALETTE.len()];
+            let polygons: String = rings
+                .iter()
+                .map(|ring| {
+                    let points: String = ring
+                        .iter()
+                        .map(|&coord| {
+                            let (x, y) = project(coord);
+                            format!("{x:.1},{y:.1}")
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    format!(
+                        "<polygon points=\"{points}\" fill=\"{color}\" fill-opacity=\"0.22\" \
+                         stroke=\"{color}\" stroke-width=\"2\"/>"
+                    )
+                })
+                .collect();
+
+            let (cx, cy) = rings
+                .first()
+                .map(|ring| {
+                    let count = ring.len() as f64;
+                    let (sx, sy) = ring
+                        .iter()
+                        .map(|&coord| project(coord))
+                        .fold((0.0, 0.0), |(ax, ay), (x, y)| (ax + x, ay + y));
+                    (sx / count, sy / count)
+                })
+                .unwrap_or((width * 0.5, height * 0.5));
+
+            format!(
+                "{polygons}<text x=\"{cx:.1}\" y=\"{cy:.1}\" text-anchor=\"middle\" \
+                 font-size=\"11\" font-weight=\"600\" fill=\"#0f172a\">{}</text>",
+                html_escape(&plot.name)
+            )
+        })
+        .collect();
+
+    format!(
+        "<svg width=\"100%\" viewBox=\"0 0 {width} {height}\" role=\"img\" \
+         aria-label=\"Peta batas plot\" style=\"max-width:640px;border:1px solid #e6e6e8;\
+         border-radius:10px;background:#f8fafc;\">{shapes}</svg>"
+    )
 }
 
 /// One indicator aggregate table row. Pure.
@@ -141,6 +280,7 @@ fn render_rows<T>(items: &[T], render: impl Fn(&T) -> String) -> String {
 pub fn render_report_html(
     project_name: &str,
     dashboard: &ProjectDashboard,
+    plots: &[PlotRecord],
     comparisons: &[ComparisonRecord],
     plot_indicators: &[PlotIndicatorRow],
     result_rows: &[(String, String, String, String)],
@@ -174,11 +314,12 @@ pub fn render_report_html(
          <p class=\"muted\">Proyek {project_id} · dibuat {generated_at} · ringkasan hasil tersimpan</p>\
          <div class=\"cards\">\
          <div class=\"card\">Sesi<b>{sessions}</b></div>\
-         <div class=\"card\">Citra<b>{images}</b><span class=\"muted\">{geotagged} tergeotag</span></div>\
+         <div class=\"card\">Citra<b>{images}</b><span class=\"muted\">{geotagged} berkoordinat GPS</span></div>\
          <div class=\"card\">Plot<b>{plots}</b><span class=\"muted\">{area:.2} ha</span></div>\
          <div class=\"card\">Hasil plugin<b>{plugin_results}</b></div>\
          <div class=\"card\">Perbandingan terakhir<b>{latest}</b></div>\
          </div>\
+         <h2>Peta batas plot</h2>{plot_map}\
          <h2>Agregat indikator</h2>{chart}\
          <table><thead><tr><th>Indikator</th><th>Satuan</th><th>Plot</th><th>Min</th><th>Rata-rata</th><th>Maks</th></tr></thead>\
          <tbody>{aggregate_rows}</tbody></table>\
@@ -207,6 +348,7 @@ pub fn render_report_html(
         area = dashboard.plot_area_ha,
         plugin_results = dashboard.plugin_results,
         latest = latest_comparison_summary(dashboard.latest_comparison.as_ref()),
+        plot_map = render_plots_map_svg(plots),
         chart = render_bar_chart(&aggregates),
         aggregate_rows = render_rows(&dashboard.indicator_aggregates, render_aggregate_row),
         indicator_rows = render_rows(plot_indicators, render_plot_indicator_row),
@@ -314,5 +456,30 @@ mod tests {
             latest_comparison_summary(Some(&comparison(2.5))),
             "2026-01-01 → 2026-02-01 (+2.50 pp, rendah)"
         );
+    }
+
+    #[test]
+    fn plots_map_svg_renders_polygons_and_empty_state() {
+        assert!(render_plots_map_svg(&[]).contains("Belum ada batas plot"));
+        let plot = PlotRecord {
+            id: "plot-1".into(),
+            project_id: Some("p1".into()),
+            session_id: None,
+            name: "Blok <A>".into(),
+            geometry: json!({
+                "type": "Polygon",
+                "coordinates": [[[110.0, -7.0], [110.01, -7.0], [110.01, -6.99], [110.0, -7.0]]]
+            }),
+            source_aoi_id: None,
+            area_m2: 1000.0,
+            area_ha: 0.1,
+            perimeter_m: 120.0,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            updated_at: "2026-01-01T00:00:00Z".into(),
+        };
+        let svg = render_plots_map_svg(&[plot]);
+        assert!(svg.contains("<svg"));
+        assert!(svg.contains("<polygon"));
+        assert!(svg.contains("Blok &lt;A&gt;"));
     }
 }
