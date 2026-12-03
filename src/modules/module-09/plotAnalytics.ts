@@ -196,3 +196,30 @@ export const indicatorsByPlugin = (
     rows: own.filter((row) => row.pluginId === pluginId),
   }));
 };
+
+// Immutability (Week 1): metrik plugin yang tidak bermakna di ringkasan satu plot.
+export const HIDDEN_SUMMARY_INDICATORS: ReadonlySet<string> = new Set(["plots_analyzed"]);
+
+// HOF filter (Week 3/5): buang metrik tersembunyi, array asli tidak diubah.
+export const visibleSummaryRows = (rows: readonly PlotIndicator[]): PlotIndicator[] =>
+  rows.filter((row) => !HIDDEN_SUMMARY_INDICATORS.has(row.indicator));
+
+// Penanda metrik hitungan, dicari di nama indikator atau satuannya.
+const COUNT_MARKERS: readonly string[] = ["count", "cells", "pixels", "items"];
+
+// Closure + HOF some (Week 5): true bila nama atau satuan memuat penanda hitungan.
+export const isCountIndicator = (row: Pick<PlotIndicator, "indicator" | "unit">): boolean =>
+  COUNT_MARKERS.some((marker) => row.indicator.includes(marker) || row.unit === marker);
+
+// Tabel pemetaan (Record) pengganti percabangan: hanya satuan "px" yang tetap ditampilkan.
+const COUNT_UNIT_LABELS: Readonly<Record<string, string>> = { px: " px" };
+
+// Pure function (Week 1): bilangan bulat untuk hitungan, mis. "16" bukan "16.00 items".
+export const formatCount = (value: number, unit: string | null): string =>
+  `${Math.round(value)}${COUNT_UNIT_LABELS[unit ?? ""] ?? ""}`;
+
+// HOF + partial application (Week 3/6): terima formatter cadangan, kembalikan formatter ringkasan.
+export const summaryValue =
+  (fallback: (row: PlotIndicator) => string) =>
+  (row: PlotIndicator): string =>
+    row.value !== null && isCountIndicator(row) ? formatCount(row.value, row.unit) : fallback(row);
