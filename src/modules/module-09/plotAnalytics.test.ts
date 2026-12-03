@@ -7,17 +7,23 @@ import { describe, expect, it } from "vitest";
 import {
   comparisonEntries,
   defaultDirection,
+  errorSummary,
   indicatorOptionKey,
   indicatorOptions,
   indicatorStats,
   isCountIndicator,
   LOWER_IS_BETTER,
+  photoBounds,
+  plotTouchesBounds,
   rankEntries,
+  runIssueKind,
   summaryValue,
   visibleSummaryRows,
   withMember,
   type ComparisonEntry,
+  type LonLatBounds,
 } from "./plotAnalytics";
+import type { StoredImage } from "../module-01/sessionCommands";
 import type { PlotIndicator, PlotRecord } from "./plotCommands";
 
 // Pure function (Week 1): plot contoh dengan id tertentu.
@@ -197,5 +203,120 @@ describe("Ringkasan plot: visibleSummaryRows, isCountIndicator, summaryValue", (
   it("persentase dan teks memakai formatter cadangan", () => {
     expect(format(makeRow("a", "veg-cov", "coverage_percentage", 86.3, "%"))).toBe("cadangan");
     expect(format(makeRow("a", "veg-cov", "classification", null))).toBe("cadangan");
+  });
+});
+
+// Pure function (Week 1): plot contoh dengan satu ring [lon, lat].
+const ringPlot = (ring: number[][]): PlotRecord => ({
+  ...makePlot("r"),
+  geometry: { type: "Polygon", coordinates: [ring] },
+});
+
+// Pure function (Week 1): foto session contoh; field lain tidak dipakai footprint.
+const makeImage = (altitude: number | null): StoredImage => ({
+  id: "img",
+  sessionId: "s1",
+  filePath: "foto.jpg",
+  locationLat: 0,
+  locationLon: 0,
+  capturedAt: null,
+  gpsAltitudeM: altitude,
+  headingDeg: null,
+  width: 4000,
+  height: 3000,
+  format: "jpeg",
+  make: null,
+  cameraModel: null,
+  fileSize: null,
+  rawSiblingId: null,
+  analysisReady: true,
+});
+
+describe("Footprint foto session (ISU-9.4, saran Modul 5)", () => {
+  it("photoBounds berurutan [min_lon, min_lat, max_lon, max_lat] di sekitar titik GPS", () => {
+    const bounds = photoBounds(makeImage(100));
+    expect(bounds).not.toBeNull();
+    const [west, south, east, north] = bounds as LonLatBounds;
+    expect(west).toBeLessThan(0);
+    expect(east).toBeGreaterThan(0);
+    expect(south).toBeLessThan(0);
+    expect(north).toBeGreaterThan(0);
+    // Lebar = 2 · 100 m · tan(30°) ≈ 115,47 m; 1° bujur di ekuator = 111.320 m.
+    expect((east - west) * 111_320).toBeCloseTo(115.47, 1);
+  });
+
+  it("photoBounds null bila ketinggian tidak ada", () => {
+    expect(photoBounds(makeImage(null))).toBeNull();
+  });
+
+  const photo: LonLatBounds = [0, 0, 1, 1];
+
+  it("plot di dalam foto, menutupi foto, atau melintang menyentuh foto", () => {
+    const inside = ringPlot([
+      [0.2, 0.2],
+      [0.4, 0.2],
+      [0.4, 0.4],
+      [0.2, 0.2],
+    ]);
+    const covering = ringPlot([
+      [-1, -1],
+      [2, -1],
+      [2, 2],
+      [-1, 2],
+      [-1, -1],
+    ]);
+    const crossing = ringPlot([
+      [-1, 0.4],
+      [2, 0.4],
+      [2, 0.6],
+      [-1, 0.6],
+      [-1, 0.4],
+    ]);
+    expect(plotTouchesBounds(inside, photo)).toBe(true);
+    expect(plotTouchesBounds(covering, photo)).toBe(true);
+    expect(plotTouchesBounds(crossing, photo)).toBe(true);
+  });
+
+  it("plot di luar foto dilewati, termasuk plot L yang kotak batasnya menutupi foto", () => {
+    const outside = ringPlot([
+      [2, 2],
+      [3, 2],
+      [3, 3],
+      [2, 2],
+    ]);
+    const lShape = ringPlot([
+      [-2, -2],
+      [3, -2],
+      [3, -1],
+      [-1, -1],
+      [-1, 3],
+      [-2, 3],
+      [-2, -2],
+    ]);
+    expect(plotTouchesBounds(outside, photo)).toBe(false);
+    expect(plotTouchesBounds(lShape, photo)).toBe(false);
+  });
+});
+
+describe("Pesan hasil analisis di dialog", () => {
+  it("errorSummary mengambil baris terakhir traceback", () => {
+    const stderr = [
+      "Plugin process failed with status 1. Stderr: Traceback (most recent call last):",
+      '  File "main.py", line 12, in <module>',
+      "ModuleNotFoundError: No module named 'numpy'",
+      "",
+    ].join("\n");
+    expect(errorSummary(stderr)).toBe("ModuleNotFoundError: No module named 'numpy'");
+  });
+
+  it("errorSummary mengembalikan pesan satu baris apa adanya", () => {
+    expect(errorSummary("plugin run failed")).toBe("plugin run failed");
+    expect(errorSummary("")).toBe("");
+  });
+
+  it("runIssueKind membedakan plot yang dilewati dari yang gagal", () => {
+    const skipped = "tes3: not covered by this photo (skipped)";
+    expect(runIssueKind([skipped])).toBe("skipped");
+    expect(runIssueKind([skipped, "tes1: No module named 'numpy'"])).toBe("failed");
   });
 });
