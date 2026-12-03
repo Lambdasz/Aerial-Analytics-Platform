@@ -404,8 +404,12 @@
 //! | `get_storage_root_path` | Storage root resolution |
 //!
 //! **Status**: Fully implemented. AOI, annotations, geometry, layers, ortho
-//! images, photos, and spatial results are complete with disk-backed
-//! persistence under `map_storage/`.
+//! images, photos, and spatial results persist in SQLite through Diesel
+//! (`modules::module_03::db_io`, `modules::module_03::orm_schema`); raster and
+//! photo files live under `<app-data-dir>/map_storage/` (override:
+//! `AAP_STORAGE_DIR`). The AOI context menu can clip an orthomosaic to an AOI
+//! (`prepare_aoi_ortho_clip`, in `commands::aoi_analysis`) and run a plugin on
+//! the clip.
 //!
 //! ---
 //!
@@ -662,8 +666,11 @@
 //!   images, plots and area, indicator aggregates, plugin usage, latest
 //!   comparison) and flattened plugin result rows for the explorer
 //!   ([`modules::module_11::dashboard::build_project_dashboard`]).
-//! - `modules::module_11::exports` — plot indicator CSV, plots GeoJSON and a
-//!   JSON dashboard snapshot written under `map_storage/exports/`.
+//! - `modules::module_11::exports` — plugin-result CSV (grouped by execution),
+//!   plots GeoJSON and a JSON dashboard snapshot, written to the Save As path
+//!   or the OS Downloads folder (fallback `<map_storage>/exports/`). Each
+//!   export is tracked as a `DashboardExport` background task, and every
+//!   export command has a `preview_only` mode that returns the text instead.
 //! - `modules::module_11::report` — self-contained printable HTML report
 //!   ([`modules::module_11::report::write_report`]).
 //! - `reporting` — compatibility layer for the original contract; its two
@@ -681,9 +688,12 @@
 //! | `generate_dashboard_report` | Printable HTML report for a project |
 //! | `generate_report` / `export_data` | Original reporting contract, delegating to the commands above (XLSX rejected) |
 //!
-//! **Status**: Implemented. The Module 11 page shows summary cards, indicator
-//! and plugin charts, an interactive result explorer with image preview and a
-//! link into the map gallery, and the export/report actions. Figures are empty
+//! **Status**: Implemented. The Module 11 page follows the global project
+//! switcher and shows summary cards, per-session statistics, indicator and
+//! plugin charts, a plot comparison card, an interactive result explorer with
+//! image preview and a link into the map gallery, and an export preview modal.
+//! The page and the HTML report (which includes a plot map) are in Indonesian.
+//! Figures are empty
 //! when the underlying modules have no data (e.g. a project with a single
 //! observation date produces no temporal comparison).
 

@@ -27,6 +27,7 @@ The Aerial Analytics Platform is designed to process and analyze RGB aerial imag
     * [1. Clone the repo](#1-clone-the-repo)
     * [2. Install project dependencies](#2-install-project-dependencies)
     * [3. Development](#3-development)
+    * [Where the app keeps its data](#where-the-app-keeps-its-data)
   * [Dealing with Dependencies](#dealing-with-dependencies)
   * [Available Scripts](#available-scripts)
     * [Generating Rust Documentation](#generating-rust-documentation)
@@ -42,7 +43,7 @@ The Aerial Analytics Platform is designed to process and analyze RGB aerial imag
 
 - **Frontend Language**: [TypeScript 6](https://www.typescriptlang.org/)
 - **Backend Language**: [Rust](https://rust-lang.org/)
-- **Database**: [SQLite](https://sqlite.org/) via [rusqlite 0.32](https://github.com/rusqlite/rusqlite) (bundled) and [Diesel 2.4](https://diesel.rs/) for routine Module 1 queries
+- **Database**: [SQLite](https://sqlite.org/) via [rusqlite 0.32](https://github.com/rusqlite/rusqlite) (bundled) and [Diesel 2.4](https://diesel.rs/) (Module 1 routine queries, Module 3 persistence)
 - **UI Framework**: [React 19](https://react.dev/)
 - **UI Component Library**: [Blueprint.js](https://blueprintjs.com/)
 - **Map**: [Leaflet](https://leafletjs.com/) / [react-leaflet](https://react-leaflet.js.org/)
@@ -109,6 +110,18 @@ To build the Tauri app for distribution, run:
 ```bash
 npm run tauri build
 ```
+
+### Where the app keeps its data
+
+The desktop app stores everything in the OS app-data directory, not in the repository:
+
+| Data                                    | Default location              | Override           |
+| --------------------------------------- | ----------------------------- | ------------------ |
+| SQLite database                         | `<app-data-dir>/aerial.db`    | `AAP_DB_PATH`      |
+| Imported images (copied from originals) | `<app-data-dir>/library/`     | `AAP_LIBRARY_ROOT` |
+| Map Explorer files (orthos, photos)     | `<app-data-dir>/map_storage/` | `AAP_STORAGE_DIR`  |
+
+Dashboard exports go to the path picked in the Save As dialog, or to your Downloads folder.
 
 ## Dealing with Dependencies
 
@@ -266,7 +279,7 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │   │   ├── module-03/            # Map Explorer (Leaflet, AOI, layers; atomic-design tree)
 │   │   ├── module-09/            # Area & Plot Analytics: Plots tab panel (mounted in Map Explorer)
 │   │   ├── module-10/            # Temporal Change Analysis page
-│   │   └── module-11/            # Dashboard & Reporting page
+│   │   └── module-11/            # Dashboard & Reporting page (plot comparison, export preview, HTML report)
 │   ├── features/
 │   │   └── background-tasks/     # Background task list UI
 │   ├── component_plugin_manager/ # Plugin manager UI components
@@ -298,6 +311,7 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │       │   ├── dashboard.rs      # Module 11 dashboard + exports
 │       │   ├── plugins.rs        # Module 2 plugin jobs, registry and lifecycle
 │       │   ├── background_tasks.rs # List/cancel/retry background tasks
+│       │   ├── aoi_analysis.rs   # Clip an orthomosaic to an AOI for plugin runs
 │       │   ├── e2e_tests.rs      # Command tests against a temp SQLite + library (test-only)
 │       │   └── mod.rs
 │       ├── models/               # Serde structs/enums shared with the frontend
@@ -309,7 +323,7 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │       │   └── background_tasks.rs # In-memory background task registry
 │       ├── modules/
 │       │   ├── module_01/        # Image import, metadata, sessions, blur detection, thumbnails, schema (Diesel ORM)
-│       │   ├── module_03/        # Map Explorer backend: AOI, annotations, geometry, layers, ortho, photos, spatial results
+│       │   ├── module_03/        # Map Explorer backend: AOI, annotations, geometry, layers, ortho, photos, spatial results (Diesel ORM)
 │       │   ├── module_09/        # Plots + per-plot indicators
 │       │   ├── module_10/        # Temporal change analysis
 │       │   └── module_11/        # Dashboard aggregation, exports, HTML report
