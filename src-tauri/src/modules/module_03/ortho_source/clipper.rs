@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub use super::clipper_struct::{ClipperError, PixelBBox, SliceWindow};
+pub use super::clipper_struct::{AoiOrthoClipResult, ClipperError, PixelBBox, SliceWindow};
 use super::store::get_images_dir;
 use super::types::StoredImageMetadata;
 
@@ -116,6 +116,73 @@ pub fn polygon_to_pixel_bbox(
         max_col: col_max,
         max_row: row_max,
     })
+}
+
+/// Pure: Mengonversi [`PixelBBox`] kembali menjadi WGS84 `[min_lon, min_lat, max_lon, max_lat]`.
+pub fn pixel_bbox_to_wgs84_bounds(
+    bbox: &PixelBBox,
+    ortho_bounds: [[f64; 2]; 2],
+    img_w: u32,
+    img_h: u32,
+) -> [f64; 4] {
+    let south = ortho_bounds[0][0];
+    let west = ortho_bounds[0][1];
+    let north = ortho_bounds[1][0];
+    let east = ortho_bounds[1][1];
+
+    let w = img_w.max(1) as f64;
+    let h = img_h.max(1) as f64;
+
+    let min_lon = west + (bbox.min_col as f64 / w) * (east - west);
+    let max_lon = west + (bbox.max_col as f64 / w) * (east - west);
+    let max_lat = north - (bbox.min_row as f64 / h) * (north - south);
+    let min_lat = north - (bbox.max_row as f64 / h) * (north - south);
+
+    [min_lon, min_lat, max_lon, max_lat]
+}
+
+/// Pure: Estimasi Ground Sampling Distance (meter/piksel) dari bounds WGS84 dan dimensi potongan.
+pub fn compute_clip_gsd_m(bounds: [f64; 4], width: u32, height: u32) -> f64 {
+    const METERS_PER_DEGREE_LAT: f64 = 111_320.0;
+    let pixels = (width as f64) * (height as f64);
+    if pixels <= 0.0 || bounds[2] <= bounds[0] || bounds[3] <= bounds[1] {
+        return 0.0;
+    }
+    let center_lat = (bounds[1] + bounds[3]) / 2.0;
+    let width_m = (bounds[2] - bounds[0]) * METERS_PER_DEGREE_LAT * center_lat.to_radians().cos();
+    let height_m = (bounds[3] - bounds[1]) * METERS_PER_DEGREE_LAT;
+    (width_m * height_m / pixels).max(0.0).sqrt()
+}
+
+/// Pure: Menentukan dimensi target dengan downscale proporsional bila melebihi `max_dimension`.
+pub fn bounded_dimensions(width: u32, height: u32, max_dimension: u32) -> (u32, u32, bool) {
+    if max_dimension == 0 || (width <= max_dimension && height <= max_dimension) {
+        return (width, height, false);
+    }
+    let scale = max_dimension as f64 / width.max(height) as f64;
+    let new_w = ((width as f64 * scale).round() as u32).max(1);
+    let new_h = ((height as f64 * scale).round() as u32).max(1);
+    (new_w, new_h, true)
+}
+
+/// Pure: Menyaring ID AOI agar aman dipakai dalam nama berkas staging.
+fn sanitize_clip_token(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(48)
+        .collect();
+    if cleaned.is_empty() {
+        "aoi".to_string()
+    } else {
+        cleaned
+    }
 }
 
 /// Pure: Membagi bounding box piksel menjadi ubin-ubin slice berukuran tetap.
@@ -297,6 +364,133 @@ pub fn clip_orthomosaic_for_plot(
     Ok(generated_paths)
 }
 
+struct ResolvedOrthoSource {
+    path: PathBuf,
+    bounds: [[f64; 2]; 2],
+    width: u32,
+    height: u32,
+}
+
+/// Memuat berkas sumber dan dimensi raster terbaik dari direktori orthomosaic.
+fn resolve_ortho_source_image(ortho_id: &str) -> Result<ResolvedOrthoSource, ClipperError> {
+    let target_dir = get_images_dir().join(ortho_id);
+    if !target_dir.is_dir() {
+        return Err(ClipperError::OrthoNotFound(ortho_id.to_string()));
+    }
+
+    let meta_file = target_dir.join("meta.json");
+    if !meta_file.is_file() {
+        return Err(ClipperError::MissingBounds);
+    }
+
+    let meta_content = fs::read_to_string(&meta_file)?;
+    let meta: StoredImageMetadata =
+        serde_json::from_str(&meta_content).map_err(|_| ClipperError::MissingBounds)?;
+
+    let bounds = meta.bounds.ok_or(ClipperError::MissingBounds)?;
+
+    let original_tif = target_dir.join("original.tif");
+    let display_png = target_dir.join("display.png");
+    let display_jpg = target_dir.join("display.jpg");
+
+    let (path, width, height) = if original_tif.is_file() {
+        let (w, h) = if let Some([w, h]) = meta.dimensions {
+            (w, h)
+        } else {
+            image::image_dimensions(&original_tif)
+                .map_err(|e| ClipperError::ImageError(e.to_string()))?
+        };
+        (original_tif, w, h)
+    } else if display_png.is_file() {
+        let (w, h) = if let Some([w, h]) = meta.display_dimensions {
+            (w, h)
+        } else {
+            image::image_dimensions(&display_png)
+                .map_err(|e| ClipperError::ImageError(e.to_string()))?
+        };
+        (display_png, w, h)
+    } else if display_jpg.is_file() {
+        let (w, h) = if let Some([w, h]) = meta.display_dimensions {
+            (w, h)
+        } else {
+            image::image_dimensions(&display_jpg)
+                .map_err(|e| ClipperError::ImageError(e.to_string()))?
+        };
+        (display_jpg, w, h)
+    } else {
+        return Err(ClipperError::ImageError(
+            "Tidak ditemukan berkas citra orthomosaic (original.tif atau display.png)".to_string(),
+        ));
+    };
+
+    Ok(ResolvedOrthoSource {
+        path,
+        bounds,
+        width,
+        height,
+    })
+}
+
+/// Memotong satu sub-citra PNG dari orthomosaic sesuai bounding box poligon AOI.
+///
+/// Jika ukuran potongan melebihi `max_dimension` (default 2048 px), sub-citra
+/// diperkecil secara proporsional agar aman dieksekusi oleh plugin `single_image`
+/// tanpa memicu OOM, sambil tetap mengembalikan bounds WGS84 dan GSD yang presisi.
+pub fn clip_orthomosaic_for_aoi_single(
+    ortho_id: &str,
+    polygon_coords: &[[f64; 2]],
+    staging_dir: &Path,
+    aoi_id: &str,
+    max_dimension: u32,
+) -> Result<AoiOrthoClipResult, ClipperError> {
+    let source = resolve_ortho_source_image(ortho_id)?;
+    let bbox = polygon_to_pixel_bbox(
+        polygon_coords,
+        source.bounds,
+        source.width,
+        source.height,
+        10,
+    )?;
+    let clipped_bounds =
+        pixel_bbox_to_wgs84_bounds(&bbox, source.bounds, source.width, source.height);
+
+    let img = image::open(&source.path)
+        .map_err(|e| ClipperError::ImageError(format!("Gagal membuka citra sumber: {}", e)))?;
+    let cropped = img.crop_imm(bbox.min_col, bbox.min_row, bbox.width(), bbox.height());
+
+    let (target_w, target_h, was_downscaled) =
+        bounded_dimensions(cropped.width(), cropped.height(), max_dimension);
+    let final_img = if was_downscaled {
+        cropped.resize_exact(target_w, target_h, image::imageops::FilterType::Triangle)
+    } else {
+        cropped
+    };
+
+    fs::create_dir_all(staging_dir)?;
+    let stamp = chrono::Utc::now().timestamp_millis();
+    let filename = format!("aoi_clip_{}_{}.png", sanitize_clip_token(aoi_id), stamp);
+    let out_path = staging_dir.join(filename);
+    final_img
+        .save(&out_path)
+        .map_err(|e| ClipperError::ImageError(format!("Gagal menyimpan potongan AOI: {}", e)))?;
+
+    let gsd_m = compute_clip_gsd_m(clipped_bounds, target_w, target_h);
+    let center_lon = (clipped_bounds[0] + clipped_bounds[2]) / 2.0;
+    let center_lat = (clipped_bounds[1] + clipped_bounds[3]) / 2.0;
+
+    Ok(AoiOrthoClipResult {
+        clipped_image_path: out_path.to_string_lossy().to_string(),
+        mime_type: "image/png".to_string(),
+        bounds: clipped_bounds,
+        width: target_w,
+        height: target_h,
+        gsd_m,
+        center_lat,
+        center_lon,
+        was_downscaled,
+    })
+}
+
 // ============================================================================
 // 3. UNIT TESTS
 // ============================================================================
@@ -405,5 +599,33 @@ mod tests {
 
         let cropped_meta = image::image_dimensions(&out_path).unwrap();
         assert_eq!(cropped_meta, (30, 40));
+    }
+
+    #[test]
+    fn test_pixel_bbox_to_wgs84_bounds_roundtrip() {
+        let ortho_bounds = [[-7.5, 110.0], [-7.0, 110.5]];
+        let bbox = PixelBBox {
+            min_col: 200,
+            min_row: 400,
+            max_col: 600,
+            max_row: 800,
+        };
+        let bounds = pixel_bbox_to_wgs84_bounds(&bbox, ortho_bounds, 1000, 1000);
+        assert!((bounds[0] - 110.1).abs() < 1e-9);
+        assert!((bounds[1] - (-7.4)).abs() < 1e-9);
+        assert!((bounds[2] - 110.3).abs() < 1e-9);
+        assert!((bounds[3] - (-7.2)).abs() < 1e-9);
+
+        let gsd = compute_clip_gsd_m(bounds, 400, 400);
+        assert!(gsd > 0.0);
+    }
+
+    #[test]
+    fn test_bounded_dimensions_preserves_aspect_ratio() {
+        assert_eq!(bounded_dimensions(1200, 800, 2048), (1200, 800, false));
+        let (w, h, scaled) = bounded_dimensions(4096, 2048, 2048);
+        assert!(scaled);
+        assert_eq!(w, 2048);
+        assert_eq!(h, 1024);
     }
 }

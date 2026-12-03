@@ -566,3 +566,57 @@ export function checkSpatialResultManualEdits(layerId: string): Promise<ManualEd
 export function getStorageRootPath(): Promise<string> {
   return invokeMap<string>("get_storage_root_path");
 }
+
+export interface AoiOrthoClipResult {
+  clippedImagePath: string;
+  mimeType: string;
+  /** WGS84 `[min_lon, min_lat, max_lon, max_lat]` of the cropped PNG. */
+  bounds: [number, number, number, number];
+  width: number;
+  height: number;
+  gsdM: number;
+  centerLat: number;
+  centerLon: number;
+  wasDownscaled: boolean;
+}
+
+/**
+ * Memotong sub-citra PNG dari orthomosaic sesuai poligon AOI untuk eksekusi plugin single-image.
+ */
+export function prepareAoiOrthoClip(params: {
+  orthoId: string;
+  aoiId: string;
+  polygonCoords: [number, number][];
+}): Promise<AoiOrthoClipResult> {
+  return invokeMap<AoiOrthoClipResult>("prepare_aoi_ortho_clip", {
+    orthoId: params.orthoId,
+    aoiId: params.aoiId,
+    polygonCoords: params.polygonCoords,
+  });
+}
+
+export interface PublishPluginRunParams {
+  result: unknown;
+  layerName?: string | null;
+  imageId?: string | null;
+  sessionId?: string | null;
+  pluginId?: string | null;
+  aoiId?: string | null;
+  aoiName?: string | null;
+}
+
+/**
+ * Mempublikasikan hasil eksekusi plugin ke storage hasil spasial Modul 03 dan menyiarkan
+ * event `spatial_result:saved` agar layer langsung dirender di Map Explorer.
+ */
+export function publishPluginRun(params: PublishPluginRunParams): Promise<LayerPayload[]> {
+  return invokeMap<LayerPayload[]>("publish_plugin_run", {
+    result: params.result,
+    layerName: params.layerName ?? null,
+    imageId: params.imageId ?? null,
+    sessionId: params.sessionId ?? null,
+    pluginId: params.pluginId ?? null,
+    aoiId: params.aoiId ?? null,
+    aoiName: params.aoiName ?? null,
+  });
+}

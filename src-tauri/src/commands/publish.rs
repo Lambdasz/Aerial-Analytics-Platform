@@ -154,12 +154,52 @@ fn coverage_fields() -> Vec<FieldDef> {
     .collect()
 }
 
+/// Selects coverage-specific popup fields only when the features actually carry
+/// coverage attributes; otherwise returns `None` so Module 3's frontend renders
+/// all plugin-specific properties dynamically (e.g. Module 6/7/8 outputs). Pure.
+fn select_vector_fields(spatial_results: &[SpatialResult]) -> Option<Vec<FieldDef>> {
+    let has_coverage_keys = spatial_results.iter().any(|item| match &item.properties {
+        SpatialProperties::Generic(map) => {
+            map.contains_key("coverage_percentage") || map.contains_key("cell_id")
+        }
+        _ => false,
+    });
+    has_coverage_keys.then(coverage_fields)
+}
+
+/// Builds the `extra` metadata map stored alongside a published spatial layer. Pure.
+fn build_layer_extra(
+    execution_id: &str,
+    result: &Value,
+    aoi_id: Option<&str>,
+    aoi_name: Option<&str>,
+) -> Map<String, Value> {
+    let mut extra = Map::new();
+    extra.insert("metrics".to_string(), result["metrics"].clone());
+    extra.insert(
+        "plugin_execution_id".to_string(),
+        Value::String(execution_id.to_string()),
+    );
+    if let Some(id) = aoi_id.filter(|s| !s.trim().is_empty()) {
+        extra.insert("aoi_id".to_string(), Value::String(id.to_string()));
+    }
+    if let Some(name) = aoi_name.filter(|s| !s.trim().is_empty()) {
+        extra.insert("aoi_name".to_string(), Value::String(name.to_string()));
+    }
+    extra
+}
+
 /// Publish a finished plugin run so Map Explorer shows its output.
 ///
 /// Every artifact becomes its own layer: GeoJSON artifacts become polygon or
 /// point layers, georeferenced rasters become image-overlay layers under
 /// `map_storage/overlays/`. Binary masks and vector zonations from the same run
 /// therefore stay independently toggleable instead of one hiding the rest.
+///
+/// When `aoi_id` is provided, the run is scoped to a specific AOI polygon:
+/// layers are tagged with `aoi_id`/`aoi_name` in `extra` and full-image metrics
+/// in `plugin_image_result` (read by Modules 10 and 11) are left untouched.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn publish_plugin_run(
     app: tauri::AppHandle,
@@ -169,6 +209,8 @@ pub fn publish_plugin_run(
     image_id: Option<String>,
     session_id: Option<String>,
     plugin_id: Option<String>,
+    aoi_id: Option<String>,
+    aoi_name: Option<String>,
 ) -> Result<Vec<LayerPayload>, CommandError> {
     crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
 
@@ -204,9 +246,26 @@ pub fn publish_plugin_run(
             .is_some_and(|format| format == "application/geo+json")
             || path.ends_with(".geojson")
         {
-            vector_payload(&execution_id, &rid, name, path, &result)
+            vector_payload(
+                &execution_id,
+                &rid,
+                name,
+                path,
+                &result,
+                aoi_id.as_deref(),
+                aoi_name.as_deref(),
+            )
         } else if let Some((raster_path, bounds)) = raster_artifact_for(artifact) {
-            raster_payload(&execution_id, &rid, name, &raster_path, bounds, &result)
+            raster_payload(
+                &execution_id,
+                &rid,
+                name,
+                &raster_path,
+                bounds,
+                &result,
+                aoi_id.as_deref(),
+                aoi_name.as_deref(),
+            )
         } else {
             skipped.push(format!("{key}: not a georeferenced raster or GeoJSON"));
             continue;
@@ -238,32 +297,38 @@ pub fn publish_plugin_run(
         saved_layers.push(saved);
     }
 
-    // Keep the run so other modules read plugin output instead of recomputing.
-    if let (Some(image_id), Some(plugin_id)) = (image_id.as_deref(), plugin_id.as_deref()) {
-        let conn = state.db.lock().map_err(|_| CommandError {
-            code: "STATE_ERROR".to_string(),
-            message: "Database lock poisoned while storing the plugin result".to_string(),
-        })?;
-        let _ = crate::plugin_manager::result_store::upsert_result(
-            &conn,
-            image_id,
-            session_id.as_deref(),
-            plugin_id,
-            Some(&execution_id),
-            &result["metrics"],
-            &result["artifacts"],
-        );
+    // Keep full-image runs so downstream modules (10 & 11) read plugin output
+    // instead of recomputing. AOI-scoped runs skip upserting here so they never
+    // overwrite whole-image metrics for the same image_id.
+    if aoi_id.is_none() {
+        if let (Some(image_id), Some(plugin_id)) = (image_id.as_deref(), plugin_id.as_deref()) {
+            let conn = state.db.lock().map_err(|_| CommandError {
+                code: "STATE_ERROR".to_string(),
+                message: "Database lock poisoned while storing the plugin result".to_string(),
+            })?;
+            let _ = crate::plugin_manager::result_store::upsert_result(
+                &conn,
+                image_id,
+                session_id.as_deref(),
+                plugin_id,
+                Some(&execution_id),
+                &result["metrics"],
+                &result["artifacts"],
+            );
+        }
     }
     Ok(saved_layers)
 }
 
-/// Builds a polygon/point layer from the run's first GeoJSON artifact.
+/// Builds a polygon/point layer from a GeoJSON artifact.
 fn vector_payload(
     execution_id: &str,
     layer_id: &str,
     name: String,
     artifact_path: &str,
     result: &Value,
+    aoi_id: Option<&str>,
+    aoi_name: Option<&str>,
 ) -> Result<LayerPayload, CommandError> {
     let text = std::fs::read_to_string(artifact_path).map_err(|error| CommandError {
         code: "IO_ERROR".to_string(),
@@ -290,12 +355,8 @@ fn vector_payload(
         });
     }
 
-    let mut extra = Map::new();
-    extra.insert("metrics".to_string(), result["metrics"].clone());
-    extra.insert(
-        "plugin_execution_id".to_string(),
-        Value::String(execution_id.to_string()),
-    );
+    let fields = select_vector_fields(&spatial_results);
+    let extra = build_layer_extra(execution_id, result, aoi_id, aoi_name);
 
     Ok(LayerPayload {
         layer_id: layer_id.to_string(),
@@ -304,7 +365,7 @@ fn vector_payload(
             color: LAYER_COLOR.to_string(),
             opacity: LAYER_OPACITY,
             image_url: None,
-            fields: Some(coverage_fields()),
+            fields,
         },
         spatial_results,
         updated_at: Some(chrono::Utc::now().to_rfc3339()),
@@ -316,6 +377,7 @@ fn vector_payload(
 /// Copies a raster artifact into map storage and wraps it as an image overlay.
 /// The single spatial result is the overlay's anchor point (its geometry is
 /// ignored by the image-overlay renderer).
+#[allow(clippy::too_many_arguments)]
 fn raster_payload(
     execution_id: &str,
     layer_id: &str,
@@ -323,6 +385,8 @@ fn raster_payload(
     raster_path: &str,
     bounds: [f64; 4],
     result: &Value,
+    aoi_id: Option<&str>,
+    aoi_name: Option<&str>,
 ) -> Result<LayerPayload, CommandError> {
     let storage_dir = get_global_state().storage_dir.clone();
     let overlays_dir = storage_dir.join("overlays");
@@ -340,12 +404,7 @@ fn raster_payload(
     })?;
 
     let [min_lon, min_lat, max_lon, max_lat] = bounds;
-    let mut extra = Map::new();
-    extra.insert("metrics".to_string(), result["metrics"].clone());
-    extra.insert(
-        "plugin_execution_id".to_string(),
-        Value::String(execution_id.to_string()),
-    );
+    let extra = build_layer_extra(execution_id, result, aoi_id, aoi_name);
 
     Ok(LayerPayload {
         layer_id: layer_id.to_string(),
@@ -354,7 +413,7 @@ fn raster_payload(
             image_url: format!("map_storage/overlays/{layer_id}.png"),
             opacity: 0.6,
             bounds: [[min_lat, min_lon], [max_lat, max_lon]],
-            fields: Some(coverage_fields()),
+            fields: None,
         },
         spatial_results: vec![SpatialResult {
             source: execution_id.to_string(),
@@ -458,5 +517,39 @@ mod tests {
     fn unsupported_geometry_is_skipped() {
         let feature = json!({ "geometry": { "type": "MultiPoint", "coordinates": [[0.0, 0.0]] } });
         assert!(convert_feature(&feature, "exec_1").unwrap().is_none());
+    }
+
+    #[test]
+    fn vector_fields_only_use_coverage_schema_for_coverage_features() {
+        let cov_feature = json!({
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [110.0, -7.0] },
+            "properties": { "cell_id": "r0c0", "coverage_percentage": 50.0 }
+        });
+        let cov = convert_feature(&cov_feature, "exec_cov").unwrap().unwrap();
+        assert!(select_vector_fields(&[cov]).is_some());
+
+        let tree_feature = json!({
+            "type": "Feature",
+            "geometry": { "type": "Point", "coordinates": [110.0, -7.0] },
+            "properties": { "tree_id": "t1", "confidence": 0.87 }
+        });
+        let tree = convert_feature(&tree_feature, "exec_tree")
+            .unwrap()
+            .unwrap();
+        assert!(select_vector_fields(&[tree]).is_none());
+    }
+
+    #[test]
+    fn layer_extra_includes_aoi_tags_when_present() {
+        let result = json!({ "metrics": { "tree_count": 5 } });
+        let extra = build_layer_extra("exec_1", &result, Some("aoi_01"), Some("Blok A"));
+        assert_eq!(extra["aoi_id"], "aoi_01");
+        assert_eq!(extra["aoi_name"], "Blok A");
+        assert_eq!(extra["plugin_execution_id"], "exec_1");
+
+        let plain = build_layer_extra("exec_2", &result, None, None);
+        assert!(!plain.contains_key("aoi_id"));
+        assert!(!plain.contains_key("aoi_name"));
     }
 }

@@ -60,3 +60,19 @@ pub struct SliceWindow {
     pub width: u32,
     pub height: u32,
 }
+
+/// Hasil pemotongan tunggal sub-citra orthomosaic untuk eksekusi plugin berbasis AOI.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AoiOrthoClipResult {
+    pub clipped_image_path: String,
+    pub mime_type: String,
+    /// WGS84 `[min_lon, min_lat, max_lon, max_lat]` milik potongan citra.
+    pub bounds: [f64; 4],
+    pub width: u32,
+    pub height: u32,
+    pub gsd_m: f64,
+    pub center_lat: f64,
+    pub center_lon: f64,
+    pub was_downscaled: bool,
+}

@@ -5,7 +5,7 @@ import { DEFAULT_MAP_VIEW, BASEMAPS, type BasemapKey } from "../config/mapConfig
 
 import { MapViewControlBar } from "./MapViewControlBar";
 import { SpatialResultLayer } from "./SpatialResultLayer";
-import { SavedAoiLayer } from "./SavedAoiLayer";
+import { SavedAoiLayer, type AoiContextMenuRequest } from "./SavedAoiLayer";
 import { SavedOrthoImageLayer } from "./SavedOrthoImageLayer";
 import { FlightPhotoLayer } from "./FlightPhotoLayer";
 import { AnnotationLayer } from "./AnnotationLayer";
@@ -14,6 +14,7 @@ import { SpatialMeasurementLayer } from "./SpatialMeasurementLayer";
 import type { LayerPayload, MeasurementMode } from "../types/map";
 import type { LayerState, AnnotationFeature } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
+import type { StoredImageMetadata } from "../types/storage";
 
 export interface MapCanvasProps {
   /** Basemap aktif yang sedang digunakan */
@@ -24,6 +25,8 @@ export interface MapCanvasProps {
   annotations?: AnnotationFeature[];
   /** Marker foto drone dari sesi terbaru (session imagery) */
   markers?: ReadonlyArray<DroneImageMetadata>;
+  /** Daftar citra orthomosaic tersimpan (dibagikan ke SavedOrthoImageLayer & SavedAoiLayer) */
+  orthoImages?: ReadonlyArray<StoredImageMetadata>;
   /** Kunci proyek/sesi aktif agar AutoCenterOnImages menyesuaikan saat proyek berganti */
   markerScopeKey?: string | null;
   /** image_id yang disembunyikan per-foto dari panel Layers */
@@ -32,6 +35,10 @@ export interface MapCanvasProps {
   onMapReady?: (map: L.Map | null) => void;
   /** Callback saat daftar layer hasil spasial diperbarui */
   onActiveLayersChange?: (layers: LayerPayload[]) => void;
+  /** Callback saat pengguna klik kanan pada poligon AOI */
+  onAoiContextMenu?: (request: AoiContextMenuRequest) => void;
+  /** Callback untuk menutup context menu AOI */
+  onDismissAoiContextMenu?: () => void;
 }
 
 /**
@@ -42,10 +49,13 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
   layers = [],
   annotations = [],
   markers = [],
+  orthoImages = [],
   markerScopeKey,
   hiddenPhotoIds,
   onMapReady,
   onActiveLayersChange,
+  onAoiContextMenu,
+  onDismissAoiContextMenu,
 }) => {
   const [measureMode, setMeasureMode] = useState<MeasurementMode>("off");
 
@@ -78,7 +88,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       {/* =========================
           ORTHOMOSAIC IMAGE OVERLAYS (ORTHO PANE Z-INDEX 250)
           ========================= */}
-      <SavedOrthoImageLayer layers={layers} />
+      <SavedOrthoImageLayer layers={layers} orthoImages={orthoImages} />
 
       {/* =========================
           FLIGHT PHOTOS (DRAWN ABOVE ORTHO, BELOW ANALYTIC RESULTS)
@@ -90,7 +100,14 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       {/* =========================
           AREA OF INTEREST (AOI PANE Z-INDEX 350)
           ========================= */}
-      <SavedAoiLayer />
+      <SavedAoiLayer
+        markers={markers}
+        hiddenPhotoIds={hiddenPhotoIds}
+        orthoImages={orthoImages}
+        isInteractionBlocked={measureMode !== "off"}
+        onAoiContextMenu={onAoiContextMenu}
+        onDismissContextMenu={onDismissAoiContextMenu}
+      />
 
       {/* =========================
           SPATIAL RESULTS (OVERLAY PANE Z-INDEX 400 & MARKER PANE 600)

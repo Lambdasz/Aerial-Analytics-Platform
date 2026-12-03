@@ -405,6 +405,7 @@
 //! | `create_annotation_cmd` / `get_saved_annotations` / `update_annotation_cmd` / `delete_annotation_cmd` | Annotation CRUD |
 //! | `save_spatial_result` / `get_saved_spatial_results` / `delete_saved_spatial_result` | Spatial result integration |
 //! | `list_ortho_images` / `import_ortho_image` / `start_import_ortho_job` / `delete_ortho_image` | Ortho image management |
+//! | `prepare_aoi_ortho_clip` | AOI-scoped orthomosaic single-image clipping for plugin execution |
 //! | `get_photos` / `import_photo` | Geotagged photo markers |
 //! | `get_storage_root_path` | Storage root resolution |
 //!
@@ -1103,6 +1104,7 @@ pub fn run() {
             map_controller::annotations::commands::delete_annotation_cmd,
             // Module 3 — Spatial Results
             map_controller::sp_result::commands::save_spatial_result,
+            commands::aoi_analysis::prepare_aoi_ortho_clip,
             commands::publish::publish_plugin_run,
             commands::plots::create_plot,
             commands::plots::list_plots,

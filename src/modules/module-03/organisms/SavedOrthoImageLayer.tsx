@@ -12,6 +12,8 @@ import { showToast } from "../lib/toaster";
 
 export interface SavedOrthoImageLayerProps {
   layers?: LayerState[];
+  /** Daftar citra orthomosaic yang sudah dimuat di level MapExplorer (menghindari fetch ganda). */
+  orthoImages?: ReadonlyArray<StoredImageMetadata>;
 }
 
 /**
@@ -24,9 +26,13 @@ export interface SavedOrthoImageLayerProps {
  *    - ON (Normal): Merender bitmap citra orthomosaic.
  *    - OFF (Hemat Memori): Melepas bitmap citra, hanya mengaktifkan border outline biru saat dihover.
  */
-export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({ layers = [] }) => {
+export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
+  layers = [],
+  orthoImages,
+}) => {
   const map = useMap();
-  const [images, setImages] = useState<StoredImageMetadata[]>([]);
+  const [internalImages, setInternalImages] = useState<StoredImageMetadata[]>([]);
+  const images = orthoImages ?? internalImages;
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const activeOverlaysRef = useRef<Map<string, L.ImageOverlay>>(new Map());
   const overlayUrlsRef = useRef<Map<string, string>>(new Map());
@@ -43,15 +49,17 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({ laye
     }
   });
 
-  // Muat daftar citra dari storage
+  // Muat daftar citra dari storage (hanya jika tidak dipasok lewat prop `orthoImages`)
   useEffect(() => {
     let cancelled = false;
+    const isManagedExternally = orthoImages !== undefined;
 
     const loadImages = () => {
+      if (isManagedExternally) return;
       listOrthoImages()
         .then((data) => {
           if (!cancelled) {
-            setImages(data || []);
+            setInternalImages(data || []);
           }
         })
         .catch((err) => {
@@ -99,7 +107,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({ laye
       window.removeEventListener("ortho_image:deleted", handleImageDeleted);
       unsubscribeRoot();
     };
-  }, []);
+  }, [orthoImages]);
 
   // Inisialisasi custom pane `orthoPane` (z-index 250) agar citra orthomosaic selalu di paling bawah
   // di atas basemap (200), tetapi di bawah AOI (350) dan hasil analisis spasial (400)

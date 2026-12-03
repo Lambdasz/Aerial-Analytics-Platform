@@ -3,7 +3,8 @@ import * as L from "leaflet";
 import type { LayerPayload, SpatialResult, LayerDisplayMode } from "../../types/map";
 import { getCachedStorageRoot, resolveFeaturePhoto } from "../fieldResolution";
 import { buildPopupHtml } from "../popupHtml";
-import { estimatePolygonArea } from "../geoJson";
+import { estimatePolygonArea, isValidWgs84Bounds } from "../geoJson";
+export { isValidWgs84Bounds };
 import {
   resolveFeatureLineStyle,
   resolveFeaturePointColor,
@@ -69,43 +70,6 @@ export function resolveOrthoDisplayUrl(
   }
 
   return null;
-}
-
-/**
- * Memvalidasi apakah koordinat bounding box berada dalam rentang WGS84 derajat sah (-90..90, -180..180).
- * Mencegah browser / Leaflet membeku bila menerima koordinat proyeksi UTM (dalam meter).
- */
-export function isValidWgs84Bounds(
-  bounds?: [[number, number], [number, number]] | number[][],
-): boolean {
-  if (!bounds || bounds.length !== 2) return false;
-  const [sw, ne] = bounds;
-  if (!sw || !ne || sw.length !== 2 || ne.length !== 2) return false;
-  const [south, west] = sw;
-  const [north, east] = ne;
-  if (
-    typeof south !== "number" ||
-    typeof west !== "number" ||
-    typeof north !== "number" ||
-    typeof east !== "number" ||
-    isNaN(south) ||
-    isNaN(west) ||
-    isNaN(north) ||
-    isNaN(east)
-  ) {
-    return false;
-  }
-  return (
-    south >= -90 &&
-    south <= 90 &&
-    north >= -90 &&
-    north <= 90 &&
-    west >= -180 &&
-    west <= 180 &&
-    east >= -180 &&
-    east <= 180 &&
-    south <= north
-  );
 }
 
 /**

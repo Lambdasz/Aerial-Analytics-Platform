@@ -9,6 +9,7 @@ export interface AoiCardItemProps {
   onFocus: (item: AoiFeature) => void;
   onEdit: (item: AoiFeature) => void;
   onDelete: (item: AoiFeature) => void;
+  onAnalyze?: (item: AoiFeature, anchorRect?: DOMRect) => void;
 }
 
 export const AoiCardItem: React.FC<AoiCardItemProps> = ({
@@ -17,6 +18,7 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
   onFocus,
   onEdit,
   onDelete,
+  onAnalyze,
 }) => {
   const [isHovered, setIsHovered] = useState(false);
 
@@ -159,6 +161,26 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
           justifyContent: "flex-end",
         }}
       >
+        {onAnalyze && (
+          <Tooltip content="Jalankan plugin analisis pada foto di AOI ini" placement="top">
+            <Button
+              minimal
+              small
+              icon="play"
+              text="Analisis"
+              style={{
+                color: "#1d4ed8",
+                background: "#eff6ff",
+                fontSize: "11px",
+                fontWeight: 600,
+                borderRadius: "8px",
+                outline: "none",
+              }}
+              onClick={(ev) => onAnalyze(item, ev.currentTarget.getBoundingClientRect())}
+            />
+          </Tooltip>
+        )}
+
         <Tooltip content="Fokuskan ke area di peta" placement="top">
           <Button
             minimal
