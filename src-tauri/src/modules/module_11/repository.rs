@@ -16,7 +16,7 @@
 use rusqlite::{params, Connection, Params, Row};
 
 use super::models::{
-    IndicatorAggregate, Module11Error, PlotIndicatorRow, PluginUsage, RawPluginRun, SessionStat,
+    IndicatorAggregate, Module11Error, PlotIndicatorRow, RawPluginRun, SessionStat, UsageCount,
 };
 use super::transform::clamp_result_limit;
 use crate::modules::module_09::plots::{self, PlotRecord};
@@ -49,11 +49,11 @@ impl FromRow for IndicatorAggregate {
     }
 }
 
-impl FromRow for PluginUsage {
+impl FromRow for UsageCount {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
-        Ok(PluginUsage {
+        Ok(UsageCount {
             plugin_id: row.get(0)?,
-            images: non_negative_count(row.get(1)?),
+            count: non_negative_count(row.get(1)?),
             last_run_at: row.get(2)?,
         })
     }
@@ -241,14 +241,14 @@ impl<'conn> DashboardRepository<'conn> {
         self.query_all(INDICATOR_AGGREGATES_SQL, params![project_id])
     }
 
-    pub fn list_plugin_usage(&self, project_id: &str) -> Result<Vec<PluginUsage>, Module11Error> {
+    pub fn list_plugin_usage(&self, project_id: &str) -> Result<Vec<UsageCount>, Module11Error> {
         self.query_all(PLUGIN_USAGE_SQL, params![project_id])
     }
 
     pub fn list_plot_plugin_usage(
         &self,
         project_id: &str,
-    ) -> Result<Vec<PluginUsage>, Module11Error> {
+    ) -> Result<Vec<UsageCount>, Module11Error> {
         self.query_all(PLOT_PLUGIN_USAGE_SQL, params![project_id])
     }
 
@@ -324,15 +324,15 @@ mod tests {
     #[test]
     fn query_all_maps_rows_with_from_row() {
         let conn = Connection::open_in_memory().unwrap();
-        let rows: Vec<PluginUsage> = DashboardRepository::new(&conn)
+        let rows: Vec<UsageCount> = DashboardRepository::new(&conn)
             .query_all(
                 "SELECT 'plugin-a', 3, '2026-01-01' UNION ALL SELECT 'plugin-b', -1, NULL",
                 [],
             )
             .unwrap();
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].images, 3);
-        assert_eq!(rows[1].images, 0);
+        assert_eq!(rows[0].count, 3);
+        assert_eq!(rows[1].count, 0);
         assert!(rows[1].last_run_at.is_none());
     }
 }

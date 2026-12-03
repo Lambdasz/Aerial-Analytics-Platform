@@ -174,7 +174,7 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
     () =>
       dashboard.plugins.map((plugin) => ({
         label: plugin.pluginId,
-        value: plugin.images,
+        value: plugin.images + plugin.plots,
       })),
     [dashboard.plugins],
   );
@@ -881,7 +881,11 @@ export function Module11Page() {
               value={dashboard.plots}
               hint={`total ${dashboard.plotAreaHa.toFixed(2)} ha`}
             />
-            <StatCard label="Hasil plugin" value={dashboard.pluginResults} />
+            <StatCard
+              label="Hasil plugin"
+              value={dashboard.pluginResults}
+              hint={`${dashboard.imagePluginResults} citra · ${dashboard.plotPluginRuns} plot`}
+            />
             <StatCard
               label="Perbandingan terakhir"
               value={
