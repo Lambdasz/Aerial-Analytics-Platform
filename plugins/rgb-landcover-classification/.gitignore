@@ -1,0 +1,4 @@
+# Large exported ONNX weights (keep out of Git)
+*.onnx
+*.pt
+landcover_code.zip
