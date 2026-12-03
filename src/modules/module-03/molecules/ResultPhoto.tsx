@@ -1,6 +1,10 @@
-import React, { useState } from "react";
+import React, { useState, useSyncExternalStore } from "react";
 import { Icon } from "@blueprintjs/core";
-import { resolveImageSrc } from "../lib/fieldResolution";
+import {
+  getCachedStorageRoot,
+  resolveImageSrc,
+  subscribeStorageRoot,
+} from "../lib/fieldResolution";
 
 export interface ResultPhotoProps {
   resultId: string;
@@ -17,7 +21,9 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
   alt = "Foto Hasil Analisis",
   onClick,
 }) => {
-  const resolvedSrc = resolveImageSrc(imageUrl);
+  // Re-render saat storage root backend selesai dimuat (convertFileSrc butuh root ini).
+  const storageRoot = useSyncExternalStore(subscribeStorageRoot, getCachedStorageRoot);
+  const resolvedSrc = resolveImageSrc(imageUrl, storageRoot);
   const currentKey = `${resultId}_${resolvedSrc || ""}`;
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const hasFailed = failedKey === currentKey;
@@ -37,7 +43,7 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
   };
 
   // 1. Kondisi: Tidak ada gambar atau gambar gagal dimuat -> Placeholder "No Image"
-  if (!imageUrl || hasFailed) {
+  if (!resolvedSrc || hasFailed) {
     return (
       <div
         className="result-photo-placeholder no-image"
@@ -96,7 +102,7 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
       }}
     >
       <img
-        src={encodeURI(resolvedSrc || "")}
+        src={resolvedSrc}
         alt={alt}
         loading="lazy"
         onError={() => setFailedKey(currentKey)}
