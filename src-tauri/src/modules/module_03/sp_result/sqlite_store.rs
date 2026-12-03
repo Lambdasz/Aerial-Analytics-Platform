@@ -6,6 +6,7 @@ use super::types::{
     SpatialProperties, SpatialResult, SpatialResultSummary, UpdateSpatialResultPayload,
 };
 use crate::modules::module_03::error::MapControllerError;
+use crate::modules::module_03::ipc_handler;
 use chrono::Utc;
 use rusqlite::{params, Connection};
 
@@ -16,9 +17,8 @@ pub fn save_spatial_result(
 ) -> Result<LayerPayload, MapControllerError> {
     payload.validate()?;
 
-    let disp_pref_str = serde_json::to_string(&payload.display_preference)
-        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
-    let extra_str = serde_json::to_string(&payload.extra).unwrap_or_else(|_| "{}".to_string());
+    let disp_pref_str = ipc_handler::serialize_json(&payload.display_preference)?;
+    let extra_str = ipc_handler::serialize_json_or_default(&payload.extra, "{}");
     let now = Utc::now().to_rfc3339();
     let updated_at = payload.updated_at.clone().unwrap_or_else(|| now.clone());
 
@@ -82,15 +82,13 @@ pub fn save_spatial_result(
     for (idx, feat) in payload.spatial_results.iter().enumerate() {
         let feat_id = get_feature_id(feat, idx);
         let scoped_id = format!("{}_{}", payload.layer_id, feat_id);
-        let geom_str = serde_json::to_string(&feat.geometry)
-            .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
-        let prop_str = serde_json::to_string(&feat.properties)
-            .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+        let geom_str = ipc_handler::serialize_json(&feat.geometry)?;
+        let prop_str = ipc_handler::serialize_json(&feat.properties)?;
         let edited_str = feat
             .edited_fields
             .as_ref()
-            .and_then(|ef| serde_json::to_string(ef).ok());
-        let extra_str = serde_json::to_string(&feat.extra).unwrap_or_else(|_| "{}".to_string());
+            .and_then(|ef| ipc_handler::serialize_json(ef).ok());
+        let extra_str = ipc_handler::serialize_json_or_default(&feat.extra, "{}");
 
         conn.execute(
             "INSERT INTO sp_result_feature (
@@ -136,8 +134,8 @@ pub fn get_saved_spatial_result(
             let extra_str: String = row.get(4)?;
             let updated_at: Option<String> = row.get(5)?;
 
-            let display_preference: LayerDisplayMode = serde_json::from_str(&disp_pref_str)
-                .map_err(|e| {
+            let display_preference: LayerDisplayMode =
+                ipc_handler::deserialize_json(&disp_pref_str).map_err(|e| {
                     rusqlite::Error::FromSqlConversionFailure(
                         0,
                         rusqlite::types::Type::Text,
@@ -145,7 +143,7 @@ pub fn get_saved_spatial_result(
                     )
                 })?;
             let extra: serde_json::Map<String, serde_json::Value> =
-                serde_json::from_str(&extra_str).unwrap_or_default();
+                ipc_handler::deserialize_json_or_default(&extra_str);
 
             Ok((
                 layer_id,
@@ -176,24 +174,25 @@ pub fn get_saved_spatial_result(
             let edited_str: Option<String> = row.get(4)?;
             let extra_str: String = row.get(5)?;
 
-            let geometry = serde_json::from_str(&geom_str).map_err(|e| {
+            let geometry = ipc_handler::deserialize_json(&geom_str).map_err(|e| {
                 rusqlite::Error::FromSqlConversionFailure(
                     1,
                     rusqlite::types::Type::Text,
                     Box::new(e),
                 )
             })?;
-            let properties: SpatialProperties = serde_json::from_str(&prop_str).map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    2,
-                    rusqlite::types::Type::Text,
-                    Box::new(e),
-                )
-            })?;
+            let properties: SpatialProperties =
+                ipc_handler::deserialize_json(&prop_str).map_err(|e| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        2,
+                        rusqlite::types::Type::Text,
+                        Box::new(e),
+                    )
+                })?;
             let edited_fields: Option<Vec<String>> =
-                edited_str.and_then(|s| serde_json::from_str(&s).ok());
+                ipc_handler::deserialize_json_optional(edited_str.as_deref());
             let extra: serde_json::Map<String, serde_json::Value> =
-                serde_json::from_str(&extra_str).unwrap_or_default();
+                ipc_handler::deserialize_json_or_default(&extra_str);
 
             Ok(SpatialResult {
                 source,
@@ -260,7 +259,8 @@ pub fn get_saved_spatial_results_summary(
             let concurrency_token: Option<String> = row.get(4)?;
             let updated_at: Option<String> = row.get(5)?;
 
-            let disp_pref: Result<LayerDisplayMode, _> = serde_json::from_str(&disp_pref_str);
+            let disp_pref: Result<LayerDisplayMode, _> =
+                ipc_handler::deserialize_json(&disp_pref_str);
 
             let (geom_type, display_color, icon, thumbnail_url) = if let Ok(ref dp) = disp_pref {
                 let color = match dp {

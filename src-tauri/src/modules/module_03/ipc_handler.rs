@@ -100,6 +100,21 @@ pub fn from_json_value<T: DeserializeOwned>(
     serde_json::from_value(value).map_err(MapControllerError::from)
 }
 
+/// Menserialisasikan tipe Rust menjadi string JSON ringkas dengan nilai fallback jika gagal.
+pub fn serialize_json_or_default<T: Serialize>(value: &T, fallback: &str) -> String {
+    serialize_json(value).unwrap_or_else(|_| fallback.to_string())
+}
+
+/// Mendeserialisasikan string JSON menjadi tipe `T`, mengembalikan `T::default()` jika gagal.
+pub fn deserialize_json_or_default<T: DeserializeOwned + Default>(raw: &str) -> T {
+    deserialize_json(raw).unwrap_or_default()
+}
+
+/// Mendeserialisasikan string JSON opsional (mis. kolom SQLite nullable) menjadi `Option<T>`.
+pub fn deserialize_json_optional<T: DeserializeOwned>(raw: Option<&str>) -> Option<T> {
+    raw.and_then(|text| deserialize_json(text).ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,5 +195,30 @@ mod tests {
 
         let restored: SamplePayload = from_json_value(value).expect("from_json_value");
         assert_eq!(restored, payload);
+    }
+
+    #[test]
+    fn json_default_and_optional_helpers_handle_valid_and_invalid_input() {
+        let mut map = serde_json::Map::new();
+        map.insert(
+            "source".to_string(),
+            serde_json::Value::String("m03".into()),
+        );
+
+        let serialized = serialize_json_or_default(&map, "{}");
+        assert_eq!(serialized, r#"{"source":"m03"}"#);
+
+        let restored: serde_json::Map<String, serde_json::Value> =
+            deserialize_json_or_default(&serialized);
+        assert_eq!(restored, map);
+
+        let fallback_map: serde_json::Map<String, serde_json::Value> =
+            deserialize_json_or_default("{invalid json");
+        assert!(fallback_map.is_empty());
+
+        let parsed_opt: Option<Vec<String>> = deserialize_json_optional(Some(r#"["a","b"]"#));
+        assert_eq!(parsed_opt, Some(vec!["a".to_string(), "b".to_string()]));
+        assert_eq!(deserialize_json_optional::<Vec<String>>(None), None);
+        assert_eq!(deserialize_json_optional::<Vec<String>>(Some("{bad")), None);
     }
 }
