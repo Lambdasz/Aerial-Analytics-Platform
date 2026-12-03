@@ -176,17 +176,22 @@ async fn validate_and_autofill_request(
     Ok(())
 }
 
-/// Creates a sandboxed output directory, constructs the canonical execution
+/// Creates a sandboxed output directory under [`super::job_root`], constructs the canonical execution
 /// payload via [`build_execution_payload`], and writes `payload.yaml` to disk.
 async fn prepare_sandbox_payload(
     job_id: &str,
     request: &StartJobRequestDto,
 ) -> Result<(PathBuf, PathBuf, PathBuf), CommandError> {
     let prefix = format!("{}_", job_id);
+    let root = super::job_root();
     let output_dir = tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&root).map_err(|e| CommandError {
+            code: "IO_ERROR".to_string(),
+            message: format!("Failed to create the plugin run folder: {}", e),
+        })?;
         tempfile::Builder::new()
             .prefix(&prefix)
-            .tempdir()
+            .tempdir_in(&root)
             .map(|dir| dir.keep())
             .map_err(|e| CommandError {
                 code: "IO_ERROR".to_string(),

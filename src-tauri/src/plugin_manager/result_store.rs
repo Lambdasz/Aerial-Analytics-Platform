@@ -187,6 +187,21 @@ pub fn latest_artifact(
     Ok(None)
 }
 
+/// The `artifacts` object of every stored result, for finding which plugin
+/// run folders are still referenced. Rows whose JSON cannot be parsed are
+/// skipped. Impure.
+pub fn all_artifacts(conn: &Connection) -> Result<Vec<Value>, rusqlite::Error> {
+    let mut stmt = conn.prepare("SELECT artifacts FROM plugin_image_result")?;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+    let mut out = Vec::new();
+    for text in rows {
+        if let Ok(value) = serde_json::from_str::<Value>(&text?) {
+            out.push(value);
+        }
+    }
+    Ok(out)
+}
+
 /// Deletes results for an image (used when an image is removed). Impure.
 pub fn delete_for_image(conn: &Connection, image_id: &str) -> Result<usize, rusqlite::Error> {
     conn.execute(

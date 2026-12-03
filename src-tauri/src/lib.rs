@@ -957,6 +957,9 @@ pub fn run() {
                 .app_data_dir()
                 .map_err(|err| format!("cannot resolve the app-data directory: {err}"))?;
             modules::module_03::storage_utils::init_storage_root(app_data.join("map_storage"));
+            // Plugin runs are written here, not to the OS temp folder, so the
+            // artifact paths stored with published results survive a reboot.
+            plugin_manager::executor::init_job_root(app_data.join("plugin_runs"));
 
             // Penguncian single instance aplikasi pada <app-data-dir>/map_storage/.app.lock
             let is_primary_instance = match map_controller::ortho_source::instance_lock::acquire_global_instance_lock() {
@@ -1047,6 +1050,21 @@ pub fn run() {
                 }
             }
             let library_root = Arc::new(library_root);
+            // Stale, unreferenced plugin run folders (including those written
+            // to the OS temp folder before runs moved to app data) are removed
+            // off the startup path.
+            let runs_db = Arc::clone(&db);
+            let run_roots = vec![app_data.join("plugin_runs"), std::env::temp_dir()];
+            std::thread::spawn(move || {
+                let removed = plugin_manager::executor::sweep_stale_job_dirs(
+                    &runs_db,
+                    &run_roots,
+                    plugin_manager::executor::JOB_RETENTION,
+                );
+                if removed > 0 {
+                    eprintln!("info: removed {removed} stale plugin run folder(s)");
+                }
+            });
             let sweep_db = Arc::clone(&db);
             let sweep_root = Arc::clone(&library_root);
 
