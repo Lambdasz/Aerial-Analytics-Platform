@@ -1,0 +1,9 @@
+mod compatibility_tests;
+mod discovery_reload_tests;
+mod discovery_tests;
+mod fixtures;
+mod healthcheck_state_tests;
+mod healthcheck_tests;
+mod index_tests;
+mod section_validation_tests;
+mod yaml_validation_tests;
