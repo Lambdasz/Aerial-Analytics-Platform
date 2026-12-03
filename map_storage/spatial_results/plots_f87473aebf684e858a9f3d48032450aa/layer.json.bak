@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "plots_f87473aebf684e858a9f3d48032450aa",
-  "layer_name": "Plots",
+  "layer_name": "Plots — Proyek Kebun Balikpapan",
   "display_preference": {
     "type": "polygon",
     "color": "#0066cc",
@@ -281,5 +281,5 @@
     ]
   },
   "feature_count": 8,
-  "updated_at": "2026-12-01T12:14:45.955054200+00:00"
+  "updated_at": "2026-12-01T12:55:54.562568100+00:00"
 }

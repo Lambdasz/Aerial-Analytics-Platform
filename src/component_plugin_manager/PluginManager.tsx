@@ -5,7 +5,6 @@ import {
   Button,
   Card,
   Elevation,
-  HTMLSelect,
   InputGroup,
   NonIdealState,
   Spinner,
@@ -13,27 +12,22 @@ import {
   Tag,
   Intent,
   Callout,
-  Dialog,
 } from "@blueprintjs/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { listProjects, type Project } from "../modules/module-01/projectCommands";
-import {
-  getSessionsByProject,
-  getImagesBySession,
-  commandErrorMessage,
-  type Session,
-  type StoredImage,
-} from "../modules/module-01/sessionCommands";
+import type { TaskSnapshot } from "../lib/backgroundTasks";
 import {
   getInstalledPlugins,
   reloadPlugins,
   setPluginStatus,
+  setPluginsStatus,
   checkPluginHealth,
   getPluginDetails,
   installPlugin,
   removePlugin,
   formatErrorMessage,
 } from "./pluginCommands";
+import { fileNameOf } from "./batchRunUtils";
+import { PluginBatchRunDialog } from "./PluginBatchRunDialog";
 import { PluginExecutionModal, type PluginExecutionTarget } from "./PluginExecutionModal";
 import { PluginContractModal } from "./PluginContractModal";
 import { PluginConfigModal } from "./PluginConfigModal";
@@ -51,6 +45,7 @@ export function PluginManager() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isInstalling, setIsInstalling] = useState<boolean>(false);
   const [isRemoving, setIsRemoving] = useState<boolean>(false);
+  const [isBulkToggling, setIsBulkToggling] = useState<boolean>(false);
   const [isConfirmRemoveOpen, setIsConfirmRemoveOpen] = useState<boolean>(false);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
@@ -69,17 +64,8 @@ export function PluginManager() {
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
   const [publishFailed, setPublishFailed] = useState(false);
 
-  // Run target picker (project -> session -> image, straight from the app DB)
-  const [pendingPluginId, setPendingPluginId] = useState<string | null>(null);
-  const [isTargetOpen, setIsTargetOpen] = useState(false);
-  const [isLoadingTargets, setIsLoadingTargets] = useState(false);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [sessions, setSessions] = useState<Session[]>([]);
-  const [images, setImages] = useState<StoredImage[]>([]);
-  const [selProject, setSelProject] = useState("");
-  const [selSession, setSelSession] = useState("");
-  const [selImage, setSelImage] = useState("");
-  const [imageFilter, setImageFilter] = useState("");
+  // Unified run dialog state (single plugin, subset, or all enabled plugins)
+  const [isBatchDialogOpen, setIsBatchDialogOpen] = useState<boolean>(false);
 
   // Details modal state
   const [detailsPlugin, setDetailsPlugin] = useState<PluginDetailsDto | null>(null);
@@ -289,112 +275,78 @@ export function PluginManager() {
     }
   };
 
-  // 5. Run plugin: pick project -> session -> image recorded by Module 1
-  const handleRunPlugin = async (pluginId: string) => {
+  // 5. Run plugin(s): open unified Project / Session / Image dialog
+  const handleOpenBatchDialog = () => {
     setErrorNotice(null);
-    setPendingPluginId(pluginId);
-    setSelImage("");
-    setImageFilter("");
-    setIsTargetOpen(true);
-    if (projects.length > 0) return;
-    setIsLoadingTargets(true);
+    setIsBatchDialogOpen(true);
+  };
+
+  const handleBatchStarted = (snapshot: TaskSnapshot) => {
+    const skippedNote =
+      snapshot.skipped > 0 ? ` (${snapshot.skipped} file DNG mandiri dilewati)` : "";
+    setSuccessNotice(
+      `Analisis "${snapshot.title}" (${snapshot.total} proses${skippedNote}) sedang berjalan di panel Background Tasks di sidebar kiri.`,
+    );
+  };
+
+  const handleBulkToggle = async (targetIds: string[], enabled: boolean) => {
+    if (targetIds.length === 0) return;
+    setErrorNotice(null);
+    setIsBulkToggling(true);
+    const idSet = new Set(targetIds);
+    const previousEnabledById = new Map(plugins.map((plugin) => [plugin.id, plugin.enabled]));
+
+    setPlugins((prev) =>
+      prev.map((plugin) => (idSet.has(plugin.id) ? { ...plugin, enabled } : plugin)),
+    );
+
     try {
-      const data = await listProjects();
-      setProjects(data);
-      if (data.length > 0) {
-        setSelProject((prev) => prev || data[0].id);
-        const loaded = await getSessionsByProject(data[0].id);
-        setSessions(loaded);
-        if (loaded.length > 0) {
-          setSelSession(loaded[0].id);
-          setImages(await getImagesBySession(loaded[0].id));
-        }
-      }
+      const updated = await setPluginsStatus(targetIds, enabled);
+      const updatedById = new Map(updated.map((summary) => [summary.id, summary]));
+      setPlugins((prev) =>
+        prev.map((plugin) => {
+          const fresh = updatedById.get(plugin.id);
+          return fresh ? { ...fresh, health_status: plugin.health_status } : plugin;
+        }),
+      );
     } catch (err) {
-      setErrorNotice(commandErrorMessage(err));
+      setPlugins((prev) =>
+        prev.map((plugin) =>
+          idSet.has(plugin.id)
+            ? { ...plugin, enabled: previousEnabledById.get(plugin.id) ?? plugin.enabled }
+            : plugin,
+        ),
+      );
+      setErrorNotice(`Failed to update plugin statuses: ${formatErrorMessage(err)}`);
     } finally {
-      setIsLoadingTargets(false);
+      setIsBulkToggling(false);
     }
   };
-
-  const handleSelectProject = async (projectId: string) => {
-    setSelProject(projectId);
-    setSelSession("");
-    setSessions([]);
-    setImages([]);
-    setSelImage("");
-    setIsLoadingTargets(true);
-    try {
-      const loaded = await getSessionsByProject(projectId);
-      setSessions(loaded);
-      if (loaded.length > 0) {
-        setSelSession(loaded[0].id);
-        setImages(await getImagesBySession(loaded[0].id));
-      }
-    } catch (err) {
-      setErrorNotice(commandErrorMessage(err));
-    } finally {
-      setIsLoadingTargets(false);
-    }
-  };
-
-  const handleSelectSession = async (sessionId: string) => {
-    setSelSession(sessionId);
-    setImages([]);
-    setSelImage("");
-    setIsLoadingTargets(true);
-    try {
-      setImages(await getImagesBySession(sessionId));
-    } catch (err) {
-      setErrorNotice(commandErrorMessage(err));
-    } finally {
-      setIsLoadingTargets(false);
-    }
-  };
-
-  const handleConfirmTarget = () => {
-    const image = images.find((item) => item.id === selImage);
-    if (!image || !pendingPluginId) return;
-    const format = (image.format ?? "").toLowerCase();
-    const extension = image.filePath.split(/[/\\]/).pop()?.split(".").pop()?.toLowerCase() ?? "";
-    const mimeType =
-      format === "png" || extension === "png"
-        ? "image/png"
-        : format === "tiff" || extension === "tif" || extension === "tiff"
-          ? "image/tiff"
-          : "image/jpeg";
-    setLastResult(null);
-    setExecPluginId(pendingPluginId);
-    setExecTarget({
-      imagePath: image.filePath,
-      imageId: image.id,
-      mimeType,
-      sessionId: image.sessionId,
-    });
-    setIsTargetOpen(false);
-  };
-
-  const filteredImages = useMemo(() => {
-    const query = imageFilter.trim().toLowerCase();
-    if (!query) return images;
-    return images.filter((image) => image.filePath.toLowerCase().includes(query));
-  }, [images, imageFilter]);
 
   /**
    * Pushes a finished run into Module 3 storage. The backend saves the
    * GeoJSON artifact as a spatial result and emits `spatial_result:saved`,
    * which Map Explorer listens to, so the layer appears without a reload.
    */
-  const publishRun = async (result: StandardJobResult, pluginName: string) => {
+  const publishRun = async (
+    result: StandardJobResult,
+    pluginName: string,
+    pluginId: string | null,
+    target: PluginExecutionTarget | null,
+  ) => {
     setPublishNotice(null);
     setPublishFailed(false);
+    const structuredLayerName =
+      target?.sessionName && target.imagePath
+        ? `${pluginName} · ${target.sessionName} · ${fileNameOf(target.imagePath)}`
+        : `${pluginName} · ${new Date().toLocaleTimeString()}`;
     try {
       const saved = await invoke<Array<{ layer_name: string }>>("publish_plugin_run", {
         result,
-        layerName: `${pluginName} · ${new Date().toLocaleTimeString()}`,
-        imageId: execTarget?.imageId ?? null,
-        sessionId: execTarget?.sessionId ?? null,
-        pluginId: execPluginId,
+        layerName: structuredLayerName,
+        imageId: target?.imageId ?? null,
+        sessionId: target?.sessionId ?? null,
+        pluginId,
       });
       const names = saved.map((layer) => layer.layer_name);
       setPublishNotice(
@@ -409,13 +361,10 @@ export function PluginManager() {
   };
 
   // Computed categories & filtering
-  const categories = useMemo(() => {
-    const set = new Set<string>();
-    plugins.forEach((p) => {
-      if (p.category) set.add(p.category);
-    });
-    return Array.from(set);
-  }, [plugins]);
+  const categories = useMemo(
+    () => Array.from(new Set(plugins.map((p) => p.category).filter(Boolean))),
+    [plugins],
+  );
 
   const filteredPlugins = useMemo(() => {
     return plugins.filter((p) => {
@@ -440,17 +389,28 @@ export function PluginManager() {
     return plugins.find((p) => p.id === selectedPluginId) ?? plugins[0] ?? null;
   }, [plugins, selectedPluginId]);
 
-  const enabledCount = plugins.filter((p) => p.enabled).length;
+  const enabledPlugins = useMemo(() => plugins.filter((p) => p.enabled), [plugins]);
+  const enabledCount = enabledPlugins.length;
+  const filteredIds = useMemo(() => filteredPlugins.map((p) => p.id), [filteredPlugins]);
+  const hasDisabledInView = filteredPlugins.some((p) => !p.enabled);
+  const hasEnabledInView = filteredPlugins.some((p) => p.enabled);
 
   return (
     <main className="plugin-shell">
       <section className="plugin-content">
         <header className="topbar">
-          <div>
+          <div style={{ minWidth: 0 }}>
             <p className="eyebrow">Module 02 · Extension Architecture</p>
             <h1>Plugin Manager</h1>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Button
+              icon="play"
+              intent={Intent.SUCCESS}
+              text={enabledCount > 0 ? `Run Plugin (${enabledCount})` : "Run Plugin"}
+              disabled={enabledCount === 0}
+              onClick={handleOpenBatchDialog}
+            />
             <Button
               icon="cloud-upload"
               intent={Intent.PRIMARY}
@@ -469,8 +429,15 @@ export function PluginManager() {
 
         {successNotice && (
           <Callout intent={Intent.SUCCESS} title="Success" style={{ marginBottom: 16 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span>{successNotice}</span>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "flex-start",
+                gap: 8,
+              }}
+            >
+              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{successNotice}</span>
               <Button small minimal icon="cross" onClick={() => setSuccessNotice(null)} />
             </div>
           </Callout>
@@ -478,8 +445,15 @@ export function PluginManager() {
 
         {errorNotice && (
           <Callout intent={Intent.DANGER} title="Notice" style={{ marginBottom: 16 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span>{errorNotice}</span>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "flex-start",
+                gap: 8,
+              }}
+            >
+              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{errorNotice}</span>
               <Button small minimal icon="cross" onClick={() => setErrorNotice(null)} />
             </div>
           </Callout>
@@ -507,15 +481,7 @@ export function PluginManager() {
         </section>
 
         {/* Filter controls */}
-        <div
-          style={{
-            display: "flex",
-            gap: 12,
-            marginBottom: 16,
-            alignItems: "center",
-            flexWrap: "wrap",
-          }}
-        >
+        <div className="plugin-filters">
           <div style={{ flex: "1 1 240px" }}>
             <InputGroup
               leftIcon="search"
@@ -525,7 +491,7 @@ export function PluginManager() {
               fill
             />
           </div>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <span className="bp6-text-muted" style={{ fontSize: "0.85em" }}>
               Category:
             </span>
@@ -547,7 +513,7 @@ export function PluginManager() {
               />
             ))}
           </div>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <span className="bp6-text-muted" style={{ fontSize: "0.85em" }}>
               Status:
             </span>
@@ -608,9 +574,27 @@ export function PluginManager() {
           <section className="manager-grid">
             <div className="plugin-panel">
               <div className="panel-heading">
-                <div>
+                <div style={{ minWidth: 0 }}>
                   <h2>Installed Plugins ({filteredPlugins.length})</h2>
                   <p>Configured analytical capabilities available to the platform</p>
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", flexShrink: 0 }}>
+                  <Button
+                    small
+                    icon="tick-circle"
+                    text="Enable All"
+                    loading={isBulkToggling}
+                    disabled={filteredIds.length === 0 || !hasDisabledInView}
+                    onClick={() => void handleBulkToggle(filteredIds, true)}
+                  />
+                  <Button
+                    small
+                    icon="disable"
+                    text="Disable All"
+                    loading={isBulkToggling}
+                    disabled={filteredIds.length === 0 || !hasEnabledInView}
+                    onClick={() => void handleBulkToggle(filteredIds, false)}
+                  />
                 </div>
               </div>
 
@@ -619,7 +603,7 @@ export function PluginManager() {
                   <p className="bp6-text-muted">No plugins matched your filters.</p>
                 </div>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <div className="plugin-list-scroll">
                   {filteredPlugins.map((plugin) => {
                     const health = healthResults[plugin.id];
                     const isSelected = selectedPlugin?.id === plugin.id;
@@ -630,13 +614,10 @@ export function PluginManager() {
                     return (
                       <Card
                         key={plugin.id}
+                        className="plugin-card"
                         interactive
                         elevation={isSelected ? Elevation.TWO : Elevation.ZERO}
                         style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          padding: "12px 16px",
                           borderLeft: isSelected
                             ? "4px solid var(--color-apple-blue, #0066cc)"
                             : "4px solid transparent",
@@ -644,17 +625,9 @@ export function PluginManager() {
                         }}
                         onClick={() => setSelectedPluginId(plugin.id)}
                       >
-                        <div
-                          style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: 4,
-                            flex: 1,
-                            minWidth: 0,
-                          }}
-                        >
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <strong style={{ fontSize: "1.05em" }}>{plugin.name}</strong>
+                        <div className="plugin-card-main">
+                          <div className="plugin-card-title-row">
+                            <strong className="plugin-card-name">{plugin.name}</strong>
                             <Tag minimal round>
                               v{plugin.version}
                             </Tag>
@@ -662,27 +635,15 @@ export function PluginManager() {
                               {plugin.runtime_type}
                             </Tag>
                             {plugin.category && (
-                              <Tag minimal intent={Intent.PRIMARY}>
+                              <Tag minimal intent={Intent.PRIMARY} multiline>
                                 {plugin.category}
                               </Tag>
                             )}
                           </div>
-                          <p
-                            className="bp6-text-muted"
-                            style={{
-                              margin: 0,
-                              fontSize: "0.88em",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                              maxWidth: "90%",
-                            }}
-                          >
-                            {plugin.description}
-                          </p>
+                          <p className="bp6-text-muted plugin-card-desc">{plugin.description}</p>
                         </div>
 
-                        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                        <div className="plugin-card-actions">
                           <Button
                             small
                             minimal
@@ -696,6 +657,7 @@ export function PluginManager() {
                           />
                           <Switch
                             checked={plugin.enabled}
+                            disabled={isBulkToggling}
                             onChange={(e) => {
                               e.stopPropagation();
                               void handleToggle(plugin.id, plugin.enabled);
@@ -722,12 +684,14 @@ export function PluginManager() {
                 </p>
 
                 <div style={{ margin: "12px 0", display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <Tag intent={selectedPlugin.enabled ? Intent.SUCCESS : Intent.NONE}>
+                  <Tag intent={selectedPlugin.enabled ? Intent.SUCCESS : Intent.NONE} multiline>
                     {selectedPlugin.enabled ? "Active" : "Disabled"}
                   </Tag>
-                  <Tag intent={Intent.PRIMARY}>Runtime: {selectedPlugin.runtime_type}</Tag>
-                  <Tag>Category: {selectedPlugin.category || "General"}</Tag>
-                  <Tag>Author: {selectedPlugin.author || "Platform"}</Tag>
+                  <Tag intent={Intent.PRIMARY} multiline>
+                    Runtime: {selectedPlugin.runtime_type}
+                  </Tag>
+                  <Tag multiline>Category: {selectedPlugin.category || "General"}</Tag>
+                  <Tag multiline>Author: {selectedPlugin.author || "Platform"}</Tag>
                 </div>
 
                 <p className="details-copy">{selectedPlugin.description}</p>
@@ -742,7 +706,7 @@ export function PluginManager() {
                     </span>
                     <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                       {selectedPlugin.tags.map((tag) => (
-                        <Tag key={tag} minimal round>
+                        <Tag key={tag} minimal round multiline>
                           {tag}
                         </Tag>
                       ))}
@@ -779,22 +743,14 @@ export function PluginManager() {
                   <PluginResultCard result={lastResult} onClear={() => setLastResult(null)} />
                 )}
 
-                <div style={{ display: "flex", gap: 8, marginTop: "auto" }}>
-                  <Button
-                    icon="play"
-                    intent={Intent.SUCCESS}
-                    text="Run Plugin"
-                    fill
-                    disabled={!selectedPlugin.enabled}
-                    onClick={() => void handleRunPlugin(selectedPlugin.id)}
-                  />
-                  <Button
-                    icon="pulse"
-                    text="Run Healthcheck"
-                    loading={healthCheckingId === selectedPlugin.id}
-                    onClick={() => void handleHealthCheck(selectedPlugin.id)}
-                  />
-                </div>
+                <Button
+                  icon="pulse"
+                  text="Run Healthcheck"
+                  loading={healthCheckingId === selectedPlugin.id}
+                  onClick={() => void handleHealthCheck(selectedPlugin.id)}
+                  fill
+                  style={{ marginTop: 16 }}
+                />
                 <Button
                   intent={Intent.PRIMARY}
                   text="Inspect Contract & Schemas"
@@ -828,129 +784,20 @@ export function PluginManager() {
           </section>
         )}
 
-        {/* Run target picker: project -> session -> image from the app database */}
-        <Dialog
-          isOpen={isTargetOpen}
-          onClose={() => setIsTargetOpen(false)}
-          title={`Run ${plugins.find((p) => p.id === pendingPluginId)?.name ?? "Plugin"}`}
-          style={{ width: 560 }}
-        >
-          <div className="bp6-dialog-body" style={{ maxHeight: 560, overflowY: "auto" }}>
-            {isLoadingTargets ? (
-              <div style={{ textAlign: "center", padding: "24px 0" }}>
-                <Spinner size={28} />
-              </div>
-            ) : (
-              <>
-                <div className="bp6-label">Project</div>
-                <HTMLSelect
-                  fill
-                  value={selProject}
-                  placeholder="Select a project"
-                  onChange={(e) => void handleSelectProject(e.currentTarget.value)}
-                  options={projects.map((project) => ({
-                    label: project.name,
-                    value: project.id,
-                  }))}
-                />
-
-                <div className="bp6-label" style={{ marginTop: 12 }}>
-                  Session
-                </div>
-                <HTMLSelect
-                  fill
-                  value={selSession}
-                  placeholder="Select a session"
-                  disabled={sessions.length === 0}
-                  onChange={(e) => void handleSelectSession(e.currentTarget.value)}
-                  options={sessions.map((session) => ({
-                    label: `${session.name} (${session.dateStart?.slice(0, 10) || "no date"})`,
-                    value: session.id,
-                  }))}
-                />
-
-                <div className="bp6-label" style={{ marginTop: 12 }}>
-                  Image ({images.length} in session)
-                </div>
-                <InputGroup
-                  small
-                  fill
-                  leftIcon="search"
-                  placeholder="Filter images by file name or path…"
-                  value={imageFilter}
-                  onChange={(e) => setImageFilter(e.target.value)}
-                />
-                <div
-                  style={{
-                    maxHeight: 240,
-                    overflowY: "auto",
-                    border: "1px solid var(--color-hairline-silver, #d6d6d6)",
-                    borderRadius: 4,
-                    marginTop: 6,
-                  }}
-                >
-                  {filteredImages.length === 0 ? (
-                    <div className="bp6-text-muted" style={{ padding: 12, fontSize: "0.85em" }}>
-                      {images.length === 0
-                        ? "No images in this session."
-                        : "No images match the filter."}
-                    </div>
-                  ) : (
-                    filteredImages.map((image) => (
-                      <div
-                        key={image.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setSelImage(image.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            setSelImage(image.id);
-                          }
-                        }}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          gap: 8,
-                          padding: "6px 10px",
-                          fontSize: "0.8em",
-                          cursor: "pointer",
-                          background:
-                            selImage === image.id ? "rgba(19, 124, 189, 0.12)" : "transparent",
-                        }}
-                      >
-                        <span
-                          style={{
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          {image.filePath.split(/[/\\]/).pop()}
-                        </span>
-                        <span className="bp6-text-muted">
-                          {image.analysisReady === false ? "not ready" : ""}
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-          <div className="bp6-dialog-footer">
-            <div className="bp6-dialog-footer-actions">
-              <Button text="Cancel" onClick={() => setIsTargetOpen(false)} />
-              <Button
-                intent={Intent.SUCCESS}
-                icon="play"
-                text="Run"
-                disabled={!selImage}
-                onClick={handleConfirmTarget}
-              />
-            </div>
-          </div>
-        </Dialog>
+        {/* Unified Run Dialog (1 plugin, subset, or all enabled plugins) */}
+        {isBatchDialogOpen && (
+          <PluginBatchRunDialog
+            isOpen
+            enabledPlugins={enabledPlugins}
+            onClose={() => setIsBatchDialogOpen(false)}
+            onBatchStarted={handleBatchStarted}
+            onOpenSinglePluginModal={(pluginId, target) => {
+              setLastResult(null);
+              setExecPluginId(pluginId);
+              setExecTarget(target);
+            }}
+          />
+        )}
 
         {/* Plugin Execution Modal */}
         {execPluginId && execTarget && (
@@ -963,12 +810,14 @@ export function PluginManager() {
               setExecPluginId(null);
             }}
             onSuccess={(result) => {
+              const currentPluginId = execPluginId;
+              const currentTarget = execTarget;
               const pluginName =
-                plugins.find((plugin) => plugin.id === execPluginId)?.name ?? "Plugin";
+                plugins.find((plugin) => plugin.id === currentPluginId)?.name ?? "Plugin";
               setLastResult(result);
               setExecTarget(null);
               setExecPluginId(null);
-              void publishRun(result, pluginName);
+              void publishRun(result, pluginName, currentPluginId, currentTarget);
             }}
           />
         )}

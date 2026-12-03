@@ -4,6 +4,7 @@
 //! default state path resolution, and active-job checks.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 use crate::plugin_manager::error::PluginError;
 use crate::plugin_manager::executor::JobStatusDto;
@@ -11,6 +12,26 @@ use crate::plugin_manager::models::{PluginSource, PluginStateStore};
 use crate::plugin_manager::registry::PluginRegistry;
 
 use super::state_planner::with_applied_state;
+
+/// Process-wide mutex serializing `plugin_state.yaml` read-modify-write cycles so
+/// concurrent writers (e.g. startup healthcheck sweep + bulk Enable/Disable All +
+/// config updates) never overwrite each other's updates with a stale snapshot.
+static STATE_FILE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+/// Executes `f` while holding the `plugin_state.yaml` read-modify-write lock.
+///
+/// Recovers from a poisoned mutex since the guard protects only file serialization
+/// order and holds no in-memory state. Never hold across `.await` or subprocess calls.
+///
+/// # Purity
+/// Imperative shell: synchronizes blocking filesystem read-modify-write operations.
+pub(crate) fn with_state_file_lock<T>(f: impl FnOnce() -> T) -> T {
+    let lock = STATE_FILE_LOCK.get_or_init(|| Mutex::new(()));
+    let _guard = lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    f()
+}
 
 /// Offloads synchronous filesystem/ZIP/persistence work onto Tokio's blocking pool.
 ///
@@ -42,10 +63,12 @@ where
     let configured_state_path = app_state.state_path.clone();
     let now_iso = chrono::Utc::now().to_rfc3339();
     run_blocking_io(label, move || {
-        let state_path = resolve_state_path(configured_state_path);
-        let store = load_plugin_state(&state_path).unwrap_or_default();
-        let next_store = update_fn(&store, &now_iso);
-        save_plugin_state(&state_path, &next_store)
+        with_state_file_lock(|| {
+            let state_path = resolve_state_path(configured_state_path);
+            let store = load_plugin_state(&state_path).unwrap_or_default();
+            let next_store = update_fn(&store, &now_iso);
+            save_plugin_state(&state_path, &next_store)
+        })
     })
     .await
 }

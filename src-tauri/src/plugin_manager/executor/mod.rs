@@ -37,10 +37,12 @@ use super::models::StandardJobResultDto;
 pub use crate::commands::plugins::{get_job_result, start_plugin_job};
 pub use job_control::emit_job_progress;
 pub(crate) use job_control::{
-    abort_plugin_job_internal, get_job_result_internal, get_job_status_internal,
+    abort_plugin_job_internal, get_job_result_internal, get_job_status_internal, run_job_and_wait,
 };
 pub(crate) use job_launch::start_plugin_job_internal;
 pub(crate) use process_runner::{build_plugin_command, kill_process_tree};
+#[allow(unused_imports)]
+pub(crate) use types_and_gating::resolve_effective_parameters;
 pub use types_and_gating::{JobHandleDto, JobProgress, JobStatusDto, StartJobRequestDto};
 
 /// Internal record stored per active or completed job.

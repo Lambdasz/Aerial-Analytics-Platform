@@ -9,32 +9,84 @@
 use crate::modules::module_03::sp_result::types::{
     FieldDef, LayerDisplayMode, LayerPayload, SpatialGeometry, SpatialProperties, SpatialResult,
 };
-use crate::modules::module_03::state::get_global_state;
+use crate::modules::module_03::state::{get_global_state, Module03State};
 use crate::plugin_manager::error::CommandError;
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+use std::path::Path;
 use tauri::Emitter;
 
 /// Coverage layer styling: green fill, translucent so the basemap shows through.
 const LAYER_COLOR: &str = "#1a7f37";
 const LAYER_OPACITY: f64 = 0.5;
 
+/// Sanitizes one character for spatial-result layer identifiers. Pure.
+fn sanitize_id_char(c: char) -> char {
+    if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+        c
+    } else {
+        '_'
+    }
+}
+
 /// Sanitizes a plugin execution id into a valid spatial-result layer id.
 fn layer_id_from(execution_id: &str) -> String {
     let sanitized: String = execution_id
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
+        .map(sanitize_id_char)
         .take(64)
         .collect();
     if sanitized.is_empty() {
         "plugin_result".to_string()
     } else {
         sanitized
+    }
+}
+
+/// Derives a deterministic, collision-resistant spatial-result layer ID (`<= 64` ASCII chars).
+///
+/// When both `image_id` and `plugin_id` are non-empty, returns
+/// `sp_<img8>_<hash16>_<sanitized_key>` using SHA-256 over `(image_id, plugin_id, key)` so
+/// re-running the same plugin on the same image updates its existing layer in place rather
+/// than creating duplicate layers. Otherwise falls back to `layer_id_from("{execution_id}_{key}")`.
+///
+/// # Purity
+/// Pure deterministic transformation over string slices; zero I/O, zero side effects.
+pub(crate) fn artifact_layer_id(
+    execution_id: &str,
+    image_id: Option<&str>,
+    plugin_id: Option<&str>,
+    key: &str,
+) -> String {
+    match (
+        image_id.map(str::trim).filter(|s| !s.is_empty()),
+        plugin_id.map(str::trim).filter(|s| !s.is_empty()),
+    ) {
+        (Some(img_id), Some(plug_id)) => {
+            let img8: String = img_id
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .take(8)
+                .collect();
+            let img_part = if img8.is_empty() { "img" } else { &img8 };
+
+            let mut hasher = Sha256::new();
+            hasher.update(img_id.as_bytes());
+            hasher.update(b"\0");
+            hasher.update(plug_id.as_bytes());
+            hasher.update(b"\0");
+            hasher.update(key.as_bytes());
+            let digest = hasher.finalize();
+            let hash16: String = digest[..8]
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+
+            let sanitized_key: String = key.chars().map(sanitize_id_char).collect();
+
+            layer_id_from(&format!("sp_{img_part}_{hash16}_{sanitized_key}"))
+        }
+        _ => layer_id_from(&format!("{execution_id}_{key}")),
     }
 }
 
@@ -110,9 +162,37 @@ fn raster_artifact_for(artifact: &Value) -> Option<(String, [f64; 4])> {
     Some((path, [bounds[0], bounds[1], bounds[2], bounds[3]]))
 }
 
-/// Finds a raster artifact that carries WGS84 bounds, preferring the human
-/// friendly overlay over the raw mask. Returns `(file_path, bounds)` where
-/// bounds are `[min_lon, min_lat, max_lon, max_lat]`.
+/// Classification of one plugin artifact for map publishing.
+enum ArtifactSpec {
+    GeoJson { path: String },
+    Raster { path: String, bounds: [f64; 4] },
+}
+
+/// Classifies one raw plugin artifact entry into a publishable [`ArtifactSpec`]
+/// or a human-readable skip reason. Pure.
+fn classify_artifact(key: &str, artifact: &Value) -> Result<ArtifactSpec, String> {
+    let path = artifact["file_path"].as_str().unwrap_or("");
+    if path.is_empty() {
+        return Err(format!("{key}: missing file_path"));
+    }
+    if artifact["format"]
+        .as_str()
+        .is_some_and(|format| format == "application/geo+json")
+        || path.ends_with(".geojson")
+    {
+        Ok(ArtifactSpec::GeoJson {
+            path: path.to_string(),
+        })
+    } else if let Some((raster_path, bounds)) = raster_artifact_for(artifact) {
+        Ok(ArtifactSpec::Raster {
+            path: raster_path,
+            bounds,
+        })
+    } else {
+        Err(format!("{key}: not a georeferenced raster or GeoJSON"))
+    }
+}
+
 /// Converts one GeoJSON feature into a spatial result. Pure.
 fn convert_feature(feature: &Value, source: &str) -> Result<Option<SpatialResult>, CommandError> {
     let geometry: SpatialGeometry = match serde_json::from_value(feature["geometry"].clone()) {
@@ -171,13 +251,90 @@ pub fn publish_plugin_run(
     plugin_id: Option<String>,
 ) -> Result<Vec<LayerPayload>, CommandError> {
     crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
+    publish_plugin_run_impl(
+        Some(&app),
+        &state,
+        &result,
+        layer_name,
+        image_id.as_deref(),
+        session_id.as_deref(),
+        plugin_id.as_deref(),
+    )
+}
 
+/// Core implementation behind [`publish_plugin_run`], callable from batch runners
+/// and headless tests using the global Module 03 map storage.
+pub(crate) fn publish_plugin_run_impl(
+    app: Option<&tauri::AppHandle>,
+    state: &crate::AppState,
+    result: &Value,
+    layer_name: Option<String>,
+    image_id: Option<&str>,
+    session_id: Option<&str>,
+    plugin_id: Option<&str>,
+) -> Result<Vec<LayerPayload>, CommandError> {
+    publish_plugin_run_with_map_state(
+        app,
+        state,
+        get_global_state(),
+        result,
+        layer_name,
+        image_id,
+        session_id,
+        plugin_id,
+    )
+}
+
+/// Persists per-image metrics into SQLite `plugin_image_result` (even when no map
+/// layers can be drawn) and publishes all drawable GeoJSON / georeferenced raster
+/// artifacts into `map_state`.
+///
+/// # Purity
+/// Imperative shell: writes to SQLite (`state.db`), copies raster overlays to
+/// `map_state.storage_dir`, persists spatial result layers, and emits IPC events.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn publish_plugin_run_with_map_state(
+    app: Option<&tauri::AppHandle>,
+    state: &crate::AppState,
+    map_state: &Module03State,
+    result: &Value,
+    layer_name: Option<String>,
+    image_id: Option<&str>,
+    session_id: Option<&str>,
+    plugin_id: Option<&str>,
+) -> Result<Vec<LayerPayload>, CommandError> {
     let execution_id = result["execution_id"]
         .as_str()
         .or_else(|| result["job_id"].as_str())
         .unwrap_or("plugin_result")
         .to_string();
     let base_name = layer_name.unwrap_or_else(|| format!("Plugin result: {execution_id}"));
+
+    // Always persist metrics & artifacts to SQLite BEFORE checking for map output,
+    // so valid runs with 0 map geometry (e.g. `tree_count: 0` or non-geotagged images)
+    // still populate Module 10 (Temporal Change) and Module 11 (Dashboard).
+    if let (Some(img_id), Some(plug_id)) = (
+        image_id.map(str::trim).filter(|s| !s.is_empty()),
+        plugin_id.map(str::trim).filter(|s| !s.is_empty()),
+    ) {
+        let conn = state.db.lock().map_err(|_| CommandError {
+            code: "STATE_ERROR".to_string(),
+            message: "Database lock poisoned while storing the plugin result".to_string(),
+        })?;
+        crate::plugin_manager::result_store::upsert_result(
+            &conn,
+            img_id,
+            session_id,
+            plug_id,
+            Some(&execution_id),
+            &result["metrics"],
+            &result["artifacts"],
+        )
+        .map_err(|err| CommandError {
+            code: "DB_ERROR".to_string(),
+            message: format!("Failed to store plugin result metrics: {err}"),
+        })?;
+    }
 
     let artifacts = result["artifacts"].as_object().cloned().unwrap_or_default();
     if artifacts.is_empty() {
@@ -187,36 +344,35 @@ pub fn publish_plugin_run(
         });
     }
 
-    let mut payloads: Vec<LayerPayload> = Vec::new();
-    let mut skipped: Vec<String> = Vec::new();
+    let (payloads, skipped): (Vec<LayerPayload>, Vec<String>) = artifacts.iter().fold(
+        (Vec::new(), Vec::new()),
+        |(mut payloads, mut skipped), (key, artifact)| {
+            let rid = artifact_layer_id(&execution_id, image_id, plugin_id, key);
+            let name = format!("{base_name} · {key}");
+            let built = classify_artifact(key, artifact).and_then(|spec| match spec {
+                ArtifactSpec::GeoJson { path } => {
+                    vector_payload(&execution_id, &rid, name, &path, result)
+                        .map_err(|error| format!("{key}: {}", error.message))
+                }
+                ArtifactSpec::Raster { path, bounds } => raster_payload(
+                    &map_state.storage_dir,
+                    &execution_id,
+                    &rid,
+                    name,
+                    &path,
+                    bounds,
+                    result,
+                )
+                .map_err(|error| format!("{key}: {}", error.message)),
+            });
 
-    for (key, artifact) in &artifacts {
-        let path = artifact["file_path"].as_str().unwrap_or("");
-        if path.is_empty() {
-            skipped.push(format!("{key}: missing file_path"));
-            continue;
-        }
-        let rid = layer_id_from(&format!("{execution_id}_{key}"));
-        let name = format!("{base_name} · {key}");
-
-        let built = if artifact["format"]
-            .as_str()
-            .is_some_and(|format| format == "application/geo+json")
-            || path.ends_with(".geojson")
-        {
-            vector_payload(&execution_id, &rid, name, path, &result)
-        } else if let Some((raster_path, bounds)) = raster_artifact_for(artifact) {
-            raster_payload(&execution_id, &rid, name, &raster_path, bounds, &result)
-        } else {
-            skipped.push(format!("{key}: not a georeferenced raster or GeoJSON"));
-            continue;
-        };
-
-        match built {
-            Ok(payload) => payloads.push(payload),
-            Err(error) => skipped.push(format!("{key}: {}", error.message)),
-        }
-    }
+            match built {
+                Ok(payload) => payloads.push(payload),
+                Err(reason) => skipped.push(reason),
+            }
+            (payloads, skipped)
+        },
+    );
 
     if payloads.is_empty() {
         return Err(CommandError {
@@ -230,27 +386,13 @@ pub fn publish_plugin_run(
 
     let mut saved_layers = Vec::with_capacity(payloads.len());
     for payload in payloads {
-        let saved = get_global_state().save_spatial_result(payload)?;
-        let _ = app.emit("spatial_result:saved", &saved);
+        let saved = map_state.save_spatial_result(payload)?;
+        if let Some(app_handle) = app {
+            let _ = app_handle.emit("spatial_result:saved", &saved);
+        }
         saved_layers.push(saved);
     }
 
-    // Keep the run so other modules read plugin output instead of recomputing.
-    if let (Some(image_id), Some(plugin_id)) = (image_id.as_deref(), plugin_id.as_deref()) {
-        let conn = state.db.lock().map_err(|_| CommandError {
-            code: "STATE_ERROR".to_string(),
-            message: "Database lock poisoned while storing the plugin result".to_string(),
-        })?;
-        let _ = crate::plugin_manager::result_store::upsert_result(
-            &conn,
-            image_id,
-            session_id.as_deref(),
-            plugin_id,
-            Some(&execution_id),
-            &result["metrics"],
-            &result["artifacts"],
-        );
-    }
     Ok(saved_layers)
 }
 
@@ -314,6 +456,7 @@ fn vector_payload(
 /// The single spatial result is the overlay's anchor point (its geometry is
 /// ignored by the image-overlay renderer).
 fn raster_payload(
+    storage_dir: &Path,
     execution_id: &str,
     layer_id: &str,
     name: String,
@@ -321,20 +464,30 @@ fn raster_payload(
     bounds: [f64; 4],
     result: &Value,
 ) -> Result<LayerPayload, CommandError> {
-    let storage_dir = get_global_state().storage_dir.clone();
     let overlays_dir = storage_dir.join("overlays");
     std::fs::create_dir_all(&overlays_dir).map_err(|error| CommandError {
         code: "IO_ERROR".to_string(),
         message: format!("Cannot create '{}': {error}", overlays_dir.display()),
     })?;
     let destination = overlays_dir.join(format!("{layer_id}.png"));
-    std::fs::copy(raster_path, &destination).map_err(|error| CommandError {
+    let temp_destination = overlays_dir.join(format!("{layer_id}.{}.tmp", uuid::Uuid::new_v4()));
+    std::fs::copy(raster_path, &temp_destination).map_err(|error| CommandError {
         code: "IO_ERROR".to_string(),
         message: format!(
             "Cannot copy '{raster_path}' to '{}': {error}",
-            destination.display()
+            temp_destination.display()
         ),
     })?;
+    if let Err(error) = std::fs::rename(&temp_destination, &destination) {
+        let _ = std::fs::remove_file(&temp_destination);
+        return Err(CommandError {
+            code: "IO_ERROR".to_string(),
+            message: format!(
+                "Cannot atomically replace overlay '{}': {error}",
+                destination.display()
+            ),
+        });
+    }
 
     let [min_lon, min_lat, max_lon, max_lat] = bounds;
     let mut extra = Map::new();
@@ -455,5 +608,72 @@ mod tests {
     fn unsupported_geometry_is_skipped() {
         let feature = json!({ "geometry": { "type": "MultiPoint", "coordinates": [[0.0, 0.0]] } });
         assert!(convert_feature(&feature, "exec_1").unwrap().is_none());
+    }
+
+    #[test]
+    fn artifact_layer_id_is_deterministic_bounded_and_unique_per_image_plugin_key() {
+        let id_run1 = artifact_layer_id(
+            "exec_20261201_11111111",
+            Some("550e8400-e29b-41d4-a716-446655440000"),
+            Some("vegetation-coverage-analytics"),
+            "coverage_zonation",
+        );
+        let id_run2 = artifact_layer_id(
+            "exec_20261202_99999999",
+            Some("550e8400-e29b-41d4-a716-446655440000"),
+            Some("vegetation-coverage-analytics"),
+            "coverage_zonation",
+        );
+        assert_eq!(
+            id_run1, id_run2,
+            "re-running same (image, plugin, key) must produce identical layer_id"
+        );
+        assert!(id_run1.starts_with("sp_550e8400_"));
+        assert!(id_run1.len() <= 64);
+        assert!(id_run1
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+
+        let other_key = artifact_layer_id(
+            "exec_20261201_11111111",
+            Some("550e8400-e29b-41d4-a716-446655440000"),
+            Some("vegetation-coverage-analytics"),
+            "vegetation_mask",
+        );
+        let other_plugin = artifact_layer_id(
+            "exec_20261201_11111111",
+            Some("550e8400-e29b-41d4-a716-446655440000"),
+            Some("rgb-vegetation-detection"),
+            "coverage_zonation",
+        );
+        let other_image = artifact_layer_id(
+            "exec_20261201_11111111",
+            Some("660e8400-e29b-41d4-a716-446655440000"),
+            Some("vegetation-coverage-analytics"),
+            "coverage_zonation",
+        );
+        assert_ne!(id_run1, other_key);
+        assert_ne!(id_run1, other_plugin);
+        assert_ne!(id_run1, other_image);
+
+        // Long artifact keys stay <= 64 chars while keeping hash prefix intact
+        let long_key = "a_very_long_artifact_name_that_exceeds_sixty_four_characters_by_far";
+        let long_id = artifact_layer_id(
+            "exec_1",
+            Some("550e8400-e29b-41d4-a716-446655440000"),
+            Some("my-plugin"),
+            long_key,
+        );
+        assert_eq!(long_id.len(), 64);
+
+        // Fallback when image_id or plugin_id is missing
+        assert_eq!(
+            artifact_layer_id("exec_abc", None, Some("p"), "mask"),
+            "exec_abc_mask"
+        );
+        assert_eq!(
+            artifact_layer_id("exec_abc", Some("img"), None, "mask"),
+            "exec_abc_mask"
+        );
     }
 }

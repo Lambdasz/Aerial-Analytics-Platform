@@ -38,6 +38,7 @@
 //! | [`registry`] | Domain 1: `plugin.yaml` discovery, registry indexing, compatibility queries, and health checks |
 //! | [`lifecycle`] | Domain 2: plugin installation, removal, enable/disable, and `plugin_state.yaml` persistence |
 //! | [`executor`] | Domain 3: async subprocess supervision, timeout enforcement, progress streaming, and result validation |
+//! | [`batch`] | Pure batch planner and sequential async runner for Project / Session / Image multi-plugin execution |
 //! | [`payload`] | Compatibility shim for Module 1 (`ImageMetadata`, preflight checks, and `payload.yaml` assembly) |
 //! | [`result_handler`] | Compatibility shim for Module 9 (`ExecutionResult`, `result.yaml` parsing, and run history) |
 //! | [`result_store`] | Impure SQLite persistence for per-image plugin metrics and artifact paths (`plugin_image_result`) |
@@ -59,6 +60,7 @@
 //!
 //! A failing plugin **must not** crash the core app. All subprocess operations
 //! are async (Tokio) and the Tauri main thread is never blocked.
+pub mod batch;
 pub mod error;
 pub mod executor;
 pub mod lifecycle;
