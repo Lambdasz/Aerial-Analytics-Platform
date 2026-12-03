@@ -10,13 +10,13 @@ calculation is a pure function, all I/O lives at the edges.
 
 ## Files
 
-| File                    | Purpose                                                                                                                                                       |
-| :---------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `plugin.yaml`           | Unified contract: plugin identity, binary runtime (`bin/main`), timeout, parameters, input rules, metrics/artifacts, and sample payload/result fixtures       |
-| `Cargo.toml`            | Rust package (binary `main`)                                                                                                                                  |
-| `src/lib.rs`            | Pure pipeline (canopy mask, VARI, HSL stats, classes, chlorosis/necrosis, zonation, plots)                                                                    |
-| `src/contract_check.rs` | Pure input checks shared by the RGB plugins (identical copy in each): payload parameters against the embedded `plugin.yaml`, and rejection of truncated JPEGs |
-| `src/main.rs`           | Entrypoint (`--healthcheck`, `--input`/`--output`)                                                                                                            |
+| File                    | Purpose                                                                                                                                                                         |
+| :---------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `plugin.yaml`           | Unified contract: plugin identity, binary runtime (`bin/main`), timeout, parameters, input rules, metrics/artifacts, and sample payload/result fixtures                         |
+| `Cargo.toml`            | Rust package (binary `main`)                                                                                                                                                    |
+| `src/lib.rs`            | Pure pipeline (canopy mask, VARI, HSL stats, classes, chlorosis/necrosis, zonation, plots)                                                                                      |
+| `src/contract_check.rs` | Pure input checks shared by the RGB plugins (identical copy in each): payload parameters against the embedded `plugin.yaml`, and rejection of JPEGs whose picture is incomplete |
+| `src/main.rs`           | Entrypoint (`--healthcheck`, `--input`/`--output`)                                                                                                                              |
 
 ## Building the Binary
 

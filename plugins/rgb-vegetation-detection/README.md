@@ -12,7 +12,7 @@ supports the ExG / ExR / VARI vegetation indices.
 | `plugin.yaml`           | Unified contract: plugin identity, binary runtime (`bin/main`), timeout, parameters (`method`, `threshold_value`), input rules, metrics/artifacts, and sample payload/result fixtures |
 | `Cargo.toml`            | Rust package (binaries `main` and `experiment`)                                                                                                                                       |
 | `src/lib.rs`            | Core pipeline (index, threshold, stats, overlay, bounds, orchestrator)                                                                                                                |
-| `src/contract_check.rs` | Pure input checks shared by the RGB plugins (identical copy in each): payload parameters against the embedded `plugin.yaml`, and rejection of truncated JPEGs                         |
+| `src/contract_check.rs` | Pure input checks shared by the RGB plugins (identical copy in each): payload parameters against the embedded `plugin.yaml`, and rejection of JPEGs whose picture is incomplete       |
 | `src/main.rs`           | Entrypoint (`--healthcheck`, `--input`/`--output`)                                                                                                                                    |
 | `src/bin/experiment.rs` | Mask experiment tool (outside the plugin contract)                                                                                                                                    |
 
