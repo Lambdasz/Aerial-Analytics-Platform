@@ -2299,7 +2299,7 @@ fn trash_move_failure_leaves_source_and_no_partial_copy() {
 #[test]
 fn trash_batches_older_than_retention_are_purged() {
     let library = tempfile::tempdir().expect("library");
-    let ancient = library.path().join(".trash").join("1000000-ancient");
+    let ancient = library.path().join(".trash").join("1000000-123");
     fs::create_dir_all(&ancient).expect("ancient batch");
     fs::write(ancient.join("orphan.JPG"), b"old copy").expect("file");
     let scopes = std::collections::HashSet::new();
@@ -2347,10 +2347,8 @@ fn non_batch_entries_in_trash_are_ignored() {
     // A stray file in .trash is not a batch folder: leave it alone.
     let stray = library.path().join(".trash").join("keep-me.txt");
     fs::write(&stray, b"not ours").expect("stray");
-    // A batch-like name that parses is treated as a batch and must survive
-    // if it is recent enough.
-    let folder = library.path().join(".trash").join("notes-1");
-    fs::create_dir_all(&folder).expect("random folder");
+    let folder = library.path().join(".trash").join("1000000-notes");
+    fs::create_dir_all(&folder).expect("non-batch folder");
     let scopes = std::collections::HashSet::new();
 
     cleanup_orphaned_copies_older_than(
@@ -2361,7 +2359,10 @@ fn non_batch_entries_in_trash_are_ignored() {
     );
 
     assert!(stray.is_file());
-    assert!(folder.is_dir(), "recent parseable batch is kept");
+    assert!(
+        folder.is_dir(),
+        "a timestamp prefix alone does not identify a trash batch"
+    );
 }
 
 #[test]

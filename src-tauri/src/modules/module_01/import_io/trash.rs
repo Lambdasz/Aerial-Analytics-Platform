@@ -155,12 +155,10 @@ pub(crate) fn cleanup_orphaned_copies_older_than(
                 }
             }
             Err(err) => {
-                // Only the file's name may reach a log line — the sweep must
-                // not leak which project or session it belongs to.
-                let name = path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned());
-                eprintln!("warning: could not move '{name:?}' to trash: {err}");
+                eprintln!(
+                    "warning: could not move a library orphan to trash ({:?})",
+                    err.kind()
+                );
             }
         }
     }
@@ -231,7 +229,7 @@ pub(super) const TRASH_RETENTION: std::time::Duration =
 /// Removes `.trash` batch folders whose timestamps are older than
 /// [`TRASH_RETENTION`].
 ///
-/// Only folders named `<secs>-<...>` are treated as batch folders; anything
+/// Only folders named `<secs>-<pid>` are treated as batch folders; anything
 /// else a user (or another tool) left in `.trash` is ignored.
 pub(super) fn purge_old_trash_batches(library_root: &Path, now: std::time::SystemTime) {
     let now_secs = now
@@ -252,11 +250,10 @@ pub(super) fn purge_old_trash_batches(library_root: &Path, now: std::time::Syste
             continue;
         }
         let batch_name = batch.file_name().to_string_lossy().into_owned();
-        let Some(secs) = batch_name
-            .split('-')
-            .next()
-            .and_then(|prefix| prefix.parse::<u64>().ok())
-        else {
+        let Some((timestamp, pid)) = batch_name.split_once('-') else {
+            continue;
+        };
+        let (Ok(secs), Ok(_)) = (timestamp.parse::<u64>(), pid.parse::<u32>()) else {
             continue;
         };
         if now_secs.saturating_sub(secs) > TRASH_RETENTION.as_secs() {
@@ -524,6 +521,12 @@ fn is_safe_session_path(library_root: &Path, path: &Path, allow_missing_leaf: bo
     let Ok(rel) = path.strip_prefix(library_root.join("projects")) else {
         return false;
     };
+    if rel
+        .components()
+        .any(|part| !matches!(part, std::path::Component::Normal(_)))
+    {
+        return false;
+    }
     let parts: Vec<_> = rel.iter().collect();
     if parts.len() < 4 || parts[1] != "sessions" || parts[3] != "images" {
         return false;
