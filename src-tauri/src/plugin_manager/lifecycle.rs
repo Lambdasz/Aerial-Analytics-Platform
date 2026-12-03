@@ -32,7 +32,7 @@ use super::lifecycle_core::{
     RemovalPlanInput,
 };
 use super::models::{PluginBundle, PluginSource, PluginStateStore, PluginSummaryDto};
-use super::registry_core::{parse_and_validate_plugin_yaml, ValidatedPluginContract};
+use super::registry::{parse_and_validate_plugin_yaml, ValidatedPluginContract};
 
 // ---------------------------------------------------------------------------
 // 1. TAURI IPC COMMANDS (pub — registered in lib.rs invoke_handler)
@@ -429,7 +429,7 @@ fn commit_staged_plugin(
 /// # Purity
 /// Imperative shell: performs blocking-pool ZIP/filesystem I/O, clock reads, async `RwLock`
 /// synchronization, and error rollback around pure helpers in [`super::lifecycle_core`]
-/// and [`super::registry_core`].
+/// and [`super::registry`].
 pub(crate) async fn install_plugin_internal(
     archive_path: &Path,
     app_state: &crate::AppState,

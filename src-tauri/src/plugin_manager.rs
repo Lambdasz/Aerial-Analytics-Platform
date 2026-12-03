@@ -37,17 +37,16 @@
 //! | [`lifecycle_core`] | Pure core for plugin lifecycle validation, immutable state transitions, and removal planning |
 //! | [`models`] | Pure data models, DTOs, and `plugin.schema.yaml`-conforming types |
 //! | [`payload`] | Compatibility shim for Module 1 (`ImageMetadata`, preflight checks, and `payload.yaml` assembly) |
-//! | [`registry`] | Imperative shell for `plugin.yaml` discovery, indexing, compatibility queries, and health checks |
-//! | [`registry_core`] | Pure core for plugin registry state, compatibility predicates, and unified `plugin.yaml` validation |
+//! | [`registry`] | Domain 1: `plugin.yaml` discovery, registry indexing, compatibility queries, and health checks |
 //! | [`result_handler`] | Compatibility shim for Module 9 (`ExecutionResult`, `result.yaml` parsing, and run history) |
 //! | [`result_store`] | Impure SQLite persistence for per-image plugin metrics and artifact paths (`plugin_image_result`) |
 //!
 //! ## Purity Boundary
 //!
-//! Each domain separates a **Pure Core** (`*_core` modules and [`models`]) from an
+//! Each domain separates a **Pure Core** (`*_core` modules, `registry` pure submodules, and [`models`]) from an
 //! **Imperative Shell** ([`registry`], [`lifecycle`], [`executor`], [`result_store`]):
 //!
-//! - **Pure Cores** (`registry_core`, `lifecycle_core`, `executor_core`) contain
+//! - **Pure Cores** (`registry` pure submodules, `lifecycle_core`, `executor_core`) contain
 //!   deterministic validation, state transitions, DTO transforms, and parallel
 //!   parsing with zero I/O, clock, RNG, or Tauri state access.
 //! - **Imperative Shells** (`registry`, `lifecycle`, `executor`, `result_store`)
@@ -66,6 +65,5 @@ pub mod lifecycle_core;
 pub mod models;
 pub mod payload;
 pub mod registry;
-pub mod registry_core;
 pub mod result_handler;
 pub mod result_store;

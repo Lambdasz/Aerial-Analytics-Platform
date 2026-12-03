@@ -20,7 +20,7 @@ pub(crate) use super::models::is_valid_plugin_id;
 use super::models::{
     InputsSpec, PluginBundle, PluginManifest, PluginSource, PluginStateRecord, PluginStateStore,
 };
-use super::registry_core::PluginRegistry;
+use super::registry::PluginRegistry;
 
 // ---------------------------------------------------------------------------
 // 1. PURE VALIDATION & ASSEMBLY FUNCTIONS

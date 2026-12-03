@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::error::PluginError;
 use super::models::{ExecutionPayload, ExecutionTarget, StandardJobResultDto, VerifiedArtifactDto};
-use super::registry_core::PluginRegistry;
+use super::registry::PluginRegistry;
 
 // ---------------------------------------------------------------------------
 // 1. DATA TRANSFER OBJECTS & EXECUTION TARGET / GUARD TYPES
