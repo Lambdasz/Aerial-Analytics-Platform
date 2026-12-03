@@ -124,6 +124,70 @@ fn table_exists(conn: &Connection, table: &str) -> Result<bool, SessionError> {
         .is_some())
 }
 
+/// Returns SQL words outside quoted strings, identifiers, and comments.
+/// Used for SQLite features that are not visible through PRAGMA metadata.
+fn unquoted_sql_words(sql: &str) -> Vec<String> {
+    let bytes = sql.as_bytes();
+    let mut words = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\'' | b'"' | b'`' => {
+                let quote = bytes[i];
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == quote {
+                        if i + 1 < bytes.len() && bytes[i + 1] == quote {
+                            i += 2;
+                        } else {
+                            i += 1;
+                            break;
+                        }
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            b'[' => {
+                i += 1;
+                while i < bytes.len() && bytes[i] != b']' {
+                    i += 1;
+                }
+                i = (i + 1).min(bytes.len());
+            }
+            b'-' if bytes.get(i + 1) == Some(&b'-') => {
+                i += 2;
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+            }
+            byte if byte.is_ascii_alphabetic() || byte == b'_' => {
+                let start = i;
+                i += 1;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                words.push(sql[start..i].to_ascii_uppercase());
+            }
+            _ => i += 1,
+        }
+    }
+    words
+}
+
+fn available_rowid_alias(names: &[&str]) -> Option<&'static str> {
+    ["rowid", "_rowid_", "oid"]
+        .into_iter()
+        .find(|alias| !names.iter().any(|name| name.eq_ignore_ascii_case(alias)))
+}
+
 /// Indexes a table rebuild would otherwise lose: user-defined ones on the
 /// `image` table, as `(name, original_sql)` pairs.
 ///
@@ -203,7 +267,7 @@ fn reject_unrebuildable_columns(
         [],
         |row| row.get(0),
     )?;
-    for word in ddl.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+    for word in unquoted_sql_words(&ddl) {
         if [
             "CHECK",
             "COLLATE",
@@ -458,6 +522,17 @@ pub fn migrate_image_schema(conn: &Connection) -> Result<(), SessionError> {
         ));
     }
     let shared_list = shared.join(", ");
+    // Preserve the hidden row identifier when one of SQLite's aliases remains
+    // available. User views or external SQL may rely on rowid gaps/values.
+    let rowid_column = available_rowid_alias(&names).map(quote_ident);
+    let insert_list = rowid_column
+        .as_ref()
+        .map(|rowid| format!("{rowid}, {shared_list}"))
+        .unwrap_or_else(|| shared_list.clone());
+    let select_list = rowid_column
+        .as_ref()
+        .map(|rowid| format!("{rowid}, {shared_list}"))
+        .unwrap_or_else(|| shared_list.clone());
     let mut ddl = IMAGE_TABLE_COLUMNS_DDL.to_string();
     if !extra_ddl.is_empty() {
         ddl.push_str(",\n            ");
@@ -477,14 +552,13 @@ pub fn migrate_image_schema(conn: &Connection) -> Result<(), SessionError> {
         conn.execute("DROP TABLE IF EXISTS image_new", [])?;
         conn.execute(&format!("CREATE TABLE image_new ({ddl})"), [])?;
         conn.execute(
-            &format!("INSERT INTO image_new ({shared_list}) SELECT {shared_list} FROM image"),
+            &format!("INSERT INTO image_new ({insert_list}) SELECT {select_list} FROM image"),
             [],
         )?;
         conn.execute("DROP TABLE image", [])?;
         conn.execute("ALTER TABLE image_new RENAME TO image", [])?;
-        for (index_name, index_sql) in user_indexes {
+        for (_, index_sql) in user_indexes {
             conn.execute(&index_sql, [])?;
-            eprintln!("info: recreated index '{index_name}' after the image table migration");
         }
         Ok(())
     })
@@ -2504,6 +2578,113 @@ mod tests {
                 .expect("original schema");
             assert_eq!(stored, ddl);
         }
+    }
+
+    #[test]
+    fn migration_keyword_guard_ignores_literals_quoted_names_and_comments() {
+        let conn = Connection::open_in_memory().expect("database");
+        let session_id = seeded_session(&conn);
+        conn.execute_batch(
+            "CREATE TABLE image (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                file_path TEXT NOT NULL UNIQUE,
+                \"CHECK\" TEXT DEFAULT 'check',
+                `STRICT` TEXT,
+                [WITHOUT] TEXT,
+                note TEXT DEFAULT 'CHECK COLLATE GENERATED STRICT WITHOUT CONFLICT AUTOINCREMENT DEFERRABLE'
+                /* CHECK COLLATE GENERATED STRICT WITHOUT CONFLICT AUTOINCREMENT DEFERRABLE */
+                -- CHECK COLLATE GENERATED STRICT WITHOUT CONFLICT AUTOINCREMENT DEFERRABLE
+            )",
+        )
+        .expect("valid legacy table");
+        conn.execute(
+            "INSERT INTO image (id, session_id, file_path, \"CHECK\", `STRICT`, [WITHOUT], note)
+             VALUES ('img-1', ?1, '/a.jpg', 'kept', 'quoted', 'bracketed', 'check')",
+            params![session_id],
+        )
+        .expect("row");
+
+        init_schema(&conn).expect("quoted keyword text must not block migration");
+
+        let values: (String, String, String, String) = conn
+            .query_row(
+                "SELECT \"CHECK\", `STRICT`, [WITHOUT], note FROM image WHERE id='img-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("custom values survive");
+        assert_eq!(
+            values,
+            (
+                "kept".into(),
+                "quoted".into(),
+                "bracketed".into(),
+                "check".into()
+            )
+        );
+    }
+
+    #[test]
+    fn migration_preserves_hidden_rowid_values_and_gaps() {
+        let conn = Connection::open_in_memory().expect("database");
+        let session_id = seeded_session(&conn);
+        conn.execute(LEGACY_REQUIRED_METADATA_DDL, [])
+            .expect("table");
+        conn.execute(
+            "INSERT INTO image (rowid, id, session_id, file_path) VALUES (7, 'img-7', ?1, '/7.jpg')",
+            params![session_id],
+        )
+        .expect("first row");
+        conn.execute(
+            "INSERT INTO image (rowid, id, session_id, file_path) VALUES (51, 'img-51', ?1, '/51.jpg')",
+            params![session_id],
+        )
+        .expect("second row");
+
+        init_schema(&conn).expect("migrate");
+
+        let rowids: Vec<i64> = conn
+            .prepare("SELECT rowid FROM image ORDER BY rowid")
+            .expect("query")
+            .query_map([], |row| row.get(0))
+            .expect("rows")
+            .collect::<Result<_, _>>()
+            .expect("rowids");
+        assert_eq!(rowids, vec![7, 51]);
+    }
+
+    #[test]
+    fn migration_preserves_hidden_rowid_when_rowid_name_is_shadowed() {
+        let conn = Connection::open_in_memory().expect("database");
+        let session_id = seeded_session(&conn);
+        conn.execute(
+            "CREATE TABLE image (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                file_path TEXT NOT NULL UNIQUE,
+                rowid TEXT
+            )",
+            [],
+        )
+        .expect("legacy table");
+        conn.execute(
+            "INSERT INTO image (_rowid_, id, session_id, file_path, rowid)
+             VALUES (23, 'img-23', ?1, '/23.jpg', 'custom-rowid')",
+            params![session_id],
+        )
+        .expect("row");
+
+        init_schema(&conn).expect("migrate with fallback alias");
+
+        let stored: (i64, String) = conn
+            .query_row(
+                "SELECT _rowid_, rowid FROM image WHERE id='img-23'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("rowid and custom column survive");
+        assert_eq!(stored, (23, "custom-rowid".into()));
     }
 
     #[test]
