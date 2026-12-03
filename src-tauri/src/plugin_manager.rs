@@ -7,35 +7,38 @@
 //! ## Architecture
 //!
 //! ```text
-//! ┌──────────────┐      ┌──────────────┐      ┌──────────────┐
-//! │   Frontend   │─────▶│  commands.rs │─────▶│  payload.rs  │
-//! │  (React/TS)  │◀─────│  (IPC cmds)  │◀─────│  (preflight) │
-//! └──────────────┘      └──────┬───────┘      └──────────────┘
-//!                              │
-//!              ┌───────────────┼───────────────┐
-//!              ▼               ▼               ▼
-//!       ┌────────────┐  ┌────────────┐  ┌────────────┐
-//!       │  registry  │  │  executor  │  │ lifecycle  │
-//!       │ (discover) │  │  (spawn)   │  │ (install)  │
-//!       └────────────┘  └────────────┘  └────────────┘
-//!              │               │               │
-//!              ▼               ▼               ▼
-//!       ┌────────────┐  ┌────────────┐  ┌────────────┐
-//!       │  models.rs │  │            │  │  error.rs  │
-//!       │  (DTOs)    │  │            │  │  (types)   │
-//!       └────────────┘  └────────────┘  └────────────┘
+//! ┌──────────────┐      ┌───────────────────┐      ┌──────────────┐
+//! │   Frontend   │─────▶│ commands::plugins │─────▶│  payload.rs  │
+//! │  (React/TS)  │◀─────│    (IPC cmds)     │◀─────│  (preflight) │
+//! └──────────────┘      └─────────┬─────────┘      └──────────────┘
+//!                                 │
+//!                 ┌───────────────┼───────────────┐
+//!                 ▼               ▼               ▼
+//!          ┌────────────┐  ┌────────────┐  ┌────────────┐
+//!          │  registry  │  │  executor  │  │ lifecycle  │
+//!          │ (discover) │  │  (spawn)   │  │ (install)  │
+//!          └────────────┘  └────────────┘  └────────────┘
+//!                 │               │               │
+//!                 ▼               ▼               ▼
+//!          ┌────────────┐  ┌────────────┐  ┌────────────┐
+//!          │   models   │  │            │  │  error.rs  │
+//!          │   (DTOs)   │  │            │  │  (types)   │
+//!          └────────────┘  └────────────┘  └────────────┘
 //! ```
 //!
 //! ## Submodules
 //!
+//! Tauri IPC command wrappers live in `commands::plugins`, delegating to the
+//! domain modules below:
+//!
 //! | Submodule | Responsibility |
 //! |-----------|----------------|
 //! | [`error`] | Domain error types and [`CommandError`](error::CommandError) DTO |
-//! | [`executor`] | Domain 3: async subprocess supervision, timeout enforcement, progress streaming, and result validation |
-//! | [`lifecycle`] | Domain 2: plugin installation, removal, enable/disable, and `plugin_state.yaml` persistence |
 //! | [`models`] | Pure data models, DTOs, and `plugin.schema.yaml`-conforming types |
-//! | [`payload`] | Compatibility shim for Module 1 (`ImageMetadata`, preflight checks, and `payload.yaml` assembly) |
 //! | [`registry`] | Domain 1: `plugin.yaml` discovery, registry indexing, compatibility queries, and health checks |
+//! | [`lifecycle`] | Domain 2: plugin installation, removal, enable/disable, and `plugin_state.yaml` persistence |
+//! | [`executor`] | Domain 3: async subprocess supervision, timeout enforcement, progress streaming, and result validation |
+//! | [`payload`] | Compatibility shim for Module 1 (`ImageMetadata`, preflight checks, and `payload.yaml` assembly) |
 //! | [`result_handler`] | Compatibility shim for Module 9 (`ExecutionResult`, `result.yaml` parsing, and run history) |
 //! | [`result_store`] | Impure SQLite persistence for per-image plugin metrics and artifact paths (`plugin_image_result`) |
 //!
@@ -49,7 +52,8 @@
 //!   parsing with zero I/O, clock, RNG, or Tauri state access.
 //! - **Imperative Shells** (`registry`, `lifecycle`, `executor`, `result_store`)
 //!   own filesystem I/O, ZIP extraction, async Tokio subprocesses, SQLite queries,
-//!   and Tauri IPC / `RwLock` synchronization, delegating domain logic to their cores.
+//!   and `RwLock` synchronization, delegating domain logic to their cores while
+//!   `commands::plugins` handles the Tauri IPC boundary.
 //!
 //! ## Fault Isolation
 //!

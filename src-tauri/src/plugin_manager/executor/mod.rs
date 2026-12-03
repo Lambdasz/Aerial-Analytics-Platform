@@ -10,12 +10,12 @@
 //!
 //! Pure domain logic (execution DTOs, gating, target extraction, payload
 //! construction, progress parsing/throttling, kill-target guards, and YAML
-//! result parsing) lives in [`types_and_gating`] and [`parsing_and_guards`].
-//! All Tauri IPC command handling, `AppState` / `tokio::sync::RwLock` state
-//! synchronization, `rusqlite` metadata lookups, filesystem I/O, sandbox
-//! creation, subprocess spawning/supervision, and OS process-tree signaling
-//! live in [`job_launch`], [`job_control`], [`target_lookup`],
-//! [`process_runner`], and [`supervisor`].
+//! result parsing) lives in `types_and_gating` and `parsing_and_guards`.
+//! All `AppState` / `tokio::sync::RwLock` state synchronization, `rusqlite`
+//! metadata lookups, filesystem I/O, sandbox creation, subprocess
+//! spawning/supervision, and OS process-tree signaling live in `job_launch`,
+//! `job_control`, `target_lookup`, `process_runner`, and `supervisor`.
+//! Tauri IPC command wrappers live in `commands::plugins`.
 //!
 //! Refer to: `src-tauri/src/plugin_manager/DOCS/03_DOMAIN_3_EXECUTION_SUPERVISOR.md`
 
@@ -32,9 +32,9 @@ mod types_and_gating;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use super::error::CommandError;
 use super::models::StandardJobResultDto;
 
+pub use crate::commands::plugins::{get_job_result, start_plugin_job};
 pub use job_control::emit_job_progress;
 pub(crate) use job_control::{
     abort_plugin_job_internal, get_job_result_internal, get_job_status_internal,
@@ -77,57 +77,4 @@ impl ActiveJobTracker {
     pub fn new() -> Self {
         Self::default()
     }
-}
-
-/// Initiates an asynchronous plugin analysis job.
-///
-/// Serves as the primary execution launcher exposed to the frontend via Tauri IPC (`invoke("start_plugin_job", { request })`).
-///
-/// # Purity
-/// Impure Tauri IPC command handler; delegates to [`start_plugin_job_internal`].
-#[tauri::command]
-pub async fn start_plugin_job(
-    request: StartJobRequestDto,
-    app: tauri::AppHandle,
-    state: tauri::State<'_, crate::AppState>,
-) -> Result<JobHandleDto, CommandError> {
-    start_plugin_job_internal(request, Some(app), &state).await
-}
-
-/// Forcibly terminates an in-flight plugin job.
-///
-/// # Purity
-/// Impure Tauri IPC command handler; delegates to [`abort_plugin_job_internal`].
-#[tauri::command]
-pub async fn abort_plugin_job(
-    job_id: String,
-    state: tauri::State<'_, crate::AppState>,
-) -> Result<(), CommandError> {
-    abort_plugin_job_internal(&job_id, &state).await
-}
-
-/// Polls the current lifecycle state of a job.
-///
-/// # Purity
-/// Impure Tauri IPC command handler; delegates to [`get_job_status_internal`].
-#[tauri::command]
-pub async fn get_job_status(
-    job_id: String,
-    state: tauri::State<'_, crate::AppState>,
-) -> Result<JobStatusDto, CommandError> {
-    get_job_status_internal(&job_id, &state)
-        .await
-        .map_err(Into::into)
-}
-
-/// Delivers the full analytical result to downstream modules.
-///
-/// # Purity
-/// Impure Tauri IPC command handler; delegates to [`get_job_result_internal`].
-#[tauri::command]
-pub async fn get_job_result(
-    job_id: String,
-    state: tauri::State<'_, crate::AppState>,
-) -> Result<StandardJobResultDto, CommandError> {
-    get_job_result_internal(&job_id, &state).await
 }
