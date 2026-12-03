@@ -24,6 +24,7 @@ pub mod process_instance_lock_io;
 pub mod resampler_struct;
 pub mod sidecar_json_io;
 pub mod streaming_resampler_logic;
+pub mod world_file_io;
 pub mod world_file_parser_logic;
 pub mod world_file_struct;
 
@@ -42,7 +43,7 @@ pub use ortho_storage_io as store;
 pub use process_instance_lock_io as instance_lock;
 pub use sidecar_json_io as sidecar_reader;
 pub use streaming_resampler_logic as streaming_resampler;
-pub use world_file_parser_logic as world_file_reader;
+pub use world_file_io as world_file_reader;
 
 // Re-export
 pub use clipper::*;
@@ -59,4 +60,5 @@ pub use ortho_metadata_struct::*;
 pub use process_instance_lock_io::*;
 pub use sidecar_json_io::*;
 pub use streaming_resampler_logic::*;
+pub use world_file_io::*;
 pub use world_file_parser_logic::*;

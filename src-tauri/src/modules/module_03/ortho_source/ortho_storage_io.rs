@@ -431,66 +431,44 @@ pub fn update_ortho_image(
     let meta_str = serde_json::to_string_pretty(&current_meta)?;
     crate::modules::module_03::storage_utils::write_atomic(&meta_file, &meta_str)?;
 
-    // Sinkronkan layer di map_storage/layers/{id}.json jika ada
-    let layer_file = get_storage_root()
-        .join("layers")
-        .join(format!("{}.json", payload.id));
-    if layer_file.exists() {
-        if let Ok(layer_content) = fs::read_to_string(&layer_file) {
-            if let Ok(mut layer_state) = serde_json::from_str::<
-                crate::modules::module_03::layers::types::LayerState,
-            >(&layer_content)
-            {
-                layer_state.layer_name = current_meta.filename.clone();
-                let _ = crate::modules::module_03::storage_utils::write_atomic(
-                    &layer_file,
-                    &serde_json::to_string_pretty(&layer_state).unwrap_or_default(),
-                );
-            }
-        }
-    }
+    // Sinkronkan nama layer pada tabel SQLite `layer` jika ada
+    let _ = crate::modules::module_03::db_io::with_global_db_connection(|conn| {
+        crate::modules::module_03::layers::store::update_layer_name(
+            conn,
+            &payload.id,
+            &current_meta.filename,
+        )
+    });
 
     Ok(current_meta)
 }
 
-/// Menghitung data cascade (layer dan anotasi terikat) sebelum penghapusan citra.
-pub fn get_ortho_cascade_summary(
+/// Menghitung ringkasan dependensi cascade (layer & anotasi SQLite) menggunakan koneksi eksplisit.
+pub fn get_ortho_cascade_summary_with_conn(
+    conn: &rusqlite::Connection,
     id: &str,
 ) -> Result<super::types::DeleteOrthoSummary, MapControllerError> {
     validate_ortho_id(id)?;
 
-    let layer_file = get_storage_root()
-        .join("layers")
-        .join(format!("{}.json", id));
-    let layer_exists = layer_file.exists();
-
-    let mut anno_count = 0;
-    let anno_dir = get_storage_root().join("annotations");
-    if anno_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&anno_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("json") {
-                    if let Ok(content) = fs::read_to_string(&path) {
-                        if let Ok(anno) = serde_json::from_str::<
-                            crate::modules::module_03::annotations::types::AnnotationFeature,
-                        >(&content)
-                        {
-                            if anno.image_id.as_deref() == Some(id) {
-                                anno_count += 1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    let layer_exists = crate::modules::module_03::layers::store::layer_exists(conn, id)?;
+    let anno_count =
+        crate::modules::module_03::annotations::store::count_annotations_by_image_id(conn, id)?;
 
     Ok(super::types::DeleteOrthoSummary {
         id: id.to_string(),
         image_deleted: false,
         layer_deleted: layer_exists,
         annotations_deleted_count: anno_count,
+    })
+}
+
+/// Menghitung data cascade (layer dan anotasi terikat pada SQLite) sebelum penghapusan citra.
+pub fn get_ortho_cascade_summary(
+    id: &str,
+) -> Result<super::types::DeleteOrthoSummary, MapControllerError> {
+    validate_ortho_id(id)?;
+    crate::modules::module_03::db_io::with_global_db_connection(|conn| {
+        get_ortho_cascade_summary_with_conn(conn, id)
     })
 }
 
@@ -525,43 +503,24 @@ pub fn delete_ortho_image_single(
         MapControllerError::StorageError(format!("Gagal memindahkan folder ke karantina: {}", e))
     })?;
 
-    // Langkah 2: Hapus data turunan
-    let dep_result: Result<(bool, usize), MapControllerError> = (|| {
-        // Hapus layer terkait jika ada
-        let layer_file = get_storage_root()
-            .join("layers")
-            .join(format!("{}.json", id));
-        let mut layer_deleted = false;
-        if layer_file.exists() {
-            fs::remove_file(&layer_file)?;
-            layer_deleted = true;
-        }
+    // Langkah 2: Hapus data turunan (layer & anotasi terikat) dalam satu transaksi SQLite
+    let dep_result: Result<(bool, usize), MapControllerError> =
+        crate::modules::module_03::db_io::with_global_db_connection(|conn| {
+            let tx = conn
+                .unchecked_transaction()
+                .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
 
-        // Hapus anotasi terikat (image_id == id)
-        let mut anno_count = 0;
-        let anno_dir = get_storage_root().join("annotations");
-        if anno_dir.is_dir() {
-            for entry in fs::read_dir(&anno_dir)? {
-                let entry = entry?;
-                let path = entry.path();
-                if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("json") {
-                    if let Ok(content) = fs::read_to_string(&path) {
-                        if let Ok(anno) = serde_json::from_str::<
-                            crate::modules::module_03::annotations::types::AnnotationFeature,
-                        >(&content)
-                        {
-                            if anno.image_id.as_deref() == Some(id) {
-                                fs::remove_file(&path)?;
-                                anno_count += 1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
+            let layer_deleted =
+                crate::modules::module_03::layers::store::delete_saved_layer(&tx, id)?;
+            let anno_count =
+                crate::modules::module_03::annotations::store::delete_annotations_by_image_id(
+                    &tx, id,
+                )?;
 
-        Ok((layer_deleted, anno_count))
-    })();
+            tx.commit()
+                .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+            Ok((layer_deleted, anno_count))
+        });
 
     match dep_result {
         Ok((layer_deleted, anno_count)) => {
@@ -622,42 +581,39 @@ pub fn delete_saved_image(category: &str, filename: &str) -> Result<bool, MapCon
     Ok(deleted)
 }
 
-/// Rekonsiliasi konsistensi storage saat startup aplikasi:
+/// Rekonsiliasi konsistensi direktori citra dengan tabel SQLite `layer` pada path `images_dir` tertentu:
+///
 /// 1. Penanganan folder karantina `.trash_*`:
-///    - Jika file `layers/{id}.json` masih ada, pulihkan kembali `.trash_*` ke `images/{id}`.
-///    - Jika file `layers/{id}.json` sudah terhapus, tuntaskan penghapusan permanen `.trash_*`.
+///    - Jika row `layer` dengan `id` masih ada di SQLite, pulihkan `.trash_*` ke `images/{id}`.
+///    - Jika row `layer` sudah terhapus dari SQLite, tuntaskan penghapusan permanen `.trash_*`.
 /// 2. Kasus A (Auto-heal layer hilang):
-///    - Jika folder `images/{id}/` ada dengan `meta.json` valid namun `layers/{id}.json` belum ada,
-///      daftarkan ulang layer default secara otomatis.
+///    - Jika folder `images/{id}/` ada dengan `meta.json` valid namun row `layer` belum ada di SQLite,
+///      daftarkan ulang layer default ke SQLite secara otomatis.
 /// 3. Kasus B (Hapus layer yatim):
-///    - Jika file `layers/{id}.json` bertipe raster ada namun folder `images/{id}/` tidak ada,
-///      hapus berkas layer yatim tersebut agar tidak merender layer hantu di Leaflet.
-pub fn reconcile_storage_layers() -> Result<(), MapControllerError> {
-    let images_dir = get_images_dir();
-    let layers_dir = get_storage_root().join("layers");
-
+///    - Jika row `layer` bertipe raster ada di SQLite namun folder `images/{id}/` tidak ada,
+///      hapus row layer yatim tersebut dari SQLite agar tidak merender layer hantu di Leaflet.
+pub fn reconcile_storage_layers_in_dir(
+    conn: &rusqlite::Connection,
+    images_dir: &Path,
+) -> Result<(), MapControllerError> {
     // 1. Tangani sisa folder karantina .trash_*
     if images_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&images_dir) {
+        if let Ok(entries) = fs::read_dir(images_dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.is_dir() {
                     let name = entry.file_name().to_string_lossy().to_string();
-                    if name.starts_with(".trash_") {
-                        // Format penamaan: .trash_{id}_{timestamp}
-                        // Contoh: .trash_ortho_1792850000000_1792850005000
-                        let without_prefix = match name.strip_prefix(".trash_") {
-                            Some(w) => w,
-                            None => continue,
-                        };
+                    if let Some(without_prefix) = name.strip_prefix(".trash_") {
                         let image_id = if let Some(last_under) = without_prefix.rfind('_') {
                             &without_prefix[..last_under]
                         } else {
                             without_prefix
                         };
 
-                        let layer_file = layers_dir.join(format!("{}.json", image_id));
-                        if layer_file.exists() {
+                        let has_layer =
+                            crate::modules::module_03::layers::store::layer_exists(conn, image_id)
+                                .unwrap_or(false);
+                        if has_layer {
                             let restored_dir = images_dir.join(image_id);
                             if !restored_dir.exists() {
                                 let _ = fs::rename(&path, &restored_dir);
@@ -673,9 +629,9 @@ pub fn reconcile_storage_layers() -> Result<(), MapControllerError> {
         }
     }
 
-    // 2. Kasus A (Auto-heal layer hilang)
+    // 2. Kasus A (Auto-heal layer hilang di SQLite)
     if images_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&images_dir) {
+        if let Ok(entries) = fs::read_dir(images_dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.is_dir() {
@@ -689,8 +645,10 @@ pub fn reconcile_storage_layers() -> Result<(), MapControllerError> {
                         continue;
                     }
 
-                    let layer_file = layers_dir.join(format!("{}.json", folder_name));
-                    if !layer_file.exists() {
+                    let has_layer =
+                        crate::modules::module_03::layers::store::layer_exists(conn, &folder_name)
+                            .unwrap_or(false);
+                    if !has_layer {
                         let meta_file = path.join("meta.json");
                         if meta_file.exists() {
                             if let Ok(content) = fs::read_to_string(&meta_file) {
@@ -708,15 +666,10 @@ pub fn reconcile_storage_layers() -> Result<(), MapControllerError> {
                                             source_type: Some("raster".to_string()),
                                             source_id: Some(folder_name.clone()),
                                         };
-                                    let _ =
-                                        crate::modules::module_03::db_io::with_global_db_connection(
-                                            |conn| {
-                                                crate::modules::module_03::layers::store::save_layer(
-                                                    conn,
-                                                    layer_state,
-                                                )
-                                            },
-                                        );
+                                    let _ = crate::modules::module_03::layers::store::save_layer(
+                                        conn,
+                                        &layer_state,
+                                    );
                                 }
                             }
                         }
@@ -726,56 +679,35 @@ pub fn reconcile_storage_layers() -> Result<(), MapControllerError> {
         }
     }
 
-    // 3. Kasus B (Hapus layer yatim - HANYA untuk layer bertipe raster/ortho)
-    if layers_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&layers_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("json") {
-                    let file_stem = path
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or_default();
-                    let is_ortho = validate_ortho_id(file_stem).is_ok();
-                    let is_raster = file_stem.starts_with("raster_");
-                    if is_ortho || is_raster {
-                        // Verifikasi isi file layer: hanya proses jika category bernilai "raster"
-                        if let Ok(content) = fs::read_to_string(&path) {
-                            if let Ok(layer_state) = serde_json::from_str::<
-                                crate::modules::module_03::layers::types::LayerState,
-                            >(&content)
-                            {
-                                // Lindungi layer non-raster (mis. vektor, aoi, anotasi) agar tidak terhapus
-                                if layer_state.category != "raster" {
-                                    continue;
-                                }
+    // 3. Kasus B (Hapus layer yatim dari SQLite - HANYA untuk layer bertipe raster/ortho)
+    let saved_layers = crate::modules::module_03::layers::store::get_saved_layers(conn)?;
+    for layer_state in saved_layers {
+        let is_ortho = validate_ortho_id(&layer_state.layer_id).is_ok();
+        let is_raster = layer_state.layer_id.starts_with("raster_");
+        if (!is_ortho && !is_raster) || layer_state.category != "raster" {
+            continue;
+        }
 
-                                let image_folder = images_dir.join(file_stem);
-                                if !image_folder.exists() {
-                                    let result_img_dir = images_dir.join("result_image");
-                                    let mut found_in_result = false;
-                                    if result_img_dir.is_dir() {
-                                        if let Ok(r_entries) = fs::read_dir(&result_img_dir) {
-                                            for r_entry in r_entries.flatten() {
-                                                let r_name = r_entry
-                                                    .file_name()
-                                                    .to_string_lossy()
-                                                    .to_string();
-                                                if r_name.starts_with(file_stem) {
-                                                    found_in_result = true;
-                                                    break;
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if !found_in_result {
-                                        let _ = fs::remove_file(&path);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+        let image_folder = images_dir.join(&layer_state.layer_id);
+        if !image_folder.exists() {
+            let result_img_dir = images_dir.join("result_image");
+            let found_in_result = result_img_dir.is_dir()
+                && fs::read_dir(&result_img_dir)
+                    .map(|entries| {
+                        entries.flatten().any(|r_entry| {
+                            r_entry
+                                .file_name()
+                                .to_string_lossy()
+                                .starts_with(&layer_state.layer_id)
+                        })
+                    })
+                    .unwrap_or(false);
+
+            if !found_in_result {
+                let _ = crate::modules::module_03::layers::store::delete_saved_layer(
+                    conn,
+                    &layer_state.layer_id,
+                );
             }
         }
     }
@@ -783,8 +715,20 @@ pub fn reconcile_storage_layers() -> Result<(), MapControllerError> {
     Ok(())
 }
 
-/// Mendaftarkan konfigurasi layer orthomosaic baru ke `map_storage/layers/{id}.json` secara atomik
-/// (menulis ke file .tmp terlebih dahulu sebelum di-rename secara atomik).
+/// Merekonsiliasi tabel SQLite `layer` terhadap berkas fisik pada direktori citra aplikasi.
+pub fn reconcile_storage_layers_with_conn(
+    conn: &rusqlite::Connection,
+) -> Result<(), MapControllerError> {
+    let images_dir = get_images_dir();
+    reconcile_storage_layers_in_dir(conn, &images_dir)
+}
+
+/// Merekonsiliasi `map_storage/images` terhadap tabel SQLite `layer` menggunakan koneksi DB global.
+pub fn reconcile_storage_layers() -> Result<(), MapControllerError> {
+    crate::modules::module_03::db_io::with_global_db_connection(reconcile_storage_layers_with_conn)
+}
+
+/// Mendaftarkan konfigurasi layer orthomosaic baru ke tabel SQLite `layer`.
 pub fn register_ortho_layer(
     image_id: &str,
     layer_name: &str,
@@ -803,6 +747,138 @@ pub fn register_ortho_layer(
     };
 
     crate::modules::module_03::db_io::with_global_db_connection(|conn| {
-        crate::modules::module_03::layers::store::save_layer(conn, layer_state)
+        crate::modules::module_03::layers::store::save_layer(conn, &layer_state)?;
+        Ok(layer_state)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::module_03::annotations::annotation_entity_struct::AnnotationFeature;
+    use crate::modules::module_03::annotations::annotation_storage_io as anno_store;
+    use crate::modules::module_03::layers::layer_state_struct::LayerState;
+    use crate::modules::module_03::layers::layer_storage_io as layer_store;
+    use crate::modules::module_03::ortho_source::ortho_metadata_struct::ImageCategory;
+    use crate::modules::module_03::schema::migrate_map_schema;
+    use crate::modules::module_03::types::geometry_type::SpatialGeometry;
+
+    fn memory_db() -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().expect("in-memory db");
+        crate::modules::module_01::init_schema(&conn).expect("init m1 schema");
+        migrate_map_schema(&conn).expect("migrate m3 schema");
+        conn
+    }
+
+    #[test]
+    fn test_cascade_summary_reads_sqlite_layer_and_annotations() {
+        let conn = memory_db();
+        conn.execute(
+            "INSERT INTO project (id, name, created_at, updated_at) VALUES ('proj_1', 'Project A', '2026-12-03T00:00:00Z', '2026-12-03T00:00:00Z')",
+            [],
+        )
+        .expect("insert project");
+        conn.execute(
+            "INSERT INTO session (id, project_id, name, created_at, updated_at) VALUES ('sess_1', 'proj_1', 'Session 1', '2026-12-03T00:00:00Z', '2026-12-03T00:00:00Z')",
+            [],
+        )
+        .expect("insert session");
+        conn.execute(
+            "INSERT INTO image (id, session_id, file_path, location_lat, location_lon, captured_at, gps_altitude_m, heading_deg, analysis_ready) VALUES ('ortho_123', 'sess_1', '/tmp/ortho_123/display.jpg', -1.22, 116.85, '2026-12-03T00:00:00Z', 100.0, 0.0, 1)",
+            [],
+        )
+        .expect("insert image");
+
+        let layer = LayerState {
+            layer_id: "ortho_123".to_string(),
+            layer_name: "Kebun Test".to_string(),
+            category: "raster".to_string(),
+            is_visible: true,
+            opacity: 1.0,
+            z_index: 10,
+            source_type: Some("raster".to_string()),
+            source_id: Some("ortho_123".to_string()),
+        };
+        layer_store::save_layer(&conn, &layer).expect("save layer");
+
+        let anno = AnnotationFeature {
+            id: "anno_1".to_string(),
+            schema_version: 1,
+            text: "Uji Anotasi".to_string(),
+            geometry: SpatialGeometry::Point {
+                coordinates: vec![116.85, -1.22],
+            },
+            created_at: "2026-12-03T00:00:00Z".to_string(),
+            image_id: Some("ortho_123".to_string()),
+            calculated_area_sq_m: None,
+            calculated_length_m: None,
+        };
+        anno_store::save_annotation(&conn, &anno).expect("save annotation");
+
+        let summary = get_ortho_cascade_summary_with_conn(&conn, "ortho_123").expect("summary");
+        assert!(summary.layer_deleted);
+        assert_eq!(summary.annotations_deleted_count, 1);
+    }
+
+    #[test]
+    fn test_reconcile_storage_layers_auto_heals_and_removes_orphan_sqlite_layers() {
+        let conn = memory_db();
+        let temp_images = std::env::temp_dir().join(format!(
+            "test_reconcile_sqlite_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = fs::remove_dir_all(&temp_images);
+        let valid_dir = temp_images.join("ortho_100");
+        fs::create_dir_all(&valid_dir).expect("create valid ortho dir");
+
+        let meta = StoredImageMetadata {
+            schema_version: 1,
+            id: "ortho_100".to_string(),
+            filename: "AutoHealed.tif".to_string(),
+            category: ImageCategory::Ortho,
+            extension: "tif".to_string(),
+            file_path: "/tmp/ortho_100/display.jpg".to_string(),
+            size_bytes: 1024,
+            dimensions: Some([100, 100]),
+            thumbnail_url: None,
+            bounds: Some([[-1.1, 116.8], [-1.0, 116.9]]),
+            aspect_ratio: Some(1.0),
+            display_size_bytes: None,
+            display_dimensions: None,
+            warnings: None,
+            imported_at: Some("2026-12-03T00:00:00Z".to_string()),
+            updated_at: None,
+            is_corrupted: Some(false),
+        };
+        fs::write(
+            valid_dir.join("meta.json"),
+            serde_json::to_string_pretty(&meta).unwrap(),
+        )
+        .expect("write meta.json");
+
+        // Orphan raster layer in SQLite with no folder on disk
+        let orphan_layer = LayerState {
+            layer_id: "ortho_999".to_string(),
+            layer_name: "Orphan".to_string(),
+            category: "raster".to_string(),
+            is_visible: true,
+            opacity: 1.0,
+            z_index: 10,
+            source_type: Some("raster".to_string()),
+            source_id: Some("ortho_999".to_string()),
+        };
+        layer_store::save_layer(&conn, &orphan_layer).expect("save orphan layer");
+
+        reconcile_storage_layers_in_dir(&conn, &temp_images).expect("reconcile");
+
+        let layers = layer_store::get_saved_layers(&conn).expect("get layers");
+        assert_eq!(layers.len(), 1);
+        assert_eq!(layers[0].layer_id, "ortho_100");
+        assert_eq!(layers[0].layer_name, "AutoHealed.tif");
+
+        let _ = fs::remove_dir_all(&temp_images);
+    }
 }
