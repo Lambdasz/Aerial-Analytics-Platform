@@ -46,6 +46,7 @@ tauri-plugin-dialog = "2"
 
 # Module 1.4 Dependencies
 rusqlite = { version = "0.32", features = ["bundled"] }
+diesel = { version = "~2.4.0", default-features = false, features = ["sqlite", "32-column-tables"] }
 
 # Module 1 Dependencies
 kamadak-exif = "0.6.1"
