@@ -29,6 +29,8 @@ pub fn parse_exif(bytes: &[u8], file_name: &str) -> Result<PhotoMetadata, MapCon
     // Fallback parsing / ekstrasi dasar jika belum ada segmen EXIF penuh
     Ok(PhotoMetadata {
         id,
+        session_id: None,
+        image_id: None,
         schema_version: 1,
         file_name: file_name.to_string(),
         latitude: -1.2215,

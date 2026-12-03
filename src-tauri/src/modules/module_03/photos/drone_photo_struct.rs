@@ -11,10 +11,14 @@ fn default_schema_version() -> u32 {
     1
 }
 
-/// Metadata foto drone riil yang diekstrak dari EXIF foto udara asli.
+/// Metadata foto drone riil yang diekstrak dari EXIF foto udara asli atau tabel `image` Modul 1.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PhotoMetadata {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_id: Option<String>,
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
     pub file_name: String,

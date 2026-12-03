@@ -611,10 +611,13 @@ pub fn delete_saved_image(category: &str, filename: &str) -> Result<bool, MapCon
         deleted = true;
     }
 
-    // Hapus layer terkait jika ada
-    let _ = crate::modules::module_03::layers::store::delete_saved_layer_disk(filename);
-    let _ = crate::modules::module_03::layers::store::delete_saved_layer_disk(stem);
-    let _ = crate::modules::module_03::layers::store::delete_saved_layer_disk(&safe_id);
+    // Hapus layer terkait dari SQLite jika ada
+    let _ = crate::modules::module_03::db_io::with_global_db_connection(|conn| {
+        let _ = crate::modules::module_03::layers::store::delete_saved_layer(conn, filename);
+        let _ = crate::modules::module_03::layers::store::delete_saved_layer(conn, stem);
+        let _ = crate::modules::module_03::layers::store::delete_saved_layer(conn, &safe_id);
+        Ok(())
+    });
 
     Ok(deleted)
 }
@@ -631,7 +634,7 @@ pub fn delete_saved_image(category: &str, filename: &str) -> Result<bool, MapCon
 ///      hapus berkas layer yatim tersebut agar tidak merender layer hantu di Leaflet.
 pub fn reconcile_storage_layers() -> Result<(), MapControllerError> {
     let images_dir = get_images_dir();
-    let layers_dir = crate::modules::module_03::layers::store::get_layers_dir();
+    let layers_dir = get_storage_root().join("layers");
 
     // 1. Tangani sisa folder karantina .trash_*
     if images_dir.is_dir() {
@@ -706,8 +709,13 @@ pub fn reconcile_storage_layers() -> Result<(), MapControllerError> {
                                             source_id: Some(folder_name.clone()),
                                         };
                                     let _ =
-                                        crate::modules::module_03::layers::store::save_layer_disk(
-                                            layer_state,
+                                        crate::modules::module_03::db_io::with_global_db_connection(
+                                            |conn| {
+                                                crate::modules::module_03::layers::store::save_layer(
+                                                    conn,
+                                                    layer_state,
+                                                )
+                                            },
                                         );
                                 }
                             }
@@ -794,5 +802,7 @@ pub fn register_ortho_layer(
         source_id: Some(image_id.to_string()),
     };
 
-    crate::modules::module_03::layers::store::save_layer_disk(layer_state)
+    crate::modules::module_03::db_io::with_global_db_connection(|conn| {
+        crate::modules::module_03::layers::store::save_layer(conn, layer_state)
+    })
 }

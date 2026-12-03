@@ -4,6 +4,7 @@ use rusqlite::{params, Connection};
 
 use super::annotation_entity_struct::AnnotationFeature;
 use crate::modules::module_03::error::MapControllerError;
+use crate::modules::module_03::ipc_handler;
 use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 
 /// Menyimpan data anotasi ke tabel SQLite `annotation`.
@@ -11,20 +12,21 @@ pub fn save_annotation(
     conn: &Connection,
     annotation: AnnotationFeature,
 ) -> Result<AnnotationFeature, MapControllerError> {
-    let geom_str = serde_json::to_string(&annotation.geometry)
-        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+    let geom_str = ipc_handler::serialize_json(&annotation.geometry)?;
     let now = chrono::Utc::now().to_rfc3339();
 
     conn.execute(
         "INSERT INTO annotation (
             id, project_id, session_id, image_id, schema_version,
-            text, geometry, created_at, updated_at
-        ) VALUES (?1, NULL, NULL, ?2, ?3, ?4, ?5, ?6, ?7)
+            text, geometry, calculated_area_sq_m, calculated_length_m, created_at, updated_at
+        ) VALUES (?1, NULL, NULL, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
         ON CONFLICT(id) DO UPDATE SET
             image_id = excluded.image_id,
             schema_version = excluded.schema_version,
             text = excluded.text,
             geometry = excluded.geometry,
+            calculated_area_sq_m = excluded.calculated_area_sq_m,
+            calculated_length_m = excluded.calculated_length_m,
             updated_at = excluded.updated_at",
         params![
             annotation.id,
@@ -32,6 +34,8 @@ pub fn save_annotation(
             annotation.schema_version,
             annotation.text,
             geom_str,
+            annotation.calculated_area_sq_m,
+            annotation.calculated_length_m,
             annotation.created_at,
             now,
         ],
@@ -47,7 +51,8 @@ pub fn get_saved_annotations(
 ) -> Result<Vec<AnnotationFeature>, MapControllerError> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, schema_version, text, geometry, created_at, image_id
+            "SELECT id, schema_version, text, geometry, created_at, image_id,
+                    calculated_area_sq_m, calculated_length_m
              FROM annotation ORDER BY created_at DESC",
         )
         .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
@@ -60,9 +65,11 @@ pub fn get_saved_annotations(
             let geom_str: String = row.get(3)?;
             let created_at: String = row.get(4)?;
             let image_id: Option<String> = row.get(5)?;
+            let calculated_area_sq_m: Option<f64> = row.get(6)?;
+            let calculated_length_m: Option<f64> = row.get(7)?;
 
-            let geometry: SpatialGeometry =
-                serde_json::from_str(&geom_str).unwrap_or_else(|_| SpatialGeometry::Point {
+            let geometry: SpatialGeometry = ipc_handler::deserialize_json(&geom_str)
+                .unwrap_or_else(|_| SpatialGeometry::Point {
                     coordinates: vec![0.0, 0.0],
                 });
 
@@ -73,6 +80,8 @@ pub fn get_saved_annotations(
                 geometry,
                 created_at,
                 image_id,
+                calculated_area_sq_m,
+                calculated_length_m,
             })
         })
         .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
@@ -88,7 +97,8 @@ pub fn get_annotation_by_id(
 ) -> Result<AnnotationFeature, MapControllerError> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, schema_version, text, geometry, created_at, image_id
+            "SELECT id, schema_version, text, geometry, created_at, image_id,
+                    calculated_area_sq_m, calculated_length_m
              FROM annotation WHERE id = ?1",
         )
         .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
@@ -101,9 +111,11 @@ pub fn get_annotation_by_id(
             let geom_str: String = row.get(3)?;
             let created_at: String = row.get(4)?;
             let image_id: Option<String> = row.get(5)?;
+            let calculated_area_sq_m: Option<f64> = row.get(6)?;
+            let calculated_length_m: Option<f64> = row.get(7)?;
 
-            let geometry: SpatialGeometry =
-                serde_json::from_str(&geom_str).unwrap_or_else(|_| SpatialGeometry::Point {
+            let geometry: SpatialGeometry = ipc_handler::deserialize_json(&geom_str)
+                .unwrap_or_else(|_| SpatialGeometry::Point {
                     coordinates: vec![0.0, 0.0],
                 });
 
@@ -114,6 +126,8 @@ pub fn get_annotation_by_id(
                 geometry,
                 created_at,
                 image_id,
+                calculated_area_sq_m,
+                calculated_length_m,
             })
         })
         .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
@@ -171,6 +185,8 @@ mod tests {
             },
             created_at: "2026-11-15T10:00:00Z".to_string(),
             image_id: None,
+            calculated_area_sq_m: None,
+            calculated_length_m: None,
         };
 
         // 1. Save

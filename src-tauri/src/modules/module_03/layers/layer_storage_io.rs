@@ -1,22 +1,9 @@
 //! Layanan persistensi SQLite untuk konfigurasi layer peta.
 
-use std::fs;
-use std::path::PathBuf;
-
 use rusqlite::{params, Connection};
 
 use super::types::LayerState;
 use crate::modules::module_03::error::MapControllerError;
-use crate::modules::module_03::storage_utils::{get_storage_root, sanitize_filename, write_atomic};
-
-/// Mengembalikan direktori penyimpanan layer disk legacy (`map_storage/layers/`).
-pub fn get_layers_dir() -> PathBuf {
-    let dir = get_storage_root().join("layers");
-    if !dir.exists() {
-        let _ = fs::create_dir_all(&dir);
-    }
-    dir
-}
 
 /// Menyimpan atau memperbarui konfigurasi layer ke database SQLite.
 pub fn save_layer(conn: &Connection, layer: LayerState) -> Result<LayerState, MapControllerError> {
@@ -98,29 +85,6 @@ pub fn delete_saved_layer(conn: &Connection, layer_id: &str) -> Result<bool, Map
         .execute("DELETE FROM layer WHERE id = ?1", params![layer_id])
         .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
     Ok(changes > 0)
-}
-
-/// Menyimpan layer ke disk JSON (kompatibilitas backward untuk ortho_source pipeline).
-pub fn save_layer_disk(layer: LayerState) -> Result<LayerState, MapControllerError> {
-    let dir = get_layers_dir();
-    let safe_id = sanitize_filename(&layer.layer_id);
-    let target_file = dir.join(format!("{}.json", safe_id));
-    let json_content = serde_json::to_string(&layer)?;
-    write_atomic(&target_file, &json_content)?;
-    Ok(layer)
-}
-
-/// Menghapus file layer dari disk JSON (kompatibilitas backward untuk ortho_source pipeline).
-pub fn delete_saved_layer_disk(layer_id: &str) -> Result<bool, MapControllerError> {
-    let dir = get_layers_dir();
-    let safe_id = sanitize_filename(layer_id);
-    let target_file = dir.join(format!("{}.json", safe_id));
-    if target_file.exists() {
-        fs::remove_file(target_file)?;
-        Ok(true)
-    } else {
-        Ok(false)
-    }
 }
 
 #[cfg(test)]

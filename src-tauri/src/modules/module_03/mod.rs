@@ -203,9 +203,11 @@
 
 pub mod annotations;
 pub mod aoi;
+pub mod db_io;
 pub mod dto;
 pub mod error;
 pub mod geometry;
+pub mod ipc_handler;
 pub mod layers;
 pub mod ortho_source;
 pub mod photos;
@@ -216,4 +218,4 @@ pub mod storage_utils;
 pub mod types;
 
 pub use dto::*;
-pub use schema::{migrate_legacy_json_to_sqlite, migrate_map_schema};
+pub use schema::{backfill_annotation_metrics, migrate_map_schema};

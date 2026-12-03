@@ -1,5 +1,9 @@
 //! Berkas ini berisi logika matematika murni konversi dan reproyeksi koordinat geospasial (WGS84, EPSG:3857, UTM 1-60).
 //!
+//! Catatan konversi sudut: pemanggilan `f64::to_radians` dan `f64::to_degrees` di berkas ini merupakan method
+//! bawaan pustaka standar Rust (`core::f64`, stabil sejak Rust 1.7.0, ekuivalen `deg * (PI / 180.0)` dan `rad * (180.0 / PI)`),
+//! bukan fungsi buatan sendiri.
+//!
 //! Komponen dan fungsi yang didefinisikan dalam berkas ini:
 //! - `wgs84_to_epsg3857`: Mengonversi koordinat derajat WGS84 ke Web Mercator EPSG:3857 (meter).
 //! - `epsg3857_to_wgs84`: Mengonversi koordinat Web Mercator meter ke WGS84 derajat desimal.

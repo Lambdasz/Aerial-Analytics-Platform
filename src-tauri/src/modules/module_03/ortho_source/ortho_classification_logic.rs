@@ -1,5 +1,9 @@
 //! Berkas ini berisi fungsi murni (pure functions) untuk klasifikasi format ekstensi citra dan kalkulasi aspek rasio geografis.
 //!
+//! Catatan konversi sudut: pemanggilan `f64::to_radians` di berkas ini merupakan method
+//! bawaan pustaka standar Rust (`core::f64`, stabil sejak Rust 1.7.0, ekuivalen `deg * (PI / 180.0)`),
+//! bukan fungsi buatan sendiri.
+//!
 //! Daftar Pure Function:
 //! - `classify_image_extension`: Mengklasifikasikan kategori format citra secara murni (deterministik tanpa side-effect).
 //! - `calculate_aspect_ratio_difference`: Menghitung selisih rasio aspek antara bounding box geografis dan rasio piksel citra.

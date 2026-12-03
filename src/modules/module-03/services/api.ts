@@ -114,12 +114,20 @@ export async function createAoi(args: {
 }
 
 /**
- * Persists an AOI GeoJSON Feature to the backend `/storage/aois/{aoi_id}.json`.
+ * Persists or updates an AOI in SQLite using the flat relational SaveAoiRequest DTO.
  */
 export async function saveAoi(aoi: AoiFeature): Promise<AoiFeature> {
+  const request = {
+    aoiId: aoi.properties.aoi_id,
+    projectId: aoi.properties.project_id,
+    sessionId: aoi.properties.session_id,
+    name: aoi.properties.name,
+    aoiType: aoi.properties.aoi_type ?? undefined,
+    polygon: aoi.geometry.coordinates,
+    createdAt: aoi.properties.created_at,
+  };
   const res = await invokeMap<AoiFeature | { aoi: AoiFeature }>("save_aoi", {
-    request: { aoi },
-    aoi,
+    request,
   });
   return res && "aoi" in res ? res.aoi : res;
 }

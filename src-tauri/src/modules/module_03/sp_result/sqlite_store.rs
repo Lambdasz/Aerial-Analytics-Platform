@@ -1,10 +1,10 @@
 //! Layanan persistensi SQLite untuk hasil analitik spasial (Spatial Results).
 
+use super::sp_result_feature_id_logic::get_feature_id;
 use super::types::{
     DeleteSpatialResultSummary, LayerDisplayMode, LayerPayload, ManualEditsCheckResult,
     SpatialProperties, SpatialResult, SpatialResultSummary, UpdateSpatialResultPayload,
 };
-use super::writer::get_feature_id;
 use crate::modules::module_03::error::MapControllerError;
 use chrono::Utc;
 use rusqlite::{params, Connection};

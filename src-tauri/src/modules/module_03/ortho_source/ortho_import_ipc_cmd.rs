@@ -17,6 +17,7 @@
 //! - `inspect_geotiff_header`: Menginspeksi header dan proyeksi CRS GeoTIFF tanpa impor penuh.
 //! - `get_storage_root_path`: Mengembalikan path canonical folder penyimpanan `map_storage`.
 
+pub use super::ortho_import_ipc_struct::{GeotiffInspectionResult, InstanceStatus};
 use super::ortho_metadata_struct::{
     DeleteOrthoSummary, ImportImagePayload, StoredImageMetadata, UpdateOrthoImagePayload,
 };
@@ -56,13 +57,6 @@ pub fn get_ortho_cascade_summary(id: String) -> Result<DeleteOrthoSummary, Comma
 pub fn delete_ortho_image(id: String) -> Result<DeleteOrthoSummary, CommandError> {
     super::instance_lock::require_primary_instance()?;
     Ok(get_global_state().delete_ortho_image(&id)?)
-}
-
-/// Status instansi aplikasi untuk visualisasi banner UI.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct InstanceStatus {
-    pub is_primary: bool,
-    pub is_read_only: bool,
 }
 
 /// Memeriksa status instansi aplikasi (primer / sekunder baca-saja).
@@ -142,6 +136,7 @@ pub fn start_import_ortho_job(
     std::thread::Builder::new()
         .name(format!("ortho-worker-{}", worker_job_id))
         .spawn(move || {
+            let _job_guard = super::job_manager::JobRegistrationGuard::new(worker_job_id.clone());
             let res = match worker_payload.mode.as_str() {
                 "A" | "a" => super::image_pipeline::execute_import_option_a(
                     &worker_job_id,
@@ -221,31 +216,6 @@ pub fn get_import_job_status(job_id: String) -> Result<super::types::JobRecord, 
             message: format!("Pekerjaan impor dengan ID '{}' tidak ditemukan.", job_id),
         }),
     }
-}
-
-/// Hasil inspeksi awal berkas GeoTIFF untuk tampilan UI Tab B sebelum impor dimulai.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GeotiffInspectionResult {
-    pub file_path: String,
-    pub filename: String,
-    pub file_size_bytes: u64,
-    pub width: u32,
-    pub height: u32,
-    pub bit_depth: u32,
-    pub has_alpha: bool,
-    pub compression: String,
-    pub has_georeference: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub crs_code: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub crs_name: Option<String>,
-    pub is_crs_supported: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub detected_bounds: Option<super::types::ImportBoundsPayload>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error_code: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error_message: Option<String>,
 }
 
 /// Melakukan validasi header GeoTIFF dan mengekstrak proyeksi/bounding box sebelum job dimulai.

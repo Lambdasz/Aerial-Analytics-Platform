@@ -9,94 +9,11 @@
 use std::collections::VecDeque;
 
 use super::job_lifecycle_io::CancellationToken;
+pub(crate) use super::resampler_struct::ActiveRowAccumulator;
+pub use super::resampler_struct::{
+    ChannelCount, ColMapping, HorizContribution, ResampledImage, StreamingResampler,
+};
 use crate::modules::module_03::error::OrthoImportError;
-
-/// Konfigurasi kanal format citra.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChannelCount {
-    Gray = 1,
-    Rgb = 3,
-    Rgba = 4,
-}
-
-impl ChannelCount {
-    /// Returns the integer number of channels.
-    pub fn channels(self) -> usize {
-        self as usize
-    }
-
-    /// Converts an integer channel count (1, 3, or 4) into a `ChannelCount` enum variant.
-    pub fn from_usize(n: usize) -> Result<Self, OrthoImportError> {
-        match n {
-            1 => Ok(ChannelCount::Gray),
-            3 => Ok(ChannelCount::Rgb),
-            4 => Ok(ChannelCount::Rgba),
-            other => Err(OrthoImportError::FormatTidakDidukung(format!(
-                "Jumlah kanal {} tidak didukung oleh streaming resampler (hanya 1, 3, atau 4).",
-                other
-            ))),
-        }
-    }
-}
-
-/// Kontribusi horizontal sebuah piksel input terhadap piksel output tertentu.
-#[derive(Debug, Clone, Copy)]
-pub struct HorizContribution {
-    pub in_x: usize,
-    pub weight: f64,
-}
-
-/// Pemetaan horizontal untuk satu kolom output.
-#[derive(Debug, Clone)]
-pub struct ColMapping {
-    pub contributions: Vec<HorizContribution>,
-}
-
-/// Akumulator untuk satu baris output yang sedang aktif dikumpulkan.
-#[derive(Debug, Clone)]
-struct ActiveRowAccumulator {
-    y_out: u32,
-    /// Akumulator nilai kanal: panjang = `dst_width * channels`
-    channel_sums: Vec<f64>,
-    /// Akumulator bobot per kolom output: panjang = `dst_width`
-    weight_sums: Vec<f64>,
-}
-
-impl ActiveRowAccumulator {
-    /// Constructs a new row accumulator for output row `y_out`.
-    fn new(y_out: u32, dst_width: usize, channels: usize) -> Self {
-        Self {
-            y_out,
-            channel_sums: vec![0.0; dst_width * channels],
-            weight_sums: vec![0.0; dst_width],
-        }
-    }
-}
-
-/// Hasil akhir citra yang di-resample.
-#[derive(Debug, Clone)]
-pub struct ResampledImage {
-    pub width: u32,
-    pub height: u32,
-    pub channels: usize,
-    pub data: Vec<u8>,
-}
-
-/// Streaming resampler berbasis Area Averaging (Box Filter).
-pub struct StreamingResampler {
-    src_width: u32,
-    src_height: u32,
-    dst_width: u32,
-    dst_height: u32,
-    channel_type: ChannelCount,
-    scale_y: f64,
-    horiz_mappings: Vec<ColMapping>,
-    active_rows: VecDeque<ActiveRowAccumulator>,
-    final_output: Vec<u8>,
-    next_expected_y_in: u32,
-    u16_range_min: f64,
-    u16_range_max: f64,
-}
 
 impl StreamingResampler {
     /// Membuat resampler baru.

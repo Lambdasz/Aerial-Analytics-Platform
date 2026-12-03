@@ -1,5 +1,9 @@
 //! Berkas ini berisi logika matematika murni perhitungan luas poligon bola dan keliling.
 //!
+//! Catatan konversi sudut: pemanggilan `f64::to_radians` di berkas ini merupakan method
+//! bawaan pustaka standar Rust (`core::f64`, stabil sejak Rust 1.7.0, ekuivalen `deg * (PI / 180.0)`),
+//! bukan fungsi buatan sendiri.
+//!
 //! Komponen dan fungsi yang didefinisikan dalam berkas ini:
 //! - `calculate_area`: Menghitung luas permukaan poligon WGS84 berbasis metode Spherical Excess (zero I/O).
 //! - `calculate_perimeter`: Menghitung keliling total batas luar poligon menggunakan Haversine (zero I/O).

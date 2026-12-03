@@ -306,7 +306,9 @@ pub fn publish_plots_layer(
         extra: serde_json::Map::new(),
     };
 
-    let saved = get_global_state().save_spatial_result(payload)?;
+    let saved = crate::modules::module_03::db_io::with_db_connection(&state, |conn| {
+        crate::modules::module_03::sp_result::sqlite_store::save_spatial_result(conn, payload)
+    })?;
     let _ = app.emit("spatial_result:saved", &saved);
     Ok(saved)
 }

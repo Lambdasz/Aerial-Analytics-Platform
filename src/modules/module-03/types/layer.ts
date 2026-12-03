@@ -15,6 +15,8 @@ export type AnnotationFeature = {
   text: string;
   geometry: SpatialGeometry;
   created_at: string;
+  calculated_area_sq_m?: number | null;
+  calculated_length_m?: number | null;
   /** Backward compatibility alias */
   annotation_id?: string;
 };

@@ -1,5 +1,6 @@
 import * as L from "leaflet";
 import type { LayerPayload, SpatialResult, LayerDisplayMode } from "../../types/map";
+import { resolveFeaturePhoto } from "../fieldResolution";
 import { buildPopupHtml } from "../popupHtml";
 import { estimatePolygonArea } from "../geoJson";
 
@@ -8,14 +9,10 @@ import { estimatePolygonArea } from "../geoJson";
  */
 export function resolveImageOverlayUrl(rawUrl: string): string {
   if (!rawUrl) return rawUrl;
+  const resolved = resolveFeaturePhoto(rawUrl, null);
+  if (resolved) return resolved;
+
   const trimmed = rawUrl.trim().replace(/\\/g, "/");
-
-  // Jika memuat map_storage path, ekstrak menjadi path web '/map_storage/...'
-  const idx = trimmed.indexOf("map_storage/");
-  if (idx !== -1) {
-    return `/${trimmed.substring(idx)}`;
-  }
-
   if (!/^(https?:\/\/|data:|\/|asset:)/i.test(trimmed)) {
     return `/${trimmed}`;
   }

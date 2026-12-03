@@ -1,14 +1,23 @@
-//! Utilitas umum untuk penyimpanan atomic map_storage.
+//! Utilitas umum untuk penyimpanan atomic Modul 03 di luar folder repositori.
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
-/// Mengembalikan path root penyimpanan Modul 3.
+static APP_STORAGE_ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// Menetapkan root penyimpanan runtime Modul 03 (dipanggil sekali saat startup ke `<app-data-dir>/map_storage`).
+pub fn init_storage_root(path: PathBuf) {
+    let _ = fs::create_dir_all(&path);
+    let _ = APP_STORAGE_ROOT.set(path);
+}
+
+/// Mengembalikan path root penyimpanan Modul 03 tanpa pernah membuat folder `map_storage` di root repo.
 ///
 /// Hierarki resolusi:
 /// 1. Environment variable `AAP_STORAGE_DIR` (prioritas utama untuk testing / custom).
-/// 2. Folder `map_storage` pada current dir atau parent dir.
-/// 3. Default fallback ke `./map_storage`.
+/// 2. Path yang diinisialisasi via `init_storage_root` (`<app-data-dir>/map_storage`).
+/// 3. Fallback direktori temp OS (`<temp_dir>/aerial-analytics-map-storage`).
 pub fn get_storage_root() -> PathBuf {
     if let Ok(custom_dir) = std::env::var("AAP_STORAGE_DIR") {
         let path = PathBuf::from(custom_dir);
@@ -16,34 +25,14 @@ pub fn get_storage_root() -> PathBuf {
         return path;
     }
 
-    // Jika berjalan dari dalam subfolder `src-tauri` (mis. saat `cargo run` / `tauri dev`),
-    // selalu gunakan folder `map_storage` di root workspace (`../map_storage`).
-    if Path::new("Cargo.toml").exists() && Path::new("../package.json").exists() {
-        let path = PathBuf::from("../map_storage");
-        let _ = fs::create_dir_all(&path);
-        return path;
+    if let Some(app_root) = APP_STORAGE_ROOT.get() {
+        let _ = fs::create_dir_all(app_root);
+        return app_root.clone();
     }
 
-    // Jika berjalan dari root workspace (mis. testing atau build script)
-    if Path::new("package.json").exists() {
-        let path = PathBuf::from("map_storage");
-        let _ = fs::create_dir_all(&path);
-        return path;
-    }
-
-    if Path::new("map_storage").is_dir() {
-        PathBuf::from("map_storage")
-    } else if Path::new("../map_storage").is_dir() {
-        PathBuf::from("../map_storage")
-    } else if Path::new("storage").is_dir() {
-        PathBuf::from("storage")
-    } else if Path::new("../storage").is_dir() {
-        PathBuf::from("../storage")
-    } else {
-        let path = PathBuf::from("map_storage");
-        let _ = fs::create_dir_all(&path);
-        path
-    }
+    let fallback = std::env::temp_dir().join("aerial-analytics-map-storage");
+    let _ = fs::create_dir_all(&fallback);
+    fallback
 }
 
 /// Sanitasi string ID atau nama file agar aman digunakan pada filesystem.

@@ -8,6 +8,7 @@
 //! - [`orchestrator_option_b`]: Orkestrasi tahapan impor citra GeoTIFF dengan dekompresi streaming IFD/tile.
 
 pub mod adaptive_encoder_io;
+pub mod adaptive_encoder_struct;
 pub mod image_resampling_logic;
 pub mod orchestrator_option_a;
 pub mod orchestrator_option_b;

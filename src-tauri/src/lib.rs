@@ -987,19 +987,13 @@ pub fn run() {
             } else {
                 eprintln!("info: module 03 map schema initialized successfully");
             }
-            let map_storage_root = modules::module_03::storage_utils::get_storage_root();
-            if let Err(err) =
-                modules::module_03::migrate_legacy_json_to_sqlite(&db_conn, &map_storage_root)
-            {
-                eprintln!("warning: could not migrate legacy map json to sqlite: {err}");
-            } else {
-                eprintln!("info: module 03 legacy json migration completed");
-            }
+            modules::module_03::storage_utils::init_storage_root(app_data.join("map_storage"));
             let library_root = match std::env::var_os("AAP_LIBRARY_ROOT") {
                 Some(value) => absolute_path(PathBuf::from(value))?,
                 None => app_data.join("library"),
             };
             let db = Arc::new(Mutex::new(db_conn));
+            modules::module_03::db_io::init_global_db(Arc::clone(&db));
             let library_root = Arc::new(library_root);
             let sweep_db = Arc::clone(&db);
             let sweep_root = Arc::clone(&library_root);
