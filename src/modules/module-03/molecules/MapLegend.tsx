@@ -1,7 +1,11 @@
 import React, { useMemo } from "react";
 import { Icon } from "@blueprintjs/core";
 import { LayerPayload } from "../types/map";
-import { groupLayersBySector } from "../lib/legendUtils";
+import {
+  extractLayerClassSwatches,
+  groupLayersBySector,
+  resolveLayerLegendColor,
+} from "../lib/legendUtils";
 import "../styles/MapLegend.css";
 
 interface MapLegendProps {
@@ -52,20 +56,64 @@ export const MapLegend: React.FC<MapLegendProps> = ({ layers }) => {
               Sektor {sector}
             </div>
             <ul className="map-legend-list">
-              {items.map((layer) => (
-                <li key={layer.layer_id} className="map-legend-item">
-                  <span
-                    className="map-legend-color-box"
+              {items.map((layer) => {
+                const classSwatches = extractLayerClassSwatches(layer);
+                const layerColor = resolveLayerLegendColor(layer);
+                return (
+                  <li
+                    key={layer.layer_id}
+                    className="map-legend-item"
                     style={{
-                      backgroundColor:
-                        layer.display_preference.type === "point"
-                          ? layer.display_preference.color
-                          : "#cccccc",
+                      flexDirection: classSwatches.length > 0 ? "column" : "row",
+                      alignItems: classSwatches.length > 0 ? "flex-start" : "center",
                     }}
-                  />
-                  <span className="map-legend-label">{layer.layer_name}</span>
-                </li>
-              ))}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                      <span
+                        className="map-legend-color-box"
+                        style={{ backgroundColor: layerColor }}
+                      />
+                      <span className="map-legend-label">{layer.layer_name}</span>
+                    </div>
+                    {classSwatches.length > 0 && (
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          gap: "6px 12px",
+                          paddingLeft: "24px",
+                          marginTop: "6px",
+                        }}
+                      >
+                        {classSwatches.map((swatch) => (
+                          <div
+                            key={`${layer.layer_id}-${swatch.label}-${swatch.color}`}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "6px",
+                              fontSize: "11px",
+                              color: "var(--color-slate)",
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: "10px",
+                                height: "10px",
+                                borderRadius: "3px",
+                                backgroundColor: swatch.color,
+                                opacity: Math.max(0.45, swatch.fillOpacity),
+                                border: `1px solid ${swatch.color}`,
+                              }}
+                            />
+                            <span>{swatch.label}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
             {index < array.length - 1 && (
               <div style={{ height: "16px" }} /> /* Spacer between sectors instead of lines */

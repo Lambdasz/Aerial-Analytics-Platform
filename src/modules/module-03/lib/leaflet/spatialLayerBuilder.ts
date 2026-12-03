@@ -4,6 +4,11 @@ import type { LayerPayload, SpatialResult, LayerDisplayMode } from "../../types/
 import { getCachedStorageRoot, resolveFeaturePhoto } from "../fieldResolution";
 import { buildPopupHtml } from "../popupHtml";
 import { estimatePolygonArea } from "../geoJson";
+import {
+  resolveFeatureLineStyle,
+  resolveFeaturePointColor,
+  resolveFeaturePolygonStyle,
+} from "../featureStyle";
 
 /**
  * Mengubah path / URL citra overlay agar dapat ditampilkan secara reliabel oleh browser / Leaflet.
@@ -181,10 +186,11 @@ export function buildFeatureLayer(
     case "Point": {
       const [lng, lat] = result.geometry.coordinates;
       if (display.type === "point") {
+        const pointColor = resolveFeaturePointColor(result.properties, display);
         if (display.icon === "tree_marker") {
           const icon = L.divIcon({
             className: "aap-tree-marker",
-            html: `<svg width="24" height="24" viewBox="0 0 24 24" fill="${display.color}" stroke="#ffffff" stroke-width="1.5"><path d="M12 2L4 12h5v8h6v-8h5z"/></svg>`,
+            html: `<svg width="24" height="24" viewBox="0 0 24 24" fill="${pointColor}" stroke="#ffffff" stroke-width="1.5"><path d="M12 2L4 12h5v8h6v-8h5z"/></svg>`,
             iconSize: [24, 24],
             iconAnchor: [12, 24],
             popupAnchor: [0, -24],
@@ -196,7 +202,7 @@ export function buildFeatureLayer(
           pane: "markerPane",
           color: "#ffffff",
           weight: 2,
-          fillColor: display.color,
+          fillColor: pointColor,
           fillOpacity: 0.9,
           radius: 9,
         });
@@ -217,9 +223,8 @@ export function buildFeatureLayer(
       const latlngs = result.geometry.coordinates.map(
         ([lng, lat]) => [lat, lng] as [number, number],
       );
-      const color = "color" in display ? display.color : "#E74C3C";
-      const weight = display.type === "line" ? display.weight || 3 : 3;
-      const polyline = L.polyline(latlngs, { color, weight });
+      const lineStyle = resolveFeatureLineStyle(result.properties, display);
+      const polyline = L.polyline(latlngs, lineStyle);
       (polyline as unknown as { _isLine: boolean })._isLine = true;
       return polyline;
     }
@@ -227,9 +232,8 @@ export function buildFeatureLayer(
       const lines = result.geometry.coordinates.map((line) =>
         line.map(([lng, lat]) => [lat, lng] as [number, number]),
       );
-      const color = "color" in display ? display.color : "#E74C3C";
-      const weight = display.type === "line" ? display.weight || 3 : 3;
-      const polyline = L.polyline(lines, { color, weight });
+      const lineStyle = resolveFeatureLineStyle(result.properties, display);
+      const polyline = L.polyline(lines, lineStyle);
       (polyline as unknown as { _isLine: boolean })._isLine = true;
       return polyline;
     }
@@ -237,30 +241,24 @@ export function buildFeatureLayer(
       const rings = result.geometry.coordinates.map((ring) =>
         ring.map(([lng, lat]) => [lat, lng] as [number, number]),
       );
-      const color = "color" in display ? display.color : "#3388ff";
-      const opacity = "opacity" in display ? display.opacity : 0.25;
-      const poly = L.polygon(rings, {
-        color,
-        weight: 2,
-        fillOpacity: opacity,
-      });
+      const style = resolveFeaturePolygonStyle(result.properties, display);
+      const poly = L.polygon(rings, style);
       const area = resolveFeatureArea(result.properties, result.geometry.coordinates);
-      (poly as unknown as { _calculatedArea: number })._calculatedArea = area;
+      (poly as unknown as { _calculatedArea: number; _baseFillOpacity: number })._calculatedArea =
+        area;
+      (poly as unknown as { _baseFillOpacity: number })._baseFillOpacity = style.fillOpacity;
       return poly;
     }
     case "MultiPolygon": {
       const polys = result.geometry.coordinates.map((poly) =>
         poly.map((ring) => ring.map(([lng, lat]) => [lat, lng] as [number, number])),
       );
-      const color = "color" in display ? display.color : "#3388ff";
-      const opacity = "opacity" in display ? display.opacity : 0.25;
-      const poly = L.polygon(polys, {
-        color,
-        weight: 2,
-        fillOpacity: opacity,
-      });
+      const style = resolveFeaturePolygonStyle(result.properties, display);
+      const poly = L.polygon(polys, style);
       const area = resolveMultiPolygonArea(result.properties, result.geometry.coordinates);
-      (poly as unknown as { _calculatedArea: number })._calculatedArea = area;
+      (poly as unknown as { _calculatedArea: number; _baseFillOpacity: number })._calculatedArea =
+        area;
+      (poly as unknown as { _baseFillOpacity: number })._baseFillOpacity = style.fillOpacity;
       return poly;
     }
     default:
