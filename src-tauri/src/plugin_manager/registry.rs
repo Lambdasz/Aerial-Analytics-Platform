@@ -25,18 +25,14 @@ use std::path::Path;
 
 use super::error::{CommandError, PluginError};
 use super::models::{
-    HealthStatusDto, InputsSpec, PluginBundle, PluginDetailsDto, PluginManifest, PluginSource,
-    PluginSummaryDto, TargetDescriptorDto,
+    HealthStatusDto, PluginBundle, PluginDetailsDto, PluginSource, PluginSummaryDto,
+    TargetDescriptorDto,
 };
 use super::registry_core::{
-    build_discovery_output, extract_subcontract_paths, with_healthcheck_state,
-    DiscoveredPluginCandidate, HealthcheckStateInput,
+    build_discovery_output, legacy_manifest_skip_warning, parse_healthcheck_value,
+    with_healthcheck_state, DiscoveredPluginCandidate, HealthcheckStateInput,
 };
 pub use super::registry_core::{is_compatible, PluginRegistry};
-pub(crate) use super::registry_core::{
-    is_safe_relative_path, parse_and_validate_inputs, parse_and_validate_manifest,
-    parse_and_validate_outputs, parse_and_validate_parameters,
-};
 
 // ---------------------------------------------------------------------------
 // 1. TAURI IPC COMMANDS (pub — registered in lib.rs invoke_handler)
@@ -70,7 +66,7 @@ pub(crate) async fn get_installed_plugins_internal(
 /// Rescans the plugins directory from disk and updates the in-memory registry.
 ///
 /// Discovers plugins on disk, validates their manifests and subcontracts,
-/// restores persisted status from `plugin_state.json`, and updates the shared registry.
+/// restores persisted status from `plugin_state.yaml`, and updates the shared registry.
 ///
 /// # Arguments
 /// * `state` - Injected Tauri application state containing the plugin registry.
@@ -211,7 +207,7 @@ pub async fn check_plugin_health(
 /// # Purity
 /// Imperative shell: reads bundle snapshot under lock, runs async [`execute_healthcheck`]
 /// subprocess (no `rayon`), reads `chrono::Utc::now()`, delegates pure state transition to
-/// [`with_healthcheck_state`], persists `plugin_state.json`, and updates `app_state.plugins`
+/// [`with_healthcheck_state`], persists `plugin_state.yaml`, and updates `app_state.plugins`
 /// under a short write lock.
 pub(crate) async fn check_plugin_health_internal(
     plugin_id: &str,
@@ -228,7 +224,7 @@ pub(crate) async fn check_plugin_health_internal(
 
     let result = execute_healthcheck(&bundle).await;
 
-    // Persist healthcheck status to plugin_state.json on blocking pool if state_path is configured or default exists
+    // Persist healthcheck status to plugin_state.yaml on blocking pool if state_path is configured or default exists
     let configured_state_path = app_state.state_path.clone();
     let plugin_id_owned = plugin_id.to_string();
     let bundle_version = bundle.manifest.metadata.version.clone();
@@ -405,13 +401,13 @@ pub(crate) async fn execute_healthcheck(bundle: &PluginBundle) -> HealthStatusDt
             let stderr_str = String::from_utf8_lossy(&stderr_bytes);
 
             if status.success() {
-                if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(&stdout_str) {
-                    let status_str = json_val
+                if let Some(val) = parse_healthcheck_value(&stdout_str) {
+                    let status_str = val
                         .get("status")
                         .and_then(|s| s.as_str())
                         .unwrap_or("healthy")
                         .to_string();
-                    let err_msg = json_val
+                    let err_msg = val
                         .get("error")
                         .and_then(|e| e.as_str())
                         .map(ToString::to_string);
@@ -419,7 +415,7 @@ pub(crate) async fn execute_healthcheck(bundle: &PluginBundle) -> HealthStatusDt
                         status: status_str,
                         plugin_id,
                         version,
-                        details: Some(json_val),
+                        details: Some(val),
                         error: err_msg,
                     }
                 } else {
@@ -432,23 +428,20 @@ pub(crate) async fn execute_healthcheck(bundle: &PluginBundle) -> HealthStatusDt
                     }
                 }
             } else {
-                let (error_msg, details) = if let Ok(json_val) =
-                    serde_json::from_str::<serde_json::Value>(&stderr_str)
-                {
-                    let err = json_val
+                let (error_msg, details) = if let Some(val) = parse_healthcheck_value(&stderr_str) {
+                    let err = val
                         .get("error")
                         .and_then(|e| e.as_str())
                         .unwrap_or(&stderr_str)
                         .to_string();
-                    (err, Some(json_val))
-                } else if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(&stdout_str)
-                {
-                    let err = json_val
+                    (err, Some(val))
+                } else if let Some(val) = parse_healthcheck_value(&stdout_str) {
+                    let err = val
                         .get("error")
                         .and_then(|e| e.as_str())
                         .unwrap_or(&stdout_str)
                         .to_string();
-                    (err, Some(json_val))
+                    (err, Some(val))
                 } else if !stderr_str.trim().is_empty() {
                     (stderr_str.trim().to_string(), None)
                 } else if !stdout_str.trim().is_empty() {
@@ -473,67 +466,16 @@ pub(crate) async fn execute_healthcheck(bundle: &PluginBundle) -> HealthStatusDt
 }
 
 // ---------------------------------------------------------------------------
-// 2. DISCOVERY & SUBCONTRACT I/O (Imperative Shell)
+// 2. DISCOVERY I/O (Imperative Shell)
 // ---------------------------------------------------------------------------
-
-/// Reads a single subcontract JSON file inside `dir` after checking relative sandbox safety.
-///
-/// # Purity
-/// Impure filesystem I/O (`Path::exists`, `std::fs::read_to_string`) guarded by pure
-/// [`is_safe_relative_path`].
-fn read_subcontract_file(dir: &Path, rel_path: &str, label: &str) -> Result<String, PluginError> {
-    if !is_safe_relative_path(rel_path) {
-        return Err(PluginError::SubcontractInvalid {
-            path: rel_path.to_string(),
-            message: format!("{} path escapes sandbox", label),
-        });
-    }
-    let full_path = dir.join(rel_path);
-    if !full_path.exists() {
-        return Err(PluginError::SubcontractInvalid {
-            path: rel_path.to_string(),
-            message: format!("{} file not found at {:?}", label, full_path),
-        });
-    }
-    std::fs::read_to_string(&full_path).map_err(|e| PluginError::SubcontractInvalid {
-        path: rel_path.to_string(),
-        message: e.to_string(),
-    })
-}
-
-/// Reads and schema-validates the three sub-contracts (`parameters.json`, `inputs.json`, `outputs.json`).
-///
-/// Acts as the **Imperative Shell** around the pure functions `parse_and_validate_parameters`,
-/// `parse_and_validate_inputs`, and `parse_and_validate_outputs`.
-///
-/// **Pre-condition**: Files referenced in manifest exist within `dir`.
-/// **Post-condition**: All 3 sub-contracts parsed and schema-validated.
-///
-/// # Purity
-/// Imperative shell: reads subcontract files from disk via [`read_subcontract_file`] and
-/// delegates validation to pure parsers in [`super::registry_core`].
-pub(crate) fn validate_subcontracts(
-    dir: &Path,
-    manifest: &PluginManifest,
-) -> Result<(serde_json::Value, InputsSpec, serde_json::Value), PluginError> {
-    let params_raw_str = read_subcontract_file(dir, &manifest.parameters, "Parameters")?;
-    let params_val = parse_and_validate_parameters(&params_raw_str, &manifest.parameters)?;
-
-    let inputs_raw_str = read_subcontract_file(dir, &manifest.inputs, "Inputs")?;
-    let inputs_spec = parse_and_validate_inputs(&inputs_raw_str, &manifest.inputs)?;
-
-    let outputs_raw_str = read_subcontract_file(dir, &manifest.outputs, "Outputs")?;
-    let outputs_val = parse_and_validate_outputs(&outputs_raw_str, &manifest.outputs)?;
-
-    Ok((params_val, inputs_spec, outputs_val))
-}
 
 /// Scans the `plugins/` directory and builds a vector of valid `PluginBundle`s.
 ///
-/// Fault-tolerant: Corrupt or unreadable plugin folders are logged and skipped.
+/// Strictly discovers unified `plugin.yaml` contracts; directories lacking `plugin.yaml`
+/// are skipped. Fault-tolerant: corrupt or unreadable plugin folders are logged and skipped.
 ///
 /// # Purity
-/// Imperative shell: scans `plugins_dir`, reads manifests and subcontract files into
+/// Imperative shell: scans `plugins_dir`, reads `plugin.yaml` files into
 /// [`DiscoveredPluginCandidate`] values, delegates parallel validation and deterministic
 /// sorting to pure [`build_discovery_output`], and logs warnings via `eprintln!`.
 pub(crate) fn discover_plugins(plugins_dir: &Path) -> Result<Vec<PluginBundle>, PluginError> {
@@ -561,43 +503,28 @@ pub(crate) fn discover_plugins(plugins_dir: &Path) -> Result<Vec<PluginBundle>, 
             continue;
         }
 
-        let manifest_path = path.join("manifest.json");
-        if !manifest_path.exists() {
+        let contract_path = path.join("plugin.yaml");
+        if !contract_path.is_file() {
+            if path.join("manifest.json").is_file() {
+                eprintln!("{}", legacy_manifest_skip_warning(&path));
+            }
             continue;
         }
 
-        let manifest_raw = match std::fs::read_to_string(&manifest_path) {
+        let plugin_yaml_raw = match std::fs::read_to_string(&contract_path) {
             Ok(content) => content,
             Err(e) => {
                 eprintln!(
-                    "Warning: failed to read manifest at {:?}: {}",
-                    manifest_path, e
+                    "Warning: failed to read plugin contract at {:?}: {}",
+                    contract_path, e
                 );
                 continue;
             }
         };
 
-        let (parameters_result, inputs_result, outputs_result) =
-            match extract_subcontract_paths(&manifest_raw) {
-                Some((params_rel, inputs_rel, outputs_rel)) => (
-                    read_subcontract_file(&path, &params_rel, "Parameters")
-                        .map_err(|e| e.to_string()),
-                    read_subcontract_file(&path, &inputs_rel, "Inputs").map_err(|e| e.to_string()),
-                    read_subcontract_file(&path, &outputs_rel, "Outputs")
-                        .map_err(|e| e.to_string()),
-                ),
-                None => {
-                    let msg = "Manifest missing subcontract paths".to_string();
-                    (Err(msg.clone()), Err(msg.clone()), Err(msg))
-                }
-            };
-
         candidates.push(DiscoveredPluginCandidate {
             plugin_dir: path,
-            manifest_raw,
-            parameters_result,
-            inputs_result,
-            outputs_result,
+            plugin_yaml_raw,
         });
     }
 

@@ -4,7 +4,7 @@ Entrypoint for the Tree Detection & Counting plugin (Module 7).
 
 Implements the platform CLI contract from plugins/template:
   python main.py --healthcheck
-  python main.py --input <execution_payload.json> --output <execution_result.json>
+  python main.py --input <payload.yaml> --output <result.yaml>
 
 This file is the impure shell (files, clock, exit codes). The analysis itself
 lives in the pure functions of the ``treedet`` package.
@@ -19,19 +19,28 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Tuple
 
+try:
+    import yaml
+except ImportError:  # pragma: no cover
+    yaml = None
+
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, PLUGIN_DIR)  # make ``treedet`` importable from any working directory
 
 
 def load_manifest_metadata() -> Tuple[str, str]:
-    """Read plugin ID and version from the adjacent manifest.json."""
+    """Read plugin ID and version from the adjacent plugin.yaml."""
     plugin_id, version = "tree-detection-counting", "0.0.0"
+    if yaml is None:
+        return plugin_id, version
     try:
-        with open(os.path.join(PLUGIN_DIR, "manifest.json"), "r", encoding="utf-8") as f:
-            meta = json.load(f).get("metadata", {})
-            plugin_id = meta.get("id", plugin_id)
-            version = meta.get("version", version)
-    except (OSError, ValueError):
+        with open(os.path.join(PLUGIN_DIR, "plugin.yaml"), "r", encoding="utf-8") as f:
+            parsed = yaml.safe_load(f) or {}
+            if isinstance(parsed, dict):
+                meta = parsed.get("metadata") or {}
+                plugin_id = meta.get("id", plugin_id)
+                version = meta.get("version", version)
+    except (OSError, ValueError, yaml.YAMLError):
         pass
     return plugin_id, version
 
@@ -43,7 +52,7 @@ def check_dependencies() -> Tuple[bool, Dict[str, str]]:
     without them the plugin cannot detect anything, and a healthcheck that hides that
     would show the plugin as active on a machine where a run is guaranteed to fail.
     """
-    required_modules: List[str] = ["pydantic", "numpy", "cv2"]
+    required_modules: List[str] = ["yaml", "pydantic", "numpy", "cv2"]
 
     statuses: Dict[str, str] = {}
     for module_name in required_modules:
@@ -112,6 +121,23 @@ def write_json(path: str, data: Any) -> None:
         json.dump(data, f, indent=2)
 
 
+def write_yaml(path: str, data: Any) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        if yaml is not None:
+            yaml.safe_dump(data, f, sort_keys=False, allow_unicode=True)
+        else:  # pragma: no cover - fallback when pyyaml itself is missing
+            err = json.dumps(str(data.get("error", "")))
+            f.write(
+                f'execution_id: "{data.get("execution_id", "unknown")}"\n'
+                f'status: "{data.get("status", "failure")}"\n'
+                f"execution_time_ms: {int(data.get('execution_time_ms', 0))}\n"
+                "metrics: {}\n"
+                "artifacts: {}\n"
+                f"error: {err}\n"
+            )
+
+
 def failure_result(execution_id: str, duration_ms: int, error: str) -> Dict[str, Any]:
     return {
         "execution_id": execution_id,
@@ -128,13 +154,17 @@ def run_analysis(input_path: str, output_path: str) -> None:
     execution_id = "unknown"
 
     try:
+        if yaml is None:
+            raise ImportError("PyYAML package is not installed")
         # Imported here so a missing dependency becomes a "failure" result, not a crash.
         from treedet.detection import detect_trees
         from treedet.output import to_execution_result
         from treedet.pipeline import analyze, model_config_of, parse_payload
 
         with open(input_path, "r", encoding="utf-8") as f:
-            payload: Dict[str, Any] = json.load(f)
+            payload = yaml.safe_load(f)
+        if not isinstance(payload, dict):
+            raise ValueError("Input YAML payload must be a mapping")
         execution_id = str(payload.get("execution_id", "unknown"))
 
         request = parse_payload(payload)
@@ -154,13 +184,13 @@ def run_analysis(input_path: str, output_path: str) -> None:
         write_json(artifact_paths["plugin_output"], output.model_dump(mode="json"))
 
         duration_ms = int((time.perf_counter() - start_time) * 1000)
-        write_json(output_path, to_execution_result(output, execution_id, duration_ms, artifact_paths))
+        write_yaml(output_path, to_execution_result(output, execution_id, duration_ms, artifact_paths))
         print(f"Analysis finished ({output.status}) in {duration_ms}ms")
         sys.exit(0)
 
     except Exception as exc:  # a failing plugin must never crash unhandled
         duration_ms = int((time.perf_counter() - start_time) * 1000)
-        write_json(
+        write_yaml(
             output_path,
             failure_result(execution_id, duration_ms, f"{type(exc).__name__}: {exc}"),
         )
@@ -171,8 +201,8 @@ def run_analysis(input_path: str, output_path: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Tree Detection & Counting plugin (Module 7)")
     parser.add_argument("--healthcheck", action="store_true", help="Check environment and exit")
-    parser.add_argument("--input", type=str, help="Path to execution_payload.json")
-    parser.add_argument("--output", type=str, help="Path to write execution_result.json")
+    parser.add_argument("--input", type=str, help="Path to payload.yaml")
+    parser.add_argument("--output", type=str, help="Path to write result.yaml")
     args = parser.parse_args()
 
     if args.healthcheck:

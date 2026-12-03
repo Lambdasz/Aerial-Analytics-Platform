@@ -173,8 +173,8 @@ fn write_error_result(output_path: &Path, exec_id: &str, err_msg: &str) {
         artifacts: HashMap::new(),
         error: Some(err_msg.to_string()),
     };
-    if let Ok(file) = File::create(output_path) {
-        let _ = serde_json::to_writer_pretty(file, &result);
+    if let Ok(yaml_str) = serde_yaml::to_string(&result) {
+        let _ = fs::write(output_path, yaml_str);
     }
     std::process::exit(1);
 }
@@ -194,13 +194,13 @@ fn run_analysis(input_path: &Path, output_path: &Path) {
         }
     };
 
-    let payload: ExecutionPayload = match serde_json::from_str(&payload_str) {
+    let payload: ExecutionPayload = match serde_yaml::from_str(&payload_str) {
         Ok(p) => p,
         Err(e) => {
             write_error_result(
                 output_path,
                 "unknown",
-                &format!("Failed to parse input payload JSON: {}", e),
+                &format!("Failed to parse input payload YAML: {}", e),
             );
             return;
         }
@@ -304,15 +304,15 @@ fn run_analysis(input_path: &Path, output_path: &Path) {
         error: None,
     };
 
-    match File::create(output_path) {
-        Ok(file) => {
-            if let Err(e) = serde_json::to_writer_pretty(file, &result) {
-                eprintln!("Failed to write execution result: {}", e);
+    match serde_yaml::to_string(&result) {
+        Ok(yaml_str) => {
+            if let Err(e) = fs::write(output_path, yaml_str) {
+                eprintln!("Failed to write output file: {}", e);
                 std::process::exit(1);
             }
         }
         Err(e) => {
-            eprintln!("Failed to create output file: {}", e);
+            eprintln!("Failed to serialize execution result: {}", e);
             std::process::exit(1);
         }
     }
@@ -365,7 +365,7 @@ fn main() {
         run_analysis(&input, &output);
     } else {
         eprintln!(
-            "Usage: mock_rust [--healthcheck] [--input <payload.json> --output <result.json>]"
+            "Usage: mock_rust [--healthcheck] [--input <payload.yaml> --output <result.yaml>]"
         );
         std::process::exit(1);
     }

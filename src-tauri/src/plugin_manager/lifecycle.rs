@@ -7,7 +7,7 @@
 //! - M2.4: Safe ZIP archive installation with Zip-Slip path traversal defense
 //! - M2.5: Enable/disable plugin status toggling
 //! - Uninstallation and removal of user-installed plugins
-//! - Atomic persistence of mutable state (`plugin_state.json`)
+//! - Atomic persistence of mutable state (`plugin_state.yaml`)
 //!
 //! ## Purity Boundary
 //!
@@ -31,9 +31,8 @@ use super::lifecycle_core::{
     with_config_update, with_install_update, with_status_update, ConfigUpdateInput,
     RemovalPlanInput,
 };
-use super::models::{
-    PluginBundle, PluginManifest, PluginSource, PluginStateStore, PluginSummaryDto,
-};
+use super::models::{PluginBundle, PluginSource, PluginStateStore, PluginSummaryDto};
+use super::registry_core::{parse_and_validate_plugin_yaml, ValidatedPluginContract};
 
 // ---------------------------------------------------------------------------
 // 1. TAURI IPC COMMANDS (pub — registered in lib.rs invoke_handler)
@@ -60,7 +59,7 @@ pub async fn install_plugin(
 /// Permanently uninstalls an existing user-installed plugin.
 ///
 /// **Pre-condition**: `plugin_id` exists; source is `user` (not `builtin`); plugin is not running.  
-/// **Post-condition**: Plugin folder deleted; entry purged from `plugin_state.json`.
+/// **Post-condition**: Plugin folder deleted; entry purged from `plugin_state.yaml`.
 ///
 /// # Purity
 /// Impure Tauri IPC command handler; delegates removal planning, disk cleanup,
@@ -75,7 +74,7 @@ pub async fn remove_plugin(
         .map_err(Into::into)
 }
 
-/// Toggles active/inactive status of a plugin and flushes changes to `plugin_state.json`.
+/// Toggles active/inactive status of a plugin and flushes changes to `plugin_state.yaml`.
 ///
 /// Provides the administrative enable/disable lifecycle control exposed to the frontend via Tauri IPC (`invoke("set_plugin_status", { pluginId, enabled })`).
 /// Invoked from Module 11 (Extension Manager) when a user activates or deactivates a plugin card or table row,
@@ -90,10 +89,10 @@ pub async fn remove_plugin(
 /// - `plugin_id` is registered in memory, and the OS AppData state directory is accessible for atomic file persistence.
 ///
 /// # Post-condition
-/// - Updates the in-memory `enabled` flag of the specified plugin and atomically flushes the updated `PluginStateStore` to `plugin_state.json` via a temporary file write and atomic rename.
+/// - Updates the in-memory `enabled` flag of the specified plugin and atomically flushes the updated `PluginStateStore` to `plugin_state.yaml` via a temporary file write and atomic rename.
 ///
 /// # Errors
-/// - Returns `CommandError` with error code `PLUGIN_NOT_FOUND` if `plugin_id` is not found in the registry or state, or `STATE_ERROR` if serializing and atomically persisting to `plugin_state.json` fails.
+/// - Returns `CommandError` with error code `PLUGIN_NOT_FOUND` if `plugin_id` is not found in the registry or state, or `STATE_ERROR` if serializing and atomically persisting to `plugin_state.yaml` fails.
 ///
 /// # Panics
 /// - This function does not panic.
@@ -114,7 +113,7 @@ pub async fn set_plugin_status(
 
 /// Updates and persists custom parameter overrides configured by the user.
 ///
-/// **Pre-condition**: `plugin_id` exists; parameters conform to plugin's `parameters.json`.  
+/// **Pre-condition**: `plugin_id` exists; parameters conform to plugin's `plugin.yaml`.  
 /// **Post-condition**: Overrides saved in state and persisted to disk.
 ///
 /// # Purity
@@ -149,7 +148,7 @@ where
         .map_err(|e| PluginError::StateError(format!("{} task failed: {}", label, e)))?
 }
 
-/// Resolves the state path from optional config, loads `plugin_state.json`, applies `update_fn`,
+/// Resolves the state path from optional config, loads `plugin_state.yaml`, applies `update_fn`,
 /// and persists atomically on Tokio's blocking thread pool.
 ///
 /// # Purity
@@ -173,7 +172,7 @@ where
     .await
 }
 
-/// Internal helper for toggling plugin status and flushing changes to `plugin_state.json`.
+/// Internal helper for toggling plugin status and flushing changes to `plugin_state.yaml`.
 ///
 /// Reads a short `(version, source)` snapshot under `plugins.read().await`, computes
 /// the next state via [`with_status_update`] and persists inside `tokio::task::spawn_blocking`,
@@ -223,7 +222,7 @@ pub(crate) fn apply_state_to_registry(
     *registry = with_applied_state(registry, store);
 }
 
-/// Fallback default path for `plugin_state.json` if none is specified in `AppState`.
+/// Fallback default path for `plugin_state.yaml` if none is specified in `AppState`.
 ///
 /// # Purity
 /// Impure filesystem probe (`Path::is_dir`) over candidate plugin directories.
@@ -237,11 +236,11 @@ pub(crate) fn default_state_path() -> PathBuf {
     candidate_dirs
         .iter()
         .find(|dir| dir.is_dir())
-        .map(|dir| dir.join("plugin_state.json"))
-        .unwrap_or_else(|| PathBuf::from("plugins").join("plugin_state.json"))
+        .map(|dir| dir.join("plugin_state.yaml"))
+        .unwrap_or_else(|| PathBuf::from("plugins").join("plugin_state.yaml"))
 }
 
-/// Resolves the configured `plugin_state.json` path or falls back to [`default_state_path`].
+/// Resolves the configured `plugin_state.yaml` path or falls back to [`default_state_path`].
 ///
 /// # Purity
 /// Impure when `configured_state_path` is `None` (delegates to [`default_state_path`]).
@@ -249,7 +248,7 @@ fn resolve_state_path(configured_state_path: Option<PathBuf>) -> PathBuf {
     configured_state_path.unwrap_or_else(default_state_path)
 }
 
-/// Derives the plugins root directory from a `plugin_state.json` path.
+/// Derives the plugins root directory from a `plugin_state.yaml` path.
 ///
 /// # Purity
 /// Pure deterministic path projection over `&Path`.
@@ -290,10 +289,10 @@ struct StagedPluginArchive {
     state_path: PathBuf,
     plugins_dir: PathBuf,
     plugin_source_dir: PathBuf,
-    manifest: PluginManifest,
+    contract: ValidatedPluginContract,
 }
 
-/// Extracts `archive_path` into a staging directory under `plugins_dir` and parses `manifest.json`.
+/// Extracts `archive_path` into a staging directory under `plugins_dir` and parses `plugin.yaml`.
 ///
 /// # Purity
 /// Impure synchronous ZIP and filesystem I/O (intended for `tokio::task::spawn_blocking`).
@@ -325,8 +324,8 @@ fn stage_plugin_archive(
     }
 
     let staging_path = temp_dir.path();
-    let has_root_manifest = staging_path.join("manifest.json").is_file();
-    let candidates = if has_root_manifest {
+    let has_root_plugin_yaml = staging_path.join("plugin.yaml").is_file();
+    let candidates = if has_root_plugin_yaml {
         Vec::new()
     } else {
         std::fs::read_dir(staging_path)
@@ -335,31 +334,31 @@ fn stage_plugin_archive(
             .flatten()
             .flatten()
             .map(|entry| entry.path())
-            .filter(|p| p.is_dir() && p.join("manifest.json").is_file())
+            .filter(|p| p.is_dir() && p.join("plugin.yaml").is_file())
             .collect()
     };
     let plugin_source_dir =
-        resolve_staged_plugin_root(staging_path, has_root_manifest, candidates)?;
+        resolve_staged_plugin_root(staging_path, has_root_plugin_yaml, candidates)?;
 
-    let manifest_str =
-        std::fs::read_to_string(plugin_source_dir.join("manifest.json")).map_err(|e| {
+    let contract_yaml =
+        std::fs::read_to_string(plugin_source_dir.join("plugin.yaml")).map_err(|e| {
             PluginError::ManifestInvalid {
-                path: "manifest.json".to_string(),
+                path: "plugin.yaml".to_string(),
                 message: e.to_string(),
             }
         })?;
-    let manifest = super::registry::parse_and_validate_manifest(&manifest_str)?;
+    let contract = parse_and_validate_plugin_yaml(&contract_yaml)?;
 
     Ok(StagedPluginArchive {
         temp_dir,
         state_path,
         plugins_dir,
         plugin_source_dir,
-        manifest,
+        contract,
     })
 }
 
-/// Validates preconditions/sub-contracts, commits staged files to `plugins/<id>`, and saves state.
+/// Validates preconditions, commits staged files to `plugins/<id>`, and saves state.
 ///
 /// # Purity
 /// Impure synchronous filesystem commit and state persistence (intended for `tokio::task::spawn_blocking`).
@@ -369,8 +368,8 @@ fn commit_staged_plugin(
     existing_reg_source: Option<&str>,
     now_iso: &str,
 ) -> Result<PluginBundle, PluginError> {
-    let plugin_id = staged.manifest.metadata.id.clone();
-    let plugin_version = staged.manifest.metadata.version.clone();
+    let plugin_id = staged.contract.manifest.metadata.id.clone();
+    let plugin_version = staged.contract.manifest.metadata.version.clone();
 
     let store = load_plugin_state(&staged.state_path).unwrap_or_default();
     let existing_state_source = store.plugins.get(&plugin_id).map(|r| r.source.clone());
@@ -381,15 +380,6 @@ fn commit_staged_plugin(
         existing_reg_source,
         existing_state_source.as_ref(),
     )?;
-
-    let (parameters_raw, inputs_spec, outputs_raw) =
-        super::registry::validate_subcontracts(&staged.plugin_source_dir, &staged.manifest)?;
-
-    let inputs_path = staged.plugin_source_dir.join(&staged.manifest.inputs);
-    let inputs_raw = std::fs::read_to_string(&inputs_path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_else(|| serde_json::to_value(&inputs_spec).unwrap_or_default());
 
     let target_dir = staged.plugins_dir.join(&plugin_id);
     if target_dir.exists() {
@@ -411,11 +401,11 @@ fn commit_staged_plugin(
 
     let bundle = assemble_user_plugin_bundle(
         target_dir.clone(),
-        staged.manifest,
-        inputs_spec,
-        inputs_raw,
-        parameters_raw,
-        outputs_raw,
+        staged.contract.manifest,
+        staged.contract.inputs_spec,
+        staged.contract.inputs_raw,
+        staged.contract.parameters_raw,
+        staged.contract.outputs_raw,
     );
 
     let next_store = with_install_update(&store, &plugin_id, &plugin_version, now_iso);
@@ -430,8 +420,8 @@ fn commit_staged_plugin(
 
 /// Internal helper for installing a plugin from a `.zip` archive.
 ///
-/// Offloads archive extraction, staging scan, manifest/subcontract validation,
-/// filesystem commit, and `plugin_state.json` persistence onto `tokio::task::spawn_blocking`,
+/// Offloads archive extraction, staging scan, `plugin.yaml` validation,
+/// filesystem commit, and `plugin_state.yaml` persistence onto `tokio::task::spawn_blocking`,
 /// reading `jobs` / `plugins` snapshots between staging and commit under short async read locks
 /// before acquiring a short write lock to register the assembled [`PluginBundle`]. If state
 /// persistence fails, removes `target_dir` before returning the error.
@@ -439,7 +429,7 @@ fn commit_staged_plugin(
 /// # Purity
 /// Imperative shell: performs blocking-pool ZIP/filesystem I/O, clock reads, async `RwLock`
 /// synchronization, and error rollback around pure helpers in [`super::lifecycle_core`]
-/// and [`super::registry`].
+/// and [`super::registry_core`].
 pub(crate) async fn install_plugin_internal(
     archive_path: &Path,
     app_state: &crate::AppState,
@@ -452,7 +442,7 @@ pub(crate) async fn install_plugin_internal(
     })
     .await?;
 
-    let plugin_id = staged.manifest.metadata.id.clone();
+    let plugin_id = staged.contract.manifest.metadata.id.clone();
     let is_job_active = is_plugin_job_active(app_state, &plugin_id).await;
     let existing_reg_source = {
         let registry = app_state.plugins.read().await;
@@ -481,7 +471,7 @@ pub(crate) async fn install_plugin_internal(
 
 /// Internal helper for removing a user plugin and purging its state.
 ///
-/// Snapshots active-job status, loads `plugin_state.json` on `spawn_blocking`, computes
+/// Snapshots active-job status, loads `plugin_state.yaml` on `spawn_blocking`, computes
 /// a [`RemovalPlan`](super::lifecycle_core::RemovalPlan) under a short read lock, deletes the
 /// physical plugin directory and persists updated state on `spawn_blocking` without holding
 /// registry locks, then removes the entry under a short write lock.
@@ -647,19 +637,19 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), PluginError> {
 // 3. STATE PERSISTENCE & SECURITY HELPERS (pub(crate))
 // ---------------------------------------------------------------------------
 
-/// Reads and parses `plugin_state.json` from disk.
+/// Reads and parses `plugin_state.yaml` from disk.
 ///
 /// Returns empty default store if the state file does not yet exist.
 ///
 /// # Purity
-/// Impure filesystem read and JSON deserialization helper.
+/// Impure filesystem read and YAML deserialization helper.
 pub(crate) fn load_plugin_state(state_path: &Path) -> Result<PluginStateStore, PluginError> {
     if !state_path.exists() {
         return Ok(PluginStateStore::default());
     }
 
     let raw = std::fs::read_to_string(state_path).map_err(|e| PluginError::Io(e.to_string()))?;
-    let store: PluginStateStore = serde_json::from_str(&raw).map_err(|e| {
+    let store: PluginStateStore = serde_yaml::from_str(&raw).map_err(|e| {
         PluginError::StateError(format!(
             "Failed to parse plugin state from {:?}: {}",
             state_path, e
@@ -669,7 +659,7 @@ pub(crate) fn load_plugin_state(state_path: &Path) -> Result<PluginStateStore, P
     Ok(store)
 }
 
-/// Atomically persists current plugin states to `plugin_state.json`.
+/// Atomically persists current plugin states to `plugin_state.yaml`.
 ///
 /// Writes to a temporary file (`.tmp`) first, then performs an atomic rename.
 ///
@@ -684,8 +674,8 @@ pub(crate) fn save_plugin_state(
     std::fs::create_dir_all(parent).map_err(|e| PluginError::Io(e.to_string()))?;
 
     let temp_file_path = state_path.with_extension(format!("tmp.{}", uuid::Uuid::new_v4()));
-    let serialized = serde_json::to_string_pretty(state)
-        .map_err(|e| PluginError::Serialization(e.to_string()))?;
+    let serialized =
+        serde_yaml::to_string(state).map_err(|e| PluginError::Serialization(e.to_string()))?;
 
     let mut file =
         std::fs::File::create(&temp_file_path).map_err(|e| PluginError::Io(e.to_string()))?;

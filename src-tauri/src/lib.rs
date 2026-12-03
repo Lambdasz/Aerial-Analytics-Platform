@@ -351,9 +351,9 @@
 //! core platform.
 //!
 //! - [`plugin_manager`] — module overview, architecture, purity boundary, and error isolation.
-//! - [`plugin_manager::registry`] / [`plugin_manager::registry_core`] — discovery I/O and pure manifest/compatibility index.
-//! - [`plugin_manager::lifecycle`] / [`plugin_manager::lifecycle_core`] — ZIP installation, state persistence, and pure planners.
-//! - [`plugin_manager::executor`] / [`plugin_manager::executor_core`] — async subprocess supervision, progress throttling, and payload/result parsing.
+//! - [`plugin_manager::registry`] / [`plugin_manager::registry_core`] — discovery I/O (`plugin.yaml`) and pure manifest/compatibility index.
+//! - [`plugin_manager::lifecycle`] / [`plugin_manager::lifecycle_core`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
+//! - [`plugin_manager::executor`] / [`plugin_manager::executor_core`] — async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
 //!
 //! ### Tauri Commands
@@ -362,11 +362,11 @@
 //! |---------|-------------|
 //! | `install_plugin` | Safe extraction and installation of plugin from `.zip` archive |
 //! | `remove_plugin` | Permanent uninstallation of user-installed plugin and state cleanup |
-//! | `set_plugin_status` | Toggle plugin enabled/disabled status and flush to `plugin_state.json` |
+//! | `set_plugin_status` | Toggle plugin enabled/disabled status and flush to `plugin_state.yaml` |
 //! | `update_plugin_config` | Update and persist user custom parameters overrides |
 //! | `get_installed_plugins` | Return summary list of all registered plugins |
 //! | `reload_plugins` | Rescan plugins directory from disk and rebuild in-memory registry |
-//! | `get_plugin_details` | Retrieve full contract schemas for a specific plugin |
+//! | `get_plugin_details` | Retrieve full unified `plugin.yaml` contract schemas for a specific plugin |
 //! | `query_compatible_plugins` | Filter enabled plugins compatible with target imagery or AOI |
 //! | `check_plugin_health` | Execute fast pre-flight dependency healthcheck |
 //! | `start_plugin_job` | Launch an async plugin subprocess |
@@ -424,11 +424,11 @@
 //! | Item | Value |
 //! |------|-------|
 //! | Architecture | Rust binary plugin (`plugins/rgb-vegetation-detection/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
+//! | Interface | `plugin.yaml` |
 //! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` or `--input <payload.json> --output <result.json>` |
+//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, result file on disk |
+//! | Progress | completion line on stdout, result YAML file on disk |
 //!
 //! Entrypoint:
 //!
@@ -437,7 +437,7 @@
 //! ```
 //!
 //! **Status**: Implemented (`rgb-vegetation-detection`). ExG/ExR/VARI with
-//! configurable threshold, mask + overlay artefacts, 7 unit tests. The build
+//! configurable threshold, mask + overlay artefacts, unit tests. The build
 //! step copying `target/release/main` to `bin/` is documented in the plugin
 //! README.
 //!
@@ -454,11 +454,11 @@
 //! | Item | Value |
 //! |------|-------|
 //! | Architecture | Rust binary plugin (`plugins/vegetation_coverage_analytics/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
+//! | Interface | `plugin.yaml` |
 //! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` or `--input <payload.json> --output <result.json>` |
+//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, artefacts on disk |
+//! | Progress | completion line on stdout, YAML result and GeoJSON/PNG artefacts on disk |
 //!
 //! Entrypoint:
 //!
@@ -469,7 +469,7 @@
 //! **Status**: Implemented (`vegetation-coverage-analytics`): modular functional
 //! architecture (`types`, `indices`, `coverage`, `geo`, `zonation`, `plots`, `pipeline`),
 //! mask source `auto` (ExG/ExR/VARI, default) or `file` (Module 4 mask), zonation GeoJSON, plot
-//! comparison, 24 unit tests. Artefacts carry WGS 84 bounds for the map.
+//! comparison, unit tests. Artefacts carry WGS 84 bounds for the map.
 //!
 //! ---
 //!
@@ -485,11 +485,11 @@
 //! | Item | Value |
 //! |------|-------|
 //! | Architecture | Rust binary plugin (`plugins/vegetation_condition_analysis/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
+//! | Interface | `plugin.yaml` |
 //! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` or `--input <payload.json> --output <result.json>` |
+//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, artefacts on disk |
+//! | Progress | completion line on stdout, YAML result and GeoJSON/PNG artefacts on disk |
 //!
 //! Entrypoint:
 //!
@@ -500,7 +500,7 @@
 //! **Status**: Implemented (`vegetation-condition-analysis`), ported from the
 //! Module 6 research implementation: canopy isolation, VARI, colour statistics,
 //! condition classes, yellowing/necrosis masks (tinted RGBA), zonation and plot
-//! summaries, 14 unit tests.
+//! summaries, unit tests.
 //!
 //! ---
 //!
@@ -512,30 +512,27 @@
 //!
 //! ### Plugin Contract
 //!
-//! Uses the Module 2 plugin template architecture (`plugins/template/`) —
-//! identical contract, runtime type is `binary` instead of `python`.
-//!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Module 2 plugin template (`plugins/template/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
-//! | Entrypoint | `plugins/mock_rust/src/main.rs` — `fn main()` (Rust binary) |
-//! | CLI | `--healthcheck` \| `--input <payload.json> --output <result.json>` |
-//! | Execution | isolated subprocess via Module 2 supervisor: `payload.json` in → `result.json` out |
-//! | Progress | stdout `PROGRESS: {json}` lines parsed by Module 2 |
-//! | Runtime | `binary` (`manifest.json` → `runtime.entrypoint = "bin/mock_rust"`) |
+//! | Architecture | Python plugin (`plugins/tree_detection/`) |
+//! | Interface | `plugin.yaml` |
+//! | Entrypoint | `plugins/tree_detection/main.py` — `def main() -> None` (`python`) |
+//! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` |
+//! | Execution | isolated subprocess via Module 2 supervisor: `payload.yaml` in → `result.yaml` out |
+//! | Runtime | `python` (`plugin.yaml` → `runtime.entrypoint = "main.py"`) |
 //!
-//! Entrypoint (`src/main.rs`, Rust binary):
+//! Entrypoint (`main.py`, Python):
 //!
-//! ```rust,ignore
-//! fn main() {
-//!     // --healthcheck
-//!     // --input <payload.json> --output <result.json>
-//! }
+//! ```python
+//! def main() -> None:
+//!     # --healthcheck
+//!     # --input <payload.yaml> --output <result.yaml>
 //! ```
 //!
-//! **Status**: Mock Rust plugin at `plugins/mock_rust/` (tree-canopy-density).
-//! No real CV model integrated.
+//! **Status**: Implemented (`tree-detection-counting`) at `plugins/tree_detection/`
+//! (`opencv_watershed` default detector plus `deepforest`, `deeplabv3plus`, and
+//! `stub` fallback); reference `mock_rust` binary (`tree-canopy-density`) lives
+//! at `plugins/mock_rust/`.
 //!
 //! ---
 //!
@@ -552,23 +549,23 @@
 //!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Module 2 plugin template (`plugins/template/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
-//! | Entrypoint | `plugins/rgb-landcover-classification/main.py` — `def main() -> None` (Python) |
-//! | CLI | `--healthcheck` \| `--input <payload.json> --output <result.json>` |
-//! | Execution | isolated subprocess via Module 2 supervisor: `payload.json` in → `result.json` out |
-//! | Progress | stdout `PROGRESS: {json}` lines parsed by Module 2 |
+//! | Architecture | Python plugin (`plugins/rgb-landcover-classification/`) |
+//! | Interface | `plugin.yaml` (plus internal `model.json`) |
+//! | Entrypoint | `plugins/rgb-landcover-classification/main.py` — `def main() -> int` (Python) |
+//! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` |
+//! | Execution | isolated subprocess via Module 2 supervisor: `payload.yaml` in → `result.yaml` out |
+//! | Progress | stdout `PROGRESS:{json}` lines parsed by Module 2 |
 //!
 //! Entrypoint (`main.py`, Python):
 //!
 //! ```python
-//! def main() -> None:
+//! def main() -> int:
 //!     # --healthcheck
-//!     # --input <payload.json> --output <result.json>
+//!     # --input <payload.yaml> --output <result.yaml>
 //! ```
 //!
 //! **Status**: Python plugin at `plugins/rgb-landcover-classification/` with
-//! Random Forest classifier. Model weights not yet trained.
+//! DeepLabV3+ classifier. Model weights not yet trained.
 //!
 //! ---
 //!
@@ -715,7 +712,7 @@ pub struct AppState {
     pub plugins: Arc<RwLock<PluginRegistry>>,
     /// Active and recently completed plugin jobs (Role 1 — executor.rs).
     pub jobs: Arc<RwLock<ActiveJobTracker>>,
-    /// Optional path to plugin_state.json for state persistence.
+    /// Optional path to `plugin_state.yaml` for state persistence.
     pub state_path: Option<std::path::PathBuf>,
     /// SQLite connection shared across commands that need persistence
     /// (currently: Flight Session Management, Module 1.4).
@@ -754,7 +751,7 @@ pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
         }
     }
 
-    let state_file = dir.join("plugin_state.json");
+    let state_file = dir.join("plugin_state.yaml");
     if let Ok(store) = plugin_manager::lifecycle::load_plugin_state(&state_file) {
         plugin_manager::lifecycle::apply_state_to_registry(&mut registry, &store);
     }
@@ -1196,23 +1193,26 @@ mod tests {
         std::fs::create_dir_all(&plugin_dir).unwrap();
 
         std::fs::write(
-            plugin_dir.join("manifest.json"),
-            r#"{
-                "manifest_version": 1,
-                "metadata": {"id": "my-test-plugin", "name": "My Plugin", "version": "1.0.0", "description": "Desc"},
-                "runtime": {"type": "python", "entrypoint": "main.py"},
-                "parameters": "parameters.json",
-                "inputs": "inputs.json",
-                "outputs": "outputs.json"
-            }"#,
-        ).unwrap();
-        std::fs::write(plugin_dir.join("parameters.json"), r#"{"parameters": []}"#).unwrap();
-        std::fs::write(
-            plugin_dir.join("inputs.json"),
-            r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
+            plugin_dir.join("plugin.yaml"),
+            r#"manifest_version: 1
+metadata:
+  id: "my-test-plugin"
+  name: "My Plugin"
+  version: "1.0.0"
+  description: "Desc"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters: []
+inputs:
+  granularity: "single_image"
+  supported_mime_types:
+    - "image/jpeg"
+outputs:
+  metrics: []
+"#,
         )
         .unwrap();
-        std::fs::write(plugin_dir.join("outputs.json"), r#"{}"#).unwrap();
 
         let registry = init_plugin_registry_from_dir(temp_dir.path());
         assert_eq!(registry.get_summaries().len(), 1);
@@ -1222,11 +1222,20 @@ mod tests {
     #[test]
     fn test_init_plugin_registry_discovers_builtin_plugins() {
         let registry = init_plugin_registry();
-        // Repository has plugins/ directory with real plugins
-        assert!(
-            registry.plugins.contains_key("rgb-vegetation-detection"),
-            "Built-in plugins should be discovered on startup"
-        );
+        for expected_id in [
+            "template-analysis-plugin",
+            "tree-canopy-density",
+            "rgb-vegetation-detection",
+            "vegetation-coverage-analytics",
+            "vegetation-condition-analysis",
+            "tree-detection-counting",
+            "rgb-landcover-classification",
+        ] {
+            assert!(
+                registry.plugins.contains_key(expected_id),
+                "Built-in plugin '{expected_id}' should be discovered on startup"
+            );
+        }
     }
 
     #[test]
@@ -1236,52 +1245,50 @@ mod tests {
         std::fs::create_dir_all(&plugin_dir).unwrap();
 
         std::fs::write(
-            plugin_dir.join("manifest.json"),
-            r#"{
-                "manifest_version": 1,
-                "metadata": {"id": "my-test-plugin", "name": "My Plugin", "version": "1.0.0", "description": "Desc"},
-                "runtime": {"type": "python", "entrypoint": "main.py"},
-                "parameters": "parameters.json",
-                "inputs": "inputs.json",
-                "outputs": "outputs.json"
-            }"#,
-        ).unwrap();
-        std::fs::write(
-            plugin_dir.join("parameters.json"),
-            r#"{"parameters": [{"name": "p1", "label": "P1", "type": "number", "default": 1}]}"#,
+            plugin_dir.join("plugin.yaml"),
+            r#"manifest_version: 1
+metadata:
+  id: "my-test-plugin"
+  name: "My Plugin"
+  version: "1.0.0"
+  description: "Desc"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters:
+  - name: "p1"
+    label: "P1"
+    type: "number"
+    default: 1
+inputs:
+  granularity: "single_image"
+  supported_mime_types:
+    - "image/jpeg"
+outputs:
+  metrics: []
+"#,
         )
         .unwrap();
-        std::fs::write(
-            plugin_dir.join("inputs.json"),
-            r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
-        )
-        .unwrap();
-        std::fs::write(plugin_dir.join("outputs.json"), r#"{}"#).unwrap();
 
         // Write persisted plugin state where my-test-plugin is disabled and unhealthy
-        let state_json = r#"{
-            "schema_version": 1,
-            "updated_at": "2026-10-20T10:00:00Z",
-            "plugins": {
-                "my-test-plugin": {
-                    "version": "1.0.0",
-                    "source": "builtin",
-                    "enabled": false,
-                    "installed_at": "2026-10-20T09:00:00Z",
-                    "last_healthcheck": {
-                        "status": "unhealthy",
-                        "checked_at": "2026-10-20T09:30:00Z",
-                        "message": "Missing dependencies"
-                    },
-                    "custom_parameters": {},
-                    "stats": {
-                        "execution_count": 0,
-                        "last_executed_at": null
-                    }
-                }
-            }
-        }"#;
-        std::fs::write(temp_dir.path().join("plugin_state.json"), state_json).unwrap();
+        let state_yaml = r#"schema_version: 1
+updated_at: "2026-10-20T10:00:00Z"
+plugins:
+  my-test-plugin:
+    version: "1.0.0"
+    source: builtin
+    enabled: false
+    installed_at: "2026-10-20T09:00:00Z"
+    last_healthcheck:
+      status: unhealthy
+      checked_at: "2026-10-20T09:30:00Z"
+      message: "Missing dependencies"
+    custom_parameters: {}
+    stats:
+      execution_count: 0
+      last_executed_at: null
+"#;
+        std::fs::write(temp_dir.path().join("plugin_state.yaml"), state_yaml).unwrap();
 
         let registry = init_plugin_registry_from_dir(temp_dir.path());
         let details = registry

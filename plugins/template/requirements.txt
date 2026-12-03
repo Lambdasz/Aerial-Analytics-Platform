@@ -1,5 +1,6 @@
 # Python dependencies for your plugin
 # Specify exact or minimum versions for reproducible environment setup
+pyyaml>=6.0
 # e.g.,
 # numpy>=1.24.0
 # opencv-python-headless>=4.8.0

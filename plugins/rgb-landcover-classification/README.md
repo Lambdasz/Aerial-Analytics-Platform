@@ -10,13 +10,13 @@ The repository does not contain trained weights or a labelled aerial dataset. Pu
 
 ```bash
 python main.py --healthcheck
-python main.py --input payload.json --output result.json
+python main.py --input payload.yaml --output result.yaml
 python main.py --validate-parameters '{"backbone":"resnet101"}'
 ```
 
-Outputs are `result.json`, `mask.png`, `boundary.geojson`, `class_statistics.json`, and (when `plots_json` is provided) `plot_analysis.json` in `output_dir`. The payload and result follow the platform's Module 2 execution contract.
+Outputs are `result.yaml`, `mask.png`, `boundary.geojson`, `class_statistics.json`, and (when `plots_json` is provided) `plot_analysis.json` in `output_dir`. The payload and result follow the platform's Module 2 execution contract.
 
-The plugin emits `PROGRESS:{json}` lines for the Module 2 supervisor. Standard class metrics remain fixed so the declared `outputs.json` contract is stable; custom classes are returned in `class_statistics.json`.
+The plugin emits `PROGRESS:{json}` lines for the Module 2 supervisor. Standard class metrics remain fixed so the declared `plugin.yaml` `outputs` contract is stable; custom classes are returned in `class_statistics.json`.
 
 ## Features
 

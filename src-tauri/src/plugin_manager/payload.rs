@@ -8,7 +8,7 @@
 //!
 //! Data models, `From` conversions, and [`preflight_check`] are strictly pure and
 //! perform no I/O or mutation. [`assemble_payload`] is an impure filesystem I/O
-//! boundary that creates directories and writes `payload.json` to disk.
+//! boundary that creates directories and writes `payload.yaml` to disk.
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -67,7 +67,7 @@ pub struct Aoi {
     pub geojson: serde_json::Value,
 }
 
-/// Execution input payload written to `payload.json` for plugin execution.
+/// Execution input payload written to `payload.yaml` for plugin execution.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ExecutionPayload {
     pub plugin_id: String,
@@ -114,22 +114,22 @@ pub fn preflight_check(
     Ok(())
 }
 
-/// Serialises an [`ExecutionPayload`] and writes `payload.json` into `output_dir`.
+/// Serialises an [`ExecutionPayload`] and writes `payload.yaml` into `output_dir`.
 ///
 /// # Purity
-/// Impure filesystem I/O: creates `output_dir` if absent and writes `payload.json` to disk.
+/// Impure filesystem I/O: creates `output_dir` if absent and writes `payload.yaml` to disk.
 pub fn assemble_payload(payload: &ExecutionPayload, output_dir: &Path) -> Result<PathBuf, String> {
     if !output_dir.exists() {
         fs::create_dir_all(output_dir)
             .map_err(|e| format!("Failed to create output directory: {}", e))?;
     }
 
-    let payload_file_path = output_dir.join("payload.json");
-    let json_data = serde_json::to_string_pretty(payload)
-        .map_err(|e| format!("Failed to serialise payload JSON: {}", e))?;
+    let payload_file_path = output_dir.join("payload.yaml");
+    let yaml_data = serde_yaml::to_string(payload)
+        .map_err(|e| format!("Failed to serialise payload YAML: {}", e))?;
 
-    fs::write(&payload_file_path, json_data)
-        .map_err(|e| format!("Failed to write payload.json: {}", e))?;
+    fs::write(&payload_file_path, yaml_data)
+        .map_err(|e| format!("Failed to write payload.yaml: {}", e))?;
 
     Ok(payload_file_path)
 }
@@ -206,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn test_assemble_payload_creates_dir_and_writes_json() {
+    fn test_assemble_payload_creates_dir_and_writes_yaml() {
         let temp_dir = tempfile::tempdir().unwrap();
         let nested_output = temp_dir.path().join("nested").join("run_01");
         let payload = ExecutionPayload {
@@ -220,9 +220,10 @@ mod tests {
         };
 
         let written_path = assemble_payload(&payload, &nested_output).unwrap();
-        assert_eq!(written_path, nested_output.join("payload.json"));
+        assert_eq!(written_path, nested_output.join("payload.yaml"));
+        assert!(written_path.ends_with("payload.yaml"));
         let disk_val: ExecutionPayload =
-            serde_json::from_str(&fs::read_to_string(&written_path).unwrap()).unwrap();
+            serde_yaml::from_str(&fs::read_to_string(&written_path).unwrap()).unwrap();
         assert_eq!(disk_val.plugin_id, "veg-detector");
         assert_eq!(disk_val.image, payload.image);
         assert_eq!(disk_val.parameters, serde_json::json!({ "threshold": 0.5 }));
@@ -244,6 +245,6 @@ mod tests {
         };
 
         let err = assemble_payload(&payload, &blocking_file).unwrap_err();
-        assert!(err.contains("Failed to write payload.json"));
+        assert!(err.contains("Failed to write payload.yaml"));
     }
 }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::plugin_manager::models::{InputsSpec, TargetDescriptorDto};
+use crate::plugin_manager::models::{InputsSpec, PluginManifest, TargetDescriptorDto};
 use std::path::PathBuf;
 
 fn test_app_state(
@@ -17,35 +17,6 @@ fn test_app_state(
             rusqlite::Connection::open_in_memory().unwrap(),
         )),
         library_root: std::sync::Arc::new(library_root),
-    }
-}
-
-fn mock_manifest(id: &str) -> PluginManifest {
-    PluginManifest {
-        schema: None,
-        manifest_version: 1,
-        metadata: crate::plugin_manager::models::PluginMetadata {
-            id: id.to_string(),
-            name: "Test".to_string(),
-            version: "1.0.0".to_string(),
-            author: None,
-            license: None,
-            description: "Test".to_string(),
-            category: None,
-            tags: vec![],
-            min_core_version: None,
-        },
-        runtime: crate::plugin_manager::models::PluginRuntime {
-            runtime_type: "python".to_string(),
-            entrypoint: "main.py".to_string(),
-            min_python_version: None,
-            dependencies_file: None,
-            healthcheck_flag: None,
-        },
-        parameters: "parameters.json".to_string(),
-        inputs: "inputs.json".to_string(),
-        outputs: "outputs.json".to_string(),
-        execution: None,
     }
 }
 
@@ -73,9 +44,6 @@ fn mock_bundle(id: &str) -> PluginBundle {
                 dependencies_file: None,
                 healthcheck_flag: None,
             },
-            parameters: "parameters.json".to_string(),
-            inputs: "inputs.json".to_string(),
-            outputs: "outputs.json".to_string(),
             execution: Some(crate::plugin_manager::models::PluginExecutionConfig {
                 timeout_seconds: 60,
                 provides_output_dir_arg: true,
@@ -122,76 +90,34 @@ async fn test_app_state_has_plugins_and_concurrent_access() {
     assert_eq!(snapshot.get_summaries().len(), 1);
 }
 
-#[test]
-fn test_validate_subcontracts_valid() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let plugin_dir = temp_dir.path();
-
-    std::fs::write(
-        plugin_dir.join("parameters.json"),
-        r#"{"parameters": [{"name": "thresh", "label": "Threshold", "type": "number", "default": 0.5}]}"#,
+fn valid_plugin_yaml(
+    id: &str,
+    version: &str,
+    runtime_type: &str,
+    entrypoint: &str,
+    granularity: &str,
+    mime_type: &str,
+) -> String {
+    format!(
+        r#"manifest_version: 1
+metadata:
+  id: "{id}"
+  name: "Plugin {id}"
+  version: "{version}"
+  description: "Test plugin {id}"
+runtime:
+  type: "{runtime_type}"
+  entrypoint: "{entrypoint}"
+parameters: []
+inputs:
+  granularity: "{granularity}"
+  supported_mime_types:
+    - "{mime_type}"
+outputs:
+  metrics: []
+  artifacts: []
+"#
     )
-    .unwrap();
-
-    std::fs::write(
-        plugin_dir.join("inputs.json"),
-        r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
-    )
-    .unwrap();
-
-    std::fs::write(
-        plugin_dir.join("outputs.json"),
-        r#"{"metrics": [], "artifacts": []}"#,
-    )
-    .unwrap();
-
-    let manifest = mock_manifest("test-plugin");
-
-    let res = validate_subcontracts(plugin_dir, &manifest);
-    assert!(res.is_ok());
-    let (params, inputs_spec, outputs) = res.unwrap();
-    assert!(params.get("parameters").is_some());
-    assert_eq!(inputs_spec.granularity, "single_image");
-    assert!(outputs.get("metrics").is_some());
-}
-
-#[test]
-fn test_validate_subcontracts_missing_file() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let plugin_dir = temp_dir.path();
-
-    // only create inputs.json, omitting parameters.json and outputs.json
-    std::fs::write(
-        plugin_dir.join("inputs.json"),
-        r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
-    )
-    .unwrap();
-
-    let manifest = mock_manifest("test-plugin");
-
-    let err = validate_subcontracts(plugin_dir, &manifest).unwrap_err();
-    assert!(matches!(err, PluginError::SubcontractInvalid { .. }));
-}
-
-#[test]
-fn test_validate_subcontracts_empty_mime_types() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let plugin_dir = temp_dir.path();
-
-    std::fs::write(plugin_dir.join("parameters.json"), r#"{"parameters": []}"#).unwrap();
-
-    std::fs::write(
-        plugin_dir.join("inputs.json"),
-        r#"{"granularity": "single_image", "supported_mime_types": []}"#,
-    )
-    .unwrap();
-
-    std::fs::write(plugin_dir.join("outputs.json"), r#"{"metrics": []}"#).unwrap();
-
-    let manifest = mock_manifest("test-plugin");
-
-    let err = validate_subcontracts(plugin_dir, &manifest).unwrap_err();
-    assert!(matches!(err, PluginError::SubcontractInvalid { .. }));
 }
 
 #[test]
@@ -203,43 +129,44 @@ fn test_discover_plugins_success_and_fault_tolerance() {
     let dir_a = plugins_root.join("plugin-a");
     std::fs::create_dir_all(&dir_a).unwrap();
     std::fs::write(
-        dir_a.join("manifest.json"),
-        r#"{
-            "manifest_version": 1,
-            "metadata": {"id": "plugin-a", "name": "Plugin A", "version": "1.0.0", "description": "A"},
-            "runtime": {"type": "python", "entrypoint": "main.py"},
-            "parameters": "parameters.json",
-            "inputs": "inputs.json",
-            "outputs": "outputs.json"
-        }"#,
+        dir_a.join("plugin.yaml"),
+        valid_plugin_yaml(
+            "plugin-a",
+            "1.0.0",
+            "python",
+            "main.py",
+            "single_image",
+            "image/jpeg",
+        ),
     )
     .unwrap();
-    std::fs::write(dir_a.join("parameters.json"), r#"{"parameters": []}"#).unwrap();
-    std::fs::write(
-        dir_a.join("inputs.json"),
-        r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
-    )
-    .unwrap();
-    std::fs::write(dir_a.join("outputs.json"), r#"{}"#).unwrap();
 
-    // 2. Corrupt plugin B (invalid manifest JSON)
+    // 2. Corrupt plugin B (invalid YAML)
     let dir_b = plugins_root.join("plugin-b");
     std::fs::create_dir_all(&dir_b).unwrap();
-    std::fs::write(dir_b.join("manifest.json"), "{ broken").unwrap();
+    std::fs::write(dir_b.join("plugin.yaml"), "manifest_version: [broken").unwrap();
 
-    // 3. Plugin C (missing subcontracts)
+    // 3. Plugin C (invalid inputs: empty supported_mime_types)
     let dir_c = plugins_root.join("plugin-c");
     std::fs::create_dir_all(&dir_c).unwrap();
     std::fs::write(
-        dir_c.join("manifest.json"),
-        r#"{
-            "manifest_version": 1,
-            "metadata": {"id": "plugin-c", "name": "Plugin C", "version": "1.0.0", "description": "C"},
-            "runtime": {"type": "python", "entrypoint": "main.py"},
-            "parameters": "missing_params.json",
-            "inputs": "inputs.json",
-            "outputs": "outputs.json"
-        }"#,
+        dir_c.join("plugin.yaml"),
+        r#"manifest_version: 1
+metadata:
+  id: "plugin-c"
+  name: "Plugin C"
+  version: "1.0.0"
+  description: "C"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters: []
+inputs:
+  granularity: "single_image"
+  supported_mime_types: []
+outputs:
+  metrics: []
+"#,
     )
     .unwrap();
 
@@ -247,24 +174,17 @@ fn test_discover_plugins_success_and_fault_tolerance() {
     let dir_d = plugins_root.join("plugin-d");
     std::fs::create_dir_all(&dir_d).unwrap();
     std::fs::write(
-        dir_d.join("manifest.json"),
-        r#"{
-            "manifest_version": 1,
-            "metadata": {"id": "plugin-d", "name": "Plugin D", "version": "2.0.0", "description": "D"},
-            "runtime": {"type": "binary", "entrypoint": "detector"},
-            "parameters": "parameters.json",
-            "inputs": "inputs.json",
-            "outputs": "outputs.json"
-        }"#,
+        dir_d.join("plugin.yaml"),
+        valid_plugin_yaml(
+            "plugin-d",
+            "2.0.0",
+            "binary",
+            "detector",
+            "batch",
+            "image/tiff",
+        ),
     )
     .unwrap();
-    std::fs::write(dir_d.join("parameters.json"), r#"{"parameters": []}"#).unwrap();
-    std::fs::write(
-        dir_d.join("inputs.json"),
-        r#"{"granularity": "batch", "supported_mime_types": ["image/tiff"]}"#,
-    )
-    .unwrap();
-    std::fs::write(dir_d.join("outputs.json"), r#"{}"#).unwrap();
 
     let discovered = discover_plugins(plugins_root).expect("discover_plugins should succeed");
     assert_eq!(
@@ -277,6 +197,120 @@ fn test_discover_plugins_success_and_fault_tolerance() {
         .map(|b| b.manifest.metadata.id.as_str())
         .collect();
     assert_eq!(ids, vec!["plugin-a", "plugin-d"]);
+}
+
+#[test]
+fn test_discover_plugins_loads_unified_plugin_yaml_and_skips_legacy_manifest_json() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let plugins_root = temp_dir.path();
+
+    let yaml_dir = plugins_root.join("yaml-plugin");
+    std::fs::create_dir_all(&yaml_dir).unwrap();
+    std::fs::write(
+        yaml_dir.join("plugin.yaml"),
+        valid_plugin_yaml(
+            "yaml-plugin",
+            "1.0.0",
+            "python",
+            "main.py",
+            "single_image",
+            "image/jpeg",
+        ),
+    )
+    .unwrap();
+
+    let legacy_dir = plugins_root.join("legacy-plugin");
+    std::fs::create_dir_all(&legacy_dir).unwrap();
+    std::fs::write(
+        legacy_dir.join("manifest.json"),
+        r#"{
+            "manifest_version": 1,
+            "metadata": {"id": "legacy-plugin", "name": "Legacy", "version": "1.0.0", "description": "Legacy"},
+            "runtime": {"type": "python", "entrypoint": "main.py"},
+            "parameters": "parameters.json",
+            "inputs": "inputs.json",
+            "outputs": "outputs.json"
+        }"#,
+    )
+    .unwrap();
+    std::fs::write(legacy_dir.join("parameters.json"), r#"{"parameters": []}"#).unwrap();
+    std::fs::write(
+        legacy_dir.join("inputs.json"),
+        r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
+    )
+    .unwrap();
+    std::fs::write(legacy_dir.join("outputs.json"), r#"{}"#).unwrap();
+
+    let discovered = discover_plugins(plugins_root).expect("discover_plugins should succeed");
+    assert_eq!(discovered.len(), 1);
+    assert_eq!(discovered[0].manifest.metadata.id, "yaml-plugin");
+
+    // Non-file `plugin.yaml` (e.g. a directory) + `manifest.json` must also be skipped cleanly.
+    let dir_named_yaml = plugins_root.join("dir-named-yaml");
+    std::fs::create_dir_all(dir_named_yaml.join("plugin.yaml")).unwrap();
+    std::fs::write(dir_named_yaml.join("manifest.json"), "{}").unwrap();
+    let discovered_with_dir =
+        discover_plugins(plugins_root).expect("discover_plugins should skip non-file plugin.yaml");
+    assert_eq!(discovered_with_dir.len(), 1);
+    assert_eq!(discovered_with_dir[0].manifest.metadata.id, "yaml-plugin");
+
+    let warning = crate::plugin_manager::registry_core::legacy_manifest_skip_warning(&legacy_dir);
+    assert!(warning.contains("legacy-plugin"));
+    assert!(warning.contains("manifest.json"));
+    assert!(warning.contains("plugin.yaml"));
+}
+
+#[test]
+fn test_discover_plugins_skips_corrupt_or_incomplete_plugin_yaml() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let plugins_root = temp_dir.path();
+
+    let valid_dir = plugins_root.join("valid-plugin");
+    std::fs::create_dir_all(&valid_dir).unwrap();
+    std::fs::write(
+        valid_dir.join("plugin.yaml"),
+        valid_plugin_yaml(
+            "valid-plugin",
+            "1.0.0",
+            "python",
+            "main.py",
+            "single_image",
+            "image/jpeg",
+        ),
+    )
+    .unwrap();
+
+    let corrupt_dir = plugins_root.join("corrupt-yaml");
+    std::fs::create_dir_all(&corrupt_dir).unwrap();
+    std::fs::write(
+        corrupt_dir.join("plugin.yaml"),
+        "manifest_version: [not_closed",
+    )
+    .unwrap();
+
+    let missing_inputs_dir = plugins_root.join("missing-inputs");
+    std::fs::create_dir_all(&missing_inputs_dir).unwrap();
+    std::fs::write(
+        missing_inputs_dir.join("plugin.yaml"),
+        r#"manifest_version: 1
+metadata:
+  id: "missing-inputs"
+  name: "Missing Inputs"
+  version: "1.0.0"
+  description: "No inputs section"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters: []
+outputs:
+  metrics: []
+"#,
+    )
+    .unwrap();
+
+    let discovered = discover_plugins(plugins_root).expect("discover_plugins should succeed");
+    assert_eq!(discovered.len(), 1);
+    assert_eq!(discovered[0].manifest.metadata.id, "valid-plugin");
 }
 
 #[test]
@@ -449,7 +483,7 @@ if "--healthcheck" in sys.argv:
     let mut registry = PluginRegistry::new();
     registry.register(bundle);
 
-    let state_path = temp_dir.path().join("plugin_state.json");
+    let state_path = temp_dir.path().join("plugin_state.yaml");
     let app_state = test_app_state(registry, Some(state_path.clone()), PathBuf::from("/tmp"));
 
     let res = check_plugin_health_internal("test-health-persist", &app_state).await;
@@ -471,57 +505,65 @@ if "--healthcheck" in sys.argv:
     assert_eq!(hc.status, "healthy");
 }
 
-#[test]
-fn test_validate_subcontracts_enforces_parameters_schema() {
+#[tokio::test]
+async fn test_execute_healthcheck_python_yaml_stdout() {
     let temp_dir = tempfile::tempdir().unwrap();
     let plugin_dir = temp_dir.path();
-
-    // Parameter missing required 'type' and 'default'
+    let script_path = plugin_dir.join("main.py");
     std::fs::write(
-        plugin_dir.join("parameters.json"),
-        r#"{"parameters": [{"name": "thresh", "label": "Threshold"}]}"#,
+        &script_path,
+        r#"
+import sys
+if "--healthcheck" in sys.argv:
+    print("status: healthy\npython_version: '3.11'")
+    sys.exit(0)
+sys.exit(1)
+"#,
     )
     .unwrap();
-    std::fs::write(
-        plugin_dir.join("inputs.json"),
-        r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
-    )
-    .unwrap();
-    std::fs::write(plugin_dir.join("outputs.json"), r#"{}"#).unwrap();
 
-    let manifest = mock_manifest("test-plugin");
+    let mut bundle = mock_bundle("test-yaml-health");
+    bundle.install_path = plugin_dir.to_path_buf();
+    bundle.manifest.runtime.entrypoint = "main.py".to_string();
 
-    let err = validate_subcontracts(plugin_dir, &manifest).unwrap_err();
-    assert!(matches!(err, PluginError::SubcontractInvalid { .. }));
+    let status = execute_healthcheck(&bundle).await;
+    assert_eq!(status.status, "healthy");
+    assert_eq!(
+        status
+            .details
+            .as_ref()
+            .and_then(|d| d.get("python_version"))
+            .and_then(|v| v.as_str()),
+        Some("3.11")
+    );
+    assert!(status.error.is_none());
 }
 
-#[test]
-fn test_validate_subcontracts_enforces_inputs_granularity_and_mime() {
+#[tokio::test]
+async fn test_execute_healthcheck_python_yaml_stderr() {
     let temp_dir = tempfile::tempdir().unwrap();
     let plugin_dir = temp_dir.path();
-
-    std::fs::write(plugin_dir.join("parameters.json"), r#"{"parameters": []}"#).unwrap();
-    // Invalid granularity
+    let script_path = plugin_dir.join("main.py");
     std::fs::write(
-        plugin_dir.join("inputs.json"),
-        r#"{"granularity": "invalid_granularity", "supported_mime_types": ["image/jpeg"]}"#,
+        &script_path,
+        r#"
+import sys
+if "--healthcheck" in sys.argv:
+    sys.stderr.write("status: unhealthy\nerror: Missing rasterio dependency\n")
+    sys.exit(1)
+sys.exit(1)
+"#,
     )
     .unwrap();
-    std::fs::write(plugin_dir.join("outputs.json"), r#"{}"#).unwrap();
 
-    let manifest = mock_manifest("test-plugin");
+    let mut bundle = mock_bundle("test-yaml-unhealthy");
+    bundle.install_path = plugin_dir.to_path_buf();
+    bundle.manifest.runtime.entrypoint = "main.py".to_string();
 
-    let err = validate_subcontracts(plugin_dir, &manifest).unwrap_err();
-    assert!(matches!(err, PluginError::SubcontractInvalid { .. }));
-
-    // Invalid MIME type
-    std::fs::write(
-        plugin_dir.join("inputs.json"),
-        r#"{"granularity": "single_image", "supported_mime_types": ["text/plain"]}"#,
-    )
-    .unwrap();
-    let err_mime = validate_subcontracts(plugin_dir, &manifest).unwrap_err();
-    assert!(matches!(err_mime, PluginError::SubcontractInvalid { .. }));
+    let status = execute_healthcheck(&bundle).await;
+    assert_eq!(status.status, "unhealthy");
+    assert_eq!(status.error.as_deref(), Some("Missing rasterio dependency"));
+    assert!(status.details.is_some());
 }
 
 #[test]
@@ -533,26 +575,19 @@ fn test_rescan_plugins_discovers_new_plugin_on_disk() {
     let dir_a = plugins_root.join("plugin-a");
     std::fs::create_dir_all(&dir_a).unwrap();
     std::fs::write(
-        dir_a.join("manifest.json"),
-        r#"{
-            "manifest_version": 1,
-            "metadata": {"id": "plugin-a", "name": "Plugin A", "version": "1.0.0", "description": "A"},
-            "runtime": {"type": "python", "entrypoint": "main.py"},
-            "parameters": "parameters.json",
-            "inputs": "inputs.json",
-            "outputs": "outputs.json"
-        }"#,
+        dir_a.join("plugin.yaml"),
+        valid_plugin_yaml(
+            "plugin-a",
+            "1.0.0",
+            "python",
+            "main.py",
+            "single_image",
+            "image/jpeg",
+        ),
     )
     .unwrap();
-    std::fs::write(dir_a.join("parameters.json"), r#"{"parameters": []}"#).unwrap();
-    std::fs::write(
-        dir_a.join("inputs.json"),
-        r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
-    )
-    .unwrap();
-    std::fs::write(dir_a.join("outputs.json"), r#"{}"#).unwrap();
 
-    let state_path = plugins_root.join("plugin_state.json");
+    let state_path = plugins_root.join("plugin_state.yaml");
     let app_state = test_app_state(
         crate::init_plugin_registry_from_dir(plugins_root),
         Some(state_path),
@@ -568,24 +603,17 @@ fn test_rescan_plugins_discovers_new_plugin_on_disk() {
     let dir_b = plugins_root.join("plugin-b");
     std::fs::create_dir_all(&dir_b).unwrap();
     std::fs::write(
-        dir_b.join("manifest.json"),
-        r#"{
-            "manifest_version": 1,
-            "metadata": {"id": "plugin-b", "name": "Plugin B", "version": "1.0.0", "description": "B"},
-            "runtime": {"type": "python", "entrypoint": "main.py"},
-            "parameters": "parameters.json",
-            "inputs": "inputs.json",
-            "outputs": "outputs.json"
-        }"#,
+        dir_b.join("plugin.yaml"),
+        valid_plugin_yaml(
+            "plugin-b",
+            "1.0.0",
+            "python",
+            "main.py",
+            "single_image",
+            "image/jpeg",
+        ),
     )
     .unwrap();
-    std::fs::write(dir_b.join("parameters.json"), r#"{"parameters": []}"#).unwrap();
-    std::fs::write(
-        dir_b.join("inputs.json"),
-        r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
-    )
-    .unwrap();
-    std::fs::write(dir_b.join("outputs.json"), r#"{}"#).unwrap();
 
     // 3. Rescan discovers plugin B
     let rescanned = rescan_plugins_internal(&app_state);
@@ -646,28 +674,21 @@ async fn test_reload_plugins_internal_updates_registry_and_returns_summaries() {
     let dir_a = plugins_root.join("plugin-a");
     std::fs::create_dir_all(&dir_a).unwrap();
     std::fs::write(
-        dir_a.join("manifest.json"),
-        r#"{
-            "manifest_version": 1,
-            "metadata": {"id": "plugin-a", "name": "Plugin A", "version": "1.0.0", "description": "A"},
-            "runtime": {"type": "python", "entrypoint": "main.py"},
-            "parameters": "parameters.json",
-            "inputs": "inputs.json",
-            "outputs": "outputs.json"
-        }"#,
+        dir_a.join("plugin.yaml"),
+        valid_plugin_yaml(
+            "plugin-a",
+            "1.0.0",
+            "python",
+            "main.py",
+            "single_image",
+            "image/jpeg",
+        ),
     )
     .unwrap();
-    std::fs::write(dir_a.join("parameters.json"), r#"{"parameters": []}"#).unwrap();
-    std::fs::write(
-        dir_a.join("inputs.json"),
-        r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
-    )
-    .unwrap();
-    std::fs::write(dir_a.join("outputs.json"), r#"{}"#).unwrap();
 
     let app_state = test_app_state(
         PluginRegistry::new(),
-        Some(plugins_root.join("plugin_state.json")),
+        Some(plugins_root.join("plugin_state.yaml")),
         temp_dir.path().join("library"),
     );
 
