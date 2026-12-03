@@ -66,6 +66,40 @@ pub fn classify_coverage(
     Ok(class.to_string())
 }
 
+/// GeoJSON style properties (fill hex, fill opacity, stroke hex) for a coverage class.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClassificationStyle {
+    pub fill: &'static str,
+    pub fill_opacity: f64,
+    pub stroke: &'static str,
+}
+
+/// Maps coverage classification ("low", "medium", "high") to GeoJSON style properties. Pure.
+pub fn classification_style(classification: &str) -> ClassificationStyle {
+    match classification {
+        "low" => ClassificationStyle {
+            fill: "#ef4444",
+            fill_opacity: 0.4,
+            stroke: "#dc2626",
+        },
+        "medium" => ClassificationStyle {
+            fill: "#f59e0b",
+            fill_opacity: 0.4,
+            stroke: "#d97706",
+        },
+        "high" => ClassificationStyle {
+            fill: "#10b981",
+            fill_opacity: 0.4,
+            stroke: "#059669",
+        },
+        _ => ClassificationStyle {
+            fill: "#9ca3af",
+            fill_opacity: 0.4,
+            stroke: "#6b7280",
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,5 +148,41 @@ mod tests {
         assert_eq!(classify_coverage(50.0, 20.0, 50.0).unwrap(), "medium");
         assert_eq!(classify_coverage(50.1, 20.0, 50.0).unwrap(), "high");
         assert!(classify_coverage(10.0, 60.0, 40.0).is_err());
+    }
+
+    #[test]
+    fn classification_style_maps_categories() {
+        assert_eq!(
+            classification_style("low"),
+            ClassificationStyle {
+                fill: "#ef4444",
+                fill_opacity: 0.4,
+                stroke: "#dc2626",
+            }
+        );
+        assert_eq!(
+            classification_style("medium"),
+            ClassificationStyle {
+                fill: "#f59e0b",
+                fill_opacity: 0.4,
+                stroke: "#d97706",
+            }
+        );
+        assert_eq!(
+            classification_style("high"),
+            ClassificationStyle {
+                fill: "#10b981",
+                fill_opacity: 0.4,
+                stroke: "#059669",
+            }
+        );
+        assert_eq!(
+            classification_style("unknown"),
+            ClassificationStyle {
+                fill: "#9ca3af",
+                fill_opacity: 0.4,
+                stroke: "#6b7280",
+            }
+        );
     }
 }

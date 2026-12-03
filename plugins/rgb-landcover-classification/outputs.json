@@ -22,7 +22,11 @@
       "type": "raster",
       "format": "image/png",
       "optional": false,
-      "coordinate_system": "crs"
+      "coordinate_system": "crs",
+      "layer_hint": {
+        "layer_type": "raster_overlay",
+        "default_opacity": 0.65
+      }
     },
     {
       "key": "boundary_vector",
@@ -30,7 +34,11 @@
       "type": "vector",
       "format": "application/geo+json",
       "optional": true,
-      "coordinate_system": "crs"
+      "coordinate_system": "crs",
+      "layer_hint": {
+        "layer_type": "polygon_boundary",
+        "fill_opacity": 0.2
+      }
     },
     {
       "key": "class_statistics",
@@ -38,6 +46,13 @@
       "type": "table",
       "format": "application/json",
       "optional": false
+    },
+    {
+      "key": "plot_analysis",
+      "label": "Plot-Based Land-Cover Comparison",
+      "type": "table",
+      "format": "application/json",
+      "optional": true
     }
   ]
 }
