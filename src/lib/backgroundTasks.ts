@@ -9,7 +9,7 @@ import { invoke } from "@tauri-apps/api/core";
 export const BACKGROUND_TASK_EVENT = "background-task-updated";
 
 /** Mirrors the Rust `TaskKind` enum (snake_case). */
-export type TaskKind = "blur_scoring";
+export type TaskKind = "blur_scoring" | "dashboard_export";
 
 /** Mirrors the Rust `TaskState` enum (lowercase). */
 export type TaskState = "queued" | "running" | "done" | "warn" | "cancelled" | "failed";
@@ -71,6 +71,11 @@ export function listBackgroundTasks(): Promise<TaskSnapshot[]> {
  */
 export function cancelBackgroundTask(taskId: string): Promise<void> {
   return invoke<void>("cancel_background_task", { taskId });
+}
+
+/** Retries pending scoring or finalization for a session. */
+export function retryBlurTask(sessionId: string): Promise<void> {
+  return invoke<void>("retry_blur_task", { sessionId });
 }
 
 /** Forgets every finished task and returns the removed ids. */

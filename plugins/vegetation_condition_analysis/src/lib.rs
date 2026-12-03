@@ -7,7 +7,7 @@
 //!
 //! Usage:
 //!     main --healthcheck
-//!     main --input payload.json --output result.json
+//!     main --input payload.yaml --output result.yaml
 
 use image::RgbaImage;
 use serde_json::{json, Map, Value};
@@ -880,19 +880,33 @@ pub fn write_json_file(path: &Path, value: &Value) -> Result<()> {
     fs::write(path, text).map_err(|e| PluginError::Io(e.to_string()))
 }
 
+/// Writes YAML to disk. I/O edge.
+pub fn write_yaml_file(path: &Path, value: &Value) -> Result<()> {
+    let text = serde_yaml::to_string(value).map_err(|e| PluginError::Io(e.to_string()))?;
+    fs::write(path, text).map_err(|e| PluginError::Io(e.to_string()))
+}
+
 // ------------------------------------------------------------ orchestrator
 
 /// Manifest identity for the healthcheck payload.
 pub fn load_manifest_metadata() -> (String, String) {
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("manifest.json");
+    let candidates = [
+        std::env::current_dir().ok().map(|d| d.join("plugin.yaml")),
+        std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(|p| p.join("plugin.yaml"))),
+        Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin.yaml")),
+    ];
     let fallback = (
         "vegetation-condition-analysis".to_string(),
         env!("CARGO_PKG_VERSION").to_string(),
     );
-    let Ok(text) = fs::read_to_string(manifest) else {
-        return fallback;
-    };
-    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+    let Some(value) = candidates
+        .into_iter()
+        .flatten()
+        .find_map(|p| fs::read_to_string(p).ok())
+        .and_then(|text| serde_yaml::from_str::<Value>(&text).ok())
+    else {
         return fallback;
     };
     (
@@ -1341,14 +1355,24 @@ pub fn run_analysis(input_path: &str, output_path: &str) -> i32 {
 
     if !Path::new(input_path).exists() {
         let msg = format!("Input payload file not found: {input_path}");
-        let _ = write_json_file(out, &failure_result("unknown", 0, &msg));
+        let _ = write_yaml_file(out, &failure_result("unknown", 0, &msg));
         return 1;
     }
 
     let payload = fs::read_to_string(input_path)
         .map_err(|e| PluginError::Io(e.to_string()))
         .and_then(|s| {
-            serde_json::from_str::<Value>(&s).map_err(|e| PluginError::Value(e.to_string()))
+            serde_yaml::from_str::<Value>(&s)
+                .map_err(|e| PluginError::Value(e.to_string()))
+                .and_then(|v| {
+                    if v.is_object() {
+                        Ok(v)
+                    } else {
+                        Err(PluginError::Value(
+                            "Input YAML payload must be a mapping".into(),
+                        ))
+                    }
+                })
         });
 
     let outcome = payload
@@ -1357,7 +1381,7 @@ pub fn run_analysis(input_path: &str, output_path: &str) -> i32 {
         .and_then(|p| analyze(p, out, start).map_err(|e| e.to_string()));
 
     match outcome {
-        Ok(result) => match write_json_file(out, &result) {
+        Ok(result) => match write_yaml_file(out, &result) {
             Ok(()) => {
                 println!(
                     "Analysis completed successfully in {}ms",
@@ -1377,7 +1401,7 @@ pub fn run_analysis(input_path: &str, output_path: &str) -> i32 {
                 .and_then(|p| p["execution_id"].as_str())
                 .unwrap_or("unknown");
             let duration_ms = start.elapsed().as_millis() as u64;
-            let _ = write_json_file(out, &failure_result(exec_id, duration_ms, &msg));
+            let _ = write_yaml_file(out, &failure_result(exec_id, duration_ms, &msg));
             eprintln!("Analysis failed: {msg}");
             1
         }
@@ -1618,5 +1642,106 @@ mod tests {
         let broken = json!({ "plots": "[{\"plot_id\":\"A\",\"polygon\":[[0,0]]}]" });
         assert!(parse_plots(&broken).is_err());
         assert!(parse_plots(&json!({ "plots": "" })).unwrap().is_empty());
+    }
+
+    struct TempDirGuard(PathBuf);
+
+    impl TempDirGuard {
+        fn new(name: &str) -> Self {
+            let unique = format!(
+                "aap_m6_{}_{}_{}",
+                name,
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            );
+            let path = std::env::temp_dir().join(unique);
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn load_manifest_metadata_reads_plugin_yaml_without_manifest_json() {
+        assert!(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("plugin.yaml")
+                .is_file(),
+            "plugin.yaml must exist"
+        );
+        assert!(
+            !Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("manifest.json")
+                .exists(),
+            "manifest.json must be removed"
+        );
+        let (id, version) = load_manifest_metadata();
+        assert_eq!(id, "vegetation-condition-analysis");
+        assert_eq!(version, "1.0.0");
+    }
+
+    #[test]
+    fn run_analysis_reads_yaml_payload_and_writes_yaml_result_with_geojson() {
+        let dir = TempDirGuard::new("yaml_ok");
+        let img_path = dir.0.join("sample.png");
+        let mut rgb = image::RgbImage::new(4, 4);
+        for y in 0..4 {
+            for x in 0..4 {
+                rgb.put_pixel(x, y, image::Rgb([30, 160, 30]));
+            }
+        }
+        rgb.save(&img_path).unwrap();
+
+        let payload_path = dir.0.join("payload.yaml");
+        let result_path = dir.0.join("result.yaml");
+        let out_dir = dir.0.join("out");
+        let payload_yaml = format!(
+            "execution_id: \"m6-test-1\"\ntarget:\n  image_path: \"{}\"\n  metadata:\n    resolution: [4, 4]\n    gps: {{ lat: 0.0, lon: 0.0 }}\n    relative_altitude: 100.0\nparameters:\n  mask_source: \"auto\"\n  grid_size: 2\noutput_dir: \"{}\"\n",
+            img_path.display(),
+            out_dir.display()
+        );
+        fs::write(&payload_path, payload_yaml).unwrap();
+
+        let code = run_analysis(
+            payload_path.to_str().unwrap(),
+            result_path.to_str().unwrap(),
+        );
+        assert_eq!(code, 0);
+        let raw_result = fs::read_to_string(&result_path).unwrap();
+        assert!(!raw_result.trim_start().starts_with('{'));
+        let parsed: Value = serde_yaml::from_str(&raw_result).unwrap();
+        assert_eq!(parsed["status"], "success");
+        let geo_path = parsed["artifacts"]["condition_zonation"]["file_path"]
+            .as_str()
+            .unwrap();
+        let geo: Value = serde_json::from_str(&fs::read_to_string(geo_path).unwrap()).unwrap();
+        assert_eq!(geo["type"], "FeatureCollection");
+    }
+
+    #[test]
+    fn run_analysis_writes_yaml_failure_on_empty_yaml() {
+        let dir = TempDirGuard::new("yaml_err");
+        let payload_path = dir.0.join("payload.yaml");
+        let result_path = dir.0.join("result.yaml");
+        fs::write(&payload_path, "").unwrap();
+
+        let code = run_analysis(
+            payload_path.to_str().unwrap(),
+            result_path.to_str().unwrap(),
+        );
+        assert_eq!(code, 1);
+        let raw_result = fs::read_to_string(&result_path).unwrap();
+        assert!(!raw_result.trim_start().starts_with('{'));
+        let parsed: Value = serde_yaml::from_str(&raw_result).unwrap();
+        assert_eq!(parsed["status"], "failure");
+        assert!(parsed["error"].as_str().is_some_and(|s| !s.is_empty()));
     }
 }

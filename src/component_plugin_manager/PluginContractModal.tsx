@@ -10,6 +10,7 @@ import {
   NonIdealState,
 } from "@blueprintjs/core";
 import type { PluginDetailsDto, ParameterDefinition } from "../types/plugin";
+import { formatRawYaml } from "./yamlFormat";
 
 export type ContractGroup = "metadata" | "parameter" | "input" | "output";
 
@@ -75,13 +76,13 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
   isLoading,
 }) => {
   const [activeGroup, setActiveGroup] = useState<ContractGroup>("metadata");
-  const [showRawJson, setShowRawJson] = useState<boolean>(false);
+  const [showRawYaml, setShowRawYaml] = useState<boolean>(false);
 
   const groupOptions = [
-    { value: "metadata", label: "Metadata (manifest.json)" },
-    { value: "parameter", label: "Parameter (parameters.json)" },
-    { value: "input", label: "Input (inputs.json)" },
-    { value: "output", label: "Output (outputs.json)" },
+    { value: "metadata", label: "Metadata (plugin.yaml)" },
+    { value: "parameter", label: "Parameter (plugin.yaml)" },
+    { value: "input", label: "Input (plugin.yaml)" },
+    { value: "output", label: "Output (plugin.yaml)" },
   ];
 
   // Helper to extract parameters array safely
@@ -89,7 +90,7 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
     if (!details?.parameters) return [];
     const raw = details.parameters;
     if (Array.isArray(raw)) {
-      return raw as ParameterDefinition[];
+      return raw;
     }
     if (typeof raw === "object" && raw !== null && "parameters" in raw) {
       const p = (raw as { parameters?: ParameterDefinition[] }).parameters;
@@ -252,7 +253,7 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
         <NonIdealState
           icon="document"
           title="No Parameters Defined"
-          description="This plugin does not declare any configurable parameters in parameters.json."
+          description="This plugin does not declare any configurable parameters in plugin.yaml."
         />
       );
     }
@@ -434,7 +435,7 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
         <NonIdealState
           icon="document"
           title="No Outputs Defined"
-          description="This plugin does not declare any metrics or artifacts in outputs.json."
+          description="This plugin does not declare any metrics or artifacts in plugin.yaml."
         />
       );
     }
@@ -494,7 +495,7 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
     );
   };
 
-  const getRawJsonData = () => {
+  const getRawYamlData = () => {
     if (!details) return {};
     switch (activeGroup) {
       case "metadata":
@@ -538,16 +539,16 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
                 <Button
                   minimal
                   small
-                  icon={showRawJson ? "form" : "code"}
-                  text={showRawJson ? "Formatted View" : "View Raw JSON"}
-                  onClick={() => setShowRawJson((prev) => !prev)}
+                  icon={showRawYaml ? "form" : "code"}
+                  text={showRawYaml ? "Formatted View" : "View Raw YAML"}
+                  onClick={() => setShowRawYaml((prev) => !prev)}
                 />
               </div>
             </div>
 
             {/* Main Content Area */}
-            {showRawJson ? (
-              <pre className="contract-raw-json">{JSON.stringify(getRawJsonData(), null, 2)}</pre>
+            {showRawYaml ? (
+              <pre className="contract-raw-yaml">{formatRawYaml(getRawYamlData())}</pre>
             ) : (
               <div className="contract-form-view">
                 {activeGroup === "metadata" && renderMetadataGroup()}

@@ -223,7 +223,7 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │   ├── rgb-landcover-classification/  # Land-cover classification plugin (Python)
 │   ├── vegetation_coverage_analytics/ # Vegetation coverage + zonation plugin (Rust)
 │   ├── vegetation_condition_analysis/ # Vegetation condition plugin (Rust)
-│   ├── tree_detection/           # Tree detection plugin (placeholder detector)
+│   ├── tree_detection/           # Tree detection plugin (Rust + DeepForest bridge)
 │   └── template/                 # Canonical starter template for new plugins
 ├── public/                       # Static assets served directly
 │   ├── tauri.svg
@@ -248,7 +248,7 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │   │   ├── module-01/            # Image & Project Manager page
 │   │   ├── module-02/            # Plugin System page
 │   │   ├── module-03/            # Map Explorer page
-│   │   ├── module-09/            # Area & Plot Analytics page (+ Plots tab panel)
+│   │   ├── module-09/            # Area & Plot Analytics: Plots tab panel (mounted in Map Explorer)
 │   │   ├── module-10/            # Temporal Change Analysis page
 │   │   ├── module-11/            # Dashboard & Reporting page
 │   │   └── ...
@@ -310,7 +310,7 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │       ├── map_controller/       # Map data provider and AOI storage
 │       ├── reporting/            # Module 11 compatibility layer (delegates to modules/module_11)
 │       ├── plot.rs               # GeoJSON plot import and validation
-│       └── plot_api.rs           # Cross-module plot analysis API
+│       └── plot_api.rs           # Deprecated: kontrak lama Modul 9, diganti commands/plots.rs (lihat ISU-9.2)
 ├── test-data/                    # Test data files
 ├── commitlint.config.js          # Commitlint config (Conventional Commits)
 ├── eslint.config.js              # ESLint 9 flat config (TS/TSX)

@@ -7,13 +7,14 @@ import "./backgroundTasks.css";
  * Rendered by the Sidebar, below the module menu.
  */
 export function BackgroundTasks() {
-  const { tasks, cancel, clearFinished, hasFinished } = useBackgroundTasks();
+  const { tasks, cancel, retry, clearFinished, hasFinished } = useBackgroundTasks();
 
   return (
     <BackgroundTaskPanel
       tasks={tasks}
       canClear={hasFinished}
       onCancel={(taskId) => void cancel(taskId)}
+      onRetry={(sessionId) => void retry(sessionId)}
       onClearFinished={() => void clearFinished()}
     />
   );

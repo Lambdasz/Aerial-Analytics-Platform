@@ -7,8 +7,8 @@ export interface Session {
   id: string;
   projectId: string;
   name: string;
-  dateStart: string;
-  dateEnd: string;
+  dateStart: string | null;
+  dateEnd: string | null;
   status: SessionStatus;
   createdAt: string;
   updatedAt: string;

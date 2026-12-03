@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { save } from "@tauri-apps/plugin-dialog";
 import {
   Button,
   Callout,
@@ -13,13 +14,13 @@ import {
 } from "@blueprintjs/core";
 
 import { Bar } from "../../components/charts/bar";
-import { listProjects, type Project } from "../module-01/projectCommands";
+import { useCurrentProject } from "../../shell/currentProject";
 import { commandErrorMessage } from "../module-01/sessionCommands";
 import { loadImageThumbnail } from "../../lib/imagePreview";
 import {
+  type ExportOptions,
   type PluginResultRow,
   type ProjectDashboard,
-  currentProjectId,
   exportDashboardCsv,
   exportDashboardGeojson,
   exportDashboardJson,
@@ -28,6 +29,87 @@ import {
   getProjectDashboard,
   listDashboardPluginResults,
 } from "./module11Commands";
+
+type ExportKind = "csv" | "geojson" | "json" | "report";
+
+interface ExportConfig {
+  kind: ExportKind;
+  title: string;
+  defaultStem: string;
+  extension: string;
+  filterName: string;
+  action: (projectId: string, options?: ExportOptions) => Promise<string>;
+}
+
+const EXPORT_CONFIGS: Record<ExportKind, ExportConfig> = {
+  csv: {
+    kind: "csv",
+    title: "All plugin results (CSV)",
+    defaultStem: "plugin_results",
+    extension: "csv",
+    filterName: "CSV Spreadsheet",
+    action: exportDashboardCsv,
+  },
+  geojson: {
+    kind: "geojson",
+    title: "Plots (GeoJSON)",
+    defaultStem: "plots",
+    extension: "geojson",
+    filterName: "GeoJSON",
+    action: exportDashboardGeojson,
+  },
+  json: {
+    kind: "json",
+    title: "Dashboard snapshot (JSON)",
+    defaultStem: "dashboard",
+    extension: "json",
+    filterName: "JSON",
+    action: exportDashboardJson,
+  },
+  report: {
+    kind: "report",
+    title: "Printable report (HTML)",
+    defaultStem: "dashboard_report",
+    extension: "html",
+    filterName: "HTML Report",
+    action: generateDashboardReport,
+  },
+};
+
+function parseCsvLine(line: string): string[] {
+  const cells: string[] = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      cells.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  cells.push(current);
+  return cells;
+}
+
+function defaultExportFileName(config: ExportConfig): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  return `${config.defaultStem}_${stamp}.${config.extension}`;
+}
 
 function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
@@ -66,9 +148,10 @@ function StatCard({
 function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClose: () => void }) {
   const [preview, setPreview] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const isPlotRow = row?.imageId.startsWith("plot:") ?? false;
 
   useEffect(() => {
-    if (!row) return;
+    if (!row || row.imageId.startsWith("plot:")) return;
     let cancelled = false;
     loadImageThumbnail(row.filePath)
       .then((url) => {
@@ -93,37 +176,41 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
       <div className="bp6-dialog-body">
         {row && (
           <>
-            <div
-              style={{
-                height: 200,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                background: "var(--color-studio-mist, #f5f5f7)",
-                borderRadius: 12,
-                overflow: "hidden",
-                marginBottom: 12,
-              }}
-            >
-              {preview ? (
-                <img
-                  src={preview}
-                  alt={fileName(row.filePath)}
-                  style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }}
-                />
-              ) : failed ? (
-                <span style={{ fontSize: 11, color: "var(--color-slate)" }}>
-                  preview unavailable
-                </span>
-              ) : (
-                <Spinner size={22} />
-              )}
-            </div>
+            {!isPlotRow && (
+              <div
+                style={{
+                  height: 200,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  background: "var(--color-studio-mist, #f5f5f7)",
+                  borderRadius: 12,
+                  overflow: "hidden",
+                  marginBottom: 12,
+                }}
+              >
+                {preview ? (
+                  <img
+                    src={preview}
+                    alt={fileName(row.filePath)}
+                    style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }}
+                  />
+                ) : failed ? (
+                  <span style={{ fontSize: 11, color: "var(--color-slate)" }}>
+                    preview unavailable
+                  </span>
+                ) : (
+                  <Spinner size={22} />
+                )}
+              </div>
+            )}
             <HTMLTable compact striped style={{ width: "100%" }}>
               <tbody>
                 <tr>
-                  <td>Image</td>
-                  <td style={{ textAlign: "right" }}>{fileName(row.filePath)}</td>
+                  <td>{isPlotRow ? "Plot" : "Image"}</td>
+                  <td style={{ textAlign: "right" }}>
+                    {isPlotRow ? row.filePath.replace(/^Plot:\s*/, "") : fileName(row.filePath)}
+                  </td>
                 </tr>
                 <tr>
                   <td>Plugin</td>
@@ -167,40 +254,38 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
  * result explorer, and CSV/GeoJSON/JSON exports.
  */
 export function Module11Page() {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [projectId, setProjectId] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
+  const { currentProjectId } = useCurrentProject();
+  const projectId = currentProjectId ?? "";
+
+  const [isLoading, setIsLoading] = useState(Boolean(projectId));
   const [error, setError] = useState<string | null>(null);
   const [dashboard, setDashboard] = useState<ProjectDashboard | null>(null);
   const [results, setResults] = useState<PluginResultRow[]>([]);
   const [selectedResult, setSelectedResult] = useState<PluginResultRow | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [isExporting, setIsExporting] = useState<string | null>(null);
+  const [isExportOpen, setIsExportOpen] = useState(false);
+  const [exportKind, setExportKind] = useState<ExportKind>("csv");
+  const [previewContent, setPreviewContent] = useState<string | null>(null);
+  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
+  const [csvRawMode, setCsvRawMode] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
 
-  // Projects: use the Module 1 selection when available.
-  useEffect(() => {
-    let cancelled = false;
-    listProjects()
-      .then((list) => {
-        if (cancelled) return;
-        setProjects(list);
-        const saved = currentProjectId();
-        const initial = list.find((project) => project.id === saved) ?? list[0];
-        setProjectId(initial?.id ?? "");
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(commandErrorMessage(err));
-          setIsLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // Sync loading & clear stale data whenever the globally selected project changes.
+  const [prevProjectId, setPrevProjectId] = useState(projectId);
+  if (prevProjectId !== projectId) {
+    setPrevProjectId(projectId);
+    setIsLoading(Boolean(projectId));
+    setError(null);
+    setSelectedResult(null);
+    setIsExportOpen(false);
+    setPreviewContent(null);
+    if (!projectId) {
+      setDashboard(null);
+      setResults([]);
+    }
+  }
 
-  // Dashboard + explorer rows for the selected project.
+  // Dashboard + explorer rows for the globally selected project.
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
@@ -224,7 +309,6 @@ export function Module11Page() {
   }, [projectId, reloadToken]);
 
   const load = () => {
-    setNotice(null);
     setError(null);
     setIsLoading(true);
     setReloadToken((token) => token + 1);
@@ -248,19 +332,76 @@ export function Module11Page() {
     [dashboard],
   );
 
-  const runExport = async (key: string, action: (projectId: string) => Promise<string>) => {
+  const activeExportConfig = EXPORT_CONFIGS[exportKind];
+
+  const loadExportPreview = async (kind: ExportKind) => {
     if (!projectId) return;
-    setIsExporting(key);
-    setNotice(null);
+    const config = EXPORT_CONFIGS[kind];
+    setExportKind(kind);
+    setIsLoadingPreview(true);
+    setPreviewContent(null);
+    setCsvRawMode(false);
+    setError(null);
     try {
-      const path = await action(projectId);
-      setNotice(`Saved to ${path}`);
+      const content = await config.action(projectId, { previewOnly: true });
+      setPreviewContent(content);
     } catch (err) {
       setError(commandErrorMessage(err));
     } finally {
-      setIsExporting(null);
+      setIsLoadingPreview(false);
     }
   };
+
+  const openExportModal = () => {
+    setIsExportOpen(true);
+    void loadExportPreview(exportKind);
+  };
+
+  const saveExportAs = async () => {
+    if (!projectId) return;
+    const config = EXPORT_CONFIGS[exportKind];
+    setIsSaving(true);
+    setError(null);
+    try {
+      const chosenPath = await save({
+        title: `Save ${config.title}`,
+        defaultPath: defaultExportFileName(config),
+        filters: [{ name: config.filterName, extensions: [config.extension] }],
+      });
+      if (!chosenPath) return;
+      await config.action(projectId, { outputPath: chosenPath });
+      setIsExportOpen(false);
+    } catch (err) {
+      setError(commandErrorMessage(err));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const quickDownloadExport = async () => {
+    if (!projectId) return;
+    const config = EXPORT_CONFIGS[exportKind];
+    setIsSaving(true);
+    setError(null);
+    try {
+      await config.action(projectId);
+      setIsExportOpen(false);
+    } catch (err) {
+      setError(commandErrorMessage(err));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const previewCsvRows = useMemo(() => {
+    if (exportKind !== "csv" || !previewContent) return null;
+    const lines = previewContent.split(/\r?\n/).filter((line) => line.length > 0);
+    if (lines.length === 0) return { headers: [] as string[], rows: [] as string[][] };
+    return {
+      headers: parseCsvLine(lines[0]),
+      rows: lines.slice(1).map(parseCsvLine),
+    };
+  }, [exportKind, previewContent]);
 
   return (
     <div
@@ -286,32 +427,19 @@ export function Module11Page() {
           </div>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
-          <HTMLSelect
-            value={projectId}
-            onChange={(event) => {
-              setProjectId(event.currentTarget.value);
-              setIsLoading(true);
-            }}
-            options={projects.map((project) => ({
-              label: project.name,
-              value: project.id,
-            }))}
+          <Button
+            icon="refresh"
+            text="Refresh"
+            onClick={load}
+            loading={isLoading}
+            disabled={!projectId}
           />
-          <Button icon="refresh" text="Refresh" onClick={load} loading={isLoading} />
         </div>
       </header>
 
       {error && (
         <Callout intent={Intent.DANGER} title="Dashboard error">
           {error}
-        </Callout>
-      )}
-      {notice && (
-        <Callout intent={Intent.SUCCESS}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-            <span>{notice}</span>
-            <Button minimal small icon="cross" onClick={() => setNotice(null)} />
-          </div>
         </Callout>
       )}
 
@@ -377,7 +505,7 @@ export function Module11Page() {
               </div>
             </Card>
             <Card style={{ padding: 16, borderRadius: 14 }}>
-              <div style={{ fontWeight: 600, marginBottom: 8 }}>Images per plugin</div>
+              <div style={{ fontWeight: 600, marginBottom: 8 }}>Runs per plugin</div>
               <div style={{ height: 220 }}>
                 {pluginChart.length > 0 ? (
                   <Bar data={pluginChart} color="#0066cc" />
@@ -385,7 +513,7 @@ export function Module11Page() {
                   <NonIdealState
                     icon="box"
                     title="No plugin results"
-                    description="Run a plugin from Module 02."
+                    description="Run a plugin from Module 02 or the Plots tab."
                   />
                 )}
               </div>
@@ -399,19 +527,26 @@ export function Module11Page() {
                 {results.length} rows
               </Tag>
               <div style={{ flex: 1 }} />
+              <Button
+                small
+                icon="export"
+                intent={Intent.PRIMARY}
+                text="Exports"
+                onClick={openExportModal}
+              />
             </div>
             {results.length === 0 ? (
               <NonIdealState
                 icon="search"
                 title="Nothing stored yet"
-                description="Publish a plugin run and its metrics appear here."
+                description="Run a plugin on an image or plot and its metrics appear here."
               />
             ) : (
               <div style={{ maxHeight: 320, overflowY: "auto" }}>
                 <HTMLTable striped interactive compact style={{ width: "100%" }}>
                   <thead>
                     <tr>
-                      <th>Image</th>
+                      <th>Target</th>
                       <th>Plugin</th>
                       <th>Metric</th>
                       <th>Value</th>
@@ -438,42 +573,160 @@ export function Module11Page() {
               </div>
             )}
           </Card>
-
-          <Card style={{ padding: 16, borderRadius: 14 }}>
-            <div style={{ fontWeight: 600, marginBottom: 8 }}>Exports</div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <Button
-                icon="export"
-                text="Plot indicators (CSV)"
-                loading={isExporting === "csv"}
-                onClick={() => void runExport("csv", exportDashboardCsv)}
-              />
-              <Button
-                icon="map"
-                text="Plots (GeoJSON)"
-                loading={isExporting === "geojson"}
-                onClick={() => void runExport("geojson", exportDashboardGeojson)}
-              />
-              <Button
-                icon="code"
-                text="Dashboard snapshot (JSON)"
-                loading={isExporting === "json"}
-                onClick={() => void runExport("json", exportDashboardJson)}
-              />
-              <Button
-                icon="document"
-                intent={Intent.PRIMARY}
-                text="Generate report (HTML)"
-                loading={isExporting === "report"}
-                onClick={() => void runExport("report", generateDashboardReport)}
-              />
-            </div>
-            <div style={{ fontSize: 11, color: "var(--color-slate)", marginTop: 8 }}>
-              Files are written to <code>map_storage/exports/</code>; the path is shown above.
-            </div>
-          </Card>
         </>
       )}
+
+      <Dialog
+        isOpen={isExportOpen}
+        onClose={() => !isSaving && setIsExportOpen(false)}
+        title="Export preview"
+        style={{ width: 880, maxWidth: "92vw" }}
+      >
+        <div
+          className="bp6-dialog-body"
+          style={{ display: "flex", flexDirection: "column", gap: 12 }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ fontSize: 12, color: "var(--color-slate)" }}>
+              <strong>{activeExportConfig.title}</strong>
+              {exportKind === "csv" && previewCsvRows
+                ? ` (${previewCsvRows.rows.length} rows grouped by execution_no)`
+                : ""}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {exportKind === "csv" && previewCsvRows && (
+                <Button
+                  small
+                  minimal
+                  text={csvRawMode ? "Table view" : "Raw CSV"}
+                  onClick={() => setCsvRawMode((prev) => !prev)}
+                />
+              )}
+              <HTMLSelect
+                aria-label="Export format"
+                value={exportKind}
+                disabled={isSaving}
+                onChange={(event) => void loadExportPreview(event.target.value as ExportKind)}
+                options={[
+                  { value: "csv", label: "CSV (All plugin results)" },
+                  { value: "geojson", label: "GeoJSON (Plots)" },
+                  { value: "json", label: "JSON (Dashboard snapshot)" },
+                  { value: "report", label: "HTML (Printable report)" },
+                ]}
+              />
+            </div>
+          </div>
+
+          <div style={{ maxHeight: "60vh", overflow: "auto" }}>
+            {isLoadingPreview ? (
+              <div style={{ padding: 48, textAlign: "center" }}>
+                <Spinner size={28} />
+              </div>
+            ) : exportKind === "report" && previewContent !== null ? (
+              <iframe
+                title="HTML Report Preview"
+                srcDoc={previewContent}
+                sandbox=""
+                style={{
+                  width: "100%",
+                  height: "58vh",
+                  border: "1px solid #d6d6d6",
+                  borderRadius: 8,
+                  background: "#ffffff",
+                }}
+              />
+            ) : exportKind === "csv" && previewCsvRows && previewContent !== null ? (
+              csvRawMode ? (
+                <pre
+                  style={{
+                    margin: 0,
+                    padding: 12,
+                    borderRadius: 8,
+                    background: "#f8fafc",
+                    border: "1px solid #e2e8f0",
+                    fontSize: 12,
+                    overflowX: "auto",
+                  }}
+                >
+                  {previewContent}
+                </pre>
+              ) : (
+                <HTMLTable compact bordered style={{ width: "100%", fontSize: 12 }}>
+                  <thead>
+                    <tr>
+                      {previewCsvRows.headers.map((header) => (
+                        <th key={header}>{header}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {previewCsvRows.rows.slice(0, 200).map((cells, rowIdx) => {
+                      const execNum = Number(cells[0]) || 0;
+                      const tinted = execNum % 2 === 0;
+                      return (
+                        <tr key={rowIdx} style={{ background: tinted ? "#f1f5f9" : "#ffffff" }}>
+                          {cells.map((cell, cellIdx) => (
+                            <td key={cellIdx}>
+                              {cellIdx === 0 ? (
+                                <Tag minimal intent={Intent.PRIMARY}>
+                                  #{cell}
+                                </Tag>
+                              ) : (
+                                cell
+                              )}
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </HTMLTable>
+              )
+            ) : previewContent !== null ? (
+              <pre
+                style={{
+                  margin: 0,
+                  padding: 12,
+                  borderRadius: 8,
+                  background: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                  fontSize: 12,
+                  overflowX: "auto",
+                }}
+              >
+                {previewContent}
+              </pre>
+            ) : null}
+          </div>
+        </div>
+        <div className="bp6-dialog-footer">
+          <div className="bp6-dialog-footer-actions">
+            <Button text="Cancel" onClick={() => setIsExportOpen(false)} disabled={isSaving} />
+            <Button
+              icon="folder-open"
+              text="Save As..."
+              disabled={isLoadingPreview || isSaving}
+              onClick={() => void saveExportAs()}
+            />
+            <Button
+              intent={Intent.PRIMARY}
+              icon="download"
+              text="Download"
+              loading={isSaving}
+              disabled={isLoadingPreview}
+              onClick={() => void quickDownloadExport()}
+            />
+          </div>
+        </div>
+      </Dialog>
 
       <ResultRowDialog
         key={selectedResult ? `${selectedResult.imageId}-${selectedResult.metric}` : "empty"}

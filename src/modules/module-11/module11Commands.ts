@@ -84,16 +84,42 @@ export function listDashboardPluginResults(
   return invoke<PluginResultRow[]>("list_dashboard_plugin_results", { projectId, limit });
 }
 
-export function exportDashboardCsv(projectId: string): Promise<string> {
-  return invoke<string>("export_dashboard_plot_csv", { projectId });
+export interface ExportOptions {
+  outputPath?: string | null;
+  previewOnly?: boolean;
 }
 
-export function exportDashboardGeojson(projectId: string): Promise<string> {
-  return invoke<string>("export_dashboard_plots_geojson", { projectId });
+export function exportDashboardCsv(
+  projectId: string,
+  options: ExportOptions = {},
+): Promise<string> {
+  return invoke<string>("export_dashboard_plot_csv", {
+    projectId,
+    outputPath: options.outputPath ?? null,
+    previewOnly: options.previewOnly ?? false,
+  });
 }
 
-export function exportDashboardJson(projectId: string): Promise<string> {
-  return invoke<string>("export_dashboard_json", { projectId });
+export function exportDashboardGeojson(
+  projectId: string,
+  options: ExportOptions = {},
+): Promise<string> {
+  return invoke<string>("export_dashboard_plots_geojson", {
+    projectId,
+    outputPath: options.outputPath ?? null,
+    previewOnly: options.previewOnly ?? false,
+  });
+}
+
+export function exportDashboardJson(
+  projectId: string,
+  options: ExportOptions = {},
+): Promise<string> {
+  return invoke<string>("export_dashboard_json", {
+    projectId,
+    outputPath: options.outputPath ?? null,
+    previewOnly: options.previewOnly ?? false,
+  });
 }
 
 /** Human-readable metric value. */
@@ -105,6 +131,13 @@ export function formatMetric(row: PluginResultRow): string {
   return row.textValue ?? "";
 }
 
-export function generateDashboardReport(projectId: string): Promise<string> {
-  return invoke<string>("generate_dashboard_report", { projectId });
+export function generateDashboardReport(
+  projectId: string,
+  options: ExportOptions = {},
+): Promise<string> {
+  return invoke<string>("generate_dashboard_report", {
+    projectId,
+    outputPath: options.outputPath ?? null,
+    previewOnly: options.previewOnly ?? false,
+  });
 }

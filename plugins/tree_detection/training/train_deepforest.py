@@ -30,14 +30,12 @@ import zlib
 from collections.abc import Iterable, Iterator, Sequence
 from typing import Any, NamedTuple
 
-PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, PLUGIN_DIR)
-
-from treedet.detectors import (  # noqa: E402 (needs the path above)
-    DEEPFOREST_PATCH_PX,
-    DEEPFOREST_PRETRAINED,
-    deepforest_scale,
-)
+# Must match the plugin: PRETRAINED_MODEL in bridge/deepforest_bridge.py,
+# PATCH_PX in src/bridge.rs, and DEEPFOREST_GSD_CM / SCALE_LIMITS in src/views.rs.
+DEEPFOREST_PRETRAINED = "weecology/deepforest-tree"
+DEEPFOREST_PATCH_PX = 400
+DEEPFOREST_GSD_CM = 10.0
+DEEPFOREST_SCALE_LIMITS = (0.08, 4.0)
 
 LABEL = "Tree"
 PHOTO_SUFFIXES = (".jpg", ".jpeg", ".png", ".tif", ".tiff")
@@ -59,6 +57,12 @@ class Tile(NamedTuple):
 # ---------------------------------------------------------------------------
 # Pure helpers (no torch, no files)
 # ---------------------------------------------------------------------------
+
+
+def deepforest_scale(gsd_cm: float) -> float:
+    """Resize factor that brings a photo to DeepForest's 10 cm/px training resolution."""
+    low, high = DEEPFOREST_SCALE_LIMITS
+    return min(high, max(low, gsd_cm / DEEPFOREST_GSD_CM))
 
 
 def grid(width: int, height: int, size: int) -> tuple[Tile, ...]:
@@ -168,7 +172,8 @@ def prelabel(
         if bgr is None:
             print(f"  skipped (unreadable): {path}", flush=True)
             continue
-        bgr = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        interpolation = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR
+        bgr = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=interpolation)
         stem = os.path.splitext(os.path.basename(path))[0]
         for tile in spread(grid(bgr.shape[1], bgr.shape[0], size), tiles_per_photo):
             crop = bgr[tile.y : tile.y + size, tile.x : tile.x + size]

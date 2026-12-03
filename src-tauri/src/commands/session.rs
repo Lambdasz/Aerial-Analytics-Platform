@@ -1,5 +1,3 @@
-#![allow(unused_variables)]
-
 use std::path::Path;
 
 use uuid::Uuid;
@@ -7,7 +5,8 @@ use uuid::Uuid;
 use crate::commands::background_tasks::spawn_blur_tasks;
 use crate::models::{Image, Session, SessionStatus};
 use crate::modules::module_01::error::SessionError;
-use crate::modules::module_01::{self as flight_session, import_io, thumbnail};
+use crate::modules::module_01::orm::SessionStore;
+use crate::modules::module_01::{self as flight_session, blur_queue, import_io, thumbnail};
 use crate::plugin_manager::error::CommandError;
 use crate::AppState;
 
@@ -25,58 +24,49 @@ fn join_err(e: impl std::fmt::Display) -> CommandError {
 /// Creates a new, empty session (no images assigned yet).
 #[tauri::command]
 pub fn create_session(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     project_id: Uuid,
     name: Option<String>,
 ) -> Result<Session, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::create_session(&conn, project_id, name)?)
+    Ok(store.create_session(project_id, name)?)
 }
 
 /// Fetches a single session by id.
 #[tauri::command]
 pub fn get_session(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
 ) -> Result<Session, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::get_session(&conn, session_id)?)
+    Ok(store.get_session(session_id)?)
 }
 
 /// Lists every session belonging to a project.
 #[tauri::command]
 pub fn get_sessions_by_project(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     project_id: Uuid,
 ) -> Result<Vec<Session>, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::get_sessions_by_project(&conn, project_id)?)
+    Ok(store.get_sessions_by_project(project_id)?)
 }
 
 /// Overwrites a session's auto-generated name with a user-provided one.
 #[tauri::command]
 pub fn update_session_name(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
     new_name: String,
 ) -> Result<Session, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::update_session_name(
-        &conn, session_id, new_name,
-    )?)
+    Ok(store.update_session_name(session_id, new_name)?)
 }
 
 /// Transitions a session between `active` and `archived`.
 #[tauri::command]
 pub fn update_session_status(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
     status: SessionStatus,
 ) -> Result<Session, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::update_session_status(
-        &conn, session_id, status,
-    )?)
+    Ok(store.update_session_status(session_id, status)?)
 }
 
 /// Reads EXIF and XMP from the file a stored image points at.
@@ -118,23 +108,41 @@ pub(crate) fn get_image_metadata_impl(
 #[tauri::command]
 pub fn get_images_by_session(
     state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
-) -> Result<Vec<crate::models::Image>, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::get_images_by_session(&conn, session_id)?)
+) -> Result<Vec<Image>, CommandError> {
+    get_images_by_session_impl(&state, &store, session_id)
+}
+
+pub(super) fn get_images_by_session_impl(
+    state: &AppState,
+    store: &SessionStore,
+    session_id: Uuid,
+) -> Result<Vec<Image>, CommandError> {
+    // A move holds this lock between relocating the file and updating its row.
+    let _guard = state.db.lock().map_err(lock_err)?;
+    Ok(store.get_images_by_session(session_id)?)
 }
 
 /// Called when the user uploads an image and picks an existing session.
 #[tauri::command]
 pub fn assign_image_to_session(
+    handle: tauri::AppHandle,
     state: tauri::State<AppState>,
     session_id: Uuid,
     image_id: Uuid,
 ) -> Result<(), CommandError> {
     let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::assign_image_to_session(
-        &conn, session_id, image_id,
-    )?)
+    let previous = flight_session::get_image(&conn, image_id)?.session_id;
+    flight_session::assign_image_to_session(&conn, session_id, image_id)?;
+    drop(conn);
+    let sessions = if previous == session_id {
+        vec![session_id]
+    } else {
+        vec![previous, session_id]
+    };
+    spawn_blur_tasks(&handle, sessions);
+    Ok(())
 }
 
 /// Recomputes date_start/date_end from the EXIF captured_at of every image
@@ -187,6 +195,15 @@ pub(crate) fn delete_session_impl(
     session_id: Uuid,
     confirm: bool,
 ) -> Result<DeleteOutcome, CommandError> {
+    delete_session_with(state, session_id, confirm, import_io::remove_session_files)
+}
+
+pub(super) fn delete_session_with(
+    state: &AppState,
+    session_id: Uuid,
+    confirm: bool,
+    remove_session_files: impl FnOnce(&Path, &str, &str) -> bool,
+) -> Result<DeleteOutcome, CommandError> {
     if !confirm {
         return Err(CommandError {
             code: "CONFIRMATION_REQUIRED".to_string(),
@@ -196,23 +213,23 @@ pub(crate) fn delete_session_impl(
     let (project_id, images) = {
         let conn = state.db.lock().map_err(lock_err)?;
         let session = flight_session::get_session(&conn, session_id)?;
-        let images = flight_session::get_images_by_session(&conn, session_id).unwrap_or_default();
+        let images = flight_session::get_images_by_session(&conn, session_id)?;
         flight_session::delete_session(&conn, session_id)?;
         (session.project_id, images)
     };
     let cache_dir = state.library_root.join(".thumbs");
-    for img in &images {
-        thumbnail::discard_thumbnail(Path::new(&img.file_path), &cache_dir);
-    }
+    let cache_keys: Vec<_> = images
+        .iter()
+        .filter_map(|image| thumbnail::thumbnail_cache_key(Path::new(&image.file_path)).ok())
+        .collect();
     let project = project_id.to_string();
     let session = session_id.to_string();
-    if import_io::remove_session_files(&state.library_root, &project, &session) {
-        return Ok(DeleteOutcome { files_left: false });
+    let removed = remove_session_files(&state.library_root, &project, &session)
+        || import_io::trash_session_folder(&state.library_root, &project, &session);
+    for key in cache_keys {
+        thumbnail::discard_by_key(&key, &cache_dir);
     }
-    // Removing failed part-way. The rows are gone, so the background sweep
-    // will never collect these files: rescue them into `.trash/`, and only
-    // warn the UI if even that is impossible.
-    if import_io::trash_session_folder(&state.library_root, &project, &session) {
+    if removed {
         return Ok(DeleteOutcome { files_left: false });
     }
     eprintln!(
@@ -244,14 +261,18 @@ pub struct DeleteImageOutcome {
 /// originals are the user's.
 #[tauri::command]
 pub async fn delete_image(
+    handle: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     image_id: Uuid,
     confirm: bool,
 ) -> Result<DeleteImageOutcome, CommandError> {
     let app = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || delete_image_impl(&app, image_id, confirm))
-        .await
-        .map_err(join_err)?
+    let (outcome, session_id) =
+        tauri::async_runtime::spawn_blocking(move || delete_image_impl(&app, image_id, confirm))
+            .await
+            .map_err(join_err)??;
+    spawn_blur_tasks(&handle, vec![session_id]);
+    Ok(outcome)
 }
 
 /// Testable core of [`delete_image`]: identical behaviour against an owned
@@ -260,7 +281,7 @@ pub(crate) fn delete_image_impl(
     state: &AppState,
     image_id: Uuid,
     confirm: bool,
-) -> Result<DeleteImageOutcome, CommandError> {
+) -> Result<(DeleteImageOutcome, Uuid), CommandError> {
     if !confirm {
         return Err(CommandError {
             code: "CONFIRMATION_REQUIRED".to_string(),
@@ -269,27 +290,35 @@ pub(crate) fn delete_image_impl(
                 .to_string(),
         });
     }
-    let file_path = {
+    let (file_path, session_id) = {
         let conn = state.db.lock().map_err(lock_err)?;
         let image = flight_session::get_image(&conn, image_id)?;
         flight_session::delete_image_row(&conn, image_id)?;
-        flight_session::recalculate_session_date_range(&conn, image.session_id)?;
-        if let Err(err) = flight_session::reclassify_session_blur(
-            &conn,
-            image.session_id,
-            crate::modules::module_01::blur_detection::classify_with_stats,
-        ) {
-            eprintln!("warning: could not reclassify session blur flags: {err}");
-        }
-        image.file_path
+        blur_queue::finalize_after_change(&conn, image.session_id);
+        (image.file_path, image.session_id)
     };
     // Only files inside the app-owned project layout are removed.
     let path = Path::new(&file_path);
     let cache_dir = state.library_root.join(".thumbs");
-    crate::modules::module_01::thumbnail::discard_thumbnail(path, &cache_dir);
-    let files_left = import_io::is_library_copy(&state.library_root, path)
-        && import_io::discard_image_file(&state.library_root, path).is_err();
-    Ok(DeleteImageOutcome { files_left })
+    let cache_key = thumbnail::thumbnail_cache_key(path).ok();
+    let files_left = if import_io::is_library_copy(&state.library_root, path) {
+        match import_io::discard_image_file(&state.library_root, path) {
+            Ok(()) => false,
+            Err(err) => {
+                eprintln!(
+                    "warning: could not remove or rescue image copy ({:?})",
+                    err.kind()
+                );
+                true
+            }
+        }
+    } else {
+        false
+    };
+    if let Some(key) = cache_key {
+        thumbnail::discard_by_key(&key, &cache_dir);
+    }
+    Ok((DeleteImageOutcome { files_left }, session_id))
 }
 
 /// Moves one image into another session of the same project.
@@ -316,17 +345,13 @@ pub async fn move_image_to_session(
     target_session_id: Uuid,
 ) -> Result<(), CommandError> {
     let app = state.inner().clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
+    let source_session_id = tauri::async_runtime::spawn_blocking(move || {
         move_image_impl(&app, image_id, target_session_id)
     })
     .await
-    .map_err(join_err)?;
-    if result.is_ok() {
-        // An image that was still waiting for its blur score now belongs to
-        // the target session; make sure that session is scored.
-        spawn_blur_tasks(&handle, vec![target_session_id]);
-    }
-    result
+    .map_err(join_err)??;
+    spawn_blur_tasks(&handle, vec![source_session_id, target_session_id]);
+    Ok(())
 }
 
 /// Testable core of [`move_image_to_session`].
@@ -334,7 +359,21 @@ pub(crate) fn move_image_impl(
     state: &AppState,
     image_id: Uuid,
     target_session_id: Uuid,
-) -> Result<(), CommandError> {
+) -> Result<Uuid, CommandError> {
+    move_image_with(
+        state,
+        image_id,
+        target_session_id,
+        import_io::relocate_image_file,
+    )
+}
+
+pub(super) fn move_image_with(
+    state: &AppState,
+    image_id: Uuid,
+    target_session_id: Uuid,
+    relocate_image_file: impl FnOnce(&Path, &Path) -> Result<std::path::PathBuf, SessionError>,
+) -> Result<Uuid, CommandError> {
     let conn = state.db.lock().map_err(lock_err)?;
     let (image, source, target) = validate_image_and_target(&conn, image_id, target_session_id)?;
     // Moving touches the user's disk: only the app's own copies may leave
@@ -357,7 +396,7 @@ pub(crate) fn move_image_impl(
     // Compute the old thumbnail key before the file is relocated, since key
     // computation needs the file's metadata on disk.
     let old_thumb_key = thumbnail::thumbnail_cache_key(Path::new(&image.file_path)).ok();
-    let new_path = import_io::relocate_image_file(Path::new(&image.file_path), &dest_dir)?;
+    let new_path = relocate_image_file(Path::new(&image.file_path), &dest_dir)?;
     // Store the resolved form so later library checks never trip over a
     // symlinked library root. `dunce` matches what import stores: it leaves
     // the `\\?\` prefix off on Windows, so every stored path has one shape.
@@ -383,23 +422,9 @@ pub(crate) fn move_image_impl(
     if let Some(key) = old_thumb_key {
         thumbnail::discard_by_key(&key, &cache_dir);
     }
-    flight_session::recalculate_session_date_range(&conn, source.id)?;
-    flight_session::recalculate_session_date_range(&conn, target_session_id)?;
-    if let Err(err) = flight_session::reclassify_session_blur(
-        &conn,
-        source.id,
-        crate::modules::module_01::blur_detection::classify_with_stats,
-    ) {
-        eprintln!("warning: could not reclassify session blur flags: {err}");
-    }
-    if let Err(err) = flight_session::reclassify_session_blur(
-        &conn,
-        target_session_id,
-        crate::modules::module_01::blur_detection::classify_with_stats,
-    ) {
-        eprintln!("warning: could not reclassify session blur flags: {err}");
-    }
-    Ok(())
+    blur_queue::finalize_after_change(&conn, source.id);
+    blur_queue::finalize_after_change(&conn, target_session_id);
+    Ok(source.id)
 }
 
 /// Copies one image into another session of the same project.
@@ -454,14 +479,14 @@ pub(crate) fn copy_image_impl(
         &target.project_id.to_string(),
         &target_session_id.to_string(),
     );
+    // A copy of an image that is still waiting for its blur score has no
+    // score either, so it must wait in the queue too.
+    let source_queued = crate::modules::module_01::blur_queue::is_queued(&conn, image.id)?;
     let new_path = import_io::copy_image_file(Path::new(&image.file_path), &dest_dir)?;
     // Store the resolved form so later library checks never trip over a
     // symlinked library root. `dunce` matches what import stores: it leaves
     // the `\\?\` prefix off on Windows, so every stored path has one shape.
     let stored_path = dunce::canonicalize(&new_path).unwrap_or_else(|_| new_path.clone());
-    // A copy of an image that is still waiting for its blur score has no
-    // score either, so it must wait in the queue too.
-    let source_queued = crate::modules::module_01::blur_queue::is_queued(&conn, image.id)?;
     let copy = Image {
         id: Uuid::new_v4(),
         session_id: target_session_id,
@@ -470,7 +495,9 @@ pub(crate) fn copy_image_impl(
         analysis_ready: Some(image.format.as_deref() == Some("jpeg")),
         ..image
     };
-    if let Err(err) = flight_session::insert_image(&conn, &copy) {
+    if let Err(err) =
+        crate::modules::module_01::flight_session::insert_copied_image(&conn, &copy, source_queued)
+    {
         // The row is the source of truth; a copy that never got one is
         // removed again. If even that fails, say so — the file is an orphan
         // the background sweep will collect.
@@ -482,21 +509,7 @@ pub(crate) fn copy_image_impl(
         }
         return Err(err.into());
     }
-    if source_queued {
-        if let Err(err) =
-            crate::modules::module_01::blur_queue::enqueue(&conn, target_session_id, &[copy.id])
-        {
-            eprintln!("warning: could not queue the copy for blur scoring: {err}");
-        }
-    }
-    flight_session::recalculate_session_date_range(&conn, target_session_id)?;
-    if let Err(err) = flight_session::reclassify_session_blur(
-        &conn,
-        target_session_id,
-        crate::modules::module_01::blur_detection::classify_with_stats,
-    ) {
-        eprintln!("warning: could not reclassify session blur flags: {err}");
-    }
+    blur_queue::finalize_after_change(&conn, target_session_id);
     Ok(())
 }
 

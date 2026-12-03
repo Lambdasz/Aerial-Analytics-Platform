@@ -28,7 +28,7 @@ cargo test --manifest-path src-tauri/Cargo.toml                               # 
 cargo doc --manifest-path src-tauri/Cargo.toml --document-private-items --open  # generate rustdoc
 ```
 
-**No JS/TS test runner** (no `test` script in `package.json`) — don't mention one in changes or PRs. Rust tests exist (`cargo test`, see above). Plugin tests: `python -m unittest discover -s tests -v` from inside the plugin dir (`plugins/rgb-landcover-classification/` or `plugins/tree_detection/`; needs the plugin's Python deps).
+**No JS/TS test runner** (no `test` script in `package.json`) — don't mention one in changes or PRs. Rust tests exist (`cargo test`, see above). Plugin tests: `python -m unittest discover -s tests -v` from inside the plugin dir (`plugins/rgb-landcover-classification/`, or `plugins/tree_detection/` for its training tools; needs the plugin's Python deps). Rust plugins: `cargo test --manifest-path plugins/<dir>/Cargo.toml`.
 
 ### Pre-commit gates (all four MUST pass)
 
@@ -69,7 +69,7 @@ Commit messages are validated by commitlint (Conventional Commits). CI (`.github
 - `src/` — React frontend. Entry: `src/main.tsx`, root: `src/App.tsx` → `src/shell/AppShell.tsx`.
   - `src/shell/` — App shell, sidebar, module routing.
   - `src/map/` — Leaflet map explorer, AOI drawing, layer management.
-  - `src/modules/module-NN/` — module pages (01–03, 09, 10, 11 have real UI; others absent). Module 09 also exposes `PlotAnalyticsPanel`, mounted as the **Plots** tab in the Module 3 sidebar; Module 11 hosts the dashboard, result explorer, exports and HTML report.
+  - `src/modules/module-NN/` — module pages (01–03, 10, 11 have real UI; others absent). Module 09 has no page of its own: its only UI is `PlotAnalyticsPanel`, mounted as the **Plots** tab in the Module 3 sidebar; Module 11 hosts the dashboard, result explorer, exports and HTML report.
   - `src/features/`, `src/component_plugin_manager/` — feature code (mostly scaffolding).
   - `src/components/`, `src/hooks/`, `src/lib/`, `src/types/` — shared code.
 - `src-tauri/src/` — Rust backend. Entry: `lib.rs` → `run()`; crate docs there are the module index (see rustdoc convention below).
@@ -82,7 +82,7 @@ Commit messages are validated by commitlint (Conventional Commits). CI (`.github
   - `map_controller/` — map backend (geometry, AOI, layers, spatial results); deep docs live in `map_controller.rs`.
   - `reporting.rs` + `reporting/` — the original Module 11 contract, now a thin compiled layer: its two commands delegate to `modules/module_11` (report = HTML, exports = CSV/GeoJSON/JSON; XLSX is rejected). The former stub tree was removed.
   - `services/`, `plugins/` — empty placeholders (`.gitkeep` only, no `mod` declaration).
-- `plugins/` — Plugin implementations (mock_rust, rgb-vegetation-detection, rgb-landcover-classification, tree_detection, vegetation_coverage_analytics, vegetation_condition_analysis, template). Modules 4-6 are complete Rust binary plugins; 7-8 are implemented but run placeholder models (tree detector returns no detections, land-cover weights untrained). Build a Rust plugin with build with `cargo build --release --manifest-path plugins/<dir>/Cargo.toml` and copy `target/release/main` to `bin/` (gitignored).
+- `plugins/` — Plugin implementations (mock_rust, rgb-vegetation-detection, rgb-landcover-classification, tree_detection, vegetation_coverage_analytics, vegetation_condition_analysis, template). Modules 4-7 are Rust binary plugins (Module 7 runs DeepForest inference through a Python bridge, `plugins/tree_detection/bridge/`, and needs its `requirements.txt` installed); Module 8 is Python with untrained land-cover weights. Build a Rust plugin with build with `cargo build --release --manifest-path plugins/<dir>/Cargo.toml` and copy `target/release/main` to `bin/` (gitignored).
 - `schemas/` — JSON Schema definitions for plugin manifests, execution payloads, and results.
 
 ### Adding new Tauri commands (2 required steps)

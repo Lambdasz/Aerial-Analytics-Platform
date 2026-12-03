@@ -9,6 +9,7 @@ type Props = {
   tasks: TaskSnapshot[];
   canClear: boolean;
   onCancel: (taskId: string) => void;
+  onRetry: (sessionId: string) => void;
   onClearFinished: () => void;
 };
 
@@ -56,14 +57,29 @@ type CardProps = {
   expanded: boolean;
   onToggle: (taskId: string) => void;
   onCancel: (taskId: string) => void;
+  onRetry: (sessionId: string) => void;
+  canRetry: boolean;
 };
+
+function startedAtOrder(value: string): string {
+  const match = /^(.*?)(?:\.(\d+))?([+-]\d{2}:\d{2}|Z)$/.exec(value);
+  return match ? `${match[1]}.${(match[2] ?? "").padEnd(9, "0")}${match[3]}` : value;
+}
 
 /**
  * One task. The header and the expanded detail are a single bordered card.
  * Memoised: with stable handlers and `now` fixed at 0 for non-running tasks,
  * only running cards re-render on the once-a-second clock tick.
  */
-const TaskCard = memo(function TaskCard({ task, now, expanded, onToggle, onCancel }: CardProps) {
+const TaskCard = memo(function TaskCard({
+  task,
+  now,
+  expanded,
+  onToggle,
+  onCancel,
+  onRetry,
+  canRetry,
+}: CardProps) {
   const live = isLive(task.state);
   const percent = percentOf(task);
   const fill = { transform: `scaleX(${percent / 100})` };
@@ -120,6 +136,11 @@ const TaskCard = memo(function TaskCard({ task, now, expanded, onToggle, onCance
             onClick={() => onCancel(task.id)}
           >
             <Icon icon="cross" size={14} />
+          </button>
+        )}
+        {!live && canRetry && task.kind === "blur_scoring" && task.state === "failed" && (
+          <button type="button" className="bt-ghost" onClick={() => onRetry(task.sessionId)}>
+            Coba lagi
           </button>
         )}
       </div>
@@ -189,12 +210,32 @@ function spokenSummary(counts: {
  * groups. Sits at the bottom of the sidebar; grows with its content but never
  * past the space under the menu, then the list scrolls.
  */
-export function BackgroundTaskPanel({ tasks, canClear, onCancel, onClearFinished }: Props) {
+export function BackgroundTaskPanel({
+  tasks,
+  canClear,
+  onCancel,
+  onRetry,
+  onClearFinished,
+}: Props) {
   // `undefined` until the user opens or closes a card; until then the first
   // live task is shown expanded so its current work is visible at once.
   const [chosenId, setChosenId] = useState<string | null | undefined>(undefined);
 
   const organized = useMemo(() => organize(tasks), [tasks]);
+  const latestTaskBySession = useMemo(() => {
+    const latest = new Map<string, TaskSnapshot>();
+    for (const task of tasks) {
+      const current = latest.get(task.sessionId);
+      if (!current || startedAtOrder(task.startedAt) > startedAtOrder(current.startedAt)) {
+        latest.set(task.sessionId, task);
+      }
+    }
+    return latest;
+  }, [tasks]);
+  const liveSessions = useMemo(
+    () => new Set(tasks.filter((task) => isLive(task.state)).map((task) => task.sessionId)),
+    [tasks],
+  );
   const { groups, running, queued, failed, firstLiveId } = organized;
   const expandedId = chosenId === undefined ? firstLiveId : chosenId;
 
@@ -214,6 +255,11 @@ export function BackgroundTaskPanel({ tasks, canClear, onCancel, onClearFinished
     cancelRef.current = onCancel;
   });
   const cancel = useCallback((taskId: string) => cancelRef.current(taskId), []);
+  const retryRef = useRef(onRetry);
+  useEffect(() => {
+    retryRef.current = onRetry;
+  });
+  const retry = useCallback((sessionId: string) => retryRef.current(sessionId), []);
 
   const active = running + queued;
   // Ticks once a second only while something is running, for the elapsed time.
@@ -296,6 +342,11 @@ export function BackgroundTaskPanel({ tasks, canClear, onCancel, onClearFinished
                     expanded={expandedId === task.id}
                     onToggle={toggle}
                     onCancel={cancel}
+                    onRetry={retry}
+                    canRetry={
+                      latestTaskBySession.get(task.sessionId)?.id === task.id &&
+                      !liveSessions.has(task.sessionId)
+                    }
                   />
                 ))}
               </div>

@@ -1,0 +1,430 @@
+$schema: https://aerial-analytics.local/schemas/plugin.v1.yaml
+manifest_version: 1
+metadata:
+  id: vegetation-condition-analysis
+  name: RGB Vegetation Condition Analysis
+  version: 1.0.0
+  author: PBL Team 2026
+  license: MIT
+  description: "Assesses visible vegetation condition from RGB aerial imagery: VARI
+    green intensity, canopy colour statistics, vigorous/moderate/severe condition
+    classes, yellowing (chlorosis) and browning (necrosis) percentages, plus zonation
+    and per-plot comparison."
+  category: vegetation
+  tags:
+    - rgb
+    - vegetation
+    - condition
+    - vari
+    - chlorosis
+    - necrosis
+    - rust
+  min_core_version: 0.1.0
+runtime:
+  type: binary
+  entrypoint: bin/main
+  dependencies_file: null
+  healthcheck_flag: --healthcheck
+execution:
+  timeout_seconds: 120
+  concurrency: sequential
+  gpu:
+    support: none
+    driver: null
+parameters:
+  - name: mask_source
+    label: Canopy Mask Source
+    type: select
+    options:
+      - auto
+      - file
+    default: auto
+    description: "'auto' isolates canopy from the image with ExG thresholding; 'file'
+      reads the mask_path produced by the Module 4 plugin."
+  - name: mask_path
+    label: Canopy Mask File
+    type: string
+    default: ""
+    description: Absolute path to a vegetation mask PNG (white = canopy). Required when
+      mask_source is 'file'; must match the image dimensions.
+  - name: exg_threshold
+    label: ExG Canopy Threshold
+    type: number
+    default: 0.04
+    min: 0.0
+    max: 1.0
+    step: 0.01
+    description: Excess-green threshold for the automatic canopy mask.
+  - name: min_brightness
+    label: Minimum Brightness
+    type: number
+    default: 0.08
+    min: 0.0
+    max: 1.0
+    step: 0.01
+    description: Luminance below this is treated as shadow, not canopy (auto mask only).
+  - name: max_brightness
+    label: Maximum Brightness
+    type: number
+    default: 0.95
+    min: 0.0
+    max: 1.0
+    step: 0.01
+    description: Luminance above this is treated as glare or cloud, not canopy (auto
+      mask only).
+  - name: threshold_vigorous
+    label: Vigorous VARI Threshold
+    type: number
+    default: 0.25
+    min: -1.0
+    max: 1.0
+    step: 0.01
+    description: Canopy pixels with VARI at or above this are classed vigorous.
+  - name: threshold_moderate
+    label: Moderate VARI Threshold
+    type: number
+    default: 0.05
+    min: -1.0
+    max: 1.0
+    step: 0.01
+    description: Canopy pixels at or above this (but below vigorous) are moderate stress;
+      lower values are severe stress.
+  - name: yellowing_hue_min
+    label: Yellowing Hue Min
+    type: number
+    default: 50.0
+    min: 0.0
+    max: 360.0
+    step: 1.0
+    description: Lower bound of the HSL hue window that marks chlorosis.
+  - name: yellowing_hue_max
+    label: Yellowing Hue Max
+    type: number
+    default: 75.0
+    min: 0.0
+    max: 360.0
+    step: 1.0
+    description: Upper bound of the chlorosis hue window.
+  - name: yellowing_sat_min
+    label: Yellowing Saturation Min
+    type: number
+    default: 0.2
+    min: 0.0
+    max: 1.0
+    step: 0.01
+    description: Minimum saturation for a yellow pixel to count as chlorotic.
+  - name: browning_min_rbvi
+    label: Browning RBVI Threshold
+    type: number
+    default: 0.15
+    min: -1.0
+    max: 1.0
+    step: 0.01
+    description: Minimum Red-Blue Vegetation Index for necrotic foliage.
+  - name: browning_r_g_ratio
+    label: Browning R/G Ratio
+    type: number
+    default: 0.9
+    min: 0.0
+    max: 3.0
+    step: 0.05
+    description: Red channel must exceed this multiple of green for browning.
+  - name: grid_size
+    label: Condition Grid Size
+    type: number
+    default: 4
+    min: 1
+    max: 32
+    step: 1
+    description: Zonation divides the image into grid_size × grid_size cells and reports
+      condition per cell.
+  - name: plots
+    label: Plots (JSON)
+    type: string
+    default: ""
+    description: Optional JSON array for per-plot condition, e.g. [{"plot_id":"A","polygon":[[lon,lat],...]}].
+inputs:
+  granularity: single_image
+  supported_mime_types:
+    - image/jpeg
+    - image/png
+    - image/tiff
+  requires_metadata:
+    - resolution
+  optional_metadata:
+    - gps
+    - altitude
+    - timestamp
+    - camera_model
+  supports_aoi: true
+  aoi_format: geojson_polygon
+outputs:
+  metrics:
+    - key: total_pixels
+      label: Total Pixels
+      type: integer
+      unit: px
+      description: Pixels evaluated (whole image, or the AOI subset when supplied).
+    - key: vegetation_pixels
+      label: Canopy Pixels
+      type: integer
+      unit: px
+      description: Pixels isolated as active vegetation canopy.
+    - key: vegetation_coverage_pct
+      label: Canopy Coverage
+      type: float
+      unit: "%"
+      description: Canopy pixels as a percentage of the evaluated area.
+    - key: mean_vari
+      label: Mean VARI
+      type: float
+      unit: ""
+      description: Average Visible Atmospherically Resistant Index over canopy pixels
+        (canopy vigour).
+    - key: mean_r
+      label: Mean Red
+      type: float
+      unit: ""
+      description: Mean red reflectance of canopy pixels (0–1).
+    - key: mean_g
+      label: Mean Green
+      type: float
+      unit: ""
+      description: Mean green reflectance of canopy pixels (0–1).
+    - key: mean_b
+      label: Mean Blue
+      type: float
+      unit: ""
+      description: Mean blue reflectance of canopy pixels (0–1).
+    - key: std_r
+      label: Red Std Dev
+      type: float
+      unit: ""
+      description: Standard deviation of red reflectance over canopy pixels.
+    - key: std_g
+      label: Green Std Dev
+      type: float
+      unit: ""
+      description: Standard deviation of green reflectance over canopy pixels.
+    - key: std_b
+      label: Blue Std Dev
+      type: float
+      unit: ""
+      description: Standard deviation of blue reflectance over canopy pixels.
+    - key: mean_hue_deg
+      label: Mean Hue
+      type: float
+      unit: °
+      description: Average HSL hue angle of canopy pixels.
+    - key: mean_saturation
+      label: Mean Saturation
+      type: float
+      unit: ""
+      description: Average HSL saturation of canopy pixels (0–1).
+    - key: vigorous_pct
+      label: Vigorous Canopy
+      type: float
+      unit: "%"
+      description: Share of canopy pixels in the vigorous class (VARI at or above the
+        vigorous threshold).
+    - key: moderate_stress_pct
+      label: Moderate Stress Canopy
+      type: float
+      unit: "%"
+      description: Share of canopy pixels in the moderate stress class.
+    - key: severe_stress_pct
+      label: Severe Stress Canopy
+      type: float
+      unit: "%"
+      description: Share of canopy pixels in the severe stress class.
+    - key: dominant_condition
+      label: Dominant Condition
+      type: string
+      unit: ""
+      description: "Condition class holding the largest share of canopy: vigorous, moderate_stress,
+        severe_stress or none."
+    - key: yellowing_pct
+      label: Yellowing (Chlorosis)
+      type: float
+      unit: "%"
+      description: Share of canopy pixels inside the chlorosis hue window with sufficient
+        saturation.
+    - key: browning_pct
+      label: Browning (Necrosis)
+      type: float
+      unit: "%"
+      description: Share of canopy pixels with high RBVI and red dominance (necrotic/dry
+        foliage).
+    - key: grid_cells
+      label: Zonation Cells
+      type: integer
+      unit: cells
+      description: Number of cells in the condition zonation artifact.
+    - key: plots_analyzed
+      label: Plots Analysed
+      type: integer
+      unit: plots
+      description: Number of plots evaluated from the plots parameter.
+    - key: highest_plot_id
+      label: Healthiest Plot
+      type: string
+      unit: ""
+      description: Plot with the highest mean VARI.
+    - key: lowest_plot_id
+      label: Most Stressed Plot
+      type: string
+      unit: ""
+      description: Plot with the lowest mean VARI.
+  artifacts:
+    - key: condition_map
+      label: Condition Class Map
+      type: raster
+      format: image/png
+      coordinate_system: pixel
+      optional: false
+      layer_hint:
+        layer_type: raster_overlay
+        default_opacity: 0.6
+        color_palette: RdYlGn
+    - key: yellowing_mask
+      label: Yellowing Mask
+      type: raster
+      format: image/png
+      coordinate_system: pixel
+      optional: true
+      layer_hint:
+        layer_type: raster_overlay
+        default_opacity: 0.6
+        color_palette: YlOrBr
+    - key: browning_mask
+      label: Browning Mask
+      type: raster
+      format: image/png
+      coordinate_system: pixel
+      optional: true
+      layer_hint:
+        layer_type: raster_overlay
+        default_opacity: 0.6
+        color_palette: Reds
+    - key: condition_zonation
+      label: Condition Zonation Grid
+      type: vector
+      format: application/geo+json
+      coordinate_system: crs
+      optional: true
+      layer_hint:
+        layer_type: vector_overlay
+        default_opacity: 0.5
+        color_palette: RdYlGn
+    - key: plot_condition
+      label: Per-Plot Condition
+      type: vector
+      format: application/geo+json
+      coordinate_system: crs
+      optional: true
+      layer_hint:
+        layer_type: vector_overlay
+        default_opacity: 0.6
+        color_palette: RdYlGn
+examples:
+  payload:
+    execution_id: exec_m6_example
+    session_id: session_example
+    output_dir: /tmp/aerial-analytics/module6
+    target:
+      granularity: single_image
+      image_path: /data/library/projects/p1/sessions/s1/images/01_0001.JPG
+      mime_type: image/jpeg
+      metadata:
+        resolution:
+          - 3976
+          - 2652
+        gps:
+          lat: 29.76096
+          lon: 115.974797
+        altitude: 405.76
+        timestamp: "2018-09-17T12:44:21"
+    parameters:
+      mask_source: auto
+      mask_path: ""
+      exg_threshold: 0.04
+      min_brightness: 0.08
+      max_brightness: 0.95
+      threshold_vigorous: 0.25
+      threshold_moderate: 0.05
+      yellowing_hue_min: 50.0
+      yellowing_hue_max: 75.0
+      yellowing_sat_min: 0.2
+      browning_min_rbvi: 0.15
+      browning_r_g_ratio: 0.9
+      grid_size: 4
+      plots: ""
+  result:
+    execution_id: exec_m6_example
+    status: success
+    execution_time_ms: 640
+    metrics:
+      total_pixels: 10544352
+      vegetation_pixels: 4183590
+      vegetation_coverage_pct: 39.68
+      mean_vari: 0.2014
+      mean_r: 0.3421
+      mean_g: 0.4418
+      mean_b: 0.2873
+      std_r: 0.0871
+      std_g: 0.0692
+      std_b: 0.0812
+      mean_hue_deg: 88.4
+      mean_saturation: 0.3216
+      vigorous_pct: 46.2
+      moderate_stress_pct: 39.5
+      severe_stress_pct: 14.3
+      dominant_condition: vigorous
+      yellowing_pct: 6.4
+      browning_pct: 3.1
+      grid_cells: 16
+      plots_analyzed: 1
+      highest_plot_id: A
+      lowest_plot_id: A
+    artifacts:
+      condition_map:
+        file_path: /tmp/aerial-analytics/module6/exec_m6_example_condition_map.png
+        format: image/png
+        bounds:
+          - 115.972373
+          - 29.759557
+          - 115.977221
+          - 29.762364
+      yellowing_mask:
+        file_path: /tmp/aerial-analytics/module6/exec_m6_example_yellowing_mask.png
+        format: image/png
+        bounds:
+          - 115.972373
+          - 29.759557
+          - 115.977221
+          - 29.762364
+      browning_mask:
+        file_path: /tmp/aerial-analytics/module6/exec_m6_example_browning_mask.png
+        format: image/png
+        bounds:
+          - 115.972373
+          - 29.759557
+          - 115.977221
+          - 29.762364
+      condition_zonation:
+        file_path: /tmp/aerial-analytics/module6/exec_m6_example_condition_zonation.geojson
+        format: application/geo+json
+        bounds:
+          - 115.972373
+          - 29.759557
+          - 115.977221
+          - 29.762364
+      plot_condition:
+        file_path: /tmp/aerial-analytics/module6/exec_m6_example_plot_condition.geojson
+        format: application/geo+json
+        bounds:
+          - 115.972373
+          - 29.759557
+          - 115.977221
+          - 29.762364
+    error: null

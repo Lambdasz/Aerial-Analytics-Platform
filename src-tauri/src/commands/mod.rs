@@ -9,6 +9,7 @@ pub mod image_preview;
 pub mod import;
 #[allow(unused_imports)]
 pub mod plots;
+pub mod plugins;
 #[allow(unused_imports)]
 pub mod project;
 #[allow(unused_imports)]

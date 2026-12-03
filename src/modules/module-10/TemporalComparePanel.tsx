@@ -668,21 +668,29 @@ export function TemporalComparePanel({
     () =>
       [...sessions]
         .filter((s) => s.status === "active")
-        .sort((a, b) => a.dateStart.localeCompare(b.dateStart)),
+        .sort((a, b) => {
+          if (Boolean(a.dateStart) !== Boolean(b.dateStart)) return a.dateStart ? -1 : 1;
+          return (
+            (a.dateStart ?? "").localeCompare(b.dateStart ?? "") ||
+            a.createdAt.localeCompare(b.createdAt)
+          );
+        }),
     [sessions],
   );
 
   const selectableSessions = orderedSessions.length > 0 ? orderedSessions : sessions;
+  const datedSessions = selectableSessions.filter((s) => Boolean(s.dateStart));
+  const defaultPool = datedSessions.length >= 2 ? datedSessions : selectableSessions;
 
   const beforeId =
     beforeOverride && selectableSessions.some((s) => s.id === beforeOverride)
       ? beforeOverride
-      : (selectableSessions[0]?.id ?? "");
+      : (defaultPool[0]?.id ?? "");
 
   const afterId =
     afterOverride && selectableSessions.some((s) => s.id === afterOverride)
       ? afterOverride
-      : (selectableSessions[selectableSessions.length - 1]?.id ?? "");
+      : (defaultPool[defaultPool.length - 1]?.id ?? "");
 
   const hasDistinctPair = beforeId !== "" && afterId !== "" && beforeId !== afterId;
   const currentPairKey = hasDistinctPair
@@ -876,7 +884,7 @@ export function TemporalComparePanel({
                 setExportNotice(null);
               }}
               options={selectableSessions.map((session) => ({
-                label: `${session.name} (${session.dateStart.slice(0, 10)})`,
+                label: `${session.name} (${session.dateStart?.slice(0, 10) ?? "Undated"})`,
                 value: session.id,
               }))}
             />
@@ -893,7 +901,7 @@ export function TemporalComparePanel({
                 setExportNotice(null);
               }}
               options={selectableSessions.map((session) => ({
-                label: `${session.name} (${session.dateStart.slice(0, 10)})`,
+                label: `${session.name} (${session.dateStart?.slice(0, 10) ?? "Undated"})`,
                 value: session.id,
               }))}
             />

@@ -6,7 +6,7 @@ weights must not be presented as a working classifier.
 from __future__ import annotations
 
 
-def build_model(backbone: str, num_classes: int):
+def build_model(backbone: str, num_classes: int, pretrained: bool = False):
     if backbone not in {"resnet101", "xception"}:
         raise ValueError("backbone must be 'resnet101' or 'xception'")
     try:
@@ -49,14 +49,15 @@ def build_model(backbone: str, num_classes: int):
         def __init__(self):
             super().__init__()
             if backbone == "resnet101":
-                encoder = tv_models.resnet101(weights=None)
+                weights = tv_models.ResNet101_Weights.DEFAULT if pretrained else None
+                encoder = tv_models.resnet101(weights=weights)
                 self.low = nn.Sequential(*list(encoder.children())[:5])
                 self.high = nn.Sequential(*list(encoder.children())[5:-2])
                 high_channels, low_channels = 2048, 256
             else:
                 try:
                     import timm
-                    encoder = timm.create_model("xception41", pretrained=False, features_only=True)
+                    encoder = timm.create_model("xception41", pretrained=pretrained, features_only=True)
                 except ImportError as exc:
                     raise RuntimeError("timm is required for the xception backbone") from exc
                 self.low = encoder
