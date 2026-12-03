@@ -7,8 +7,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::super::image_importer::{classify_file, dest_basename, extension_of};
-use super::super::jpeg_integrity::JpegIntegrity;
-use super::COPY_BUFFER_BYTES;
+use super::super::jpeg_integrity::check_jpeg;
 use crate::models::image::{
     ContentHash, ImportCandidate, ImportError, ImportWarning, RejectedFile,
 };
@@ -234,33 +233,19 @@ pub(super) fn hash_file(path: &Path) -> Result<ImportCandidate, RejectedFile> {
         return Err(fail(reason));
     }
 
-    // The same single read feeds the hash and, for a JPEG, the structure
-    // check, so a truncated file is rejected without reading it twice.
+    // One read feeds both the hash and, for a JPEG, the completeness check,
+    // so a damaged file is rejected without reading it twice.
+    let mut data = probe.header.clone();
+    file.read_to_end(&mut data).map_err(io_fail)?;
     let mut hasher = Sha256::new();
-    let mut integrity = probe
-        .header
-        .starts_with(&[0xFF, 0xD8])
-        .then(JpegIntegrity::new);
-    hasher.update(&probe.header);
-    if let Some(check) = integrity.as_mut() {
-        check.feed(&probe.header);
-    }
-    let mut buffer = vec![0u8; COPY_BUFFER_BYTES];
-    loop {
-        let read = file.read(&mut buffer).map_err(io_fail)?;
-        if read == 0 {
-            break;
+    hasher.update(&data);
+    if data.starts_with(&[0xFF, 0xD8]) {
+        if let Err(reason) = check_jpeg(&data) {
+            return Err(fail(ImportError::DamagedImage {
+                path: source_path.clone(),
+                reason,
+            }));
         }
-        hasher.update(&buffer[..read]);
-        if let Some(check) = integrity.as_mut() {
-            check.feed(&buffer[..read]);
-        }
-    }
-    if let Some(Err(reason)) = integrity.map(|check| check.finish()) {
-        return Err(fail(ImportError::DamagedImage {
-            path: source_path.clone(),
-            reason,
-        }));
     }
 
     Ok(ImportCandidate {
