@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 pub use crate::plugin_manager::payload::ImageMetadata;
 
 // ---------------------------------------------------------------------------
-// Plugin Manifest Definition (Conforms to schemas/plugin.schema.json)
+// Plugin Manifest Definition (Conforms to schemas/plugin.schema.yaml)
 // ---------------------------------------------------------------------------
 
 /// Metadata describing plugin identity, author, version, and categorization.
 ///
-/// Corresponds to the `metadata` block in `manifest.json` conforming to `plugin.schema.json`.
+/// Corresponds to the `metadata` block in `plugin.yaml` conforming to `plugin.schema.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PluginMetadata {
     pub id: String,
@@ -83,7 +83,7 @@ fn default_concurrency() -> String {
     "sequential".to_string()
 }
 
-/// Canonical plugin manifest model strictly validated against `plugin.schema.json`.
+/// Canonical plugin manifest model strictly validated against `plugin.schema.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PluginManifest {
     #[serde(default, rename = "$schema")]
@@ -91,18 +91,62 @@ pub struct PluginManifest {
     pub manifest_version: u32,
     pub metadata: PluginMetadata,
     pub runtime: PluginRuntime,
-    pub parameters: String, // relative path to parameters.json
-    pub inputs: String,     // relative path to inputs.json
-    pub outputs: String,    // relative path to outputs.json
     #[serde(default)]
     pub execution: Option<PluginExecutionConfig>,
 }
 
+/// Unified single-file plugin contract (`plugin.yaml`) conforming to `schemas/plugin.schema.yaml`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct UnifiedPluginContract {
+    #[serde(default, rename = "$schema")]
+    pub schema: Option<String>,
+    pub manifest_version: u32,
+    pub metadata: PluginMetadata,
+    pub runtime: PluginRuntime,
+    #[serde(default)]
+    pub execution: Option<PluginExecutionConfig>,
+    pub parameters: serde_json::Value,
+    pub inputs: serde_json::Value,
+    pub outputs: serde_json::Value,
+    #[serde(default)]
+    pub examples: Option<serde_json::Value>,
+}
+
+impl PluginManifest {
+    /// Projects a [`PluginManifest`] view from a parsed [`UnifiedPluginContract`].
+    ///
+    /// # Purity
+    /// Pure deterministic struct projection; zero I/O, zero side effects.
+    pub(crate) fn from_contract(contract: &UnifiedPluginContract) -> Self {
+        Self {
+            schema: contract.schema.clone(),
+            manifest_version: contract.manifest_version,
+            metadata: contract.metadata.clone(),
+            runtime: contract.runtime.clone(),
+            execution: contract.execution.clone(),
+        }
+    }
+}
+
+/// Extracts the parameter definition slice from either a bare array `[...]` (unified `plugin.yaml`)
+/// or a wrapped `{ "parameters": [...] }` object (legacy `parameters.json`).
+///
+/// # Purity
+/// Pure deterministic reference inspection; zero I/O, zero allocations.
+pub(crate) fn extract_parameters_slice(raw: &serde_json::Value) -> Option<&[serde_json::Value]> {
+    if let Some(arr) = raw.as_array() {
+        Some(arr.as_slice())
+    } else {
+        raw.get("parameters")?.as_array().map(Vec::as_slice)
+    }
+}
+
 // ---------------------------------------------------------------------------
-// Inputs Specification (Conforms to schemas/inputs.schema.json)
+// Inputs Specification (Conforms to schemas/plugin.schema.yaml)
 // ---------------------------------------------------------------------------
 
-/// Input data constraints and metadata requirements validated against `inputs.schema.json`.
+/// Input data constraints and metadata requirements validated against `plugin.schema.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct InputsSpec {
     pub granularity: String,
@@ -118,14 +162,14 @@ pub struct InputsSpec {
 }
 
 // ---------------------------------------------------------------------------
-// Execution Payload & Result (Conforms to schemas/execution_payload.schema.json
-// and schemas/execution_result.schema.json)
+// Execution Payload & Result (Conforms to schemas/execution_payload.schema.yaml
+// and schemas/execution_result.schema.yaml)
 // ---------------------------------------------------------------------------
 
 /// Target image descriptor within an `ExecutionPayload`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExecutionTarget {
-    /// Matches `inputs.json` granularity: `"single_image"`, `"batch"`, etc.
+    /// Matches `inputs` granularity in `plugin.yaml`: `"single_image"`, `"batch"`, etc.
     pub granularity: String,
     /// Absolute filesystem path to the source image.
     pub image_path: String,
@@ -138,7 +182,7 @@ pub struct ExecutionTarget {
 
 /// Internal payload written to disk and passed to the plugin via `--input`.
 ///
-/// Matches the `execution_payload.schema.json` canonical schema.
+/// Matches the `execution_payload.schema.yaml` canonical schema.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExecutionPayload {
     pub execution_id: String,
@@ -183,7 +227,7 @@ pub struct StandardJobResultDto {
 }
 
 // ---------------------------------------------------------------------------
-// Plugin State Persistence Models (plugin_state.json)
+// Plugin State Persistence Models (plugin_state.yaml)
 // ---------------------------------------------------------------------------
 
 /// Origin source classification of an installed plugin.
@@ -194,6 +238,23 @@ pub enum PluginSource {
     Builtin,
     /// Uploaded as a `.zip` archive by the user.
     User,
+}
+
+impl PluginSource {
+    /// Maps a bundle source label (`"user"` vs `"builtin"`) to [`PluginSource`].
+    ///
+    /// # Purity
+    /// Pure deterministic mapping over `&str`.
+    ///
+    /// # Complexity
+    /// Time and Space: `O(1)`.
+    pub(crate) fn from_label(label: &str) -> Self {
+        if label == "user" {
+            Self::User
+        } else {
+            Self::Builtin
+        }
+    }
 }
 
 /// Cached result of the most recent pre-flight dependency health check.
@@ -214,7 +275,7 @@ pub struct PluginStats {
     pub last_executed_at: Option<String>,
 }
 
-/// Operational state record stored per plugin in `plugin_state.json`.
+/// Operational state record stored per plugin in `plugin_state.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PluginStateRecord {
     pub version: String,
@@ -229,7 +290,7 @@ pub struct PluginStateRecord {
     pub stats: PluginStats,
 }
 
-/// Canonical root state store atomically persisted to `plugin_state.json`.
+/// Canonical root state store atomically persisted to `plugin_state.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PluginStateStore {
     pub schema_version: u32,
@@ -244,6 +305,68 @@ impl Default for PluginStateStore {
             updated_at: chrono::Utc::now().to_rfc3339(),
             plugins: HashMap::new(),
         }
+    }
+}
+
+/// Pure predicate validating plugin identifier format matching `^[a-z0-9-_]+$`.
+///
+/// # Purity
+/// Pure deterministic predicate over `&str`; zero I/O, zero allocations, zero side effects.
+pub(crate) fn is_valid_plugin_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+}
+
+impl PluginStateRecord {
+    /// Constructs a fresh [`PluginStateRecord`] with empty parameters, stats, and no cached health check.
+    ///
+    /// # Purity
+    /// Pure constructor; reads no clock and performs no I/O (`installed_at` is passed explicitly).
+    pub(crate) fn new_default(
+        version: &str,
+        source: PluginSource,
+        enabled: bool,
+        installed_at: &str,
+    ) -> Self {
+        Self {
+            version: version.to_string(),
+            source,
+            enabled,
+            installed_at: installed_at.to_string(),
+            last_healthcheck: None,
+            custom_parameters: serde_json::json!({}),
+            stats: PluginStats::default(),
+        }
+    }
+}
+
+impl PluginStateStore {
+    /// Returns a cloned [`PluginStateStore`] with `updated_at = now_iso` and the entry for
+    /// `plugin_id` inserted via `default_fn` (when absent) and updated via `update_fn`.
+    ///
+    /// # Purity
+    /// Pure immutable state transition; clones `&self` without mutating the caller's store
+    /// and performs no I/O or clock access.
+    ///
+    /// # Complexity
+    /// Time and Space: `O(s)` to clone `s` stored plugin records (`O(1)` average hash upsert).
+    pub(crate) fn with_updated_record(
+        &self,
+        plugin_id: &str,
+        now_iso: &str,
+        default_fn: impl FnOnce() -> PluginStateRecord,
+        update_fn: impl FnOnce(&mut PluginStateRecord),
+    ) -> Self {
+        let mut next_store = self.clone();
+        next_store.updated_at = now_iso.to_string();
+        let record = next_store
+            .plugins
+            .entry(plugin_id.to_string())
+            .or_insert_with(default_fn);
+        update_fn(record);
+        next_store
     }
 }
 
@@ -268,6 +391,13 @@ pub struct PluginBundle {
 }
 
 impl PluginBundle {
+    /// Projects a lightweight [`PluginSummaryDto`] view for registry listings and compatibility queries.
+    ///
+    /// # Purity
+    /// Pure read-only DTO projection; performs no I/O or mutation.
+    ///
+    /// # Complexity
+    /// Time: `O(1)` over fixed manifest scalar fields (cloning short metadata strings); Space: `O(1)`.
     pub fn to_summary(&self) -> PluginSummaryDto {
         PluginSummaryDto {
             id: self.manifest.metadata.id.clone(),
@@ -474,5 +604,65 @@ mod exif_bridge_tests {
         let result = ExecutionTarget::try_from((path, &exif));
 
         assert!(result.is_err());
+    }
+}
+
+#[cfg(test)]
+mod state_store_tests {
+    use super::{is_valid_plugin_id, PluginSource, PluginStateRecord, PluginStateStore};
+    use std::collections::HashMap;
+
+    #[test]
+    fn is_valid_plugin_id_valid_and_invalid() {
+        assert!(is_valid_plugin_id("rgb-veg_01"));
+        assert!(!is_valid_plugin_id(""));
+        assert!(!is_valid_plugin_id("InvalidUpper"));
+        assert!(!is_valid_plugin_id("../escape"));
+    }
+
+    #[test]
+    fn with_updated_record_inserts_updates_and_preserves_original() {
+        let initial = PluginStateStore {
+            schema_version: 1,
+            updated_at: "2026-11-01T00:00:00Z".to_string(),
+            plugins: HashMap::new(),
+        };
+
+        let inserted = initial.with_updated_record(
+            "demo-plugin",
+            "2026-11-02T00:00:00Z",
+            || {
+                PluginStateRecord::new_default(
+                    "1.0.0",
+                    PluginSource::User,
+                    true,
+                    "2026-11-02T00:00:00Z",
+                )
+            },
+            |_| {},
+        );
+        assert!(initial.plugins.is_empty());
+        assert_eq!(inserted.updated_at, "2026-11-02T00:00:00Z");
+        assert_eq!(inserted.plugins["demo-plugin"].version, "1.0.0");
+
+        let updated = inserted.with_updated_record(
+            "demo-plugin",
+            "2026-11-03T00:00:00Z",
+            || {
+                PluginStateRecord::new_default(
+                    "2.0.0",
+                    PluginSource::Builtin,
+                    false,
+                    "2026-11-03T00:00:00Z",
+                )
+            },
+            |rec| rec.enabled = false,
+        );
+        assert!(inserted.plugins["demo-plugin"].enabled);
+        assert!(!updated.plugins["demo-plugin"].enabled);
+        assert_eq!(
+            updated.plugins["demo-plugin"].installed_at,
+            "2026-11-02T00:00:00Z"
+        );
     }
 }

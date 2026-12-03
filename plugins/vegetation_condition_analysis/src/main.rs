@@ -2,7 +2,7 @@
 //!
 //! Usage:
 //!     main --healthcheck
-//!     main --input payload.json --output result.json
+//!     main --input payload.yaml --output result.yaml
 
 use std::process::ExitCode;
 
@@ -13,7 +13,7 @@ Module 6 - RGB Vegetation Condition Analysis Plugin
 
 Usage:
     main --healthcheck                          Verify the plugin can run
-    main --input <payload.json> --output <result.json>
+    main --input <payload.yaml> --output <result.yaml>
                                                 Plugin mode";
 
 /// Value following a flag in the argument list.

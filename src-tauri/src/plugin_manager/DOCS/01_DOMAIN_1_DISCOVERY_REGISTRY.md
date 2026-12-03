@@ -7,21 +7,22 @@
 
 ## 1. Domain Purpose & Overview
 
-Domain 1 is responsible for discovering plugins from the filesystem, validating them against standard JSON schemas, indexing valid plugins in memory, querying plugin compatibility for other modules, and performing pre-flight environment/dependency health checks.
+Domain 1 is responsible for discovering `plugin.yaml` contracts from the filesystem, validating them against the unified YAML schema (`plugin.schema.yaml`), indexing valid plugins in memory, querying plugin compatibility for other modules, and performing pre-flight environment/dependency health checks.
 
 ---
 
 ## 2. Function Specification Matrix
 
-| Function Name                     | Scope             | Input Parameters                                          | Output Type                                                   | Purity / Category            | Pre-condition                                     | Post-condition                                                                            | Description                                                                 |
-| :-------------------------------- | :---------------- | :-------------------------------------------------------- | :------------------------------------------------------------ | :--------------------------- | :------------------------------------------------ | :---------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------- |
-| **`discover_plugins`**            | `pub(crate)`      | `plugins_dir: &Path`                                      | `Result<Vec<PluginBundle>, PluginError>`                      | **I/O (Read FS)**            | `plugins_dir` exists.                             | Scans subdirectories; loads manifests & subcontracts. Corrupt plugins logged and skipped. | Scans `plugins/` directory and builds in-memory plugin registry.            |
-| **`parse_and_validate_manifest`** | `pub(crate)`      | `raw_json: &str`                                          | `Result<PluginManifest, PluginError>`                         | **Pure Function**            | Valid UTF-8 JSON string.                          | Deterministic parse; zero mutation, zero side effects.                                    | Validates syntax and types strictly against `plugin.schema.json`.           |
-| **`validate_subcontracts`**       | `pub(crate)`      | `dir: &Path, manifest: &PluginManifest`                   | `Result<(ParametersDef, InputsDef, OutputsDef), PluginError>` | **I/O + Pure Validation**    | Files referenced in manifest exist.               | All 3 subcontracts are parsed and schema-validated.                                       | Ingests and validates `parameters.json`, `inputs.json`, and `outputs.json`. |
-| **`get_installed_plugins`**       | `pub (IPC Tauri)` | `state: State<'_, AppState>`                              | `Result<Vec<PluginSummaryDto>, String>`                       | **I/O (Read Memory)**        | Registry initialized in `AppState`.               | Returns immutable snapshot of installed plugins with active `enabled` states.             | Tauri command for UI cards and action menus (Modules 1, 3, 11).             |
-| **`get_plugin_details`**          | `pub (IPC Tauri)` | `plugin_id: String, state: State<'_, AppState>`           | `Result<PluginDetailsDto, String>`                            | **I/O (Read Memory)**        | `plugin_id` exists in registry.                   | Returns fully resolved bundle (Manifest + Parameters + Inputs + Outputs).                 | Delivers complete schema definitions for dynamic forms and layer hints.     |
-| **`query_compatible_plugins`**    | `pub (IPC Tauri)` | `target: TargetDescriptorDto, state: State<'_, AppState>` | `Result<Vec<PluginSummaryDto>, String>`                       | **Pure Logic (over Memory)** | Target defines MIME, granularity, metadata flags. | Filters registry using pure predicate `is_compatible(inputs_spec, target)`.               | Returns only plugins capable of processing the given image or AOI.          |
-| **`check_plugin_health`**         | `pub (IPC Tauri)` | `plugin_id: String, state: State<'_, AppState>`           | `Result<HealthStatusDto, String>`                             | **I/O (Subprocess Spawn)**   | Plugin has valid entrypoint.                      | Runs `<entrypoint> --healthcheck` with 10s timeout; parses stdout/stderr JSON.            | Verifies runtime dependencies, Python environment, or binary liveness.      |
+| Function Name                        | Scope             | Input Parameters                                          | Output Type                                   | Purity / Category            | Pre-condition                                     | Post-condition                                                                                      | Description                                                                             |
+| :----------------------------------- | :---------------- | :-------------------------------------------------------- | :-------------------------------------------- | :--------------------------- | :------------------------------------------------ | :-------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
+| **`discover_plugins`**               | `pub(crate)`      | `plugins_dir: &Path`                                      | `Result<Vec<PluginBundle>, PluginError>`      | **I/O (Read FS)**            | `plugins_dir` exists.                             | Scans subdirectories; loads `plugin.yaml` contracts. Corrupt plugins logged and skipped.            | Scans `plugins/` directory and builds in-memory plugin registry.                        |
+| **`parse_and_validate_plugin_yaml`** | `pub(crate)`      | `raw_yaml: &str`                                          | `Result<ValidatedPluginContract, PluginError>` | **Pure Function**            | Valid UTF-8 YAML string.                          | Deterministic parse; zero mutation, zero side effects.                                              | Parses and validates unified `plugin.yaml` strictly against `plugin.schema.yaml`.       |
+| **`validate_inputs_value`**          | `pub(crate)`      | `inputs_val: &serde_json::Value, path_label: &str`        | `Result<InputsSpec, PluginError>`             | **Pure Function**            | Parsed `inputs` section from `plugin.yaml`.       | Validated `InputsSpec` projected from `plugin.yaml`.                                                | Validates the inline `inputs` block inside `plugin.yaml` and projects `InputsSpec`.     |
+| **`validate_parameters_value` / `validate_outputs_value`** | `pub(crate)` | `val: &serde_json::Value, path_label: &str` | `Result<(), PluginError>`                 | **Pure Function**            | Parsed YAML section from `plugin.yaml`.           | Inline `parameters` and `outputs` sections are schema-validated.                                    | Validates the inline `parameters` and `outputs` blocks inside `plugin.yaml`.            |
+| **`get_installed_plugins`**          | `pub (IPC Tauri)` | `state: State<'_, AppState>`                              | `Result<Vec<PluginSummaryDto>, String>`       | **I/O (Read Memory)**        | Registry initialized in `AppState`.               | Returns immutable snapshot of installed plugins with active `enabled` states.                       | Tauri command for UI cards and action menus (Modules 1, 3, 11).                         |
+| **`get_plugin_details`**             | `pub (IPC Tauri)` | `plugin_id: String, state: State<'_, AppState>`           | `Result<PluginDetailsDto, String>`            | **I/O (Read Memory)**        | `plugin_id` exists in registry.                   | Returns fully resolved bundle (`Manifest` + `Parameters` + `Inputs` + `Outputs` from `plugin.yaml`). | Delivers complete schema definitions for dynamic forms and layer hints.                 |
+| **`query_compatible_plugins`**       | `pub (IPC Tauri)` | `target: TargetDescriptorDto, state: State<'_, AppState>` | `Result<Vec<PluginSummaryDto>, String>`       | **Pure Logic (over Memory)** | Target defines MIME, granularity, metadata flags. | Filters registry using pure predicate `is_compatible(inputs_spec, target)`.                         | Returns only plugins capable of processing the given image or AOI.                      |
+| **`check_plugin_health`**            | `pub (IPC Tauri)` | `plugin_id: String, state: State<'_, AppState>`           | `Result<HealthStatusDto, String>`             | **I/O (Subprocess Spawn)**   | Plugin has valid entrypoint.                      | Runs `<entrypoint> --healthcheck` with 10s timeout; parses stdout/stderr YAML or JSON.              | Verifies runtime dependencies, Python environment, or binary liveness.                  |
 
 ---
 
@@ -58,11 +59,13 @@ pub struct TargetDescriptorDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginDetailsDto {
     pub manifest: PluginManifest,
-    pub parameters: serde_json::Value, // parameters.json content
-    pub inputs: serde_json::Value,     // inputs.json content
-    pub outputs: serde_json::Value,   // outputs.json content
+    pub parameters: serde_json::Value, // parameters section from plugin.yaml
+    pub inputs: serde_json::Value,     // inputs section from plugin.yaml
+    pub outputs: serde_json::Value,    // outputs section from plugin.yaml
     pub install_path: String,
     pub enabled: bool,
+    #[serde(default)]
+    pub custom_parameters: serde_json::Value,
 }
 
 /// Healthcheck response emitted by plugin entrypoint
@@ -154,6 +157,6 @@ Before executing heavy jobs or displaying active badges, the supervisor runs:
 
 - **Timeout**: Wrapped in `tokio::time::timeout(Duration::from_secs(10), ...)`.
 - **Parsing**:
-  - Code `0`: Parse stdout JSON (`{"status": "healthy", ...}`).
-  - Non-zero: Parse stderr JSON or format exit code into diagnostic error.
+  - Code `0`: Parse stdout YAML or JSON (`status: healthy` / `{"status": "healthy", ...}`).
+  - Non-zero: Parse stderr YAML/JSON or format exit code into diagnostic error.
 - Never panics or blocks the Tauri async runtime.

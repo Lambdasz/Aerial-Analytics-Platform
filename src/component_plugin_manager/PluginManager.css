@@ -278,7 +278,7 @@
   text-transform: uppercase;
 }
 
-.contract-raw-json {
+.contract-raw-yaml {
   max-height: 440px;
   overflow: auto;
   padding: 14px;

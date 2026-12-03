@@ -13,48 +13,41 @@ Domain 2 manages the physical lifecycle of plugins (safe extraction of `.zip` pa
 
 ## 2. Function Specification Matrix
 
-| Function Name              | Scope             | Input Parameters                                                      | Output Type                             | Purity / Category                        | Pre-condition                                                                  | Post-condition                                                                                                                   | Description                                                                                |
-| :------------------------- | :---------------- | :-------------------------------------------------------------------- | :-------------------------------------- | :--------------------------------------- | :----------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------- |
-| **`install_plugin`**       | `pub (IPC Tauri)` | `archive_path: String, state: State<'_, AppState>`                    | `Result<PluginSummaryDto, String>`      | **I/O (Extract, Validate, Atomic Move)** | `archive_path` points to a valid `.zip` file.                                  | Safe extraction into `plugins/<id>/`; validated against schemas; registered in state. Corrupt archives leave zero disk remnants. | Installs a new plugin from a `.zip` file with Zip-Slip protection and schema verification. |
-| **`remove_plugin`**        | `pub (IPC Tauri)` | `plugin_id: String, state: State<'_, AppState>`                       | `Result<(), String>`                    | **I/O (Delete FS & Update State)**       | Plugin exists; plugin source is `user` (not `builtin`); plugin is not running. | Plugin directory deleted; entry purged from `plugin_state.json`.                                                                 | Permanently uninstalls an existing plugin and cleans up its stored configuration.          |
-| **`load_plugin_state`**    | `pub(crate)`      | `state_path: &Path`                                                   | `Result<PluginStateStore, PluginError>` | **I/O (Read FS)**                        | `state_path` is accessible (returns empty default if file missing).            | Returns strongly-typed `PluginStateStore` loaded into memory.                                                                    | Reads and parses `plugin_state.json` from OS AppData directory on startup.                 |
-| **`save_plugin_state`**    | `pub(crate)`      | `state_path: &Path, state: &PluginStateStore`                         | `Result<(), PluginError>`               | **I/O (Atomic Write FS)**                | Parent directory exists and is writable.                                       | Serializes state to `.tmp` file and atomically renames to `plugin_state.json`.                                                   | Safely persists current plugin states and custom parameters to disk.                       |
-| **`set_plugin_status`**    | `pub (IPC Tauri)` | `plugin_id: String, enabled: bool, state: State<'_, AppState>`        | `Result<(), String>`                    | **I/O (Update Memory & Write FS)**       | `plugin_id` is registered in memory.                                           | In-memory state updated; changes flushed to `plugin_state.json`.                                                                 | Enables or disables a plugin for UI selection and job execution.                           |
-| **`update_plugin_config`** | `pub (IPC Tauri)` | `plugin_id: String, custom_params: Value, state: State<'_, AppState>` | `Result<(), String>`                    | **Pure Validation + I/O (Write FS)**     | `plugin_id` exists; parameters match `parameters.json` constraints.            | Validated parameters stored in state and written to disk.                                                                        | Saves user-configured default parameter overrides for a specific plugin.                   |
+| Function Name              | Scope             | Input Parameters                                                      | Output Type                             | Purity / Category                        | Pre-condition                                                                  | Post-condition                                                                                                                           | Description                                                                                |
+| :------------------------- | :---------------- | :-------------------------------------------------------------------- | :-------------------------------------- | :--------------------------------------- | :----------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------- |
+| **`install_plugin`**       | `pub (IPC Tauri)` | `archive_path: String, state: State<'_, AppState>`                    | `Result<PluginSummaryDto, String>`      | **I/O (Extract, Validate, Atomic Move)** | `archive_path` points to a valid `.zip` file.                                  | Safe extraction into `plugins/<id>/`; `plugin.yaml` validated against `plugin.schema.yaml`. Corrupt archives leave zero disk remnants.   | Installs a new plugin from a `.zip` file with Zip-Slip protection and schema verification. |
+| **`remove_plugin`**        | `pub (IPC Tauri)` | `plugin_id: String, state: State<'_, AppState>`                       | `Result<(), String>`                    | **I/O (Delete FS & Update State)**       | Plugin exists; plugin source is `user` (not `builtin`); plugin is not running. | Plugin directory deleted; entry purged from `plugin_state.yaml`.                                                                         | Permanently uninstalls an existing plugin and cleans up its stored configuration.          |
+| **`load_plugin_state`**    | `pub(crate)`      | `state_path: &Path`                                                   | `Result<PluginStateStore, PluginError>` | **I/O (Read FS)**                        | `state_path` is accessible (returns empty default if file missing).            | Returns strongly-typed `PluginStateStore` loaded into memory.                                                                            | Reads and parses `plugin_state.yaml` from OS AppData directory on startup.                 |
+| **`save_plugin_state`**    | `pub(crate)`      | `state_path: &Path, state: &PluginStateStore`                         | `Result<(), PluginError>`               | **I/O (Atomic Write FS)**                | Parent directory exists and is writable.                                       | Serializes state to `.tmp` file and atomically renames to `plugin_state.yaml`.                                                           | Safely persists current plugin states and custom parameters to disk.                       |
+| **`set_plugin_status`**    | `pub (IPC Tauri)` | `plugin_id: String, enabled: bool, state: State<'_, AppState>`        | `Result<(), String>`                    | **I/O (Update Memory & Write FS)**       | `plugin_id` is registered in memory.                                           | In-memory state updated; changes flushed to `plugin_state.yaml`.                                                                         | Enables or disables a plugin for UI selection and job execution.                           |
+| **`update_plugin_config`** | `pub (IPC Tauri)` | `plugin_id: String, custom_params: Value, state: State<'_, AppState>` | `Result<(), String>`                    | **Pure Validation + I/O (Write FS)**     | `plugin_id` exists; parameters match `plugin.yaml` `parameters` constraints.   | Validated parameters stored in state and written to disk (`plugin_state.yaml`).                                                          | Saves user-configured default parameter overrides for a specific plugin.                   |
 
 ---
 
-## 3. Canonical State Schema & Rust Models (`plugin_state.json`)
+## 3. Canonical State Schema & Rust Models (`plugin_state.yaml`)
 
-To prevent data loss and support rich metrics without crawling disk logs, `plugin_state.json` tracks operational state:
+To prevent data loss and support rich metrics without crawling disk logs, `plugin_state.yaml` tracks operational state:
 
-```json
-{
-  "schema_version": 1,
-  "updated_at": "2026-09-15T15:30:00Z",
-  "plugins": {
-    "rgb-vegetation-exg": {
-      "version": "1.0.0",
-      "source": "builtin",
-      "enabled": true,
-      "installed_at": "2026-09-15T14:32:00Z",
-      "last_healthcheck": {
-        "status": "healthy",
-        "checked_at": "2026-09-15T14:35:00Z",
-        "message": null
-      },
-      "custom_parameters": {
-        "index_type": "ExG",
-        "threshold": 0.35,
-        "export_mask": true
-      },
-      "stats": {
-        "execution_count": 8,
-        "last_executed_at": "2026-09-15T15:20:00Z"
-      }
-    }
-  }
-}
+```yaml
+schema_version: 1
+updated_at: "2026-09-15T15:30:00Z"
+plugins:
+  rgb-vegetation-exg:
+    version: "1.0.0"
+    source: builtin
+    enabled: true
+    installed_at: "2026-09-15T14:32:00Z"
+    last_healthcheck:
+      status: healthy
+      checked_at: "2026-09-15T14:35:00Z"
+      message: null
+    custom_parameters:
+      index_type: ExG
+      threshold: 0.35
+      export_mask: true
+    stats:
+      execution_count: 8
+      last_executed_at: "2026-09-15T15:20:00Z"
 ```
 
 ```rust
@@ -136,23 +129,22 @@ pub fn verify_and_extract_entry(
 
 1. **Extract**: ZIP archive is unpacked into a temporary folder (`tempfile::tempdir_in(plugins_dir)?`).
 2. **Validate**:
-   - Manifest is parsed and validated against `plugin.schema.json`.
-   - Subcontracts (`parameters.json`, `inputs.json`, `outputs.json`) are validated against their schemas.
+   - Unified `plugin.yaml` is parsed and validated against `plugin.schema.yaml` (covering metadata, runtime, parameters, inputs, and outputs in one contract).
    - Verified that `metadata.id` does not overwrite a `builtin` core plugin.
 3. **Commit**: Folder is renamed to `plugins/<id>`.
 4. **Rollback**: If validation fails at any point, the `TempDir` handle is dropped, automatically wiping all temporary files from disk.
 
 ### 4.3 Atomic State File Persistence (`save_plugin_state`)
 
-To protect `plugin_state.json` from corruption during power cuts or crashes:
+To protect `plugin_state.yaml` from corruption during power cuts or crashes:
 
 ```rust
-pub fn atomic_save_state(state_path: &Path, state: &PluginStateStore) -> Result<(), PluginError> {
+pub fn save_plugin_state(state_path: &Path, state: &PluginStateStore) -> Result<(), PluginError> {
     let parent = state_path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(parent)?;
 
     let temp_file_path = state_path.with_extension("tmp");
-    let serialized = serde_json::to_string_pretty(state)?;
+    let serialized = serde_yaml::to_string(state)?;
 
     let mut file = std::fs::File::create(&temp_file_path)?;
     file.write_all(serialized.as_bytes())?;

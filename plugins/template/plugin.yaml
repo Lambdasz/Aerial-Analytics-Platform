@@ -1,0 +1,160 @@
+$schema: "https://aerial-analytics.local/schemas/plugin.v1.yaml"
+manifest_version: 1
+
+metadata:
+  id: "template-analysis-plugin"
+  name: "Template Analysis Plugin"
+  version: "1.0.0"
+  author: "PBL Team 2026"
+  license: "MIT"
+  description: "Canonical starter template for analytical plugins in the Aerial Analytics Platform."
+  category: "vegetation"
+  tags:
+    - rgb
+    - vegetation
+    - indices
+  min_core_version: "0.1.0"
+
+runtime:
+  type: "python"
+  min_python_version: "3.10"
+  entrypoint: "main.py"
+  dependencies_file: "requirements.txt"
+  healthcheck_flag: "--healthcheck"
+
+parameters:
+  - name: "example_select"
+    label: "Example Algorithm Select"
+    type: "select"
+    options:
+      - "OPTION_A"
+      - "OPTION_B"
+    default: "OPTION_A"
+    description: "Select from available algorithms or mathematical modes."
+  - name: "example_number"
+    label: "Example Numeric Threshold"
+    type: "number"
+    default: 0.5
+    min: 0.0
+    max: 1.0
+    step: 0.05
+    description: "Adjust detection sensitivity or classification cutoff threshold."
+  - name: "example_boolean"
+    label: "Example Boolean Flag"
+    type: "boolean"
+    default: true
+    description: "Toggle export of full-resolution binary mask artifact."
+
+inputs:
+  granularity: "single_image"
+  supported_mime_types:
+    - "image/jpeg"
+    - "image/png"
+    - "image/tiff"
+  requires_metadata:
+    - "resolution"
+  optional_metadata:
+    - "gps"
+    - "altitude"
+    - "timestamp"
+  supports_aoi: true
+  aoi_format: "geojson_polygon"
+
+outputs:
+  metrics:
+    - key: "primary_metric"
+      label: "Primary Coverage"
+      type: "float"
+      unit: "%"
+      description: "Calculated coverage percentage over analyzed region."
+    - key: "count_metric"
+      label: "Detected Count"
+      type: "integer"
+      unit: "items"
+      description: "Total discrete entities detected."
+  artifacts:
+    - key: "mask_raster"
+      label: "Classification Raster Mask"
+      type: "raster"
+      format: "image/png"
+      optional: false
+      coordinate_system: "pixel"
+      layer_hint:
+        layer_type: "raster_overlay"
+        default_opacity: 0.6
+        color_palette: "Greens"
+    - key: "boundary_vector"
+      label: "Vector Detections / Boundaries"
+      type: "vector"
+      format: "application/geo+json"
+      optional: true
+      coordinate_system: "crs"
+      layer_hint:
+        layer_type: "polygon_boundary"
+        stroke_color: "#2185d0"
+        fill_opacity: 0.2
+
+execution:
+  timeout_seconds: 120
+  concurrency: "sequential"
+  gpu:
+    support: "none"
+    driver: null
+
+examples:
+  payload:
+    execution_id: "exec_20260914_001"
+    session_id: "session_20260914_01"
+    output_dir: "/absolute/path/to/project/runs/exec_20260914_001"
+    target:
+      granularity: "single_image"
+      image_path: "/absolute/path/to/session_01/DJI_0042.JPG"
+      mime_type: "image/jpeg"
+      metadata:
+        resolution:
+          - 4000
+          - 3000
+        gps:
+          lat: -1.2435
+          lon: 116.8523
+        altitude: 120.5
+        timestamp: "2026-09-14T10:30:00Z"
+    aoi:
+      type: "geojson_polygon"
+      geometry:
+        type: "Polygon"
+        coordinates:
+          - - - 116.8523
+              - -1.2435
+            - - 116.855
+              - -1.2435
+            - - 116.855
+              - -1.246
+            - - 116.8523
+              - -1.246
+            - - 116.8523
+              - -1.2435
+    parameters:
+      example_select: "OPTION_A"
+      example_number: 0.5
+      example_boolean: true
+  result:
+    execution_id: "exec_20260914_001"
+    status: "success"
+    execution_time_ms: 1420
+    metrics:
+      primary_metric: 68.45
+      count_metric: 128
+    artifacts:
+      mask_raster:
+        file_path: "/absolute/path/to/cache/mask_dji_0042.png"
+        format: "image/png"
+        bounds:
+          - 116.8523
+          - -1.246
+          - 116.855
+          - -1.2435
+      boundary_vector:
+        file_path: "/absolute/path/to/cache/detections_0042.geojson"
+        format: "application/geo+json"
+    error: null
