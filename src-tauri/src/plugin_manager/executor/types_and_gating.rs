@@ -1,0 +1,183 @@
+//! # Domain 3 (Pure Core): Execution DTOs, Target Extraction & Payload Construction
+//!
+//! Pure functional core for plugin execution DTOs, execution gating,
+//! target extraction, and `payload.yaml` construction.
+//!
+//! ## Purity Boundary
+//!
+//! Strictly pure: zero filesystem, async runtime, database, lock, clock, RNG,
+//! process signaling, or app state access.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::plugin_manager::error::PluginError;
+use crate::plugin_manager::models::{ExecutionPayload, ExecutionTarget};
+use crate::plugin_manager::registry::PluginRegistry;
+
+/// Analysis request delivered by the Frontend or Modules 1 & 3.
+///
+/// Passed as the argument to `start_plugin_job`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StartJobRequestDto {
+    /// Unique plugin slug, e.g. `"rgb-vegetation-exg"`.
+    pub plugin_id: String,
+    /// Optional parent flight session / project ID.
+    pub session_id: Option<String>,
+    /// Absolute filesystem path to the source aerial RGB image.
+    pub target_image_path: String,
+    /// MIME type of the source image (`"image/jpeg"`, `"image/png"`, `"image/tiff"`).
+    pub mime_type: String,
+    /// Optional user-selected bounding geometry (RFC 7946 GeoJSON).
+    pub aoi: Option<serde_json::Value>,
+    /// User-configured parameter values corresponding to the plugin's `plugin.yaml` parameters.
+    pub parameters: HashMap<String, serde_json::Value>,
+    /// Optional decoded metadata (resolution, GPS, altitude, timestamp) conforming to `execution_payload.schema.yaml`.
+    #[serde(default)]
+    pub metadata: Option<serde_json::Value>,
+}
+
+/// Instant return handle from `start_plugin_job`.
+///
+/// Returned immediately (non-blocking) so the UI can track the job.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JobHandleDto {
+    /// Unique execution ID, e.g. `"exec_20260916_<uuid>"`.
+    pub job_id: String,
+    /// Plugin that was invoked.
+    pub plugin_id: String,
+    /// Initial state: `"queued"` or `"running"`.
+    pub status: String,
+}
+
+/// Real-time progress event streamed from the plugin's stdout over IPC.
+///
+/// Emitted as: `app.emit("plugin://progress", JobProgress { ... })`
+///
+/// Plugins signal progress by writing flow-YAML or JSON to stdout:
+/// ```text
+/// PROGRESS: {job_id: "...", percent: 45, stage: "evaluating_index"}
+/// ```
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JobProgress {
+    /// Matches the `job_id` returned by `start_plugin_job`.
+    pub job_id: String,
+    /// Completion percentage: 0–100.
+    pub percent: u8,
+    /// Human-readable stage label, e.g. `"preprocessing"`, `"saving_mask"`.
+    pub stage: String,
+}
+
+/// Current lifecycle state of a job — returned by `get_job_status`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "state", content = "data")]
+pub enum JobStatusDto {
+    /// Queued, not yet spawned.
+    Queued,
+    /// Subprocess is running; streaming progress.
+    Running { progress_pct: u8, stage: String },
+    /// Subprocess exited successfully; result is ready.
+    Completed { execution_time_ms: u64 },
+    /// Subprocess exited with an error or produced invalid output.
+    Failed { error: String },
+    /// Job was killed by `abort_plugin_job`.
+    Aborted,
+}
+
+/// Resolved plugin execution metadata discovered from manifest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PluginExecutionTarget {
+    pub plugin_dir: PathBuf,
+    pub entrypoint: String,
+    pub runtime_type: String,
+    pub timeout_seconds: u64,
+}
+
+/// What a cancellation is allowed to signal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum KillTarget {
+    /// Signal only the process itself.
+    Process,
+    /// Signal the whole process group (the child is its leader).
+    Group,
+    /// Do not signal anything; the reason is logged.
+    Refuse(&'static str),
+}
+
+/// Execution gating predicate verifying that a plugin is both registered in the
+/// registry and currently enabled.
+///
+/// # Purity
+/// Pure deterministic lookup over `&PluginRegistry`; zero I/O, zero mutation.
+pub(super) fn verify_plugin_executable(
+    plugin_id: &str,
+    registry: &PluginRegistry,
+) -> Result<(), PluginError> {
+    let bundle = registry
+        .plugins
+        .get(plugin_id)
+        .ok_or_else(|| PluginError::PluginUnavailable(plugin_id.to_string()))?;
+
+    if !bundle.enabled {
+        return Err(PluginError::PluginUnavailable(plugin_id.to_string()));
+    }
+
+    Ok(())
+}
+
+/// Verifies plugin eligibility and extracts its [`PluginExecutionTarget`]
+/// metadata from the registry.
+///
+/// # Purity
+/// Pure deterministic projection over `&PluginRegistry`; zero I/O, zero mutation.
+pub(super) fn extract_execution_target(
+    plugin_id: &str,
+    registry: &PluginRegistry,
+) -> Result<PluginExecutionTarget, PluginError> {
+    verify_plugin_executable(plugin_id, registry)?;
+    let bundle = registry
+        .plugins
+        .get(plugin_id)
+        .ok_or_else(|| PluginError::PluginUnavailable(plugin_id.to_string()))?;
+    Ok(PluginExecutionTarget {
+        plugin_dir: bundle.install_path.clone(),
+        entrypoint: bundle.manifest.runtime.entrypoint.clone(),
+        runtime_type: bundle.manifest.runtime.runtime_type.clone(),
+        timeout_seconds: bundle
+            .manifest
+            .execution
+            .as_ref()
+            .map(|e| e.timeout_seconds)
+            .unwrap_or(60),
+    })
+}
+
+/// Constructs the `ExecutionPayload` struct for a given job request.
+///
+/// Caller is responsible for serializing and writing the result to disk.
+///
+/// # Purity
+/// Pure deterministic transformation over borrowed inputs; zero I/O, zero side effects.
+pub(super) fn build_execution_payload(
+    job_id: &str,
+    output_dir: &Path,
+    req: &StartJobRequestDto,
+) -> Result<ExecutionPayload, PluginError> {
+    let target = ExecutionTarget {
+        granularity: "single_image".to_string(),
+        image_path: req.target_image_path.clone(),
+        mime_type: req.mime_type.clone(),
+        metadata: req.metadata.clone(),
+    };
+
+    Ok(ExecutionPayload {
+        execution_id: job_id.to_string(),
+        session_id: req.session_id.clone(),
+        output_dir: output_dir.to_string_lossy().into_owned(),
+        target,
+        aoi: req.aoi.clone(),
+        parameters: req.parameters.clone(),
+    })
+}
