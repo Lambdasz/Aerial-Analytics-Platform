@@ -974,22 +974,19 @@ struct PairPersistError {
     copy: Option<CopiedFile>,
 }
 
-/// Copies `candidate` to `name` in `dest_dir`, hashing while it copies.
-///
-/// The temporary file is closed (`into_temp_path`) before it is renamed, so
-/// a batch never holds one open descriptor per image. `persist_noclobber`
-/// refuses to replace a name another import just claimed.
-///
-/// On [`ImportError::DestinationExists`] nothing was left behind, so the
-/// caller can retry another suffix. A hash that no longer matches the plan
-/// is a copy failure: the source changed between the hash pass and this copy.
-fn copy_source_to(
-    candidate: &ImportCandidate,
-    dest_dir: &Path,
-    name: &str,
-) -> Result<CopiedFile, ImportError> {
+/// One read and hash of a source, kept on disk until a free destination is
+/// claimed. A suffix collision only retries publication of these bytes.
+struct StagedCopy {
+    path: tempfile::TempPath,
+    source_path: String,
+    content_hash: String,
+    file_size: u64,
+}
+
+/// Reads and verifies the source once. The closed staging file owns the
+/// verified bytes until publication or cleanup on error.
+fn stage_source(candidate: &ImportCandidate, dest_dir: &Path) -> Result<StagedCopy, ImportError> {
     let source_path = candidate.source_path.clone();
-    let dest = dest_dir.join(name);
     let mut temp = NamedTempFile::new_in(dest_dir).map_err(|err| ImportError::CopyFailed {
         path: source_path.clone(),
         reason: format!("could not create a temporary file: {err}"),
@@ -1032,57 +1029,79 @@ fn copy_source_to(
             reason: "file changed while it was being imported".to_string(),
         });
     }
-    // Close the descriptor before the rename. macOS GUI apps default to 256
-    // open files; a drone folder is larger than that.
-    let temp_path = temp.into_temp_path();
-    if let Err(err) = temp_path.persist_noclobber(&dest) {
-        return Err(if err.error.kind() == std::io::ErrorKind::AlreadyExists {
-            ImportError::DestinationExists {
-                path: dest.display().to_string(),
-            }
-        } else {
-            ImportError::CopyFailed {
-                path: source_path,
-                reason: err.error.to_string(),
-            }
-        });
-    }
-
-    let canonical = dunce::canonicalize(&dest).map_err(|err| {
-        remove_copy(&dest);
-        ImportError::CopyFailed {
-            path: candidate.source_path.clone(),
-            reason: err.to_string(),
-        }
-    })?;
-    Ok(CopiedFile {
-        dest: canonical,
+    // Close the descriptor before publication; suffix retries retain this
+    // single staged file and never reopen or recopy the source.
+    Ok(StagedCopy {
+        path: temp.into_temp_path(),
+        source_path,
         content_hash,
         file_size,
     })
 }
 
-/// Copies one source under the first free `name (n)` suffix.
-///
-/// Names are decided here, not in the plan, so two imports that race for the
-/// same suffix do not fail: each tries the next one until a rename succeeds.
+enum PublishFailure {
+    Occupied(StagedCopy),
+    Failed(ImportError),
+}
+
+fn publish_staged(staged: StagedCopy, dest: &Path) -> Result<CopiedFile, PublishFailure> {
+    match staged.path.persist_noclobber(dest) {
+        Ok(()) => {
+            let dest = dunce::canonicalize(dest).map_err(|err| {
+                remove_copy(dest);
+                PublishFailure::Failed(ImportError::CopyFailed {
+                    path: staged.source_path,
+                    reason: err.to_string(),
+                })
+            })?;
+            Ok(CopiedFile {
+                dest,
+                content_hash: staged.content_hash,
+                file_size: staged.file_size,
+            })
+        }
+        Err(err) if err.error.kind() == io::ErrorKind::AlreadyExists => {
+            Err(PublishFailure::Occupied(StagedCopy {
+                path: err.path,
+                ..staged
+            }))
+        }
+        Err(err) => Err(PublishFailure::Failed(ImportError::CopyFailed {
+            path: staged.source_path,
+            reason: err.error.to_string(),
+        })),
+    }
+}
+
+/// Publishes the verified bytes under the first available suffix.
+fn publish_first_free(
+    mut staged: StagedCopy,
+    dest_dir: &Path,
+    base: &str,
+) -> Result<(CopiedFile, u32), ImportError> {
+    for suffix in 1..=MAX_SUFFIX {
+        let dest = dest_dir.join(suffixed_name(base, suffix));
+        match publish_staged(staged, &dest) {
+            Ok(copy) => return Ok((copy, suffix)),
+            Err(PublishFailure::Occupied(retry)) => staged = retry,
+            Err(PublishFailure::Failed(err)) => return Err(err),
+        }
+    }
+    Err(ImportError::DestinationExists {
+        path: dest_dir
+            .join(suffixed_name(base, MAX_SUFFIX))
+            .display()
+            .to_string(),
+    })
+}
+
 fn persist_single(
     candidate: &ImportCandidate,
     dest_dir: &Path,
     base: &str,
 ) -> Result<CopiedFile, ImportError> {
-    let mut last = dest_dir.join(base);
-    for suffix in 1..=MAX_SUFFIX {
-        let name = suffixed_name(base, suffix);
-        last = dest_dir.join(&name);
-        match copy_source_to(candidate, dest_dir, &name) {
-            Err(ImportError::DestinationExists { .. }) => continue,
-            result => return result,
-        }
-    }
-    Err(ImportError::DestinationExists {
-        path: last.display().to_string(),
-    })
+    let staged = stage_source(candidate, dest_dir)?;
+    publish_first_free(staged, dest_dir, base).map(|(copy, _)| copy)
 }
 
 /// Moves `from` to `to` without replacing a file that appeared in between.
@@ -1129,91 +1148,56 @@ fn persist_pair(
     jpeg_base: &str,
     dng_base: &str,
 ) -> Result<(CopiedFile, CopiedFile), PairPersistError> {
-    let mut suffix = 1;
-    let jpeg_copy = loop {
-        if suffix > MAX_SUFFIX {
+    let (mut jpeg_copy, mut suffix) = stage_source(jpeg, dest_dir)
+        .and_then(|staged| publish_first_free(staged, dest_dir, jpeg_base))
+        .map_err(|error| PairPersistError { error, copy: None })?;
+    let mut dng_staged = match stage_source(dng, dest_dir) {
+        Ok(staged) => staged,
+        Err(error) => {
             return Err(PairPersistError {
-                error: ImportError::DestinationExists {
-                    path: dest_dir
-                        .join(suffixed_name(jpeg_base, suffix))
-                        .display()
-                        .to_string(),
-                },
-                copy: None,
+                error,
+                copy: Some(jpeg_copy),
             });
-        }
-        let name = suffixed_name(jpeg_base, suffix);
-        match copy_source_to(jpeg, dest_dir, &name) {
-            Ok(copy) => break copy,
-            Err(ImportError::DestinationExists { .. }) => suffix += 1,
-            Err(error) => {
-                return Err(PairPersistError { error, copy: None });
-            }
         }
     };
-
-    let mut jpeg_copy = jpeg_copy;
     loop {
-        if suffix > MAX_SUFFIX {
-            remove_copy(&jpeg_copy.dest);
-            return Err(PairPersistError {
-                error: ImportError::DestinationExists {
-                    path: dest_dir
-                        .join(suffixed_name(dng_base, suffix))
-                        .display()
-                        .to_string(),
-                },
-                copy: None,
-            });
-        }
-        let name = suffixed_name(dng_base, suffix);
-        match copy_source_to(dng, dest_dir, &name) {
-            Ok(dng_copy) => return Ok((jpeg_copy, dng_copy)),
-            Err(ImportError::DestinationExists { .. }) => loop {
-                suffix += 1;
-                if suffix > MAX_SUFFIX {
-                    remove_copy(&jpeg_copy.dest);
-                    return Err(PairPersistError {
-                        error: ImportError::DestinationExists {
-                            path: dest_dir
-                                .join(suffixed_name(dng_base, suffix))
-                                .display()
-                                .to_string(),
-                        },
-                        copy: None,
-                    });
-                }
-                let next = dest_dir.join(suffixed_name(jpeg_base, suffix));
-                match move_without_replace(&jpeg_copy.dest, &next) {
-                    Ok(()) => {
-                        jpeg_copy = match dunce::canonicalize(&next) {
-                            Ok(dest) => CopiedFile { dest, ..jpeg_copy },
-                            Err(err) => {
-                                return Err(PairPersistError {
-                                    error: ImportError::CopyFailed {
-                                        path: file_label(&next),
-                                        reason: err.to_string(),
-                                    },
-                                    copy: Some(jpeg_copy),
-                                });
-                            }
-                        };
-                        break;
-                    }
-                    Err(ImportError::DestinationExists { .. }) => continue,
-                    Err(error) => {
-                        return Err(PairPersistError {
-                            error,
-                            copy: Some(jpeg_copy),
-                        });
-                    }
-                }
-            },
-            Err(error) => {
+        let dest = dest_dir.join(suffixed_name(dng_base, suffix));
+        match publish_staged(dng_staged, &dest) {
+            Ok(copy) => return Ok((jpeg_copy, copy)),
+            Err(PublishFailure::Occupied(retry)) => dng_staged = retry,
+            Err(PublishFailure::Failed(error)) => {
                 return Err(PairPersistError {
                     error,
                     copy: Some(jpeg_copy),
+                })
+            }
+        }
+        loop {
+            suffix += 1;
+            if suffix > MAX_SUFFIX {
+                return Err(PairPersistError {
+                    error: ImportError::DestinationExists {
+                        path: dest.display().to_string(),
+                    },
+                    copy: Some(jpeg_copy),
                 });
+            }
+            // The published JPEG already has a canonical parent directory.
+            let next = jpeg_copy
+                .dest
+                .with_file_name(suffixed_name(jpeg_base, suffix));
+            match move_without_replace(&jpeg_copy.dest, &next) {
+                Ok(()) => {
+                    jpeg_copy.dest = next;
+                    break;
+                }
+                Err(ImportError::DestinationExists { .. }) => continue,
+                Err(error) => {
+                    return Err(PairPersistError {
+                        error,
+                        copy: Some(jpeg_copy),
+                    })
+                }
             }
         }
     }
@@ -3332,7 +3316,10 @@ mod tests {
         fs::write(dest_dir.path().join("DJI_0024.JPG"), b"one").expect("first");
         fs::write(dest_dir.path().join("DJI_0024 (2).JPG"), b"two").expect("second");
 
-        let copy = persist_single(&candidate, dest_dir.path(), "DJI_0024.JPG").expect("persist");
+        let staged = stage_source(&candidate, dest_dir.path()).expect("stage");
+        fs::remove_file(&source).expect("remove original before suffix retries");
+        let (copy, _) =
+            publish_first_free(staged, dest_dir.path(), "DJI_0024.JPG").expect("persist");
         assert_eq!(
             copy.dest.file_name().and_then(|name| name.to_str()),
             Some("DJI_0024 (3).JPG")
