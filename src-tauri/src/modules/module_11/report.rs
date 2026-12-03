@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 use super::dashboard::{build_project_dashboard, list_plugin_results};
-use super::io::{now_iso_utc, write_timestamped_file};
+use super::io::{now_iso_utc, write_text_file, write_timestamped_file};
 use super::models::Module11Error;
 pub use super::models::PlotIndicatorRow;
 pub use super::report_render::{html_escape, render_bar_chart, render_report_html, report_payload};
@@ -27,16 +27,32 @@ const REPORT_COMPARISON_LIMIT: usize = 10;
 /// Plugin result rows listed in the report.
 const REPORT_RESULT_LIMIT: usize = 200;
 
-/// Writes the report for one project and returns its path.
-pub fn write_report(conn: &Connection, project_id: &str, dir: &Path) -> Result<PathBuf, String> {
-    generate_report(conn, project_id, dir).map_err(|error| error.to_string())
+/// Renders the HTML report string without writing to disk. Impure (DB read + clock).
+pub fn render_report_string(conn: &Connection, project_id: &str) -> Result<String, String> {
+    build_report_html(conn, project_id).map_err(|error| error.to_string())
 }
 
-fn generate_report(
+/// Writes the report to `output_path` when given, or a timestamped file inside `dir`.
+pub fn write_report_to(
     conn: &Connection,
     project_id: &str,
     dir: &Path,
-) -> Result<PathBuf, Module11Error> {
+    output_path: Option<&Path>,
+) -> Result<PathBuf, String> {
+    let html = build_report_html(conn, project_id).map_err(|error| error.to_string())?;
+    match output_path {
+        Some(path) => write_text_file(path, &html),
+        None => write_timestamped_file(dir, "dashboard_report", "html", &html),
+    }
+    .map_err(|error| error.to_string())
+}
+
+/// Writes the report for one project and returns its path.
+pub fn write_report(conn: &Connection, project_id: &str, dir: &Path) -> Result<PathBuf, String> {
+    write_report_to(conn, project_id, dir, None)
+}
+
+fn build_report_html(conn: &Connection, project_id: &str) -> Result<String, Module11Error> {
     let repository = DashboardRepository::new(conn);
     let dashboard = build_project_dashboard(conn, project_id)?;
     let comparisons = repository.list_comparisons(project_id, REPORT_COMPARISON_LIMIT)?;
@@ -47,15 +63,14 @@ fn generate_report(
             .map(to_explorer_display_row)
             .collect();
 
-    let html = render_report_html(
+    Ok(render_report_html(
         &repository.project_name(project_id),
         &dashboard,
         &comparisons,
         &indicators,
         &explorer_rows,
         &now_iso_utc(),
-    );
-    write_timestamped_file(dir, "dashboard_report", "html", &html)
+    ))
 }
 
 #[cfg(test)]

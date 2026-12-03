@@ -16,7 +16,10 @@ pub use super::models::{
     IndicatorAggregate, Module11Error, PluginResultRow, PluginUsage, ProjectDashboard,
 };
 use super::repository::DashboardRepository;
-use super::transform::{build_dashboard_from_parts, flatten_plugin_runs};
+use super::transform::{
+    build_dashboard_from_parts, flatten_plugin_runs, merge_plugin_result_rows, merge_plugin_usage,
+    plot_indicator_to_result_row,
+};
 
 /// Builds the project dashboard from stored data. Impure (reads).
 pub fn build_project_dashboard(
@@ -30,14 +33,19 @@ pub fn build_project_dashboard(
         images: repository.count_images(project_id)?,
         geotagged_images: repository.count_geotagged_images(project_id)?,
         plots,
-        plugin_results: repository.count_plugin_results(project_id)?,
+        plugin_results: repository.count_plugin_results(project_id)?
+            + repository.count_plot_plugin_runs(project_id)?,
         plot_area_m2,
     };
+    let plugins = merge_plugin_usage(
+        &repository.list_plugin_usage(project_id)?,
+        &repository.list_plot_plugin_usage(project_id)?,
+    );
     Ok(build_dashboard_from_parts(
         project_id,
         counts,
         repository.list_indicator_aggregates(project_id)?,
-        repository.list_plugin_usage(project_id)?,
+        plugins,
         repository
             .list_comparisons(project_id, 1)?
             .into_iter()
@@ -45,15 +53,21 @@ pub fn build_project_dashboard(
     ))
 }
 
-/// Flattens the stored metric objects into explorer rows, newest first.
-/// Impure (reads).
+/// Flattens all stored plugin outputs (both image runs and plot/AOI runs) into
+/// explorer rows, newest first. Impure (reads).
 pub fn list_plugin_results(
     conn: &Connection,
     project_id: &str,
     limit: usize,
 ) -> Result<Vec<PluginResultRow>, Module11Error> {
-    let runs = DashboardRepository::new(conn).list_raw_plugin_runs(project_id, limit)?;
-    Ok(flatten_plugin_runs(&runs))
+    let repository = DashboardRepository::new(conn);
+    let image_rows = flatten_plugin_runs(&repository.list_raw_plugin_runs(project_id, limit)?);
+    let plot_rows: Vec<PluginResultRow> = repository
+        .list_plot_indicator_rows(project_id)?
+        .iter()
+        .map(plot_indicator_to_result_row)
+        .collect();
+    Ok(merge_plugin_result_rows(image_rows, plot_rows, limit))
 }
 
 #[cfg(test)]
@@ -154,14 +168,15 @@ mod tests {
         assert_eq!(dashboard.geotagged_images, 1);
         assert_eq!(dashboard.plots, 1);
         assert!(dashboard.plot_area_ha > 0.0);
-        assert_eq!(dashboard.plugin_results, 1);
+        // 1 image plugin run + 1 plot plugin run = 2 total plugin runs.
+        assert_eq!(dashboard.plugin_results, 2);
         // Only the numeric indicator aggregates; text values are skipped.
         assert_eq!(dashboard.indicator_aggregates.len(), 1);
         let coverage = &dashboard.indicator_aggregates[0];
         assert_eq!(coverage.indicator, "coverage_percentage");
         assert!((coverage.mean - 40.0).abs() < 1e-9);
         assert_eq!(dashboard.plugins.len(), 1);
-        assert_eq!(dashboard.plugins[0].images, 1);
+        assert_eq!(dashboard.plugins[0].images, 2);
         assert!(dashboard.latest_comparison.is_none());
     }
 
@@ -169,17 +184,22 @@ mod tests {
     fn explorer_rows_flatten_metrics_with_units() {
         let conn = memory_db();
         let rows = list_plugin_results(&conn, "p1", 50).unwrap();
-        assert_eq!(rows.len(), 2);
+        // 2 metrics from image plugin run + 2 metrics from plot indicator run.
+        assert_eq!(rows.len(), 4);
         let coverage = rows
             .iter()
-            .find(|row| row.metric == "coverage_percentage")
+            .find(|row| row.image_id == "img1" && row.metric == "coverage_percentage")
             .unwrap();
         assert_eq!(coverage.unit.as_deref(), Some("%"));
         assert_eq!(coverage.value, Some(43.1));
-        assert_eq!(coverage.image_id, "img1");
+        let plot_coverage = rows
+            .iter()
+            .find(|row| row.image_id == "plot:Plot A" && row.metric == "coverage_percentage")
+            .unwrap();
+        assert_eq!(plot_coverage.value, Some(40.0));
         let classification = rows
             .iter()
-            .find(|row| row.metric == "classification")
+            .find(|row| row.image_id == "img1" && row.metric == "classification")
             .unwrap();
         assert_eq!(classification.text_value.as_deref(), Some("medium"));
         assert!(list_plugin_results(&conn, "other", 50).unwrap().is_empty());

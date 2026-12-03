@@ -17,34 +17,77 @@ use rusqlite::Connection;
 use super::dashboard::{build_project_dashboard, list_plugin_results};
 pub use super::export_format::csv_cell;
 use super::export_format::{
-    build_dashboard_snapshot, build_plots_geojson, format_plot_indicators_csv, sort_plots_by_name,
+    build_dashboard_snapshot, build_plots_geojson, format_export_csv, group_plugin_results_for_csv,
+    sort_plots_by_name,
 };
-use super::io::{now_iso_utc, write_timestamped_file};
+use super::io::{now_iso_utc, write_text_file, write_timestamped_file};
 use super::models::Module11Error;
 use super::repository::DashboardRepository;
 use super::transform::MAX_RESULT_LIMIT;
 
-/// Writes plot indicators as CSV. Returns the written path.
+/// Renders all plugin outputs (plot indicators + image plugin runs) as a
+/// grouped CSV string without writing to disk. Impure (DB read only).
+pub fn render_plot_indicators_csv(conn: &Connection, project_id: &str) -> Result<String, String> {
+    build_csv_text(conn, project_id).map_err(|error| error.to_string())
+}
+
+fn build_csv_text(conn: &Connection, project_id: &str) -> Result<String, Module11Error> {
+    let repository = DashboardRepository::new(conn);
+    let plot_rows = repository.list_plot_indicator_rows(project_id)?;
+    let image_runs = repository.list_raw_plugin_runs(project_id, MAX_RESULT_LIMIT)?;
+    let grouped = group_plugin_results_for_csv(&plot_rows, &image_runs);
+    Ok(format_export_csv(&grouped))
+}
+
+/// Writes all plugin outputs as CSV. If `output_path` is provided, writes
+/// directly there; otherwise writes a timestamped file inside `dir`.
+pub fn write_plot_indicators_csv_to(
+    conn: &Connection,
+    project_id: &str,
+    dir: &Path,
+    output_path: Option<&Path>,
+) -> Result<PathBuf, String> {
+    let csv = build_csv_text(conn, project_id).map_err(|error| error.to_string())?;
+    match output_path {
+        Some(path) => write_text_file(path, &csv),
+        None => write_timestamped_file(dir, "plugin_results", "csv", &csv),
+    }
+    .map_err(|error| error.to_string())
+}
+
+/// Writes plot and plugin indicators as CSV. Returns the written path.
 pub fn write_plot_indicators_csv(
     conn: &Connection,
     project_id: &str,
     dir: &Path,
 ) -> Result<PathBuf, String> {
-    export_plot_indicators_csv(conn, project_id, dir).map_err(|error| error.to_string())
+    write_plot_indicators_csv_to(conn, project_id, dir, None)
 }
 
-fn export_plot_indicators_csv(
+/// Renders the project's plots as pretty GeoJSON without writing to disk.
+pub fn render_plots_geojson(conn: &Connection, project_id: &str) -> Result<String, String> {
+    build_geojson_text(conn, project_id).map_err(|error| error.to_string())
+}
+
+fn build_geojson_text(conn: &Connection, project_id: &str) -> Result<String, Module11Error> {
+    let plots = sort_plots_by_name(DashboardRepository::new(conn).list_plots(project_id)?);
+    Ok(serde_json::to_string_pretty(&build_plots_geojson(&plots))?)
+}
+
+/// Writes the project's plots as GeoJSON to `output_path` or a timestamped
+/// file inside `dir`.
+pub fn write_plots_geojson_to(
     conn: &Connection,
     project_id: &str,
     dir: &Path,
-) -> Result<PathBuf, Module11Error> {
-    let rows = DashboardRepository::new(conn).list_plot_indicator_rows(project_id)?;
-    write_timestamped_file(
-        dir,
-        "plot_indicators",
-        "csv",
-        &format_plot_indicators_csv(&rows),
-    )
+    output_path: Option<&Path>,
+) -> Result<PathBuf, String> {
+    let text = build_geojson_text(conn, project_id).map_err(|error| error.to_string())?;
+    match output_path {
+        Some(path) => write_text_file(path, &text),
+        None => write_timestamped_file(dir, "plots", "geojson", &text),
+    }
+    .map_err(|error| error.to_string())
 }
 
 /// Writes the project's plots as GeoJSON, sorted by name. Returns the written
@@ -54,17 +97,35 @@ pub fn write_plots_geojson(
     project_id: &str,
     dir: &Path,
 ) -> Result<PathBuf, String> {
-    export_plots_geojson(conn, project_id, dir).map_err(|error| error.to_string())
+    write_plots_geojson_to(conn, project_id, dir, None)
 }
 
-fn export_plots_geojson(
+/// Renders the dashboard snapshot as pretty JSON without writing to disk.
+pub fn render_dashboard_json(conn: &Connection, project_id: &str) -> Result<String, String> {
+    build_snapshot_text(conn, project_id).map_err(|error| error.to_string())
+}
+
+fn build_snapshot_text(conn: &Connection, project_id: &str) -> Result<String, Module11Error> {
+    let dashboard = build_project_dashboard(conn, project_id)?;
+    let results = list_plugin_results(conn, project_id, MAX_RESULT_LIMIT)?;
+    let snapshot = build_dashboard_snapshot(&dashboard, &results, &now_iso_utc());
+    Ok(serde_json::to_string_pretty(&snapshot)?)
+}
+
+/// Writes the dashboard snapshot to `output_path` or a timestamped file
+/// inside `dir`.
+pub fn write_dashboard_json_to(
     conn: &Connection,
     project_id: &str,
     dir: &Path,
-) -> Result<PathBuf, Module11Error> {
-    let plots = sort_plots_by_name(DashboardRepository::new(conn).list_plots(project_id)?);
-    let text = serde_json::to_string_pretty(&build_plots_geojson(&plots))?;
-    write_timestamped_file(dir, "plots", "geojson", &text)
+    output_path: Option<&Path>,
+) -> Result<PathBuf, String> {
+    let text = build_snapshot_text(conn, project_id).map_err(|error| error.to_string())?;
+    match output_path {
+        Some(path) => write_text_file(path, &text),
+        None => write_timestamped_file(dir, "dashboard", "json", &text),
+    }
+    .map_err(|error| error.to_string())
 }
 
 /// Writes the dashboard plus explorer rows as a JSON snapshot.
@@ -73,19 +134,7 @@ pub fn write_dashboard_json(
     project_id: &str,
     dir: &Path,
 ) -> Result<PathBuf, String> {
-    export_dashboard_json(conn, project_id, dir).map_err(|error| error.to_string())
-}
-
-fn export_dashboard_json(
-    conn: &Connection,
-    project_id: &str,
-    dir: &Path,
-) -> Result<PathBuf, Module11Error> {
-    let dashboard = build_project_dashboard(conn, project_id)?;
-    let results = list_plugin_results(conn, project_id, MAX_RESULT_LIMIT)?;
-    let snapshot = build_dashboard_snapshot(&dashboard, &results, &now_iso_utc());
-    let text = serde_json::to_string_pretty(&snapshot)?;
-    write_timestamped_file(dir, "dashboard", "json", &text)
+    write_dashboard_json_to(conn, project_id, dir, None)
 }
 
 #[cfg(test)]
@@ -115,7 +164,7 @@ mod tests {
         assert!(csv.exists());
         assert!(std::fs::read_to_string(&csv)
             .unwrap()
-            .starts_with("plot,plugin,"));
+            .starts_with("execution_no,source,target,"));
 
         let geojson = write_plots_geojson(&conn, "p1", dir.path()).unwrap();
         let parsed: Value =

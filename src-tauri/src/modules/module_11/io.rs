@@ -23,6 +23,22 @@ pub fn now_file_stamp() -> String {
     Utc::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
+/// Creates parent directories when needed and writes `content` to `path`.
+/// Returns the written path. Impure.
+pub fn write_text_file(path: &Path, content: &str) -> Result<PathBuf, Module11Error> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(|source| Module11Error::Io {
+            context: "cannot create export dir",
+            source,
+        })?;
+    }
+    fs::write(path, content).map_err(|source| Module11Error::Io {
+        context: "cannot write export file",
+        source,
+    })?;
+    Ok(path.to_path_buf())
+}
+
 /// Creates `dir` when needed and writes `content` to
 /// `{dir}/{stem}_{timestamp}.{extension}`. Returns the written path. Impure.
 pub fn write_timestamped_file(
@@ -31,16 +47,8 @@ pub fn write_timestamped_file(
     extension: &str,
     content: &str,
 ) -> Result<PathBuf, Module11Error> {
-    fs::create_dir_all(dir).map_err(|source| Module11Error::Io {
-        context: "cannot create export dir",
-        source,
-    })?;
     let path = dir.join(build_export_filename(stem, &now_file_stamp(), extension));
-    fs::write(&path, content).map_err(|source| Module11Error::Io {
-        context: "cannot write export file",
-        source,
-    })?;
-    Ok(path)
+    write_text_file(&path, content)
 }
 
 #[cfg(test)]

@@ -6,11 +6,13 @@
 //! nothing is read from the database, the filesystem or the clock, and inputs
 //! are only borrowed (`&T`, `&str`, `&[T]`) or moved in by value.
 
+use std::collections::BTreeMap;
+
 use serde_json::Value;
 
 use super::models::{
-    DashboardCounts, IndicatorAggregate, PluginResultRow, PluginUsage, ProjectDashboard,
-    RawPluginRun,
+    DashboardCounts, IndicatorAggregate, PlotIndicatorRow, PluginResultRow, PluginUsage,
+    ProjectDashboard, RawPluginRun,
 };
 use crate::modules::module_09::indicators::default_unit;
 use crate::modules::module_10::comparisons::ComparisonRecord;
@@ -111,6 +113,71 @@ pub fn flatten_plugin_runs(runs: &[RawPluginRun]) -> Vec<PluginResultRow> {
     runs.iter().flat_map(flatten_plugin_run).collect()
 }
 
+/// Adapts one stored plot indicator row (Module 9) into the explorer row shape
+/// so plot/AOI plugin executions appear alongside image plugin executions. Pure.
+pub fn plot_indicator_to_result_row(row: &PlotIndicatorRow) -> PluginResultRow {
+    PluginResultRow {
+        image_id: format!("plot:{}", row.plot),
+        file_path: format!("Plot: {}", row.plot),
+        plugin_id: row.plugin.clone(),
+        metric: row.indicator.clone(),
+        unit: row
+            .unit
+            .clone()
+            .or_else(|| default_unit(&row.indicator).map(str::to_string)),
+        value: row.value,
+        text_value: row.text_value.clone(),
+        created_at: row.created_at.clone(),
+    }
+}
+
+/// Combines per-plugin usage from image runs and plot runs, summing counts and
+/// keeping the latest timestamp per plugin, sorted by plugin id. Pure.
+pub fn merge_plugin_usage(
+    image_usage: &[PluginUsage],
+    plot_usage: &[PluginUsage],
+) -> Vec<PluginUsage> {
+    let merged = image_usage.iter().chain(plot_usage.iter()).fold(
+        BTreeMap::<&str, (usize, Option<&str>)>::new(),
+        |mut acc, item| {
+            let entry = acc.entry(item.plugin_id.as_str()).or_insert((0, None));
+            entry.0 += item.images;
+            if let Some(ts) = item.last_run_at.as_deref() {
+                if entry.1.is_none_or(|prev| ts > prev) {
+                    entry.1 = Some(ts);
+                }
+            }
+            acc
+        },
+    );
+    merged
+        .into_iter()
+        .map(|(plugin_id, (images, last_run_at))| PluginUsage {
+            plugin_id: plugin_id.to_string(),
+            images,
+            last_run_at: last_run_at.map(str::to_string),
+        })
+        .collect()
+}
+
+/// Combines image and plot plugin result rows, newest first, capped at `limit`. Pure.
+pub fn merge_plugin_result_rows(
+    image_rows: Vec<PluginResultRow>,
+    plot_rows: Vec<PluginResultRow>,
+    limit: usize,
+) -> Vec<PluginResultRow> {
+    let mut combined: Vec<PluginResultRow> = image_rows.into_iter().chain(plot_rows).collect();
+    combined.sort_by(|left, right| {
+        right
+            .created_at
+            .cmp(&left.created_at)
+            .then_with(|| left.plugin_id.cmp(&right.plugin_id))
+            .then_with(|| left.metric.cmp(&right.metric))
+    });
+    combined.truncate(clamp_result_limit(limit));
+    combined
+}
+
 /// `(file name, plugin, metric, formatted value)` for the report table. Pure.
 pub fn to_explorer_display_row(row: &PluginResultRow) -> (String, String, String, String) {
     (
@@ -156,6 +223,7 @@ mod tests {
             image_id: "img1".into(),
             file_path: "/data/flight/a.jpg".into(),
             plugin_id: "vegetation-coverage-analytics".into(),
+            execution_id: Some("exec-1".into()),
             metrics_json: metrics_json.into(),
             created_at: "2026-01-01T00:00:00Z".into(),
         }

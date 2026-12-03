@@ -110,6 +110,7 @@ pub struct RawPluginRun {
     pub image_id: String,
     pub file_path: String,
     pub plugin_id: String,
+    pub execution_id: Option<String>,
     pub metrics_json: String,
     pub created_at: String,
 }
@@ -118,6 +119,22 @@ pub struct RawPluginRun {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlotIndicatorRow {
     pub plot: String,
+    pub plugin: String,
+    pub execution_id: Option<String>,
+    pub indicator: String,
+    pub unit: Option<String>,
+    pub value: Option<f64>,
+    pub text_value: Option<String>,
+    pub created_at: String,
+}
+
+/// One unified row in the plugin-results CSV export, tagged with a 1-based
+/// `execution_no` so rows from the same plugin run are clearly grouped.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExportMetricRow {
+    pub execution_no: usize,
+    pub source: String,
+    pub target: String,
     pub plugin: String,
     pub indicator: String,
     pub unit: Option<String>,

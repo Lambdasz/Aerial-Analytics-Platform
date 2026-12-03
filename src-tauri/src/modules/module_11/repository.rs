@@ -65,8 +65,9 @@ impl FromRow for RawPluginRun {
             image_id: row.get(0)?,
             file_path: row.get(1)?,
             plugin_id: row.get(2)?,
-            metrics_json: row.get(3)?,
-            created_at: row.get(4)?,
+            execution_id: row.get(3)?,
+            metrics_json: row.get(4)?,
+            created_at: row.get(5)?,
         })
     }
 }
@@ -76,11 +77,12 @@ impl FromRow for PlotIndicatorRow {
         Ok(PlotIndicatorRow {
             plot: row.get(0)?,
             plugin: row.get(1)?,
-            indicator: row.get(2)?,
-            unit: row.get(3)?,
-            value: row.get(4)?,
-            text_value: row.get(5)?,
-            created_at: row.get(6)?,
+            execution_id: row.get(2)?,
+            indicator: row.get(3)?,
+            unit: row.get(4)?,
+            value: row.get(5)?,
+            text_value: row.get(6)?,
+            created_at: row.get(7)?,
         })
     }
 }
@@ -100,6 +102,12 @@ const COUNT_PLUGIN_RESULTS_SQL: &str = "SELECT COUNT(*) FROM plugin_image_result
      JOIN session s ON s.id = i.session_id \
      WHERE s.project_id = ?1";
 
+const COUNT_PLOT_PLUGIN_RUNS_SQL: &str = "SELECT COUNT(*) FROM ( \
+         SELECT DISTINCT i.plot_id, i.plugin_id \
+         FROM plot_indicator i JOIN plot p ON p.id = i.plot_id \
+         WHERE p.project_id = ?1 OR p.project_id IS NULL \
+     )";
+
 // Plots keep the Module 9 rule: project matches or is unset.
 const PLOT_TOTALS_SQL: &str = "SELECT COUNT(*), COALESCE(SUM(area_m2), 0) FROM plot \
      WHERE project_id = ?1 OR project_id IS NULL";
@@ -118,8 +126,14 @@ const PLUGIN_USAGE_SQL: &str =
      WHERE s.project_id = ?1 \
      GROUP BY r.plugin_id ORDER BY r.plugin_id";
 
+const PLOT_PLUGIN_USAGE_SQL: &str =
+    "SELECT i.plugin_id, COUNT(DISTINCT i.plot_id), MAX(i.created_at) \
+     FROM plot_indicator i JOIN plot p ON p.id = i.plot_id \
+     WHERE p.project_id = ?1 OR p.project_id IS NULL \
+     GROUP BY i.plugin_id ORDER BY i.plugin_id";
+
 const RAW_PLUGIN_RUNS_SQL: &str =
-    "SELECT r.image_id, i.file_path, r.plugin_id, r.metrics, r.created_at \
+    "SELECT r.image_id, i.file_path, r.plugin_id, r.execution_id, r.metrics, r.created_at \
      FROM plugin_image_result r \
      JOIN image i ON i.id = r.image_id \
      JOIN session s ON s.id = i.session_id \
@@ -127,10 +141,10 @@ const RAW_PLUGIN_RUNS_SQL: &str =
      ORDER BY r.created_at DESC LIMIT ?2";
 
 const PLOT_INDICATOR_ROWS_SQL: &str =
-    "SELECT p.name, i.plugin_id, i.indicator, i.unit, i.value, i.text_value, i.created_at \
+    "SELECT p.name, i.plugin_id, i.execution_id, i.indicator, i.unit, i.value, i.text_value, i.created_at \
      FROM plot_indicator i JOIN plot p ON p.id = i.plot_id \
      WHERE p.project_id = ?1 OR p.project_id IS NULL \
-     ORDER BY p.name, i.plugin_id, i.indicator";
+     ORDER BY i.created_at, p.name, i.plugin_id, i.indicator";
 
 /// Read-only queries over a borrowed connection.
 ///
@@ -184,6 +198,10 @@ impl<'conn> DashboardRepository<'conn> {
         self.query_count(COUNT_PLUGIN_RESULTS_SQL, project_id)
     }
 
+    pub fn count_plot_plugin_runs(&self, project_id: &str) -> Result<usize, Module11Error> {
+        self.query_count(COUNT_PLOT_PLUGIN_RUNS_SQL, project_id)
+    }
+
     /// `(plot count, total area in m²)` for the project.
     pub fn plot_totals(&self, project_id: &str) -> Result<(usize, f64), Module11Error> {
         let (plots, area_m2): (i64, f64) =
@@ -203,6 +221,13 @@ impl<'conn> DashboardRepository<'conn> {
 
     pub fn list_plugin_usage(&self, project_id: &str) -> Result<Vec<PluginUsage>, Module11Error> {
         self.query_all(PLUGIN_USAGE_SQL, params![project_id])
+    }
+
+    pub fn list_plot_plugin_usage(
+        &self,
+        project_id: &str,
+    ) -> Result<Vec<PluginUsage>, Module11Error> {
+        self.query_all(PLOT_PLUGIN_USAGE_SQL, params![project_id])
     }
 
     /// Newest runs first, at most `limit` (clamped to `1..=500`).
