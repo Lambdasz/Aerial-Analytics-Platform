@@ -79,6 +79,99 @@ pub enum TemporalChangeError {
 
     #[error("threshold tidak boleh negatif (ditemukan {value})")]
     NegativeThreshold { value: f64 },
+
+    #[error(
+        "batas klasifikasi magnitude tidak valid (medium {medium} harus >= 0 dan <= high {high})"
+    )]
+    InvalidMagnitudeThresholds { medium: f64, high: f64 },
+}
+
+/// Spatial comparability assessment between two geotagged aerial observations.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum SpatialComparability {
+    /// Both observations carry GPS coordinates within the comparable distance limit.
+    Comparable {
+        #[serde(rename = "distanceM")]
+        distance_m: f64,
+    },
+    /// Observations carry GPS coordinates that are too far apart to represent the same site.
+    Disjoint {
+        #[serde(rename = "distanceM")]
+        distance_m: f64,
+    },
+    /// At least one observation lacks GPS coordinates, so spatial overlap cannot be verified.
+    Unverified,
+}
+
+/// Pure recursive builder of consecutive pairs `(t_0, t_1), (t_1, t_2), ...`
+/// for multi-period sequential temporal analysis.
+pub fn consecutive_pairs<T: Clone>(items: &[T]) -> Vec<(T, T)> {
+    match items {
+        [first, second, ..] => std::iter::once((first.clone(), second.clone()))
+            .chain(consecutive_pairs(&items[1..]))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Zero-copy custom iterator yielding borrowed consecutive pairs `(&T, &T)`.
+pub struct ConsecutiveWindowIter<'a, T> {
+    remaining: &'a [T],
+}
+
+impl<'a, T> Iterator for ConsecutiveWindowIter<'a, T> {
+    type Item = (&'a T, &'a T);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self.remaining {
+            [first, second, ..] => {
+                self.remaining = &self.remaining[1..];
+                Some((first, second))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Creates a [`ConsecutiveWindowIter`] over a chronological slice. Pure.
+pub fn consecutive_windows<T>(items: &[T]) -> ConsecutiveWindowIter<'_, T> {
+    ConsecutiveWindowIter { remaining: items }
+}
+
+/// Computes great-circle distance in metres between two WGS84 coordinates (Haversine). Pure.
+pub fn haversine_distance_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    const EARTH_RADIUS_M: f64 = 6_371_000.0;
+    let d_lat = (lat2 - lat1).to_radians();
+    let d_lon = (lon2 - lon1).to_radians();
+    let r_lat1 = lat1.to_radians();
+    let r_lat2 = lat2.to_radians();
+
+    let a = (d_lat / 2.0).sin().powi(2) + r_lat1.cos() * r_lat2.cos() * (d_lon / 2.0).sin().powi(2);
+    let c = 2.0 * a.sqrt().clamp(0.0, 1.0).asin();
+    round_to_2(EARTH_RADIUS_M * c)
+}
+
+/// Evaluates whether two observations refer to a comparable geographic area. Pure.
+pub fn assess_spatial_comparability(
+    before: &ImageObservation,
+    after: &ImageObservation,
+    max_distance_m: f64,
+) -> SpatialComparability {
+    match (
+        before.latitude.zip(before.longitude),
+        after.latitude.zip(after.longitude),
+    ) {
+        (Some((lat1, lon1)), Some((lat2, lon2))) => {
+            let distance_m = haversine_distance_m(lat1, lon1, lat2, lon2);
+            if distance_m <= max_distance_m {
+                SpatialComparability::Comparable { distance_m }
+            } else {
+                SpatialComparability::Disjoint { distance_m }
+            }
+        }
+        _ => SpatialComparability::Unverified,
+    }
 }
 
 /// One aerial observation: a stored image plus the metadata Module 10 needs.
@@ -271,6 +364,34 @@ pub fn latest_before_after(
     }
 }
 
+/// Compares every consecutive pair of chronological observation periods `(p_0 -> p_1, p_1 -> p_2, ...)`.
+/// Pure iterator pipeline over [`consecutive_windows`].
+pub fn compare_observation_sequence(
+    periods: &[ObservationPeriod],
+) -> Result<Vec<BeforeAfterComparison>, TemporalChangeError> {
+    if periods.is_empty() {
+        return Err(TemporalChangeError::EmptyObservations);
+    }
+    if periods.len() < 2 {
+        return Err(TemporalChangeError::InsufficientPeriods {
+            found: periods.len(),
+        });
+    }
+
+    let latest_in = |period: &ObservationPeriod| {
+        period
+            .observations
+            .iter()
+            .max_by(|left, right| left.captured_at.cmp(&right.captured_at))
+            .cloned()
+            .ok_or(TemporalChangeError::EmptyObservations)
+    };
+
+    consecutive_windows(periods)
+        .map(|(earlier, later)| compare_before_after(latest_in(earlier)?, latest_in(later)?))
+        .collect()
+}
+
 /// 10.3 Vegetation Coverage Change.
 ///
 /// `change` is expressed in percentage points, i.e. a direct subtraction of
@@ -358,6 +479,41 @@ pub fn changed_areas(results: &[LandCoverChange]) -> Vec<&LandCoverChange> {
     results.iter().filter(|change| change.changed).collect()
 }
 
+/// Aggregated land-cover transition statistics produced with `Iterator::fold`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LandCoverSummary {
+    pub total_locations: usize,
+    pub changed_count: usize,
+    pub unchanged_count: usize,
+    /// Transition counts keyed as `<before>_to_<after>` for the Module 11.5 contract.
+    pub transitions: BTreeMap<String, usize>,
+}
+
+/// Pure fold over land-cover comparisons to summarise class transitions.
+pub fn summarize_land_cover_transitions(results: &[LandCoverChange]) -> LandCoverSummary {
+    let transitions =
+        results
+            .iter()
+            .filter(|entry| entry.changed)
+            .fold(BTreeMap::new(), |mut acc, entry| {
+                let key = format!(
+                    "{}_to_{}",
+                    entry.before.trim().replace(' ', "_"),
+                    entry.after.trim().replace(' ', "_")
+                );
+                *acc.entry(key).or_insert(0) += 1;
+                acc
+            });
+    let changed_count = results.iter().filter(|entry| entry.changed).count();
+    LandCoverSummary {
+        total_locations: results.len(),
+        changed_count,
+        unchanged_count: results.len().saturating_sub(changed_count),
+        transitions,
+    }
+}
+
 /// Direction of a tree-count change, using the labels Module 11 expects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum TreeCountDirection {
@@ -427,6 +583,41 @@ pub fn calculate_tree_count_changes(
         .collect())
 }
 
+/// Aggregated tree-count delta statistics produced with `Iterator::fold`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TreeCountSummary {
+    pub total_locations: usize,
+    pub total_before: u64,
+    pub total_after: u64,
+    pub net_change: i64,
+    pub increased_count: usize,
+    pub decreased_count: usize,
+    pub unchanged_count: usize,
+}
+
+/// Pure fold over per-location tree-count changes.
+pub fn summarize_tree_count_changes(results: &[TreeCountChange]) -> TreeCountSummary {
+    results.iter().fold(
+        TreeCountSummary {
+            total_locations: results.len(),
+            ..TreeCountSummary::default()
+        },
+        |acc, entry| TreeCountSummary {
+            total_locations: acc.total_locations,
+            total_before: acc.total_before + u64::from(entry.before),
+            total_after: acc.total_after + u64::from(entry.after),
+            net_change: acc.net_change + entry.change,
+            increased_count: acc.increased_count
+                + usize::from(entry.direction == TreeCountDirection::Increased),
+            decreased_count: acc.decreased_count
+                + usize::from(entry.direction == TreeCountDirection::Decreased),
+            unchanged_count: acc.unchanged_count
+                + usize::from(entry.direction == TreeCountDirection::Unchanged),
+        },
+    )
+}
+
 /// Magnitude of a change, bucketed with the prototype's thresholds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum MagnitudeLevel {
@@ -480,18 +671,73 @@ pub struct ChangeMagnitudeEntry {
     pub level: MagnitudeLevel,
 }
 
+/// Higher-order closure factory returning a reusable magnitude classifier `Fn(f64) -> Result<MagnitudeLevel, _>`.
+pub fn make_magnitude_classifier(
+    medium_threshold: f64,
+    high_threshold: f64,
+) -> Result<impl Fn(f64) -> Result<MagnitudeLevel, TemporalChangeError>, TemporalChangeError> {
+    let medium = ensure_finite(medium_threshold)?;
+    let high = ensure_finite(high_threshold)?;
+    if medium < 0.0 || high < medium {
+        return Err(TemporalChangeError::InvalidMagnitudeThresholds { medium, high });
+    }
+    Ok(move |magnitude: f64| {
+        let val = ensure_finite(magnitude)?;
+        if val < 0.0 {
+            return Err(TemporalChangeError::NegativeMagnitude { value: val });
+        }
+        Ok(match val {
+            v if v >= high => MagnitudeLevel::High,
+            v if v >= medium => MagnitudeLevel::Medium,
+            _ => MagnitudeLevel::Low,
+        })
+    })
+}
+
 /// 10.6 helper: `rendah` / `sedang` / `tinggi` for one magnitude.
 pub fn classify_change_magnitude(magnitude: f64) -> Result<MagnitudeLevel, TemporalChangeError> {
-    let magnitude = ensure_finite(magnitude)?;
-    if magnitude < 0.0 {
-        return Err(TemporalChangeError::NegativeMagnitude { value: magnitude });
-    }
+    let classifier = make_magnitude_classifier(MEDIUM_MAGNITUDE, HIGH_MAGNITUDE)?;
+    classifier(magnitude)
+}
 
-    Ok(match magnitude {
-        value if value >= HIGH_MAGNITUDE => MagnitudeLevel::High,
-        value if value >= MEDIUM_MAGNITUDE => MagnitudeLevel::Medium,
-        _ => MagnitudeLevel::Low,
-    })
+/// Aggregated magnitude distribution computed with `Iterator::fold`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MagnitudeSummary {
+    pub total_locations: usize,
+    pub low_count: usize,
+    pub medium_count: usize,
+    pub high_count: usize,
+    pub mean_magnitude: f64,
+    pub max_magnitude: f64,
+}
+
+/// Pure fold over magnitude entries.
+pub fn summarize_magnitudes(results: &[ChangeMagnitudeEntry]) -> MagnitudeSummary {
+    if results.is_empty() {
+        return MagnitudeSummary::default();
+    }
+    let (low, medium, high, sum, max_val) =
+        results
+            .iter()
+            .fold((0usize, 0usize, 0usize, 0.0f64, 0.0f64), |acc, entry| {
+                let (l, m, h, s, mx) = acc;
+                let (nl, nm, nh) = match entry.level {
+                    MagnitudeLevel::Low => (l + 1, m, h),
+                    MagnitudeLevel::Medium => (l, m + 1, h),
+                    MagnitudeLevel::High => (l, m, h + 1),
+                };
+                (nl, nm, nh, s + entry.magnitude, mx.max(entry.magnitude))
+            });
+
+    MagnitudeSummary {
+        total_locations: results.len(),
+        low_count: low,
+        medium_count: medium,
+        high_count: high,
+        mean_magnitude: round_to_2(sum / results.len() as f64),
+        max_magnitude: round_to_2(max_val),
+    }
 }
 
 /// 10.6 Change Magnitude Analysis.
@@ -578,9 +824,20 @@ pub fn detect_significant_change_areas(
         .collect())
 }
 
+/// Generic higher-order filter over [`SignificantChangeArea`] slices.
+pub fn filter_areas_by<P>(
+    results: &[SignificantChangeArea],
+    predicate: P,
+) -> Vec<&SignificantChangeArea>
+where
+    P: Fn(&SignificantChangeArea) -> bool,
+{
+    results.iter().filter(|area| predicate(area)).collect()
+}
+
 /// 10.7 helper: only the locations flagged as significant.
 pub fn significant_areas(results: &[SignificantChangeArea]) -> Vec<&SignificantChangeArea> {
-    results.iter().filter(|area| area.significant).collect()
+    filter_areas_by(results, |area| area.significant)
 }
 
 fn ensure_finite(value: f64) -> Result<f64, TemporalChangeError> {
@@ -1242,5 +1499,77 @@ mod tests {
                 "significant": true
             }])
         );
+    }
+
+    #[test]
+    fn recursive_consecutive_pairs_and_custom_window_iterator_match() {
+        let dates = vec!["2026-01-10", "2026-02-10", "2026-03-10"];
+        let rec = consecutive_pairs(&dates);
+        let iter_pairs: Vec<(&str, &str)> =
+            consecutive_windows(&dates).map(|(a, b)| (*a, *b)).collect();
+        assert_eq!(
+            rec,
+            vec![("2026-01-10", "2026-02-10"), ("2026-02-10", "2026-03-10")]
+        );
+        assert_eq!(rec, iter_pairs);
+        assert!(consecutive_pairs::<i32>(&[42]).is_empty());
+    }
+
+    #[test]
+    fn summarizes_transitions_trees_and_magnitudes_via_fold() {
+        let lc = identify_land_cover_changes(
+            &classes(&[("p1", "vegetation"), ("p2", "water"), ("p3", "vegetation")]),
+            &classes(&[("p1", "built_up"), ("p2", "water"), ("p3", "built_up")]),
+        )
+        .unwrap();
+        let lc_sum = summarize_land_cover_transitions(&lc);
+        assert_eq!(lc_sum.changed_count, 2);
+        assert_eq!(lc_sum.transitions.get("vegetation_to_built_up"), Some(&2));
+
+        let trees = calculate_tree_count_changes(
+            &counts(&[("p1", 100), ("p2", 40)]),
+            &counts(&[("p1", 85), ("p2", 50)]),
+        )
+        .unwrap();
+        let tree_sum = summarize_tree_count_changes(&trees);
+        assert_eq!(tree_sum.net_change, -5);
+        assert_eq!(tree_sum.increased_count, 1);
+        assert_eq!(tree_sum.decreased_count, 1);
+
+        let mags = calculate_change_magnitudes(
+            &values(&[("p1", 60.0), ("p2", 50.0)]),
+            &values(&[("p1", 80.0), ("p2", 56.0)]),
+        )
+        .unwrap();
+        let mag_sum = summarize_magnitudes(&mags);
+        assert_eq!(mag_sum.high_count, 1);
+        assert_eq!(mag_sum.medium_count, 1);
+        assert_eq!(mag_sum.mean_magnitude, 13.0);
+    }
+
+    #[test]
+    fn higher_order_classifier_and_spatial_comparability_work() {
+        let strict = make_magnitude_classifier(2.0, 8.0).unwrap();
+        assert_eq!(strict(9.0).unwrap(), MagnitudeLevel::High);
+        assert!(make_magnitude_classifier(10.0, 5.0).is_err());
+
+        let near_a = observation("a.jpg", 10, 8).with_metadata(
+            Some(-1.2200),
+            Some(116.8600),
+            Some(120.0),
+            Some(4000),
+            Some(3000),
+        );
+        let near_b = observation("b.jpg", 20, 8).with_metadata(
+            Some(-1.2205),
+            Some(116.8605),
+            Some(120.0),
+            Some(4000),
+            Some(3000),
+        );
+        assert!(matches!(
+            assess_spatial_comparability(&near_a, &near_b, 2000.0),
+            SpatialComparability::Comparable { .. }
+        ));
     }
 }

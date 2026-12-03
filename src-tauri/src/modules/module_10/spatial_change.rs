@@ -195,34 +195,35 @@ pub fn intersect_bounds(left: &[f64; 4], right: &[f64; 4]) -> Option<[f64; 4]> {
     (bounds[2] > bounds[0] && bounds[3] > bounds[1]).then_some(bounds)
 }
 
-/// Nearest-neighbour resample of a mask onto `target` bounds and grid. Pure.
+/// Nearest-neighbour resample of a mask onto `target` bounds and grid. Pure iterator pipeline.
 pub fn resample_nearest(
     mask: &VegetationMask,
     target: [f64; 4],
     width: usize,
     height: usize,
 ) -> Vec<u8> {
-    let mut data = vec![0u8; width * height];
     let source_lon_span = mask.bounds[2] - mask.bounds[0];
     let source_lat_span = mask.bounds[3] - mask.bounds[1];
     if source_lon_span <= 0.0 || source_lat_span <= 0.0 || width == 0 || height == 0 {
-        return data;
+        return vec![0u8; width * height];
     }
-    for y in 0..height {
-        let lat = target[3] - (target[3] - target[1]) * ((y as f64 + 0.5) / height as f64);
-        let source_y = ((mask.bounds[3] - lat) / source_lat_span * mask.height as f64).floor();
-        let source_y = (source_y as isize).clamp(0, mask.height as isize - 1) as usize;
-        for x in 0..width {
-            let lon = target[0] + (target[2] - target[0]) * ((x as f64 + 0.5) / width as f64);
-            let source_x = ((lon - mask.bounds[0]) / source_lon_span * mask.width as f64).floor();
-            let source_x = (source_x as isize).clamp(0, mask.width as isize - 1) as usize;
-            data[y * width + x] = mask.data[source_y * mask.width + source_x];
-        }
-    }
-    data
+
+    (0..height)
+        .flat_map(|y| {
+            let lat = target[3] - (target[3] - target[1]) * ((y as f64 + 0.5) / height as f64);
+            let sy = ((mask.bounds[3] - lat) / source_lat_span * mask.height as f64).floor();
+            let source_y = (sy as isize).clamp(0, mask.height as isize - 1) as usize;
+            (0..width).map(move |x| {
+                let lon = target[0] + (target[2] - target[0]) * ((x as f64 + 0.5) / width as f64);
+                let sx = ((lon - mask.bounds[0]) / source_lon_span * mask.width as f64).floor();
+                let source_x = (sx as isize).clamp(0, mask.width as isize - 1) as usize;
+                mask.data[source_y * mask.width + source_x]
+            })
+        })
+        .collect()
 }
 
-/// Compares two masks over their shared footprint. Pure.
+/// Compares two masks over their shared footprint using functional `zip` and `fold`. Pure.
 pub fn diff_masks(
     before: &VegetationMask,
     after: &VegetationMask,
@@ -234,22 +235,33 @@ pub fn diff_masks(
     let before_data = resample_nearest(before, bounds, width, height);
     let after_data = resample_nearest(after, bounds, width, height);
 
-    let mut gain = vec![0u8; width * height];
-    let mut loss = vec![0u8; width * height];
-    let (mut gain_pixels, mut loss_pixels) = (0usize, 0usize);
-    for index in 0..width * height {
-        match (before_data[index], after_data[index]) {
+    let total = width * height;
+    let (gain, loss, gain_pixels, loss_pixels) = before_data.iter().zip(&after_data).fold(
+        (
+            Vec::with_capacity(total),
+            Vec::with_capacity(total),
+            0usize,
+            0usize,
+        ),
+        |(mut g_vec, mut l_vec, g_cnt, l_cnt), (&b_px, &a_px)| match (b_px, a_px) {
             (0, 1) => {
-                gain[index] = 1;
-                gain_pixels += 1;
+                g_vec.push(1);
+                l_vec.push(0);
+                (g_vec, l_vec, g_cnt + 1, l_cnt)
             }
             (1, 0) => {
-                loss[index] = 1;
-                loss_pixels += 1;
+                g_vec.push(0);
+                l_vec.push(1);
+                (g_vec, l_vec, g_cnt, l_cnt + 1)
             }
-            _ => {}
-        }
-    }
+            _ => {
+                g_vec.push(0);
+                l_vec.push(0);
+                (g_vec, l_vec, g_cnt, l_cnt)
+            }
+        },
+    );
+
     Ok(ChangeGrid {
         width,
         height,
@@ -258,7 +270,7 @@ pub fn diff_masks(
         loss,
         gain_pixels,
         loss_pixels,
-        total_pixels: width * height,
+        total_pixels: total,
     })
 }
 

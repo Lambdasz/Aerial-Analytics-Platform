@@ -16,6 +16,7 @@
 //! - [`spatial_change`] — 10.7 spatial change regions between two dates.
 //! - [`visualization`] — 10.8 payload and analytical summary for the UI.
 
+pub mod aggregator;
 pub mod analysis;
 pub mod commands;
 pub mod comparisons;

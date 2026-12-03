@@ -13,7 +13,7 @@
 
 use serde::Serialize;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SpatialResultPayload {
     pub layer_id: String,
     pub layer_name: String,
@@ -21,7 +21,7 @@ pub struct SpatialResultPayload {
     pub spatial_results: Vec<SpatialResultItem>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DisplayPreference {
     #[serde(rename = "type")]
     pub display_type: String,
@@ -29,7 +29,7 @@ pub struct DisplayPreference {
     pub icon: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SpatialResultItem {
     pub source: String,
     pub geometry: serde_json::Value,
@@ -76,7 +76,7 @@ pub fn get_change_area_result(
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TemporalChangeResult {
     pub vegetation_coverage_change: serde_json::Value,
     pub land_cover_transition: serde_json::Value,

@@ -284,6 +284,7 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │       │   ├── project.rs        # Project CRUD
 │       │   ├── publish.rs        # Publish plugin runs to the map
 │       │   ├── plots.rs          # Plot CRUD, indicators, plot layer
+│       │   ├── temporal.rs       # Module 10 temporal change analysis commands
 │       │   ├── dashboard.rs      # Module 11 dashboard + exports
 │       │   └── mod.rs
 │       ├── models/               # Serde structs/enums shared with the frontend

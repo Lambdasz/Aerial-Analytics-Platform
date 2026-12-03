@@ -1,17 +1,13 @@
 #![allow(dead_code)]
 
-//! Tauri commands for Simple Temporal Change Analysis (Module 10).
+//! Domain orchestration for Simple Temporal Change Analysis (Module 10).
 //!
-//! The commands here are the bridge between Module 1.4 data and Module 10's
-//! pure analysis:
+//! Bridges persisted Module 1.4 (`Session` + `Image`), Module 2 (`plugin_image_result`),
+//! and Module 9 (`plot` + `plot_indicator`) data to Module 10's pure functional core,
+//! and produces outputs for Module 3.4 (`SpatialResultPayload` / `LayerPayload`) and
+//! Module 11.5 (`TemporalChangeResult` + `ComparisonRecord`).
 //!
-//! | Command | Submodule | Input | Data source |
-//! |---|---|---|---|
-//! | [`get_observation_periods`] | 10.1 | `session_id` | Module 1.4 [`Image`] rows |
-//! | [`get_vegetation_change`] | 10.2 + 10.3 | `session_id` | Module 1.4 images + their pixels |
-//!
-//! The heavier analysis (decoding images) runs **after** the database lock is
-//! released, so a long comparison never blocks Module 1's session commands.
+//! Thin `#[tauri::command]` wrappers live in [`crate::commands::temporal`].
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -20,41 +16,53 @@ use serde::Serialize;
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::models::Image;
+use crate::models::{Image, SessionStatus};
 use crate::modules::module_01::error::SessionError;
 use crate::modules::module_01::flight_session;
+use crate::modules::module_09::{indicators as plot_indicators, plots as plot_store};
 use crate::plugin_manager::error::CommandError;
+use crate::plugin_manager::result_store;
 use crate::AppState;
 
+use super::aggregator::{
+    build_session_snapshot, intersect_location_maps, load_zonation_from_artifacts,
+    SessionPluginSnapshot,
+};
 use super::analysis::{
-    calculate_change_magnitudes, calculate_tree_count_changes, calculate_vegetation_change,
-    classify_change_magnitude, compare_before_after, detect_significant_change_areas,
-    group_by_acquisition_date, identify_land_cover_changes, latest_before_after,
-    ChangeMagnitudeEntry, ImageObservation, LandCoverChange, ObservationPeriod,
-    SignificantChangeArea, TemporalChangeError, TreeCountChange, VegetationCoverageChange,
-    DEFAULT_SIGNIFICANCE_THRESHOLD,
+    assess_spatial_comparability, calculate_change_magnitudes, calculate_tree_count_changes,
+    calculate_vegetation_change, classify_change_magnitude, compare_before_after,
+    consecutive_windows, detect_significant_change_areas, group_by_acquisition_date,
+    identify_land_cover_changes, latest_before_after, summarize_land_cover_transitions,
+    summarize_magnitudes, summarize_tree_count_changes, ChangeMagnitudeEntry, ImageObservation,
+    LandCoverChange, LandCoverSummary, MagnitudeSummary, ObservationPeriod, SignificantChangeArea,
+    SpatialComparability, TemporalChangeError, TreeCountChange, TreeCountSummary,
+    VegetationCoverageChange, DEFAULT_SIGNIFICANCE_THRESHOLD,
 };
 use super::comparisons::{
     get_comparison, insert_comparison, list_comparisons, magnitude_level_name, ComparisonRecord,
     NewComparison,
 };
 use super::coverage::{coverage_from_image_path, CoverageError, VegetationCoverage};
+use super::functions::{
+    get_change_area_result, get_temporal_change_result, SpatialResultItem, SpatialResultPayload,
+    TemporalChangeResult,
+};
 use super::observations::{observations_from_images, ObservationCollection, SkippedImage};
 use super::spatial_change::{
     bounds_for_observation, build_report, mask_from_image, mask_from_png, SpatialChangeError,
     SpatialChangeReport, VegetationMask,
 };
-use super::visualization::{describe_analytical_results, AnalysisSummary};
-use crate::plugin_manager::result_store;
+use super::visualization::{
+    build_change_visualization, describe_analytical_results, AnalysisSummary, ChangeVisualization,
+};
+
+/// Maximum GPS center distance (metres) considered the same survey site.
+const MAX_COMPARABLE_SITE_DISTANCE_M: f64 = 5_000.0;
 
 fn lock_err(e: impl std::fmt::Display) -> CommandError {
     SessionError::LockPoisoned(e.to_string()).into()
 }
 
-/// Maps a domain error onto the structured error the frontend matches on.
-///
-/// All 10.4 - 10.7 failures share one code because they are validation failures
-/// of the same analysis pipeline; the message names the offending location.
 impl From<TemporalChangeError> for CommandError {
     fn from(error: TemporalChangeError) -> Self {
         Self {
@@ -69,16 +77,11 @@ impl From<TemporalChangeError> for CommandError {
 #[serde(rename_all = "camelCase")]
 pub struct SessionObservationPeriods {
     pub session_id: Uuid,
-    /// Chronological observation periods, each holding that day's images with
-    /// the metadata Module 10 needs (capture time, GPS, altitude, dimensions).
     pub periods: Vec<ObservationPeriod>,
-    /// Images Module 1.4 stores but Module 10 cannot date or analyse, reported
-    /// with the reason instead of disappearing silently.
     pub skipped: Vec<SkippedImage>,
 }
 
-/// Pure part of [`get_observation_periods`], kept separate so it can be tested
-/// without a Tauri [`AppState`].
+/// Pure part of `get_observation_periods`.
 pub fn summarize_observations(session_id: Uuid, images: &[Image]) -> SessionObservationPeriods {
     let ObservationCollection {
         observations,
@@ -92,14 +95,8 @@ pub fn summarize_observations(session_id: Uuid, images: &[Image]) -> SessionObse
     }
 }
 
-/// Returns the session's images grouped by acquisition date.
-///
-/// This is the Module 10.1 entry point and the one the page should call first:
-/// every later comparison (10.2 - 10.8) selects its before/after period from
-/// the periods returned here.
-#[tauri::command]
-pub fn get_observation_periods(
-    state: tauri::State<AppState>,
+pub fn get_observation_periods_impl(
+    state: &AppState,
     session_id: Uuid,
 ) -> Result<SessionObservationPeriods, CommandError> {
     let images = {
@@ -110,23 +107,19 @@ pub fn get_observation_periods(
     Ok(summarize_observations(session_id, &images))
 }
 
-/// 10.3 Vegetation coverage change with the images that produced it, so the UI
-/// can show "before and after imagery" (10.8) from the same payload.
+/// 10.3 Vegetation coverage change within a single multi-date session.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VegetationChangeReport {
     pub before: ImageObservation,
     pub after: ImageObservation,
-    /// Days between the two capture dates; always positive.
     pub interval_days: i64,
+    pub spatial_comparability: SpatialComparability,
     pub before_coverage: VegetationCoverage,
     pub after_coverage: VegetationCoverage,
-    /// Percentage-point change (`after - before`), plus the 10.8 contract form.
     pub change: VegetationCoverageChange,
 }
 
-/// Error union for the 10.2 + 10.3 pipeline, so the command can return one
-/// structured [`CommandError`] instead of a stringly-typed message.
 #[derive(Debug, Error)]
 pub enum VegetationAnalysisError {
     #[error(transparent)]
@@ -137,7 +130,6 @@ pub enum VegetationAnalysisError {
 }
 
 impl VegetationAnalysisError {
-    /// Stable code the frontend can match on.
     pub fn code(&self) -> &'static str {
         match self {
             Self::Temporal(_) => "TEMPORAL_ANALYSIS_ERROR",
@@ -145,7 +137,7 @@ impl VegetationAnalysisError {
         }
     }
 
-    fn into_command_error(self) -> CommandError {
+    pub fn into_command_error(self) -> CommandError {
         CommandError {
             code: self.code().to_string(),
             message: self.to_string(),
@@ -153,16 +145,15 @@ impl VegetationAnalysisError {
     }
 }
 
-/// Pure-ish 10.2 + 10.3 pipeline: pick the two most recent observation periods
-/// from `observations`, measure vegetation coverage on each representative
-/// image, and return the difference.
-///
-/// Only file reads happen here; no database access, so it is callable from
-/// tests and from other commands.
 pub fn analyze_vegetation_change(
     observations: &[ImageObservation],
 ) -> Result<VegetationChangeReport, VegetationAnalysisError> {
     let comparison = latest_before_after(observations)?;
+    let spatial_comparability = assess_spatial_comparability(
+        &comparison.before,
+        &comparison.after,
+        MAX_COMPARABLE_SITE_DISTANCE_M,
+    );
 
     let before_coverage = coverage_from_image_path(Path::new(&comparison.before.file_path))?;
     let after_coverage = coverage_from_image_path(Path::new(&comparison.after.file_path))?;
@@ -175,20 +166,15 @@ pub fn analyze_vegetation_change(
         before: comparison.before,
         after: comparison.after,
         interval_days: comparison.interval_days,
+        spatial_comparability,
         before_coverage,
         after_coverage,
         change,
     })
 }
 
-/// Compares vegetation coverage between the two most recent observation dates
-/// of a session, using the stored image files themselves.
-///
-/// The `change` field is in percentage points and `change.to_contract_json()`
-/// produces the payload Module 10.8 forwards to Module 11.5.
-#[tauri::command]
-pub fn get_vegetation_change(
-    state: tauri::State<AppState>,
+pub fn get_vegetation_change_impl(
+    state: &AppState,
     session_id: Uuid,
 ) -> Result<VegetationChangeReport, CommandError> {
     let images = {
@@ -197,24 +183,9 @@ pub fn get_vegetation_change(
     };
 
     let observations = observations_from_images(&images).observations;
-
     analyze_vegetation_change(&observations).map_err(VegetationAnalysisError::into_command_error)
 }
 
-// ---------------------------------------------------------------------------
-// 10.4 - 10.7: per-location comparisons
-//
-// Module 1.4 stores images, not per-location analysis results. The location
-// maps these commands accept are produced by Module 3 (plots / grid cells) and
-// Module 4/5 (classification and tree detection) and are passed in as-is, so
-// Module 10 never invents land-cover classes or tree counts.
-// ---------------------------------------------------------------------------
-
-/// 10.4 Land-Cover Change: compare per-location classes of two periods.
-///
-/// Both maps must contain the same location ids; otherwise the command fails
-/// with `TEMPORAL_ANALYSIS_ERROR` instead of returning a partial comparison.
-#[tauri::command]
 pub fn get_land_cover_changes(
     before_classes: BTreeMap<String, String>,
     after_classes: BTreeMap<String, String>,
@@ -222,8 +193,6 @@ pub fn get_land_cover_changes(
     identify_land_cover_changes(&before_classes, &after_classes).map_err(CommandError::from)
 }
 
-/// 10.5 Tree Count Change: compare per-location tree counts of two periods.
-#[tauri::command]
 pub fn get_tree_count_changes(
     before_counts: BTreeMap<String, u32>,
     after_counts: BTreeMap<String, u32>,
@@ -231,8 +200,6 @@ pub fn get_tree_count_changes(
     calculate_tree_count_changes(&before_counts, &after_counts).map_err(CommandError::from)
 }
 
-/// 10.6 Change Magnitude Analysis: per-location change, magnitude, and level.
-#[tauri::command]
 pub fn get_change_magnitudes(
     before_values: BTreeMap<String, f64>,
     after_values: BTreeMap<String, f64>,
@@ -240,9 +207,6 @@ pub fn get_change_magnitudes(
     calculate_change_magnitudes(&before_values, &after_values).map_err(CommandError::from)
 }
 
-/// 10.7 Change Area Detection: flag locations whose magnitude reaches
-/// `threshold`. Omitting the threshold keeps the prototype's default of 10.
-#[tauri::command]
 pub fn get_significant_change_areas(
     before_values: BTreeMap<String, f64>,
     after_values: BTreeMap<String, f64>,
@@ -256,8 +220,7 @@ pub fn get_significant_change_areas(
     .map_err(CommandError::from)
 }
 
-/// Result of comparing two sessions: the representative images, their measured
-/// vegetation coverage, and the stored comparison row.
+/// Complete cross-session comparison result (M10.1–M10.8 + Module 11.5 contract).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionComparison {
@@ -265,26 +228,54 @@ pub struct SessionComparison {
     pub before: ImageObservation,
     pub after: ImageObservation,
     pub interval_days: i64,
+    pub spatial_comparability: SpatialComparability,
     pub before_coverage: VegetationCoverage,
     pub after_coverage: VegetationCoverage,
     pub change: VegetationCoverageChange,
     pub magnitude: f64,
-    /// `rendah` | `sedang` | `tinggi`.
     pub magnitude_level: String,
-    /// `plugin:<id>` when a plugin result was used, `builtin:exg` otherwise.
+    pub significance_threshold: f64,
     pub before_coverage_source: String,
     pub after_coverage_source: String,
-    /// 10.8 analytical summary lines for the panel.
+    pub contributing_plugins: Vec<String>,
+    pub land_cover_available: bool,
+    pub land_cover_changes: Vec<LandCoverChange>,
+    pub land_cover_summary: LandCoverSummary,
+    pub tree_count_available: bool,
+    pub tree_count_changes: Vec<TreeCountChange>,
+    pub tree_count_summary: TreeCountSummary,
+    pub location_magnitudes: Vec<SignificantChangeArea>,
+    pub magnitude_summary: MagnitudeSummary,
+    pub unmatched_locations: Vec<String>,
+    pub skipped_images: Vec<SkippedImage>,
+    pub visualization: ChangeVisualization,
+    pub temporal_change_result: TemporalChangeResult,
     pub summary: AnalysisSummary,
 }
 
-/// Coverage and its source for one observation.
-///
-/// Plugin results come first (`coverage_percentage` from Module 5,
-/// `vegetation_coverage_pct` from Module 6); the built-in ExG measurement is
-/// only a fallback so Module 10 never contradicts what the plugins reported.
+/// One consecutive step in a multi-session project timeline.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineStepSummary {
+    pub before_session_id: String,
+    pub before_session_name: String,
+    pub after_session_id: String,
+    pub after_session_name: String,
+    pub before_date: String,
+    pub after_date: String,
+    pub interval_days: i64,
+    pub before_coverage_percent: f64,
+    pub after_coverage_percent: f64,
+    pub delta: f64,
+    pub magnitude: f64,
+    pub magnitude_level: String,
+    pub significant: bool,
+    pub before_source: String,
+    pub after_source: String,
+}
+
 fn coverage_for(
-    state: &tauri::State<AppState>,
+    state: &AppState,
     observation: &ImageObservation,
 ) -> Result<(VegetationCoverage, String), CommandError> {
     let stored = {
@@ -292,7 +283,11 @@ fn coverage_for(
         result_store::latest_metric(
             &conn,
             &observation.image_id.to_string(),
-            &["coverage_percentage", "vegetation_coverage_pct"],
+            &[
+                "coverage_percentage",
+                "vegetation_coverage_pct",
+                "vegetation_pct",
+            ],
         )
         .ok()
         .flatten()
@@ -317,12 +312,8 @@ fn coverage_for(
     Ok((coverage, "builtin:exg".to_string()))
 }
 
-/// Vegetation mask and its source for one observation.
-///
-/// A vegetation mask published by Module 4/5 wins; otherwise the mask is
-/// measured from the stored image with the built-in ExG rule.
 fn mask_for(
-    state: &tauri::State<AppState>,
+    state: &AppState,
     observation: &ImageObservation,
     bounds: [f64; 4],
 ) -> Result<(VegetationMask, String), CommandError> {
@@ -331,7 +322,7 @@ fn mask_for(
         result_store::latest_artifact(
             &conn,
             &observation.image_id.to_string(),
-            &["vegetation_mask", "mask_image"],
+            &["vegetation_mask", "mask_image", "mask_raster"],
             "image/",
         )
         .ok()
@@ -346,28 +337,54 @@ fn mask_for(
     Ok((mask, "builtin:exg".to_string()))
 }
 
-/// Runs a before/after comparison between two sessions (10.2 + 10.3).
-///
-/// Each session contributes its latest captured image. Coverage is measured on
-/// those pixels, the difference is classified, and the result is stored in
-/// `temporal_comparison` so the page and the dashboard can list it later.
-#[tauri::command]
-pub fn compare_sessions(
-    state: tauri::State<AppState>,
+fn load_session_snapshot(
+    state: &AppState,
+    project_id: &str,
+    session_id: Uuid,
+    images: &[Image],
+) -> Result<SessionPluginSnapshot, CommandError> {
+    let (runs, plots, indicators) = {
+        let conn = state.db.lock().map_err(lock_err)?;
+        let runs: Vec<result_store::ImagePluginResult> = images
+            .iter()
+            .filter_map(|img| result_store::latest_for_image(&conn, &img.id.to_string()).ok())
+            .flatten()
+            .collect();
+        let plots = plot_store::list_plots(&conn, Some(project_id)).unwrap_or_default();
+        let indicators =
+            plot_indicators::list_indicators(&conn, None, Some(project_id)).unwrap_or_default();
+        (runs, plots, indicators)
+    };
+
+    let zonation = load_zonation_from_artifacts(&runs);
+    Ok(build_session_snapshot(
+        &session_id.to_string(),
+        &runs,
+        &plots,
+        &indicators,
+        zonation,
+    ))
+}
+
+/// Runs a full before/after comparison between two sessions (M10.1–M10.8).
+pub fn compare_sessions_impl(
+    state: &AppState,
     before_session_id: Uuid,
     after_session_id: Uuid,
+    threshold: Option<f64>,
 ) -> Result<SessionComparison, CommandError> {
+    let threshold_val = threshold.unwrap_or(DEFAULT_SIGNIFICANCE_THRESHOLD);
+
     let (project_id, before_images, after_images) = {
         let conn = state.db.lock().map_err(lock_err)?;
         let before_session = flight_session::get_session(&conn, before_session_id)?;
         let after_session = flight_session::get_session(&conn, after_session_id)?;
         let before_images = flight_session::get_images_by_session(&conn, before_session_id)?;
         let after_images = flight_session::get_images_by_session(&conn, after_session_id)?;
-        // Sessions from different projects cannot be meaningfully compared.
         if before_session.project_id != after_session.project_id {
             return Err(CommandError {
                 code: "TEMPORAL_SESSION_MISMATCH".to_string(),
-                message: "both sessions must belong to the same project".to_string(),
+                message: "Both sessions must belong to the same project.".to_string(),
             });
         }
         (
@@ -377,30 +394,129 @@ pub fn compare_sessions(
         )
     };
 
-    let latest_observation = |images: &[Image]| -> Result<ImageObservation, CommandError> {
-        observations_from_images(images)
-            .observations
-            .into_iter()
+    let before_collection = observations_from_images(&before_images);
+    let after_collection = observations_from_images(&after_images);
+
+    let skipped_images: Vec<SkippedImage> = before_collection
+        .skipped
+        .into_iter()
+        .chain(after_collection.skipped)
+        .collect();
+
+    let latest_of = |obs: Vec<ImageObservation>,
+                     label: &str|
+     -> Result<ImageObservation, CommandError> {
+        obs.into_iter()
             .max_by(|left, right| left.captured_at.cmp(&right.captured_at))
             .ok_or_else(|| CommandError {
                 code: "TEMPORAL_NO_DATED_IMAGES".to_string(),
-                message: "a session has no image with a capture date".to_string(),
+                message: format!(
+                    "The {label} session contains no analysis-ready images with an EXIF capture timestamp."
+                ),
             })
     };
 
-    let before = latest_observation(&before_images)?;
-    let after = latest_observation(&after_images)?;
+    let before = latest_of(before_collection.observations, "baseline")?;
+    let after = latest_of(after_collection.observations, "target")?;
     let comparison = compare_before_after(before, after).map_err(CommandError::from)?;
+    let spatial_comparability = assess_spatial_comparability(
+        &comparison.before,
+        &comparison.after,
+        MAX_COMPARABLE_SITE_DISTANCE_M,
+    );
 
-    let (before_coverage, before_coverage_source) = coverage_for(&state, &comparison.before)?;
-    let (after_coverage, after_coverage_source) = coverage_for(&state, &comparison.after)?;
+    let (before_coverage, before_coverage_source) = coverage_for(state, &comparison.before)?;
+    let (after_coverage, after_coverage_source) = coverage_for(state, &comparison.after)?;
     let change = calculate_vegetation_change(
         before_coverage.coverage_percent,
         after_coverage.coverage_percent,
     )
     .map_err(CommandError::from)?;
-    let magnitude = change.change.abs();
+    let magnitude = (change.change.abs() * 100.0).round() / 100.0;
     let level = classify_change_magnitude(magnitude).map_err(CommandError::from)?;
+
+    // Read stored upstream plugin & plot metrics (Modules 2, 5.1, 7, 8.1, 9).
+    let before_snap = load_session_snapshot(state, &project_id, before_session_id, &before_images)?;
+    let after_snap = load_session_snapshot(state, &project_id, after_session_id, &after_images)?;
+
+    let contributing_plugins: Vec<String> = before_snap
+        .contributing_plugins
+        .iter()
+        .chain(&after_snap.contributing_plugins)
+        .cloned()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+
+    // M10.4 Land-Cover Change (only when Module 8.1 / plot classes exist for both sessions).
+    let (shared_lc_before, shared_lc_after, unmatched_lc) = intersect_location_maps(
+        &before_snap.land_cover_by_location,
+        &after_snap.land_cover_by_location,
+    );
+    let land_cover_available = !shared_lc_before.is_empty();
+    let land_cover_changes = if land_cover_available {
+        identify_land_cover_changes(&shared_lc_before, &shared_lc_after)
+            .map_err(CommandError::from)?
+    } else {
+        Vec::new()
+    };
+    let land_cover_summary = summarize_land_cover_transitions(&land_cover_changes);
+
+    // M10.5 Tree Count Change (only when Module 7 / plot counts exist for both sessions).
+    let (shared_tree_before, shared_tree_after, unmatched_tree) = intersect_location_maps(
+        &before_snap.tree_count_by_location,
+        &after_snap.tree_count_by_location,
+    );
+    let tree_count_available = !shared_tree_before.is_empty();
+    let tree_count_changes = if tree_count_available {
+        calculate_tree_count_changes(&shared_tree_before, &shared_tree_after)
+            .map_err(CommandError::from)?
+    } else {
+        Vec::new()
+    };
+    let tree_count_summary = summarize_tree_count_changes(&tree_count_changes);
+
+    // M10.6 & M10.7 Per-location change magnitude & thresholded areas.
+    let (mut shared_veg_before, mut shared_veg_after, unmatched_veg) = intersect_location_maps(
+        &before_snap.vegetation_by_location,
+        &after_snap.vegetation_by_location,
+    );
+    if shared_veg_before.is_empty() {
+        shared_veg_before.insert("Session Footprint".to_string(), change.before);
+        shared_veg_after.insert("Session Footprint".to_string(), change.after);
+    }
+    let location_magnitudes =
+        detect_significant_change_areas(&shared_veg_before, &shared_veg_after, threshold_val)
+            .map_err(CommandError::from)?;
+    let raw_magnitudes: Vec<ChangeMagnitudeEntry> = location_magnitudes
+        .iter()
+        .map(|entry| entry.change.clone())
+        .collect();
+    let magnitude_summary = summarize_magnitudes(&raw_magnitudes);
+
+    let unmatched_locations: Vec<String> = unmatched_lc
+        .into_iter()
+        .chain(unmatched_tree)
+        .chain(unmatched_veg)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+
+    // M10.8 Visualization & Module 11.5 Contract (`TemporalChangeResult` + `ComparisonRecord`).
+    let visualization = build_change_visualization(
+        comparison.before.file_path.clone(),
+        comparison.after.file_path.clone(),
+        land_cover_changes.clone(),
+        tree_count_changes.clone(),
+        Some(change),
+    );
+    let transition_json = serde_json::to_value(&land_cover_summary.transitions)
+        .unwrap_or_else(|_| serde_json::json!({}));
+    let tree_delta_i32 = i32::try_from(tree_count_summary.net_change).unwrap_or(0);
+    let temporal_change_result =
+        get_temporal_change_result(change.to_contract_json(), transition_json, tree_delta_i32);
+    let summary =
+        describe_analytical_results(&land_cover_changes, &tree_count_changes, Some(change));
 
     let stored = {
         let conn = state.db.lock().map_err(lock_err)?;
@@ -434,23 +550,120 @@ pub fn compare_sessions(
         before: comparison.before,
         after: comparison.after,
         interval_days: comparison.interval_days,
+        spatial_comparability,
         before_coverage,
         after_coverage,
         change,
         magnitude,
         magnitude_level: magnitude_level_name(level).to_string(),
+        significance_threshold: threshold_val,
         before_coverage_source,
         after_coverage_source,
-        summary: describe_analytical_results(&[], &[], Some(change)),
+        contributing_plugins,
+        land_cover_available,
+        land_cover_changes,
+        land_cover_summary,
+        tree_count_available,
+        tree_count_changes,
+        tree_count_summary,
+        location_magnitudes,
+        magnitude_summary,
+        unmatched_locations,
+        skipped_images,
+        visualization,
+        temporal_change_result,
+        summary,
     })
 }
 
-/// Writes one stored comparison to `map_storage/exports/` as JSON (10.8 export).
-///
-/// Returns the written path so the page can tell the user where the file is.
-#[tauri::command]
-pub fn export_comparison_json(
-    state: tauri::State<AppState>,
+/// Multi-period sequential comparison across all active dated sessions of a project,
+/// powered by [`consecutive_windows`].
+pub fn compare_project_timeline_impl(
+    state: &AppState,
+    project_id: Uuid,
+    threshold: Option<f64>,
+) -> Result<Vec<TimelineStepSummary>, CommandError> {
+    let threshold_val = threshold
+        .map(|t| {
+            if !t.is_finite() || t < 0.0 {
+                Err(TemporalChangeError::NegativeThreshold { value: t })
+            } else {
+                Ok(t)
+            }
+        })
+        .transpose()
+        .map_err(CommandError::from)?
+        .unwrap_or(DEFAULT_SIGNIFICANCE_THRESHOLD);
+
+    let session_observations: Vec<(Uuid, String, ImageObservation)> = {
+        let conn = state.db.lock().map_err(lock_err)?;
+        let sessions = flight_session::get_sessions_by_project(&conn, project_id)?;
+        let mut dated = Vec::new();
+        for sess in sessions
+            .into_iter()
+            .filter(|s| s.status == SessionStatus::Active)
+        {
+            let images = flight_session::get_images_by_session(&conn, sess.id)?;
+            if let Some(obs) = observations_from_images(&images)
+                .observations
+                .into_iter()
+                .max_by(|a, b| a.captured_at.cmp(&b.captured_at))
+            {
+                dated.push((sess.id, sess.name, obs));
+            }
+        }
+        dated
+    };
+
+    let mut ordered = session_observations;
+    ordered.sort_by_key(|a| (a.2.captured_at, a.0));
+
+    if ordered.len() < 2 {
+        return Ok(Vec::new());
+    }
+
+    consecutive_windows(&ordered)
+        .filter_map(|(earlier, later)| {
+            // Skip pairs captured at the exact same timestamp.
+            if later.2.captured_at <= earlier.2.captured_at {
+                return None;
+            }
+            Some((earlier, later))
+        })
+        .map(|((b_id, b_name, b_obs), (a_id, a_name, a_obs))| {
+            let pair =
+                compare_before_after(b_obs.clone(), a_obs.clone()).map_err(CommandError::from)?;
+            let (b_cov, b_src) = coverage_for(state, &pair.before)?;
+            let (a_cov, a_src) = coverage_for(state, &pair.after)?;
+            let veg_change =
+                calculate_vegetation_change(b_cov.coverage_percent, a_cov.coverage_percent)
+                    .map_err(CommandError::from)?;
+            let mag = (veg_change.change.abs() * 100.0).round() / 100.0;
+            let lvl = classify_change_magnitude(mag).map_err(CommandError::from)?;
+
+            Ok(TimelineStepSummary {
+                before_session_id: b_id.to_string(),
+                before_session_name: b_name.clone(),
+                after_session_id: a_id.to_string(),
+                after_session_name: a_name.clone(),
+                before_date: pair.before.acquisition_date().to_string(),
+                after_date: pair.after.acquisition_date().to_string(),
+                interval_days: pair.interval_days,
+                before_coverage_percent: veg_change.before,
+                after_coverage_percent: veg_change.after,
+                delta: veg_change.change,
+                magnitude: mag,
+                magnitude_level: magnitude_level_name(lvl).to_string(),
+                significant: mag >= threshold_val,
+                before_source: b_src,
+                after_source: a_src,
+            })
+        })
+        .collect()
+}
+
+pub fn export_comparison_json_impl(
+    state: &AppState,
     comparison_id: String,
 ) -> Result<String, CommandError> {
     let record = {
@@ -472,6 +685,8 @@ pub fn export_comparison_json(
         change: record.delta,
     };
     let summary = describe_analytical_results(&[], &[], Some(change));
+    let temporal_contract =
+        get_temporal_change_result(change.to_contract_json(), serde_json::json!({}), 0);
     let payload = serde_json::json!({
         "comparison_id": record.id,
         "metric": record.metric,
@@ -491,6 +706,7 @@ pub fn export_comparison_json(
         "created_at": record.created_at,
         "summary": summary,
         "contract": change.to_contract_json(),
+        "temporal_change_result": temporal_contract,
     });
 
     let exports = crate::modules::module_03::state::get_global_state()
@@ -512,10 +728,8 @@ pub fn export_comparison_json(
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// Latest stored comparisons for a project, newest first (dashboard input).
-#[tauri::command]
-pub fn get_change_summary(
-    state: tauri::State<AppState>,
+pub fn get_change_summary_impl(
+    state: &AppState,
     project_id: Uuid,
 ) -> Result<Vec<ComparisonRecord>, CommandError> {
     let conn = state.db.lock().map_err(lock_err)?;
@@ -525,15 +739,40 @@ pub fn get_change_summary(
     })
 }
 
-/// Spatial change detection (10.7) between two sessions (10.2 before/after).
-///
-/// Both session images need GPS, altitude and pixel dimensions. Vegetation
-/// masks are compared over the shared footprint; changed regions above
-/// `min_area_m2` (default 10 m²) are published as a Map Explorer layer.
-#[tauri::command]
-pub fn detect_change_areas(
-    app: tauri::AppHandle,
-    state: tauri::State<AppState>,
+/// Builds the canonical M10.7 → M3.4 [`SpatialResultPayload`] from a [`SpatialChangeReport`]. Pure.
+pub fn build_spatial_contract_payload(report: &SpatialChangeReport) -> SpatialResultPayload {
+    let items: Vec<SpatialResultItem> = report
+        .features
+        .iter()
+        .map(|feature| {
+            let [min_lon, min_lat, max_lon, max_lat] = feature.bbox;
+            SpatialResultItem {
+                source: report.layer_id.clone(),
+                geometry: serde_json::json!({
+                    "type": "Polygon",
+                    "coordinates": [[
+                        [min_lon, min_lat],
+                        [max_lon, min_lat],
+                        [max_lon, max_lat],
+                        [min_lon, max_lat],
+                        [min_lon, min_lat],
+                    ]]
+                }),
+                properties: serde_json::json!({
+                    "change_type": feature.change_type,
+                    "area_m2": feature.area_m2.round(),
+                    "pixels": feature.pixels,
+                }),
+            }
+        })
+        .collect();
+
+    get_change_area_result(report.layer_id.clone(), report.layer_name.clone(), items)
+}
+
+pub fn detect_change_areas_impl(
+    app: Option<&tauri::AppHandle>,
+    state: &AppState,
     before_session_id: Uuid,
     after_session_id: Uuid,
     min_area_m2: Option<f64>,
@@ -557,7 +796,8 @@ pub fn detect_change_areas(
             .and_then(|(image_id, _)| images.into_iter().find(|image| image.id == image_id))
             .ok_or_else(|| CommandError {
                 code: "TEMPORAL_NO_DATED_IMAGES".to_string(),
-                message: "a session has no image with a capture date".to_string(),
+                message: "A session has no analysis-ready image with a capture timestamp."
+                    .to_string(),
             })
     };
 
@@ -568,7 +808,7 @@ pub fn detect_change_areas(
             .next()
             .ok_or_else(|| CommandError {
                 code: "TEMPORAL_NO_DATED_IMAGES".to_string(),
-                message: "image has no capture date".to_string(),
+                message: "Image has no EXIF capture timestamp.".to_string(),
             })
     };
 
@@ -582,18 +822,20 @@ pub fn detect_change_areas(
         bounds_for_observation(observation).ok_or_else(|| CommandError {
             code: "TEMPORAL_MISSING_GEOREFERENCE".to_string(),
             message: format!(
-                "'{}' needs GPS, altitude and pixel size for spatial change detection",
-                observation.file_path
+                "'{}' requires GPS coordinates, altitude, and pixel dimensions for spatial change detection.",
+                Path::new(&observation.file_path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&observation.file_path)
             ),
         })
     };
     let before_bounds = bounds_of(&comparison.before)?;
     let after_bounds = bounds_of(&comparison.after)?;
 
-    let (before_mask, before_mask_source) = mask_for(&state, &comparison.before, before_bounds)?;
-    let (after_mask, after_mask_source) = mask_for(&state, &comparison.after, after_bounds)?;
+    let (before_mask, before_mask_source) = mask_for(state, &comparison.before, before_bounds)?;
+    let (after_mask, after_mask_source) = mask_for(state, &comparison.after, after_bounds)?;
 
-    // Provisional report to get the changed fraction, then classify it.
     let provisional = build_report(
         &before_mask,
         &after_mask,
@@ -613,7 +855,7 @@ pub fn detect_change_areas(
         short(after_session_id)
     );
     let layer_name = format!(
-        "Perubahan {} → {}",
+        "Temporal Change {} → {}",
         comparison.before.acquisition_date(),
         comparison.after.acquisition_date()
     );
@@ -629,32 +871,39 @@ pub fn detect_change_areas(
     report.before_mask_source = before_mask_source;
     report.after_mask_source = after_mask_source;
 
-    // Publish the polygons so Module 3 can show them.
-    let features: Vec<SpatialResult> = report
-        .features
-        .iter()
-        .map(|feature| {
-            let [min_lon, min_lat, max_lon, max_lat] = feature.bbox;
-            let mut properties = serde_json::Map::new();
-            properties.insert("change_type".into(), serde_json::json!(feature.change_type));
-            properties.insert("area_m2".into(), serde_json::json!(feature.area_m2.round()));
-            properties.insert("pixels".into(), serde_json::json!(feature.pixels));
-            SpatialResult {
-                source: layer_id.clone(),
+    // Exercise the M10.7 -> M3.4 contract DTO and publish to Module 3's spatial store.
+    let contract_payload = build_spatial_contract_payload(&report);
+    let features: Vec<SpatialResult> = contract_payload
+        .spatial_results
+        .into_iter()
+        .filter_map(|item| {
+            let coords = item
+                .geometry
+                .get("coordinates")?
+                .as_array()?
+                .iter()
+                .map(|ring| {
+                    ring.as_array()
+                        .unwrap_or(&Vec::new())
+                        .iter()
+                        .filter_map(|pt| {
+                            let arr = pt.as_array()?;
+                            Some(vec![arr.first()?.as_f64()?, arr.get(1)?.as_f64()?])
+                        })
+                        .collect()
+                })
+                .collect();
+            let props = item.properties.as_object()?.clone();
+            Some(SpatialResult {
+                source: item.source,
                 geometry: SpatialGeometry::Polygon {
-                    coordinates: vec![vec![
-                        vec![min_lon, min_lat],
-                        vec![max_lon, min_lat],
-                        vec![max_lon, max_lat],
-                        vec![min_lon, max_lat],
-                        vec![min_lon, min_lat],
-                    ]],
+                    coordinates: coords,
                 },
-                properties: SpatialProperties::Generic(properties),
+                properties: SpatialProperties::Generic(props),
                 image_url: None,
                 edited_fields: None,
                 extra: serde_json::Map::new(),
-            }
+            })
         })
         .collect();
 
@@ -678,7 +927,7 @@ pub fn detect_change_areas(
             },
         ];
         let payload = LayerPayload {
-            layer_id: layer_id.clone(),
+            layer_id,
             layer_name,
             display_preference: LayerDisplayMode::Polygon {
                 color: "#b42318".to_string(),
@@ -692,7 +941,9 @@ pub fn detect_change_areas(
             extra: serde_json::Map::new(),
         };
         if let Ok(saved) = get_global_state().save_spatial_result(payload) {
-            let _ = app.emit("spatial_result:saved", &saved);
+            if let Some(handle) = app {
+                let _ = handle.emit("spatial_result:saved", &saved);
+            }
         }
     }
 
@@ -722,8 +973,6 @@ mod tests {
             .expect("tanggal uji harus valid")
     }
 
-    /// Writes a `4 x 1` PNG with `green` green pixels and the rest red, so the
-    /// coverage percentage is exactly `green * 25`.
     fn coverage_image(dir: &Path, name: &str, green: u32) -> PathBuf {
         let mut image = RgbImage::new(4, 1);
         for x in 0..4 {
@@ -792,9 +1041,6 @@ mod tests {
 
     #[test]
     fn summarizes_periods_and_skips_undated_images() {
-        // `summarize_observations` needs stored rows; the adapter itself is
-        // covered by `observations` tests. Here we only verify that the
-        // command-level summary keeps the session id and both result buckets.
         let summary = summarize_observations(Uuid::nil(), &[]);
 
         assert_eq!(summary.session_id, Uuid::nil());
