@@ -592,6 +592,29 @@ pub fn get_session(conn: &Connection, session_id: Uuid) -> Result<Session, Sessi
     .ok_or(SessionError::NotFound { session_id })
 }
 
+/// Lists every flight session belonging to `project_id`, ordered by capture date
+/// (dated sessions first) and then creation time.
+///
+/// # Purity
+///
+/// Impure — reads from the database.
+pub fn get_sessions_by_project(
+    conn: &Connection,
+    project_id: Uuid,
+) -> Result<Vec<Session>, SessionError> {
+    get_project(conn, project_id)?;
+    let mut stmt = conn.prepare(
+        "SELECT id, project_id, name, date_start, date_end, status, created_at, updated_at
+         FROM session
+         WHERE project_id = ?1
+         ORDER BY date_start IS NULL, date_start, created_at",
+    )?;
+    let sessions = stmt
+        .query_map(params![project_id.to_string()], row_to_session)?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(sessions)
+}
+
 /// Associates an already-imported image with a session.
 ///
 /// # Purity

@@ -1,0 +1,95 @@
+//! Thin Tauri IPC command wrappers for bulk plugin status updates and batch
+//! plugin execution across projects, flight sessions, or individual images.
+//!
+//! Business logic lives in [`crate::plugin_manager::lifecycle`] and
+//! [`crate::plugin_manager::batch`].
+
+use tauri::{AppHandle, Emitter, State};
+
+use crate::models::background_task::{TaskKind, TaskSnapshot, BACKGROUND_TASK_EVENT};
+use crate::plugin_manager::batch::{
+    prepare_plugin_batch, run_planned_batch, MapStorageTarget, StartPluginBatchRequest,
+};
+use crate::plugin_manager::error::CommandError;
+use crate::plugin_manager::lifecycle;
+use crate::plugin_manager::models::PluginSummaryDto;
+use crate::services::background_tasks::BackgroundTasks;
+use crate::AppState;
+
+/// Testable core behind [`set_plugins_status`].
+pub(crate) async fn set_plugins_status_impl(
+    state: &AppState,
+    plugin_ids: &[String],
+    enabled: bool,
+) -> Result<Vec<PluginSummaryDto>, CommandError> {
+    lifecycle::set_plugins_status_internal(plugin_ids, enabled, state)
+        .await
+        .map_err(Into::into)
+}
+
+/// Atomically enables or disables multiple plugins in one `plugin_state.yaml`
+/// write and one registry write lock, returning the updated plugin summaries.
+#[tauri::command]
+pub async fn set_plugins_status(
+    state: State<'_, AppState>,
+    plugin_ids: Vec<String>,
+    enabled: bool,
+) -> Result<Vec<PluginSummaryDto>, CommandError> {
+    set_plugins_status_impl(&state, &plugin_ids, enabled).await
+}
+
+/// Validates a batch execution request synchronously, registers a watchable
+/// `TaskKind::PluginBatch` in [`BackgroundTasks`], spawns the sequential async
+/// runner, and immediately returns the initial [`TaskSnapshot`].
+#[tauri::command]
+pub async fn start_plugin_batch(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    tasks: State<'_, BackgroundTasks>,
+    request: StartPluginBatchRequest,
+) -> Result<TaskSnapshot, CommandError> {
+    crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
+
+    let plan = prepare_plugin_batch(&state, &request).await?;
+    let started = tasks
+        .try_start(
+            TaskKind::PluginBatch,
+            &plan.title,
+            &plan.scope_key,
+            &plan.scope_label,
+            plan.items.len(),
+            plan.skipped_dngs,
+        )
+        .ok_or_else(|| CommandError {
+            code: "BATCH_ALREADY_RUNNING".to_string(),
+            message: "An analysis batch is already running for this target.".to_string(),
+        })?;
+
+    let initial_snapshot = started.snapshot.clone();
+    let _ = app.emit(BACKGROUND_TASK_EVENT, &initial_snapshot);
+
+    let state_cloned = state.inner().clone();
+    let tasks_cloned = tasks.inner().clone();
+    let app_cloned = app.clone();
+    let task_id = started.snapshot.id;
+    let cancel = started.cancel;
+
+    tauri::async_runtime::spawn(async move {
+        let emit_app = app_cloned.clone();
+        let _ = run_planned_batch(
+            Some(app_cloned),
+            &state_cloned,
+            &tasks_cloned,
+            MapStorageTarget::Global,
+            plan,
+            task_id,
+            cancel,
+            move |snapshot| {
+                let _ = emit_app.emit(BACKGROUND_TASK_EVENT, snapshot);
+            },
+        )
+        .await;
+    });
+
+    Ok(initial_snapshot)
+}

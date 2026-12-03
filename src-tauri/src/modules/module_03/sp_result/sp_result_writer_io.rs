@@ -7,6 +7,7 @@
 //! - `save_result_photo`: Menyimpan foto lampiran hasil pengukuran secara aman.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -144,7 +145,8 @@ pub fn save_spatial_result_in_dir(
 
     fs::create_dir_all(&features_dir)?;
 
-    // 1. Simpan layer metadata (layer.json) <= 64 KB
+    // 1. Validasi & serialisasi seluruh metadata + fitur sebelum menyentuh disk
+    //    agar kegagalan validasi tidak meninggalkan layer dalam kondisi parsial.
     let layer_meta = StoredLayerFile {
         schema_version: 1,
         id: payload.layer_id.clone(),
@@ -159,27 +161,56 @@ pub fn save_spatial_result_in_dir(
             "Ukuran layer.json melebihi 64 KB".to_string(),
         ));
     }
+
+    let serialized_features: Vec<(String, String)> = payload
+        .spatial_results
+        .iter()
+        .enumerate()
+        .map(|(i, feat)| {
+            let feat_id = get_feature_id(feat, i);
+            let feat_file = StoredFeatureFile {
+                schema_version: 1,
+                id: feat_id.clone(),
+                result: feat.clone(),
+            };
+            let feat_str = serde_json::to_string_pretty(&feat_file)?;
+            if feat_str.len() > 65536 {
+                return Err(MapControllerError::InvalidGeometry(format!(
+                    "Ukuran fitur '{}' melebihi batas 64 KB",
+                    feat_id
+                )));
+            }
+            Ok((format!("{}.json", feat_id), feat_str))
+        })
+        .collect::<Result<Vec<_>, MapControllerError>>()?;
+
     write_atomic(&layer_dir.join("layer.json"), &layer_str)?;
 
     // 2. Simpan setiap fitur sebagai berkas JSON atomik terpisah di features/{feature_id}.json
-    for (i, feat) in payload.spatial_results.iter().enumerate() {
-        let feat_id = get_feature_id(feat, i);
-        let feat_file = StoredFeatureFile {
-            schema_version: 1,
-            id: feat_id.clone(),
-            result: feat.clone(),
-        };
-
-        let feat_str = serde_json::to_string_pretty(&feat_file)?;
-        if feat_str.len() > 65536 {
-            return Err(MapControllerError::InvalidGeometry(format!(
-                "Ukuran fitur '{}' melebihi batas 64 KB",
-                feat_id
-            )));
-        }
-
-        let target_feature = features_dir.join(format!("{}.json", feat_id));
+    let mut written_files: HashSet<String> = HashSet::with_capacity(serialized_features.len());
+    for (file_name, feat_str) in serialized_features {
+        let target_feature = features_dir.join(&file_name);
         write_atomic(&target_feature, &feat_str)?;
+        written_files.insert(file_name);
+    }
+
+    // 2b. Bersihkan berkas fitur lama yang sudah tidak ada pada hasil terbaru
+    //     (penting saat layer deterministik ditimpa ulang dengan jumlah fitur lebih sedikit).
+    if let Ok(entries) = fs::read_dir(&features_dir) {
+        for entry in entries.flatten() {
+            let item_path = entry.path();
+            let is_json = item_path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+            if item_path.is_file() && is_json {
+                if let Some(name) = item_path.file_name().and_then(|n| n.to_str()) {
+                    if !written_files.contains(name) {
+                        let _ = fs::remove_file(&item_path);
+                    }
+                }
+            }
+        }
     }
 
     // 3. Registrasi otomatis layer di storage_dir/layers/{layer_id}.json

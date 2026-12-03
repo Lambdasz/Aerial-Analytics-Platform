@@ -222,9 +222,10 @@ export function BackgroundTaskPanel({
   const [chosenId, setChosenId] = useState<string | null | undefined>(undefined);
 
   const organized = useMemo(() => organize(tasks), [tasks]);
-  const latestTaskBySession = useMemo(() => {
+  const latestBlurTaskBySession = useMemo(() => {
     const latest = new Map<string, TaskSnapshot>();
     for (const task of tasks) {
+      if (task.kind !== "blur_scoring") continue;
       const current = latest.get(task.sessionId);
       if (!current || startedAtOrder(task.startedAt) > startedAtOrder(current.startedAt)) {
         latest.set(task.sessionId, task);
@@ -232,8 +233,13 @@ export function BackgroundTaskPanel({
     }
     return latest;
   }, [tasks]);
-  const liveSessions = useMemo(
-    () => new Set(tasks.filter((task) => isLive(task.state)).map((task) => task.sessionId)),
+  const liveBlurSessions = useMemo(
+    () =>
+      new Set(
+        tasks
+          .filter((task) => task.kind === "blur_scoring" && isLive(task.state))
+          .map((task) => task.sessionId),
+      ),
     [tasks],
   );
   const { groups, running, queued, failed, firstLiveId } = organized;
@@ -344,8 +350,9 @@ export function BackgroundTaskPanel({
                     onCancel={cancel}
                     onRetry={retry}
                     canRetry={
-                      latestTaskBySession.get(task.sessionId)?.id === task.id &&
-                      !liveSessions.has(task.sessionId)
+                      task.kind === "blur_scoring" &&
+                      latestBlurTaskBySession.get(task.sessionId)?.id === task.id &&
+                      !liveBlurSessions.has(task.sessionId)
                     }
                   />
                 ))}

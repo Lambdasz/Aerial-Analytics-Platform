@@ -1,4 +1,7 @@
 export { PluginManager } from "./PluginManager";
+export { PluginBatchRunDialog } from "./PluginBatchRunDialog";
+export type { PluginBatchRunDialogProps } from "./PluginBatchRunDialog";
+export type { BatchScopeMode, ImageCounts } from "./batchRunUtils";
 export { DynamicParamForm, RenderDynamicInput } from "./DynamicParamForm";
 export type { DynamicParamFormProps, RenderDynamicInputProps } from "./DynamicParamForm";
 export { PluginExecutionModal } from "./PluginExecutionModal";
