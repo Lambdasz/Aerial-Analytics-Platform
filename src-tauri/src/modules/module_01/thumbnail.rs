@@ -1,13 +1,13 @@
 //! Cached list thumbnails for stored aerial images (Module 1).
 //!
-//! The session image list must not decode full frames: [`thumbnail_jpeg`]
+//! The session image list must not decode full frames: `thumbnail_jpeg`
 //! reuses a JPEG's own EXIF thumbnail when it is already small enough and
 //! re-encodes anything else (including a DNG's embedded preview) to a
-//! [`THUMB_LONG_EDGE`] long edge. Results are cached under
+//! `THUMB_LONG_EDGE` long edge. Results are cached under
 //! `<library_root>/.thumbs`, keyed by the source path, mtime, and size.
 //!
 //! The import pipeline warms the cache for every copy it writes
-//! ([`warm_thumbnail`]), so opening a session's list is a few-kilobyte read
+//! (`warm_thumbnail`), so opening a session's list is a few-kilobyte read
 //! instead of a decode pass.
 
 use std::io::{Cursor, Write};
@@ -25,7 +25,7 @@ pub(crate) const THUMB_LONG_EDGE: u32 = 160;
 /// Returns the cached thumbnail of the image at `path`, building it on a miss.
 ///
 /// A JPEG's own EXIF thumbnail is reused when it is already small enough, and
-/// everything else is decoded and re-encoded to a [`THUMB_LONG_EDGE`] long
+/// everything else is decoded and re-encoded to a `THUMB_LONG_EDGE` long
 /// edge, so a list render never decodes a full frame. The result is cached in
 /// `cache_dir` as `<key>.jpg`, where the key hashes the absolute path, mtime,
 /// and size — an unchanged file is a few-kilobyte read, while a replaced file
@@ -122,7 +122,7 @@ pub(crate) fn discard_thumbnail(path: &Path, cache_dir: &Path) {
 ///
 /// # Errors
 ///
-/// The same as [`thumbnail_jpeg`].
+/// The same as `thumbnail_jpeg`.
 pub(crate) fn thumbnail_jpeg_uncached(path: &Path) -> Result<Vec<u8>, MetadataError> {
     build_thumbnail(path)
 }
@@ -234,7 +234,7 @@ fn is_sof_marker(code: u8) -> bool {
     matches!(code, 0xC0..=0xCF) && !matches!(code, 0xC4 | 0xC8 | 0xCC)
 }
 
-/// Decodes `bytes` (a JPEG) and re-encodes it with a [`THUMB_LONG_EDGE`] long edge.
+/// Decodes `bytes` (a JPEG) and re-encodes it with a `THUMB_LONG_EDGE` long edge.
 fn shrink_to_thumbnail(bytes: &[u8]) -> Result<Vec<u8>, MetadataError> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes));
     reader.set_format(image::ImageFormat::Jpeg);

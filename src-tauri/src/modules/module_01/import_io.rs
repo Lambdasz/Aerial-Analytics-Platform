@@ -1,6 +1,6 @@
 //! Copy-on-import: the impure half of RGB image import.
 //!
-//! [`crate::modules::module_01::image_importer::import_images`] decides *what*
+//! `crate::modules::module_01::image_importer::import_images` decides *what*
 //! to import without touching the disk or the database. This module applies
 //! that plan: it stages the picked files (one read each, hashed while the
 //! temporary copy is written), renames the accepted ones into the app-owned

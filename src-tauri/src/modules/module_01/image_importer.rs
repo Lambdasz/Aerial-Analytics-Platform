@@ -1,6 +1,6 @@
 //! RGB image import (Module 1).
 //!
-//! [`import_images`] classifies candidates and identifies project-wide duplicates.
+//! `import_images` classifies candidates and identifies project-wide duplicates.
 //! None of these functions read the disk. I/O fills [`ImportCandidate`]
 //! (header, hash, id) before they run, and applies [`ImportReport`] afterwards.
 
@@ -403,7 +403,7 @@ pub(crate) fn import_images(
 ///
 /// # Composition
 ///
-/// Second phase of the import pipeline, after [`import_images`]:
+/// Second phase of the import pipeline, after `import_images`:
 ///
 /// ```text
 /// import_images(request, known)

@@ -720,7 +720,7 @@ pub struct AppState {
     /// user moving or deleting the folder it came from. Override with the
     /// `AAP_LIBRARY_ROOT` environment variable; otherwise this is
     /// `<app-data-dir>/library`. See
-    /// [`modules::module_01::import_io::session_images_dir`] for the layout.
+    /// `modules::module_01::import_io::session_images_dir` for the layout.
     pub library_root: Arc<PathBuf>,
 }
 

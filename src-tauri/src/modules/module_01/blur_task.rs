@@ -1,6 +1,6 @@
 //! Background blur scoring (Module 1).
 //!
-//! [`score_pending`] drains a session's [`super::blur_queue`] on a few worker
+//! `score_pending` drains a session's [`super::blur_queue`] on a few worker
 //! threads. It has no Tauri types: the command layer wraps it with a task
 //! registry and events, and tests call it directly (like
 //! `warm_imported_thumbnails`).
@@ -38,7 +38,7 @@ pub(crate) struct BlurProgress {
     pub current: Option<String>,
 }
 
-/// How a [`score_pending`] run ended.
+/// How a `score_pending` run ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BlurSummary {
     /// `true` when the run stopped because `cancel` was set. Unfinished
@@ -84,7 +84,7 @@ pub(crate) fn score_pending(
     )
 }
 
-/// [`score_pending`] with the scoring function supplied, so a test can make
+/// `score_pending` with the scoring function supplied, so a test can make
 /// it panic.
 ///
 /// A panic inside `scorer` is caught per image and counts as an unscorable

@@ -1,18 +1,18 @@
 //! Blur Detection (Module 1.5): Laplacian-variance sharpness scoring,
 //! classified relative to the flight session an image belongs to.
 //!
-//! [`compute_blur_score`] is pure: a 3x3 Laplacian convolution over a
+//! `compute_blur_score` is pure: a 3x3 Laplacian convolution over a
 //! grayscale buffer, followed by the variance of the response. Scoring a
-//! file end-to-end ([`blur_score_for_copy`]) downscales first (never
+//! file end-to-end (`blur_score_for_copy`) downscales first (never
 //! upscales — see below) so the score is comparable across source
 //! resolutions, and never fails its caller — a corrupt or undecodable file
 //! simply yields `None`, the same fallback philosophy
-//! [`super::import_io::metadata_from_copy`] uses for EXIF extraction
+//! `super::import_io::metadata_from_copy` uses for EXIF extraction
 //! failures.
 //!
 //! # Why only downscale, never upscale
 //!
-//! Interpolating a small source up to [`BLUR_SCORE_LONG_EDGE_PX`] smooths
+//! Interpolating a small source up to `BLUR_SCORE_LONG_EDGE_PX` smooths
 //! away exactly the high-frequency edges the Laplacian measures, so an
 //! upscaled image scores as falsely blurry regardless of its real
 //! sharpness. Small JPEGs hit this. A source already below the cap is
@@ -21,12 +21,12 @@
 //!
 //! # DNG is never decoded here
 //!
-//! Only JPEGs reach [`blur_score_for_copy`]: no raw decoder exists in this
+//! Only JPEGs reach `blur_score_for_copy`: no raw decoder exists in this
 //! codebase, so a DNG's score is either mirrored from its paired JPEG
-//! sibling ([`super::blur_queue::copy_paired_dng_scores`]) or, for a
+//! sibling (`super::blur_queue::copy_paired_dng_scores`) or, for a
 //! standalone DNG with no sibling, left absent entirely — see
 //! [`super::flight_session::reclassify_session_blur`] and
-//! [`super::blur_queue::standalone_dng_count`], which reports the skip to
+//! `super::blur_queue::standalone_dng_count`, which reports the skip to
 //! the background-task UI.
 //!
 //! # Why session-relative, not a single global threshold
@@ -35,12 +35,12 @@
 //! (farmland, open water) from a genuinely blurry one — both have few sharp
 //! edges. But images from the same flight session share similar terrain and
 //! altitude, so comparing a score against the mean/stddev of its own
-//! session's other scores ([`classify_blur`]) is a self-calibrating
-//! baseline. [`HARD_FLOOR_BLUR_SCORE`] only steps in before that baseline
+//! session's other scores (`classify_blur`) is a self-calibrating
+//! baseline. `HARD_FLOOR_BLUR_SCORE` only steps in before that baseline
 //! exists (a session's first few images) — once there's enough of a
 //! baseline to compare against, the floor is not consulted, specifically so
 //! it cannot override the relative check for a low-texture-but-sharp
-//! session. See [`HARD_FLOOR_BLUR_SCORE`]'s own docs for the trade-off that
+//! session. See `HARD_FLOOR_BLUR_SCORE`'s own docs for the trade-off that
 //! accepts.
 //!
 //! # Why classification is a whole-session pass, not per-image at insert time
@@ -60,7 +60,7 @@ pub(crate) const BLUR_SCORE_LONG_EDGE_PX: u32 = 1280;
 
 /// Fallback floor used only when a session has no meaningful baseline yet
 /// (fewer than [`MIN_SESSION_SAMPLE_FOR_RELATIVE`] other scored images, or a
-/// degenerate zero-stddev baseline) — see [`classify_blur`]. Once a baseline
+/// degenerate zero-stddev baseline) — see `classify_blur`. Once a baseline
 /// exists, this is *not* consulted: a low-texture session (farmland, open
 /// water) can have every genuine score sit below this value while being
 /// mutually consistent (no real outlier), and applying an absolute floor on
@@ -82,7 +82,7 @@ pub(crate) const HARD_FLOOR_BLUR_SCORE: f64 = 20.0;
 pub(crate) const BLUR_Z_THRESHOLD: f64 = -1.5;
 
 /// Minimum number of *other* scored images in the session (excluding the one
-/// being classified — see [`classify_blur`]) before relative (z-score)
+/// being classified — see `classify_blur`) before relative (z-score)
 /// classification applies. Below this, only the hard floor applies: a
 /// mean/stddev computed from too few points is not a meaningful baseline.
 pub(crate) const MIN_SESSION_SAMPLE_FOR_RELATIVE: usize = 5;
@@ -193,7 +193,7 @@ impl Welford {
 }
 
 /// Reads, decodes, and scores one imported JPEG copy, downscaling first when
-/// the source is larger than [`BLUR_SCORE_LONG_EDGE_PX`].
+/// the source is larger than `BLUR_SCORE_LONG_EDGE_PX`.
 ///
 /// Never fails its caller: any read or decode error is logged and yields
 /// `None` so import always proceeds.
@@ -235,7 +235,7 @@ pub(crate) fn blur_score_for_copy(path: &Path) -> Option<f64> {
 }
 
 /// Whether a decoded image's long edge is already at or above
-/// [`BLUR_SCORE_LONG_EDGE_PX`], i.e. scoring it only ever downscales.
+/// `BLUR_SCORE_LONG_EDGE_PX`, i.e. scoring it only ever downscales.
 ///
 /// # Purity
 ///
@@ -256,7 +256,7 @@ pub struct SessionBlurStats {
 /// Leave-one-out baseline stats for every element of `scores`: for index
 /// `i` of the returned `Vec`, the mean/population-stddev/count of every
 /// *other* element of `scores` (`scores[i]` itself excluded) — see
-/// [`classify_blur`] for why the candidate must be excluded from its own
+/// `classify_blur` for why the candidate must be excluded from its own
 /// baseline.
 ///
 /// One running sum and sum-of-squares over shifted scores gives every element's
@@ -330,7 +330,7 @@ pub(crate) fn leave_one_out_stats(scores: &[f64]) -> Vec<SessionBlurStats> {
 /// meaningful baseline yet, so classification falls back to `hard_floor`
 /// alone. Once a baseline exists, `hard_floor` is
 /// *not* consulted — only a z-score below `z_threshold` standard deviations
-/// under the session mean counts as blurry. See [`HARD_FLOOR_BLUR_SCORE`]
+/// under the session mean counts as blurry. See `HARD_FLOOR_BLUR_SCORE`
 /// for why the floor must not override the relative check once there is a
 /// baseline to compare against.
 ///
@@ -354,7 +354,7 @@ pub(crate) fn classify_blur(
 }
 
 /// Classifies `score` against already-computed baseline stats with the
-/// module's thresholds. Thin wrapper around [`classify_blur`] for callers
+/// module's thresholds. Thin wrapper around `classify_blur` for callers
 /// that already have a [`SessionBlurStats`] on hand — the session-wide
 /// reclassification pass in
 /// [`super::flight_session::reclassify_session_blur`] derives its

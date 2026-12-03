@@ -13,7 +13,7 @@
 //!
 //! ## Purity Boundary
 //!
-//! [`read_dng_preview`] is the only impure function here. Everything else
+//! `read_dng_preview` is the only impure function here. Everything else
 //! is a pure walk over the TIFF/IFD structures of an in-memory file, so the
 //! candidate search can be exercised with fixtures and no file on disk.
 //!
@@ -21,7 +21,7 @@
 //!
 //! | Function | Direction | Purpose |
 //! |----------|-----------|---------|
-//! | [`read_dng_preview`] | Module 1 → other modules | The stored JPEG preview of one DNG |
+//! | `read_dng_preview` | Module 1 → other modules | The stored JPEG preview of one DNG |
 
 use std::path::Path;
 

@@ -15,12 +15,12 @@
 //! image by id and takes the session from the **image row**, so an image
 //! moved to another session carries its pending state along. Rows whose
 //! image no longer exists are ignored by reads and explicitly removed by
-//! [`prune_orphaned`].
+//! `prune_orphaned`.
 //!
 //! Only JPEGs are ever queued (see
 //! `flight_session::insert_images_and_recalculate`, which excludes every
 //! DNG from the `enqueue` call). A DNG row can still appear here from a
-//! database written before that exclusion existed; [`prune_unscorable_for_session`]
+//! database written before that exclusion existed; `prune_unscorable_for_session`
 //! removes those legacy rows before a task counts or scores its work.
 
 use std::path::PathBuf;
@@ -104,7 +104,7 @@ pub(crate) fn queue_finalization(conn: &Connection, session_id: Uuid) -> Result<
 ///
 /// Matched through `image`, so a queue row whose image was deleted is not
 /// returned, and an image moved here from another session is. This is a
-/// read-only query; use [`prune_unscorable_for_session`] for legacy rows.
+/// read-only query; use `prune_unscorable_for_session` for legacy rows.
 pub(crate) fn pending_for_session(
     conn: &Connection,
     session_id: Uuid,
@@ -147,7 +147,7 @@ pub(crate) fn is_queued(conn: &Connection, image_id: Uuid) -> Result<bool, Sessi
 /// Sessions that still have queued images, by the session each image is in
 /// now.
 ///
-/// Lists queued sessions. This is a read-only query; call [`prune_orphaned`]
+/// Lists queued sessions. This is a read-only query; call `prune_orphaned`
 /// and [`prune_unscorable`] explicitly before startup resume.
 pub(crate) fn pending_sessions(conn: &Connection) -> Result<Vec<Uuid>, SessionError> {
     let mut stmt = conn.prepare(

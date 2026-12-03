@@ -2,14 +2,14 @@
 //!
 //! Extracts GPS coordinates, acquisition date, altitude, resolution, and
 //! camera/flight tags from EXIF and XMP DJI data embedded in aerial images,
-//! populating [`ImageMetadata`](crate::models::ImageMetadata).
+//! populating [`ImageMetadata`].
 //!
 //! ## Purity Boundary
 //!
 //! File entry points read source bytes. Format detection, tag merging and
 //! completeness checks operate on in-memory values.
 //!
-//! [`extract_metadata`] is defined as the composition:
+//! `extract_metadata` is defined as the composition:
 //!
 //! ```text
 //! read file bytes
@@ -20,10 +20,10 @@
 //!   -> merge_tags(exif, xmp, dimensions, format)
 //! ```
 //!
-//! The EXIF entities ([`read_exif`] + [`from_exif`]) are backed by the
+//! The EXIF entities (`read_exif` + `from_exif`) are backed by the
 //! `kamadak-exif` library, so the module never hand-parses TIFF IFDs for
-//! tags. XMP DJI ([`parse_xmp_dji`]) and dimension reading
-//! ([`read_dimensions`]) use the same source bytes.
+//! tags. XMP DJI (`parse_xmp_dji`) and dimension reading
+//! (`read_dimensions`) use the same source bytes.
 //!
 //! A missing individual tag is not an error: fields are simply left as
 //! `None` in [`ImageMetadata`]. A malformed XMP DJI packet counts as a
@@ -38,10 +38,10 @@
 //!
 //! | Function | Direction | Purpose |
 //! |----------|-----------|---------|
-//! | [`to_plugin_metadata`] | Module 1 → Module 2 | Pre-flight image metadata for `plugin_manager::payload::preflight_check` |
+//! | `to_plugin_metadata` | Module 1 → Module 2 | Pre-flight image metadata for `plugin_manager::payload::preflight_check` |
 //! | [`describe_completeness`] | Module 1 → Module 1.5 | Missing-tag report feeding Image Quality Checking |
 //! | [`read_dng`] | Module 1 → other modules | Reads one DNG into `ImageMetadata` without exposing the TIFF parsers |
-//! | [`super::dng_preview::read_dng_preview`] | Module 1 → other modules | The stored JPEG preview of one DNG, so a browser can display it |
+//! | `super::dng_preview::read_dng_preview` | Module 1 → other modules | The stored JPEG preview of one DNG, so a browser can display it |
 
 use crate::models::image::{ImageFormat, ImageMetadata};
 use crate::modules::module_01::error::MetadataError;
@@ -153,8 +153,8 @@ pub struct MetadataCompleteness {
 ///
 /// Impure — the only function in this module that performs file I/O. It is
 /// defined as reading the file's bytes and then composing
-/// [`detect_format`], [`read_dimensions`], [`read_exif`]/[`from_exif`],
-/// [`parse_xmp_dji`], and [`merge_tags`] (see module-level docs for the
+/// [`detect_format`], `read_dimensions`, `read_exif`/`from_exif`,
+/// `parse_xmp_dji`, and [`merge_tags`] (see module-level docs for the
 /// exact pipeline).
 ///
 /// # Arguments
@@ -174,7 +174,7 @@ pub struct MetadataCompleteness {
 /// or has an unparseable dimension header
 /// ([`MetadataError::MalformedExif`]). A missing, present-but-corrupt or
 /// partially salvageable EXIF block is never an error: it composes into
-/// the tags that could be read (see [`read_exif`]). A malformed XMP DJI
+/// the tags that could be read (see `read_exif`). A malformed XMP DJI
 /// packet is not an error: it leaves the flight-telemetry fields `None`
 /// like a missing tag.
 pub(crate) fn extract_metadata(path: &Path) -> Result<ImageMetadata, MetadataError> {
@@ -254,7 +254,7 @@ pub(super) fn extract_with_diagnostic(
 /// # Purity
 ///
 /// Impure — it opens the file to sniff the header, then delegates the read
-/// to [`extract_metadata`].
+/// to `extract_metadata`.
 ///
 /// # Arguments
 ///
@@ -264,7 +264,7 @@ pub(super) fn extract_with_diagnostic(
 ///
 /// `Ok(ImageMetadata)` with every field populated that could be read; absent
 /// tags are `None`, not an error. An absent or unsalvageable EXIF block
-/// composes into default tags the same way [`extract_metadata`] treats a
+/// composes into default tags the same way `extract_metadata` treats a
 /// JPEG, so it is not an error either.
 ///
 /// # Errors
@@ -623,7 +623,7 @@ fn jpeg_segments(bytes: &[u8]) -> impl Iterator<Item = Result<(u8, &[u8]), Metad
 }
 
 // ============================================================================
-// The EXIF layer is read by `kamadak-exif` (see [`read_exif`]); the XMP DJI
+// The EXIF layer is read by `kamadak-exif` (see `read_exif`); the XMP DJI
 // packet and the dimension readers below remain hand-written.
 // ============================================================================
 
@@ -1299,9 +1299,9 @@ fn parse_exif_datetime(raw: &str) -> Option<NaiveDateTime> {
 ///
 /// # Arguments
 ///
-/// * `exif` — EXIF tags from [`read_exif`] + [`from_exif`].
-/// * `xmp` — XMP DJI tags from [`parse_xmp_dji`].
-/// * `dimensions` — pixel dimensions from [`read_dimensions`].
+/// * `exif` — EXIF tags from `read_exif` + `from_exif`.
+/// * `xmp` — XMP DJI tags from `parse_xmp_dji`.
+/// * `dimensions` — pixel dimensions from `read_dimensions`.
 /// * `format` — image format from [`detect_format`].
 ///
 /// # Returns
