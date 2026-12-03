@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "plots_f87473aebf684e858a9f3d48032450aa",
-  "layer_name": "Plots — Proyek Kebun Balikpapan",
+  "layer_name": "Plots",
   "display_preference": {
     "type": "polygon",
     "color": "#0066cc",
@@ -69,20 +69,6 @@
       {
         "key": "ind_rgb_vegetation_detection_threshold_used",
         "label": "threshold used (rgb-vegetation-detection)",
-        "visible": true,
-        "custom": false,
-        "kind": "number"
-      },
-      {
-        "key": "ind_template_analysis_plugin_count_metric",
-        "label": "count metric (template-analysis-plugin)",
-        "visible": true,
-        "custom": false,
-        "kind": "number"
-      },
-      {
-        "key": "ind_template_analysis_plugin_primary_metric",
-        "label": "primary metric (template-analysis-plugin)",
         "visible": true,
         "custom": false,
         "kind": "number"
@@ -294,6 +280,6 @@
       }
     ]
   },
-  "feature_count": 9,
-  "updated_at": "2026-12-02T02:01:35.862547100+00:00"
+  "feature_count": 8,
+  "updated_at": "2026-12-01T12:14:45.955054200+00:00"
 }
