@@ -5,6 +5,7 @@ use uuid::Uuid;
 use crate::commands::background_tasks::spawn_blur_tasks;
 use crate::models::{Image, Session, SessionStatus};
 use crate::modules::module_01::error::SessionError;
+use crate::modules::module_01::orm::SessionStore;
 use crate::modules::module_01::{self as flight_session, blur_queue, import_io, thumbnail};
 use crate::plugin_manager::error::CommandError;
 use crate::AppState;
@@ -23,58 +24,49 @@ fn join_err(e: impl std::fmt::Display) -> CommandError {
 /// Creates a new, empty session (no images assigned yet).
 #[tauri::command]
 pub fn create_session(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     project_id: Uuid,
     name: Option<String>,
 ) -> Result<Session, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::create_session(&conn, project_id, name)?)
+    Ok(store.create_session(project_id, name)?)
 }
 
 /// Fetches a single session by id.
 #[tauri::command]
 pub fn get_session(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
 ) -> Result<Session, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::get_session(&conn, session_id)?)
+    Ok(store.get_session(session_id)?)
 }
 
 /// Lists every session belonging to a project.
 #[tauri::command]
 pub fn get_sessions_by_project(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     project_id: Uuid,
 ) -> Result<Vec<Session>, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::get_sessions_by_project(&conn, project_id)?)
+    Ok(store.get_sessions_by_project(project_id)?)
 }
 
 /// Overwrites a session's auto-generated name with a user-provided one.
 #[tauri::command]
 pub fn update_session_name(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
     new_name: String,
 ) -> Result<Session, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::update_session_name(
-        &conn, session_id, new_name,
-    )?)
+    Ok(store.update_session_name(session_id, new_name)?)
 }
 
 /// Transitions a session between `active` and `archived`.
 #[tauri::command]
 pub fn update_session_status(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
     status: SessionStatus,
 ) -> Result<Session, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::update_session_status(
-        &conn, session_id, status,
-    )?)
+    Ok(store.update_session_status(session_id, status)?)
 }
 
 /// Reads EXIF and XMP from the file a stored image points at.
@@ -116,10 +108,20 @@ pub(crate) fn get_image_metadata_impl(
 #[tauri::command]
 pub fn get_images_by_session(
     state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
-) -> Result<Vec<crate::models::Image>, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::get_images_by_session(&conn, session_id)?)
+) -> Result<Vec<Image>, CommandError> {
+    get_images_by_session_impl(&state, &store, session_id)
+}
+
+pub(super) fn get_images_by_session_impl(
+    state: &AppState,
+    store: &SessionStore,
+    session_id: Uuid,
+) -> Result<Vec<Image>, CommandError> {
+    // A move holds this lock between relocating the file and updating its row.
+    let _guard = state.db.lock().map_err(lock_err)?;
+    Ok(store.get_images_by_session(session_id)?)
 }
 
 /// Called when the user uploads an image and picks an existing session.
@@ -358,6 +360,20 @@ pub(crate) fn move_image_impl(
     image_id: Uuid,
     target_session_id: Uuid,
 ) -> Result<Uuid, CommandError> {
+    move_image_with(
+        state,
+        image_id,
+        target_session_id,
+        import_io::relocate_image_file,
+    )
+}
+
+pub(super) fn move_image_with(
+    state: &AppState,
+    image_id: Uuid,
+    target_session_id: Uuid,
+    relocate_image_file: impl FnOnce(&Path, &Path) -> Result<std::path::PathBuf, SessionError>,
+) -> Result<Uuid, CommandError> {
     let conn = state.db.lock().map_err(lock_err)?;
     let (image, source, target) = validate_image_and_target(&conn, image_id, target_session_id)?;
     // Moving touches the user's disk: only the app's own copies may leave
@@ -380,7 +396,7 @@ pub(crate) fn move_image_impl(
     // Compute the old thumbnail key before the file is relocated, since key
     // computation needs the file's metadata on disk.
     let old_thumb_key = thumbnail::thumbnail_cache_key(Path::new(&image.file_path)).ok();
-    let new_path = import_io::relocate_image_file(Path::new(&image.file_path), &dest_dir)?;
+    let new_path = relocate_image_file(Path::new(&image.file_path), &dest_dir)?;
     // Store the resolved form so later library checks never trip over a
     // symlinked library root. `dunce` matches what import stores: it leaves
     // the `\\?\` prefix off on Windows, so every stored path has one shape.

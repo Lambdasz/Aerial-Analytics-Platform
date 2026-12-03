@@ -21,13 +21,14 @@ use uuid::Uuid;
 use crate::modules::module_01::error::SessionError;
 use crate::modules::module_01::flight_session;
 use crate::modules::module_01::import_io::session_images_dir;
+use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::executor::ActiveJobTracker;
 use crate::AppState;
 
 use super::import::{get_analysis_input_impl, import_images_impl};
 use super::session::{
     copy_image_impl, delete_image_impl, delete_session_impl, get_image_metadata_impl,
-    move_image_impl, DeleteOutcome,
+    get_images_by_session_impl, move_image_impl, move_image_with, DeleteOutcome,
 };
 
 /// Resolves a path when the OS will, so assertions survive a library root that
@@ -39,6 +40,7 @@ fn resolved(path: &std::path::Path) -> std::path::PathBuf {
 /// Full app state over real tempdirs: on-disk SQLite, real library root.
 struct TestEnv {
     state: AppState,
+    store: SessionStore,
     /// Owns the database file and the library root (dropped last).
     #[allow(dead_code)]
     _root: TempDir,
@@ -58,7 +60,8 @@ where
     F: FnOnce(&rusqlite::Connection) -> Result<(), SessionError>,
 {
     let root = tempfile::tempdir().expect("test root");
-    let conn = rusqlite::Connection::open(root.path().join("aerial.db")).expect("scratch db");
+    let db_path = root.path().join("aerial.db");
+    let conn = rusqlite::Connection::open(&db_path).expect("scratch db");
     init(&conn).expect("scratch schema");
     let state = AppState {
         plugins: Arc::new(RwLock::new(
@@ -72,22 +75,21 @@ where
     let source_dir = tempfile::tempdir().expect("source dir");
     TestEnv {
         state,
+        store: SessionStore::new(db_path),
         _root: root,
         source_dir,
     }
 }
 
 fn env_session(env: &TestEnv) -> Uuid {
-    let conn = env.state.db.lock().expect("db lock");
-    flight_session::create_session(
-        &conn,
-        crate::modules::module_01::create_project(&conn, "Test Project".to_string(), None)
-            .expect("project")
-            .id,
-        Some("e2e".to_string()),
-    )
-    .expect("session")
-    .id
+    let project = env
+        .store
+        .create_project("Test Project".into(), None)
+        .expect("project");
+    env.store
+        .create_session(project.id, Some("e2e".into()))
+        .expect("session")
+        .id
 }
 
 /// A synthetic-but-real JPEG the import pipeline can read back.
@@ -593,22 +595,25 @@ fn e2e_delete_outcome_serializes_camel_case() {
 
 /// A second session in the same project as `session_id`.
 fn env_sibling_session(env: &TestEnv, session_id: Uuid) -> Uuid {
-    let conn = env.state.db.lock().expect("db lock");
-    let project_id = flight_session::get_session(&conn, session_id)
+    let project_id = env
+        .store
+        .get_session(session_id)
         .expect("session")
         .project_id;
-    flight_session::create_session(&conn, project_id, Some("tujuan".to_string()))
+    env.store
+        .create_session(project_id, Some("tujuan".into()))
         .expect("sibling session")
         .id
 }
 
 /// A session in a brand-new project.
 fn env_other_project_session(env: &TestEnv) -> Uuid {
-    let conn = env.state.db.lock().expect("db lock");
-    let project =
-        crate::modules::module_01::create_project(&conn, "Other Project".to_string(), None)
-            .expect("project");
-    flight_session::create_session(&conn, project.id, Some("lain".to_string()))
+    let project = env
+        .store
+        .create_project("Other Project".into(), None)
+        .expect("project");
+    env.store
+        .create_session(project.id, Some("lain".into()))
         .expect("session")
         .id
 }
@@ -822,7 +827,8 @@ fn e2e_image_actions_refuse_other_projects() {
 #[test]
 fn e2e_delete_image_works_when_the_library_root_is_a_symlink() {
     let root = tempfile::tempdir().expect("test root");
-    let conn = rusqlite::Connection::open(root.path().join("aerial.db")).expect("scratch db");
+    let db_path = root.path().join("aerial.db");
+    let conn = rusqlite::Connection::open(&db_path).expect("scratch db");
     flight_session::init_schema(&conn).expect("scratch schema");
     let real_library = root.path().join("library-real");
     std::fs::create_dir_all(&real_library).expect("real library");
@@ -838,6 +844,7 @@ fn e2e_delete_image_works_when_the_library_root_is_a_symlink() {
             db: Arc::new(Mutex::new(conn)),
             library_root: Arc::new(link_library),
         },
+        store: SessionStore::new(db_path),
         _root: root,
         source_dir: tempfile::tempdir().expect("source dir"),
     };
@@ -1020,6 +1027,64 @@ fn e2e_delete_image_reclassifies_session_blur() {
         Some(false),
         "after deleting sharp images, it is no longer an outlier"
     );
+}
+
+#[test]
+fn e2e_image_listing_waits_for_a_move_to_commit() {
+    use std::sync::mpsc;
+
+    let env = test_env();
+    let source = env_session(&env);
+    let target = env_sibling_session(&env, source);
+    let jpeg = write_jpeg(env.source_dir.path(), "moving.JPG", 24);
+    import_images_impl(&env.state, source, &sources(&[jpeg]), false, |_, _, _| {}).unwrap();
+    let image = only_image(&env, source);
+
+    std::thread::scope(|scope| {
+        let (relocated, relocation_done) = mpsc::channel();
+        let (resume, resume_move) = mpsc::channel();
+        let state = &env.state;
+        let mover = scope.spawn(move || {
+            move_image_with(state, image.id, target, |from, to| {
+                let path = crate::modules::module_01::import_io::relocate_image_file(from, to)?;
+                relocated.send(()).unwrap();
+                resume_move.recv_timeout(Duration::from_secs(5)).unwrap();
+                Ok(path)
+            })
+        });
+
+        relocation_done
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        assert!(!std::path::Path::new(&image.file_path).exists());
+
+        let (listing_started, listing_ready) = mpsc::channel();
+        let (listed, listing_done) = mpsc::channel();
+        let store = &env.store;
+        let reader = scope.spawn(move || {
+            listing_started.send(()).unwrap();
+            listed
+                .send(get_images_by_session_impl(state, store, source))
+                .unwrap();
+        });
+        listing_ready.recv_timeout(Duration::from_secs(5)).unwrap();
+        let while_moving = listing_done.recv_timeout(Duration::from_millis(150));
+        resume.send(()).unwrap();
+
+        assert!(matches!(while_moving, Err(mpsc::RecvTimeoutError::Timeout)));
+        assert_eq!(mover.join().unwrap().unwrap(), source);
+        assert!(listing_done
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap()
+            .is_empty());
+        reader.join().unwrap();
+    });
+
+    let images = get_images_by_session_impl(&env.state, &env.store, target).unwrap();
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].id, image.id);
+    assert!(std::path::Path::new(&images[0].file_path).is_file());
 }
 
 #[test]

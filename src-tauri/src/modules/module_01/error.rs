@@ -89,6 +89,14 @@ pub enum SessionError {
     #[error("database error: {0}")]
     Db(#[from] rusqlite::Error),
 
+    /// The SQLite ORM could not run a statement.
+    #[error("database error: {0}")]
+    Orm(#[from] diesel::result::Error),
+
+    /// The SQLite ORM connection could not be opened.
+    #[error("database error: {0}")]
+    OrmConnection(String),
+
     /// The project's image library could not be located or written to.
     #[error("storage error: {0}")]
     Storage(String),
@@ -109,7 +117,7 @@ impl SessionError {
             Self::ProjectNotFound { .. } => "PROJECT_NOT_FOUND",
             Self::ImageNotFound { .. } => "IMAGE_NOT_FOUND",
             Self::MigrationRefused(_) => "MIGRATION_REFUSED",
-            Self::Db(_) => "DB_ERROR",
+            Self::Db(_) | Self::Orm(_) | Self::OrmConnection(_) => "DB_ERROR",
             Self::Storage(_) => "STORAGE_ERROR",
             Self::LockPoisoned(_) => "DB_LOCK_POISONED",
         }

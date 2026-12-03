@@ -245,8 +245,10 @@
 //!   still link even when imported in two separate, later operations — the
 //!   same one-JPEG-one-DNG-per-stem ambiguity guard applies across batches
 //!   as within one.
-//! - `modules::module_01::flight_session` — flight session CRUD and the SQLite
-//!   `session`/`image` schema, including the crash-safe `image` table migration.
+//! - `modules::module_01::orm` — typed SQLite queries for routine project,
+//!   session, and image commands.
+//! - `modules::module_01::flight_session` — import and session transactions
+//!   and the SQLite schema, including the crash-safe image table migration.
 //! - `modules::module_01::blur_detection` — Laplacian-variance sharpness
 //!   scoring (`compute_blur_score`) on a grayscale buffer downscaled to a
 //!   1280px long edge when the source is larger — never upscaled, since that
@@ -829,6 +831,34 @@ fn plan_db_location(
     DbLocation::Fresh(target)
 }
 
+/// Opens the database and returns the filename or URI for other connections.
+fn open_app_database(path: PathBuf) -> Result<(PathBuf, rusqlite::Connection), String> {
+    let parent = path.parent().filter(|parent| {
+        !parent.as_os_str().is_empty() && !path.as_os_str().as_encoded_bytes().starts_with(b"file:")
+    });
+    if let Some(parent) = parent {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("cannot create '{}': {err}", parent.display()))?;
+    }
+    let open = |path: &std::path::Path| {
+        rusqlite::Connection::open(path)
+            .map_err(|err| format!("failed to open '{}': {err}", path.display()))
+    };
+    let conn = open(&path)?;
+    // SQLite reports an empty filename for ephemeral databases, including
+    // private memory URIs. Give the app's two connections a common URI.
+    if conn.path() == Some("") {
+        let uri = PathBuf::from(format!(
+            "file:aap-{}?mode=memory&cache=shared",
+            uuid::Uuid::new_v4()
+        ));
+        let conn = open(&uri)?;
+        Ok((uri, conn))
+    } else {
+        Ok((path, conn))
+    }
+}
+
 /// Copies a legacy database from the working directory into the app-data
 /// target, creating the target's parent directory if it does not exist yet.
 ///
@@ -953,14 +983,7 @@ pub fn run() {
                     target
                 }
             };
-            if let Some(parent) = db_path.parent() {
-                if !parent.as_os_str().is_empty() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|err| format!("cannot create '{}': {err}", parent.display()))?;
-                }
-            }
-            let db_conn = rusqlite::Connection::open(&db_path)
-                .map_err(|err| format!("failed to open '{}': {err}", db_path.display()))?;
+            let (db_path, db_conn) = open_app_database(db_path)?;
             eprintln!("info: database opened at '{}'", db_path.display());
             // A schema that cannot be initialised must not stop the desktop
             // app from opening: Modules 2-11 do not need it.
@@ -1009,6 +1032,7 @@ pub fn run() {
             let registry = init_plugin_registry();
 
             app.manage(services::background_tasks::BackgroundTasks::default());
+            app.manage(modules::module_01::orm::SessionStore::new(db_path));
             app.manage(AppState {
                 plugins: Arc::new(RwLock::new(registry)),
                 jobs: Arc::new(RwLock::new(ActiveJobTracker::new())),
