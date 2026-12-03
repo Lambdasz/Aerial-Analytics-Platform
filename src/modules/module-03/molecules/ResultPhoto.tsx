@@ -6,6 +6,20 @@ import {
   subscribeStorageRoot,
 } from "../lib/fieldResolution";
 
+const SAFE_DATA_IMAGE_URL =
+  /^data:image\/(?:avif|bmp|gif|jpe?g|png|webp);base64,[a-z0-9+/]+={0,2}$/i;
+
+function isSafeResolvedImageSrc(src: string | null): src is string {
+  if (!src) return false;
+  return (
+    src.startsWith("/") ||
+    /^https?:\/\//i.test(src) ||
+    /^blob:/i.test(src) ||
+    /^asset:/i.test(src) ||
+    SAFE_DATA_IMAGE_URL.test(src)
+  );
+}
+
 export interface ResultPhotoProps {
   resultId: string;
   imageUrl?: string | null;
@@ -24,7 +38,8 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
   // Re-render saat storage root backend selesai dimuat (convertFileSrc butuh root ini).
   const storageRoot = useSyncExternalStore(subscribeStorageRoot, getCachedStorageRoot);
   const resolvedSrc = resolveImageSrc(imageUrl, storageRoot);
-  const currentKey = `${resultId}_${resolvedSrc || ""}`;
+  const safeResolvedSrc = isSafeResolvedImageSrc(resolvedSrc) ? resolvedSrc : null;
+  const currentKey = `${resultId}_${safeResolvedSrc || ""}`;
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const hasFailed = failedKey === currentKey;
 
@@ -43,7 +58,7 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
   };
 
   // 1. Kondisi: Tidak ada gambar atau gambar gagal dimuat -> Placeholder "No Image"
-  if (!resolvedSrc || hasFailed) {
+  if (!safeResolvedSrc || hasFailed) {
     return (
       <div
         className="result-photo-placeholder no-image"
@@ -102,7 +117,7 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
       }}
     >
       <img
-        src={resolvedSrc}
+        src={safeResolvedSrc}
         alt={alt}
         loading="lazy"
         onError={() => setFailedKey(currentKey)}
