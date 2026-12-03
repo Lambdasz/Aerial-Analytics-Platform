@@ -10,12 +10,14 @@ use rusqlite::Connection;
 pub mod blur_detection;
 pub mod blur_queue;
 pub mod blur_task;
+mod db_rows;
 pub mod dng_preview;
 pub mod error;
 pub mod flight_session;
 pub mod image_importer;
 pub mod import_io;
 pub mod metadata_extractor;
+pub(crate) mod orm;
 pub mod thumbnail;
 
 pub use error::{MetadataError, SessionError};

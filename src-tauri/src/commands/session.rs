@@ -5,6 +5,7 @@ use uuid::Uuid;
 use crate::commands::background_tasks::spawn_blur_tasks;
 use crate::models::{Image, Session, SessionStatus};
 use crate::modules::module_01::error::SessionError;
+use crate::modules::module_01::orm::SessionStore;
 use crate::modules::module_01::{self as flight_session, blur_queue, import_io, thumbnail};
 use crate::plugin_manager::error::CommandError;
 use crate::AppState;
@@ -23,58 +24,49 @@ fn join_err(e: impl std::fmt::Display) -> CommandError {
 /// Creates a new, empty session (no images assigned yet).
 #[tauri::command]
 pub fn create_session(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     project_id: Uuid,
     name: Option<String>,
 ) -> Result<Session, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::create_session(&conn, project_id, name)?)
+    Ok(store.create_session(project_id, name)?)
 }
 
 /// Fetches a single session by id.
 #[tauri::command]
 pub fn get_session(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
 ) -> Result<Session, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::get_session(&conn, session_id)?)
+    Ok(store.get_session(session_id)?)
 }
 
 /// Lists every session belonging to a project.
 #[tauri::command]
 pub fn get_sessions_by_project(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     project_id: Uuid,
 ) -> Result<Vec<Session>, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::get_sessions_by_project(&conn, project_id)?)
+    Ok(store.get_sessions_by_project(project_id)?)
 }
 
 /// Overwrites a session's auto-generated name with a user-provided one.
 #[tauri::command]
 pub fn update_session_name(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
     new_name: String,
 ) -> Result<Session, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::update_session_name(
-        &conn, session_id, new_name,
-    )?)
+    Ok(store.update_session_name(session_id, new_name)?)
 }
 
 /// Transitions a session between `active` and `archived`.
 #[tauri::command]
 pub fn update_session_status(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
     status: SessionStatus,
 ) -> Result<Session, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::update_session_status(
-        &conn, session_id, status,
-    )?)
+    Ok(store.update_session_status(session_id, status)?)
 }
 
 /// Reads EXIF and XMP from the file a stored image points at.
@@ -115,11 +107,10 @@ pub(crate) fn get_image_metadata_impl(
 /// Lists the images stored in a session, including the metadata import recorded.
 #[tauri::command]
 pub fn get_images_by_session(
-    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
 ) -> Result<Vec<crate::models::Image>, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::get_images_by_session(&conn, session_id)?)
+    Ok(store.get_images_by_session(session_id)?)
 }
 
 /// Called when the user uploads an image and picks an existing session.

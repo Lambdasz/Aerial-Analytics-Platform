@@ -11,6 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use super::blur_detection::SessionBlurStats;
+use super::db_rows::{StoredImage, StoredProject, StoredSession};
 use super::error::SessionError;
 use crate::models::image::{ImageFormat, ImageMetadata};
 use crate::models::{Image, Project, Session, SessionStatus};
@@ -579,18 +580,7 @@ pub fn create_session(
 ) -> Result<Session, SessionError> {
     get_project(conn, project_id)?;
 
-    let now = Utc::now();
-    let session = Session {
-        id: Uuid::new_v4(),
-        project_id,
-        name: name.unwrap_or_else(|| default_session_name(now.naive_utc())),
-        date_start: None,
-        date_end: None,
-        status: SessionStatus::Active,
-        created_at: now,
-        updated_at: now,
-    };
-
+    let session = new_session(project_id, name);
     conn.execute(
         "INSERT INTO session (id, project_id, name, date_start, date_end, status, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -607,6 +597,21 @@ pub fn create_session(
     )?;
 
     Ok(session)
+}
+
+/// Creates the initial values for a new session.
+pub(super) fn new_session(project_id: Uuid, name: Option<String>) -> Session {
+    let now = Utc::now();
+    Session {
+        id: Uuid::new_v4(),
+        project_id,
+        name: name.unwrap_or_else(|| default_session_name(now.naive_utc())),
+        date_start: None,
+        date_end: None,
+        status: SessionStatus::Active,
+        created_at: now,
+        updated_at: now,
+    }
 }
 
 /// Fetches a single session by id.
@@ -986,14 +991,7 @@ pub fn create_project(
     name: String,
     description: Option<String>,
 ) -> Result<Project, SessionError> {
-    let now = Utc::now();
-    let project = Project {
-        id: Uuid::new_v4(),
-        name,
-        description,
-        created_at: now,
-        updated_at: now,
-    };
+    let project = new_project(name, description);
     conn.execute(
         "INSERT INTO project (id, name, description, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -1006,6 +1004,18 @@ pub fn create_project(
         ],
     )?;
     Ok(project)
+}
+
+/// Creates the initial values for a new project.
+pub(super) fn new_project(name: String, description: Option<String>) -> Project {
+    let now = Utc::now();
+    Project {
+        id: Uuid::new_v4(),
+        name,
+        description,
+        created_at: now,
+        updated_at: now,
+    }
 }
 
 /// Fetches a single project by id.
@@ -1113,23 +1123,7 @@ pub fn count_images_by_project(conn: &Connection, project_id: Uuid) -> Result<u3
 }
 
 fn row_to_project(row: &Row) -> rusqlite::Result<Project> {
-    let id: String = row.get(0)?;
-    let name: String = row.get(1)?;
-    let description: Option<String> = row.get(2)?;
-    let created_at: String = row.get(3)?;
-    let updated_at: String = row.get(4)?;
-
-    Ok(Project {
-        id: Uuid::parse_str(&id).map_err(|e| conversion_err(0, rusqlite::types::Type::Text, e))?,
-        name,
-        description,
-        created_at: created_at
-            .parse()
-            .map_err(|e| conversion_err(3, rusqlite::types::Type::Text, e))?,
-        updated_at: updated_at
-            .parse()
-            .map_err(|e| conversion_err(4, rusqlite::types::Type::Text, e))?,
-    })
+    StoredProject::from_sqlite(row)?.into_model()
 }
 
 /// Builds a persistable [`Image`] record from already-extracted metadata.
@@ -1641,147 +1635,12 @@ fn require_changed(rows: usize, session_id: Uuid) -> Result<(), SessionError> {
     Ok(())
 }
 
-fn uuid_col(row: &Row, idx: usize) -> rusqlite::Result<Uuid> {
-    let raw: String = row.get(idx)?;
-    Uuid::parse_str(&raw).map_err(|e| conversion_err(idx, rusqlite::types::Type::Text, e))
-}
-
 fn row_to_session(row: &Row) -> rusqlite::Result<Session> {
-    let name: String = row.get(2)?;
-    let date_start: Option<String> = row.get(3)?;
-    let date_end: Option<String> = row.get(4)?;
-    let status: String = row.get(5)?;
-    let created_at: String = row.get(6)?;
-    let updated_at: String = row.get(7)?;
-
-    Ok(Session {
-        id: uuid_col(row, 0)?,
-        project_id: uuid_col(row, 1)?,
-        name,
-        date_start: date_start
-            .map(|value| {
-                naive_from_db(&value).map_err(|e| conversion_err(3, rusqlite::types::Type::Text, e))
-            })
-            .transpose()?,
-        date_end: date_end
-            .map(|value| {
-                naive_from_db(&value).map_err(|e| conversion_err(4, rusqlite::types::Type::Text, e))
-            })
-            .transpose()?,
-        status: SessionStatus::from_db(&status).ok_or_else(|| {
-            conversion_err(
-                5,
-                rusqlite::types::Type::Text,
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    format!("unknown session status {status:?}"),
-                ),
-            )
-        })?,
-        created_at: created_at
-            .parse()
-            .map_err(|e| conversion_err(6, rusqlite::types::Type::Text, e))?,
-        updated_at: updated_at
-            .parse()
-            .map_err(|e| conversion_err(7, rusqlite::types::Type::Text, e))?,
-    })
+    StoredSession::from_sqlite(row)?.into_model()
 }
 
 fn row_to_image(row: &Row) -> rusqlite::Result<Image> {
-    let file_path: String = row.get(2)?;
-    let location_lat: Option<f64> = row.get(3)?;
-    let location_lon: Option<f64> = row.get(4)?;
-    let captured_at: Option<String> = row.get(5)?;
-    let gps_altitude_m: Option<f64> = row.get(6)?;
-    let width: Option<i64> = row.get(7)?;
-    let height: Option<i64> = row.get(8)?;
-    let format: Option<String> = row.get(9)?;
-    let make: Option<String> = row.get(10)?;
-    let camera_model: Option<String> = row.get(11)?;
-    let source_path: Option<String> = row.get(12)?;
-    let content_hash: Option<String> = row.get(13)?;
-    let file_size: Option<i64> = row.get(14)?;
-    let raw_sibling_id: Option<String> = row.get(15)?;
-    let analysis_ready: Option<i64> = row.get(16)?;
-    let blur_score: Option<f64> = row.get(17)?;
-    let is_blurry: Option<i64> = row.get(18)?;
-    let heading_deg: Option<f64> = row.get(19)?;
-
-    let captured_at = captured_at
-        .map(|s| naive_from_db(&s).map_err(|e| conversion_err(5, rusqlite::types::Type::Text, e)))
-        .transpose()?;
-    // Width/height are written by `insert_image` from `u32`, so any stored
-    // value outside `u32` range is corrupt data, not a missing value.
-    let width = width
-        .map(|v| u32::try_from(v).map_err(|e| conversion_err(7, rusqlite::types::Type::Integer, e)))
-        .transpose()?;
-    let height = height
-        .map(|v| u32::try_from(v).map_err(|e| conversion_err(8, rusqlite::types::Type::Integer, e)))
-        .transpose()?;
-    // Written from `u64`; a negative or non-representable value is corruption.
-    let file_size = file_size
-        .map(|v| {
-            u64::try_from(v).map_err(|e| conversion_err(14, rusqlite::types::Type::Integer, e))
-        })
-        .transpose()?;
-    let raw_sibling_id = raw_sibling_id
-        .map(|raw| {
-            Uuid::parse_str(&raw).map_err(|e| conversion_err(15, rusqlite::types::Type::Text, e))
-        })
-        .transpose()?;
-    // Stored as 0/1; anything else is not a boolean this code wrote.
-    let analysis_ready = analysis_ready
-        .map(|v| match v {
-            0 => Ok(false),
-            1 => Ok(true),
-            other => Err(conversion_err(
-                16,
-                rusqlite::types::Type::Integer,
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    format!("analysis_ready must be 0 or 1, found {other}"),
-                ),
-            )),
-        })
-        .transpose()?;
-    // Stored as 0/1; anything else is not a boolean this code wrote.
-    let is_blurry = is_blurry
-        .map(|v| match v {
-            0 => Ok(false),
-            1 => Ok(true),
-            other => Err(conversion_err(
-                18,
-                rusqlite::types::Type::Integer,
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    format!("is_blurry must be 0 or 1, found {other}"),
-                ),
-            )),
-        })
-        .transpose()?;
-
-    Ok(Image {
-        id: uuid_col(row, 0)?,
-        session_id: uuid_col(row, 1)?,
-        file_path,
-        location_lat,
-        location_lon,
-        captured_at,
-        gps_altitude_m,
-        width,
-        height,
-        format,
-        make,
-        camera_model,
-        source_path,
-        content_hash,
-        file_size,
-        raw_sibling_id,
-        analysis_ready,
-        blur_score,
-        heading_deg,
-        is_blurry,
-    })
+    StoredImage::from_sqlite(row)?.into_model()
 }
 
 /// Canonical text encoding for timezone-naive timestamps in SQLite
@@ -1796,20 +1655,9 @@ fn naive_to_db(dt: NaiveDateTime) -> String {
 /// Parses a timestamp column written by [`naive_to_db`]. Also accepts the
 /// legacy space-separated form (with optional fractional seconds) written
 /// by legacy databases.
-fn naive_from_db(s: &str) -> Result<NaiveDateTime, chrono::ParseError> {
+pub(super) fn naive_from_db(s: &str) -> Result<NaiveDateTime, chrono::ParseError> {
     NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f")
         .or_else(|_| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S%.f"))
-}
-
-/// Wraps a parse error (UUID or `NaiveDateTime`) as a proper
-/// `rusqlite::Error::FromSqlConversionFailure` for a given column, so
-/// callers get a real `rusqlite::Error` instead of a made-up variant.
-fn conversion_err(
-    col: usize,
-    ty: rusqlite::types::Type,
-    err: impl std::error::Error + Send + Sync + 'static,
-) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(col, ty, Box::new(err))
 }
 
 #[cfg(test)]
