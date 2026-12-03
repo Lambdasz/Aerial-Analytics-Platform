@@ -33,6 +33,16 @@
   background: var(--color-studio-mist) !important;
 }
 
+.control-capsule .measure-toggle-active,
+.control-capsule .measure-toggle-active:hover {
+  background: var(--color-apple-blue, #007aff) !important;
+  color: #ffffff !important;
+}
+
+.control-capsule .measure-toggle-active svg {
+  fill: #ffffff !important;
+}
+
 .control-capsule .bp5-button:focus,
 .control-capsule .bp5-button:focus-visible {
   outline: none !important;

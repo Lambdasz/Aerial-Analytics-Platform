@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useCallback, useState } from "react";
 import { MapContainer, TileLayer, ScaleControl } from "react-leaflet";
 import type * as L from "leaflet";
 import { DEFAULT_MAP_VIEW, BASEMAPS, type BasemapKey } from "../config/mapConfig";
@@ -10,7 +10,8 @@ import { SavedOrthoImageLayer } from "./SavedOrthoImageLayer";
 import { FlightPhotoLayer } from "./FlightPhotoLayer";
 import { AnnotationLayer } from "./AnnotationLayer";
 import { AutoCenterOnImages } from "./AutoCenterOnImages";
-import type { LayerPayload } from "../types/map";
+import { SpatialMeasurementLayer } from "./SpatialMeasurementLayer";
+import type { LayerPayload, MeasurementMode } from "../types/map";
 import type { LayerState, AnnotationFeature } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
 
@@ -23,6 +24,8 @@ export interface MapCanvasProps {
   annotations?: AnnotationFeature[];
   /** Marker foto drone dari sesi terbaru (session imagery) */
   markers?: ReadonlyArray<DroneImageMetadata>;
+  /** Kunci proyek/sesi aktif agar AutoCenterOnImages menyesuaikan saat proyek berganti */
+  markerScopeKey?: string | null;
   /** image_id yang disembunyikan per-foto dari panel Layers */
   hiddenPhotoIds?: ReadonlySet<string>;
   /** Callback ref saat instance Leaflet map siap */
@@ -39,10 +42,17 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
   layers = [],
   annotations = [],
   markers = [],
+  markerScopeKey,
   hiddenPhotoIds,
   onMapReady,
   onActiveLayersChange,
 }) => {
+  const [measureMode, setMeasureMode] = useState<MeasurementMode>("off");
+
+  const handleToggleMeasure = useCallback(() => {
+    setMeasureMode((prev) => (prev === "off" ? "distance" : "off"));
+  }, []);
+
   return (
     <MapContainer
       center={DEFAULT_MAP_VIEW.center}
@@ -93,14 +103,22 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       <AnnotationLayer annotations={annotations} />
 
       {/* =========================
-          AUTO-CENTER (ONCE, TO SESSION IMAGERY)
+          AUTO-CENTER (ONCE PER PROJECT/SESSION SCOPE)
           ========================= */}
-      <AutoCenterOnImages markers={markers} />
+      <AutoCenterOnImages markers={markers} resetKey={markerScopeKey} />
+
+      {/* =========================
+          SPATIAL MEASUREMENT OVERLAY (TEMPORARY RULER)
+          ========================= */}
+      <SpatialMeasurementLayer mode={measureMode} onModeChange={setMeasureMode} />
 
       {/* =========================
           MAP CONTROLS
           ========================= */}
-      <MapViewControlBar />
+      <MapViewControlBar
+        isMeasuring={measureMode !== "off"}
+        onToggleMeasure={handleToggleMeasure}
+      />
 
       <ScaleControl position="bottomright" imperial={false} />
     </MapContainer>

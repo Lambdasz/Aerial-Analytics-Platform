@@ -260,22 +260,80 @@ export async function deleteAnnotation(annotationId: string): Promise<boolean> {
   return res?.success ?? false;
 }
 
+export interface GetProjectPhotosOptions {
+  projectId?: string | null;
+  sessionId?: string | null;
+  latestPopulatedSessionOnly?: boolean;
+}
+
+interface RawPhotoMetadata {
+  id?: string;
+  session_id?: string | null;
+  image_id?: string | null;
+  file_name: string;
+  latitude: number;
+  longitude: number;
+  altitude_agl?: number | null;
+  heading_deg?: number | null;
+  thumbnail_path?: string | null;
+  thumbnail_url?: string | null;
+  file_path?: string | null;
+  file_size?: number | null;
+  width?: number | null;
+  height?: number | null;
+}
+
+function normalizePhotoMetadata(row: RawPhotoMetadata): DroneImageMetadata {
+  const imageId = row.image_id || row.id || row.file_name;
+  const resolvedPath = row.file_path || row.thumbnail_path || undefined;
+  return {
+    image_id: imageId,
+    session_id: row.session_id ?? null,
+    file_name: row.file_name,
+    latitude: row.latitude,
+    longitude: row.longitude,
+    altitude_agl: typeof row.altitude_agl === "number" ? row.altitude_agl : 0,
+    heading_deg: typeof row.heading_deg === "number" ? row.heading_deg : 0,
+    thumbnail_url: row.thumbnail_url ?? "",
+    file_path: resolvedPath,
+    file_size: row.file_size ?? null,
+    width: row.width ?? null,
+    height: row.height ?? null,
+  };
+}
+
 /**
- * Mengambil marker foto drone dari storage (delegasi ke get_photos).
+ * Mengambil marker foto drone dari SQLite (sumber `image` Modul 1 + tabel `photo` Modul 3)
+ * melalui command terpusat `get_photos`.
  */
-export async function getProjectImageMarkers(): Promise<DroneImageMetadata[]> {
-  const res = await invokeMap<
-    DroneImageMetadata[] | { photos: DroneImageMetadata[]; total: number }
-  >("get_photos").catch(() => []);
-  if (Array.isArray(res)) return res;
-  return (res as { photos?: DroneImageMetadata[] })?.photos ?? [];
+export async function getProjectImageMarkers(
+  options?: GetProjectPhotosOptions,
+): Promise<DroneImageMetadata[]> {
+  const args: Record<string, unknown> = {};
+  if (options?.projectId) {
+    args.projectId = options.projectId;
+  }
+  if (options?.sessionId) {
+    args.sessionId = options.sessionId;
+  }
+  if (options?.latestPopulatedSessionOnly !== undefined) {
+    args.latestPopulatedSessionOnly = options.latestPopulatedSessionOnly;
+  }
+
+  const res = await invokeMap<RawPhotoMetadata[] | { photos: RawPhotoMetadata[]; total: number }>(
+    "get_photos",
+    Object.keys(args).length > 0 ? args : undefined,
+  ).catch(() => []);
+  const rows = Array.isArray(res) ? res : ((res as { photos?: RawPhotoMetadata[] })?.photos ?? []);
+  return rows.map(normalizePhotoMetadata);
 }
 
 /**
  * Mengimpor foto drone dari path lokal, mengekstrak EXIF GPS, dan menyimpannya ke SQLite.
  */
 export async function importPhoto(sourcePath: string): Promise<DroneImageMetadata> {
-  return invokeMap<DroneImageMetadata>("import_photo", { sourcePath });
+  const raw = await invokeMap<RawPhotoMetadata>("import_photo", { sourcePath });
+  return normalizePhotoMetadata(raw);
 }
 
 export interface InstanceStatus {

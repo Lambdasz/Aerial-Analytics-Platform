@@ -107,6 +107,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({ laye
     if (map && !map.getPane("orthoPane")) {
       const pane = map.createPane("orthoPane");
       pane.style.zIndex = "250";
+      pane.classList.add("aap-raster-click-layer");
     }
   }, [map]);
 
@@ -125,6 +126,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({ laye
     if (!map.getPane("orthoPane")) {
       const pane = map.createPane("orthoPane");
       pane.style.zIndex = "250";
+      pane.classList.add("aap-raster-click-layer");
     }
 
     const currentZoom = map.getZoom();

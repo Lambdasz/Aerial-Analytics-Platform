@@ -79,6 +79,7 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
     if (!map.getPane("aoiPane")) {
       const pane = map.createPane("aoiPane");
       pane.style.zIndex = "350"; // Di bawah default overlayPane (zIndex: 400)
+      pane.classList.add("aap-aoi-click-layer");
     }
 
     const group = L.layerGroup();

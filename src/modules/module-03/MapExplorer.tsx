@@ -124,10 +124,15 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [isReadOnly, setIsReadOnly] = useState<boolean>(false);
   const [resolutionWarning, setResolutionWarning] = useState<string | null>(null);
-  // Session photo markers: one fetch, shared by map + gallery.
-  const { markers } = useSessionImageMarkers();
-  // Per-photo visibility, toggled from the Layers panel.
+  // Session photo markers: unified via get_photos, shared by map + gallery + layers.
+  const { markers, scopeKey } = useSessionImageMarkers();
+  // Per-photo visibility, toggled from the Layers panel (resets when project/session changes).
   const [hiddenPhotoIds, setHiddenPhotoIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [prevScopeKey, setPrevScopeKey] = useState(scopeKey);
+  if (prevScopeKey !== scopeKey) {
+    setPrevScopeKey(scopeKey);
+    setHiddenPhotoIds(new Set());
+  }
 
   const handleTogglePhotoHidden = useCallback((imageId: string) => {
     setHiddenPhotoIds((prev) => {
@@ -312,6 +317,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
               layers={layers}
               annotations={annotations}
               markers={markers}
+              markerScopeKey={scopeKey}
               hiddenPhotoIds={hiddenPhotoIds}
               onMapReady={setMapInstance}
               onActiveLayersChange={setActiveLayers}
