@@ -58,17 +58,16 @@ fn run_blur_pass(
             blur_queue::standalone_dng_count(&conn, session_id)?
         };
         let finalization_pending = blur_queue::finalization_pending(&conn, session_id)?;
-        let session_name = if total > 0 || skipped > 0 || finalization_pending {
-            Some(get_session(&conn, session_id)?.name)
-        } else {
-            None
-        };
-        (total, skipped, finalization_pending, session_name)
+        if total == 0 && skipped == 0 && !finalization_pending {
+            return Ok(None);
+        }
+        (
+            total,
+            skipped,
+            finalization_pending,
+            get_session(&conn, session_id)?.name,
+        )
     };
-    if total == 0 && skipped == 0 && !finalization_pending {
-        return Ok(None);
-    }
-    let session_name = session_name.expect("work existence was checked above");
     let Some(started) = tasks.try_start(
         TaskKind::BlurScoring,
         BLUR_TASK_TITLE,

@@ -133,10 +133,16 @@ pub fn assign_image_to_session(
     image_id: Uuid,
 ) -> Result<(), CommandError> {
     let conn = state.db.lock().map_err(lock_err)?;
-    let result = flight_session::assign_image_to_session(&conn, session_id, image_id);
+    let previous = flight_session::get_image(&conn, image_id)?.session_id;
+    flight_session::assign_image_to_session(&conn, session_id, image_id)?;
     drop(conn);
-    crate::commands::background_tasks::resume_pending_blur_tasks(&handle);
-    Ok(result?)
+    let sessions = if previous == session_id {
+        vec![session_id]
+    } else {
+        vec![previous, session_id]
+    };
+    spawn_blur_tasks(&handle, sessions);
+    Ok(())
 }
 
 /// Recomputes date_start/date_end from the EXIF captured_at of every image
@@ -198,7 +204,7 @@ pub(crate) fn delete_session_impl(
     let (project_id, images) = {
         let conn = state.db.lock().map_err(lock_err)?;
         let session = flight_session::get_session(&conn, session_id)?;
-        let images = flight_session::get_images_by_session(&conn, session_id).unwrap_or_default();
+        let images = flight_session::get_images_by_session(&conn, session_id)?;
         flight_session::delete_session(&conn, session_id)?;
         (session.project_id, images)
     };
@@ -252,19 +258,12 @@ pub async fn delete_image(
     confirm: bool,
 ) -> Result<DeleteImageOutcome, CommandError> {
     let app = state.inner().clone();
-    let result =
+    let (outcome, session_id) =
         tauri::async_runtime::spawn_blocking(move || delete_image_impl(&app, image_id, confirm))
             .await
-            .map_err(|err| {
-                if confirm {
-                    crate::commands::background_tasks::resume_pending_blur_tasks(&handle);
-                }
-                join_err(err)
-            })?;
-    if confirm {
-        crate::commands::background_tasks::resume_pending_blur_tasks(&handle);
-    }
-    result
+            .map_err(join_err)??;
+    spawn_blur_tasks(&handle, vec![session_id]);
+    Ok(outcome)
 }
 
 /// Testable core of [`delete_image`]: identical behaviour against an owned
@@ -273,7 +272,7 @@ pub(crate) fn delete_image_impl(
     state: &AppState,
     image_id: Uuid,
     confirm: bool,
-) -> Result<DeleteImageOutcome, CommandError> {
+) -> Result<(DeleteImageOutcome, Uuid), CommandError> {
     if !confirm {
         return Err(CommandError {
             code: "CONFIRMATION_REQUIRED".to_string(),
@@ -282,12 +281,11 @@ pub(crate) fn delete_image_impl(
                 .to_string(),
         });
     }
-    let file_path = {
+    let (file_path, session_id) = {
         let conn = state.db.lock().map_err(lock_err)?;
         let image = flight_session::get_image(&conn, image_id)?;
         flight_session::delete_image_row(&conn, image_id)?;
-        flight_session::recalculate_session_date_range(&conn, image.session_id)?;
-        image.file_path
+        (image.file_path, image.session_id)
     };
     // Only files inside the app-owned project layout are removed.
     let path = Path::new(&file_path);
@@ -295,7 +293,7 @@ pub(crate) fn delete_image_impl(
     crate::modules::module_01::thumbnail::discard_thumbnail(path, &cache_dir);
     let files_left = import_io::is_library_copy(&state.library_root, path)
         && import_io::discard_image_file(&state.library_root, path).is_err();
-    Ok(DeleteImageOutcome { files_left })
+    Ok((DeleteImageOutcome { files_left }, session_id))
 }
 
 /// Moves one image into another session of the same project.
@@ -322,24 +320,13 @@ pub async fn move_image_to_session(
     target_session_id: Uuid,
 ) -> Result<(), CommandError> {
     let app = state.inner().clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
+    let source_session_id = tauri::async_runtime::spawn_blocking(move || {
         move_image_impl(&app, image_id, target_session_id)
     })
     .await
-    .map_err(|err| {
-        crate::commands::background_tasks::resume_pending_blur_tasks(&handle);
-        join_err(err)
-    })?;
-    match result {
-        Ok(source_session_id) => {
-            spawn_blur_tasks(&handle, vec![source_session_id, target_session_id]);
-            Ok(())
-        }
-        Err(err) => {
-            crate::commands::background_tasks::resume_pending_blur_tasks(&handle);
-            Err(err)
-        }
-    }
+    .map_err(join_err)??;
+    spawn_blur_tasks(&handle, vec![source_session_id, target_session_id]);
+    Ok(())
 }
 
 /// Testable core of [`move_image_to_session`].
@@ -396,8 +383,6 @@ pub(crate) fn move_image_impl(
     if let Some(key) = old_thumb_key {
         thumbnail::discard_by_key(&key, &cache_dir);
     }
-    flight_session::recalculate_session_date_range(&conn, source.id)?;
-    flight_session::recalculate_session_date_range(&conn, target_session_id)?;
     Ok(source.id)
 }
 

@@ -622,8 +622,7 @@ pub fn update_session_status(
     get_session(conn, session_id)
 }
 
-/// Associates an already-imported image with a session (manual assignment
-/// at upload time — see project decision log: images are never dangling).
+/// Associates an already-imported image with a session.
 ///
 /// # Purity
 ///
@@ -631,11 +630,6 @@ pub fn update_session_status(
 /// session, since adding an image can shift `date_start`/`date_end`, and for
 /// the previous one when it still exists. Everything runs in one
 /// transaction: on error nothing is changed.
-///
-/// # Open question
-///
-/// Assumes an `image` table with a `session_id` column already exists.
-/// See module-level docs.
 pub fn assign_image_to_session(
     conn: &Connection,
     session_id: Uuid,
@@ -1381,6 +1375,7 @@ pub fn delete_image_row(conn: &Connection, image_id: Uuid) -> Result<(), Session
         if let Some(sibling_id) = image.raw_sibling_id {
             unlink_sibling(conn, sibling_id)?;
         }
+        recalculate_session_date_range(conn, image.session_id)?;
         super::blur_queue::queue_finalization(conn, image.session_id)?;
         Ok(())
     })
@@ -1425,7 +1420,9 @@ pub fn move_image_row(
         if let Some(sibling_id) = image.raw_sibling_id {
             unlink_sibling(conn, sibling_id)?;
         }
+        recalculate_session_date_range(conn, image.session_id)?;
         super::blur_queue::queue_finalization(conn, image.session_id)?;
+        recalculate_session_date_range(conn, target_session_id)?;
         super::blur_queue::queue_finalization(conn, target_session_id)?;
         Ok(())
     })

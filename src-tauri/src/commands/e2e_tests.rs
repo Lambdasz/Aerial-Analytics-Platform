@@ -472,7 +472,7 @@ fn e2e_delete_image_requires_confirm_then_removes_row_and_copy() {
     }
     assert_eq!(files_under(&session_dir).len(), 1, "copy untouched too");
 
-    let outcome = delete_image_impl(&env.state, image.id, true).expect("delete");
+    let (outcome, _) = delete_image_impl(&env.state, image.id, true).expect("delete");
     assert!(!outcome.files_left, "nothing left behind");
     {
         let conn = env.state.db.lock().expect("db lock");
@@ -685,7 +685,7 @@ fn e2e_delete_image_works_when_the_library_root_is_a_symlink() {
         "the import stored the resolved path"
     );
 
-    let outcome = delete_image_impl(&env.state, image.id, true).expect("delete");
+    let (outcome, _) = delete_image_impl(&env.state, image.id, true).expect("delete");
     assert!(
         !outcome.files_left,
         "the copy must be recognized and removed"
