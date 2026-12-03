@@ -74,7 +74,7 @@ pub(crate) use trash::{
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Mutex;
 
 use rusqlite::Connection;
 use uuid::Uuid;
@@ -97,6 +97,7 @@ use super::image_importer::{
     classify_file, dest_basename, find_retroactive_sibling, folding_for_os, import_images,
     pair_raw_siblings,
 };
+use super::lock_db;
 use super::metadata_extractor::{extract_with_diagnostic, to_plugin_metadata};
 use super::thumbnail;
 
@@ -403,34 +404,26 @@ fn import_planned(
                 }
             }
         };
-        let unit = std::iter::once(candidate)
-            .chain(partner)
-            .collect::<Vec<_>>();
-        for member in unit {
-            let outcome = outcomes
-                .iter()
-                .find(|outcome| outcome.candidate_id() == member.id)
-                .expect("every approved candidate has an outcome");
+        for (member, outcome) in std::iter::once(candidate).chain(partner).zip(outcomes) {
+            debug_assert_eq!(outcome.candidate_id(), member.id);
             match outcome {
                 CandidateOutcome::Imported(file) => {
                     on_progress(done + 1, total, &file.dest);
-                    imported_ids.push(file.image_id.clone());
-                    candidate_image_ids.insert(file.candidate_id.clone(), file.image_id.clone());
+                    candidate_image_ids.insert(file.candidate_id, file.image_id.clone());
                     if file.not_analysis_ready {
                         not_analysis_ready.push(file.image_id.clone());
                     }
-                    if let Some(warning) = &file.warning {
-                        report.warnings.push(warning.clone());
-                    }
-                    dest_paths.push(PathBuf::from(&file.dest));
+                    imported_ids.push(file.image_id);
+                    report.warnings.extend(file.warning);
+                    dest_paths.push(PathBuf::from(file.dest));
                 }
                 CandidateOutcome::Duplicate { flag, .. } => {
                     on_progress(done + 1, total, &member.source_path);
-                    report.duplicates.push(flag.clone());
+                    report.duplicates.push(flag);
                 }
                 CandidateOutcome::Rejected { rejection, .. } => {
                     on_progress(done + 1, total, &member.source_path);
-                    report.rejected.push(rejection.clone());
+                    report.rejected.push(rejection);
                 }
             }
             done += 1;
@@ -480,7 +473,6 @@ fn warm_imported_thumbnails(dest_paths: Vec<PathBuf>, thumbs_dir: PathBuf) {
 }
 
 /// One copied, recorded file.
-#[derive(Clone)]
 struct ImportedFile {
     candidate_id: String,
     image_id: String,
@@ -489,7 +481,6 @@ struct ImportedFile {
     warning: Option<ImportWarning>,
 }
 
-#[derive(Clone)]
 enum CandidateOutcome {
     Imported(ImportedFile),
     Duplicate {
@@ -696,21 +687,7 @@ impl ImportScope<'_> {
                 };
                 // The other half is unaffected by the duplicate: import it on
                 // its own so no content is silently lost.
-                let survivor_outcome = self.single(survivor);
-                return pair_in_request_order(
-                    first,
-                    second,
-                    if source.id == first.id {
-                        duplicate.clone()
-                    } else {
-                        survivor_outcome.clone()
-                    },
-                    if source.id == second.id {
-                        duplicate
-                    } else {
-                        survivor_outcome
-                    },
-                );
+                return pair_in_request_order(first, second, duplicate, self.single(survivor));
             }
             Err(err) => {
                 remove_copy(&jpeg_copy.dest);
@@ -975,18 +952,10 @@ fn record_images(
 fn remove_copy(path: &Path) {
     if let Err(err) = fs::remove_file(path) {
         if err.kind() != std::io::ErrorKind::NotFound {
-            // Log lines must not carry anything derived from the store
-            // path — the directories embed ids that would leak session
-            // context, and the OS error message names the full path. The
-            // failure is described with fixed words only.
-            let reason = match err.kind() {
-                std::io::ErrorKind::PermissionDenied => "the copy is not writable",
-                std::io::ErrorKind::ReadOnlyFilesystem => "the file system is read-only",
-                std::io::ErrorKind::StorageFull => "storage is full",
-                std::io::ErrorKind::IsADirectory => "the copy is a directory",
-                _ => "unexpected filesystem error",
-            };
-            eprintln!("warning: could not remove a leftover copy: {reason}");
+            eprintln!(
+                "warning: could not remove a leftover copy ({:?})",
+                err.kind()
+            );
         }
     }
 }
@@ -1018,11 +987,6 @@ fn remap_duplicate_ids(
             flag.existing_image_id = image_id.clone();
         }
     }
-}
-
-fn lock_db(db: &Mutex<Connection>) -> Result<MutexGuard<'_, Connection>, SessionError> {
-    db.lock()
-        .map_err(|err| SessionError::LockPoisoned(err.to_string()))
 }
 
 /// Builds the plugin pre-flight projection for a stored image.

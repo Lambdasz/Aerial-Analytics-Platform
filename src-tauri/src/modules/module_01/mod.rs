@@ -3,6 +3,10 @@
 //! [`image_importer`] plans imports from supplied metadata. [`import_io`]
 //! copies files and records the results through [`flight_session`].
 
+use std::sync::{Mutex, MutexGuard};
+
+use rusqlite::Connection;
+
 pub mod blur_detection;
 pub mod blur_queue;
 pub mod blur_task;
@@ -23,3 +27,8 @@ pub use flight_session::{
     recalculate_session_date_range, reclassify_session_blur, update_project, update_session_name,
     update_session_status,
 };
+
+fn lock_db(db: &Mutex<Connection>) -> Result<MutexGuard<'_, Connection>, SessionError> {
+    db.lock()
+        .map_err(|err| SessionError::LockPoisoned(err.to_string()))
+}

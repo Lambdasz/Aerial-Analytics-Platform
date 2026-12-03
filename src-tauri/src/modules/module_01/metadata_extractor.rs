@@ -726,27 +726,10 @@ fn tiff_dimensions(tiff: &[u8]) -> Result<PixelDimensions, MetadataError> {
 // library covers them.
 // ============================================================================
 
-/// Reads the EXIF attributes of an image via `kamadak-exif` (the
-/// design-sketch `read_exif`).
+/// Parses a JPEG EXIF segment or TIFF container without I/O.
 ///
-/// kamadak locates and parses the EXIF block itself (the JPEG APP1
-/// `Exif\0\0` segment, or the TIFF payload of a DNG container) and
-/// returns the raw fields; every interpretation — DMS→decimal, string
-/// cleanup, sanity heuristics — stays in [`from_exif`].
-///
-/// # Purity
-///
-/// Pure over `bytes`.
-///
-/// # Returns
-///
-/// `Some(Exif)` when EXIF data is present, also for a partially
-/// parseable block: `continue_on_error(true)` salvages whatever kamadak
-/// could recover (e.g. valid tags survive a stale GPS pointer). `None`
-/// when the file carries no EXIF at all or the block is too broken for
-/// any recovery — in both cases the caller treats missing EXIF as
-/// absent tags, not an error. The XMP DJI packet is not an EXIF block
-/// and is not covered by this reader (see [`xmp_packet`]).
+/// Returns any recoverable fields and a diagnostic when the block is damaged.
+/// A JPEG without an EXIF segment returns neither fields nor a diagnostic.
 fn read_exif(bytes: &[u8]) -> (Option<exif::Exif>, Option<&'static str>) {
     let mut reader = Reader::new();
     reader.continue_on_error(true);
@@ -771,8 +754,7 @@ fn read_exif(bytes: &[u8]) -> (Option<exif::Exif>, Option<&'static str>) {
     }
 }
 
-/// Converts raw kamadak EXIF fields into [`RawExifTags`] (the
-/// design-sketch `from_exif`).
+/// Converts raw EXIF fields into normalized camera and GPS values.
 ///
 /// kamadak hands over raw field values — `Rational` pairs, ASCII byte
 /// strings, plain integers — so everything that gives a value *meaning*

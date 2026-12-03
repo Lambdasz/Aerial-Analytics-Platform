@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::blur_detection;
 use super::blur_queue::{self, PendingImage};
 use super::error::SessionError;
+use super::lock_db;
 
 /// Upper bound on concurrent scoring threads.
 ///
@@ -51,11 +52,6 @@ pub(crate) struct BlurSummary {
 fn worker_count(total: usize) -> usize {
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     cores.min(MAX_BLUR_WORKERS).min(total).max(1)
-}
-
-fn lock(db: &Mutex<Connection>) -> Result<std::sync::MutexGuard<'_, Connection>, SessionError> {
-    db.lock()
-        .map_err(|err| SessionError::LockPoisoned(err.to_string()))
 }
 
 /// Scores every queued image of `session_id`, a few at a time.
@@ -103,7 +99,7 @@ pub(crate) fn score_pending_with(
     on_update: impl Fn(BlurProgress) + Sync,
 ) -> Result<BlurSummary, SessionError> {
     let work: Vec<PendingImage> = {
-        let conn = lock(db)?;
+        let conn = lock_db(db)?;
         blur_queue::prune_unscorable_for_session(&conn, session_id)?;
         blur_queue::pending_for_session(&conn, session_id)?
     };
@@ -130,8 +126,8 @@ pub(crate) fn score_pending_with(
                         );
                         None
                     });
-                let stored =
-                    lock(db).and_then(|conn| blur_queue::record_score(&conn, item.image_id, score));
+                let stored = lock_db(db)
+                    .and_then(|conn| blur_queue::record_score(&conn, item.image_id, score));
                 if let Err(err) = stored {
                     if let Ok(mut slot) = failure.lock() {
                         slot.get_or_insert(err);
@@ -157,7 +153,7 @@ pub(crate) fn score_pending_with(
 
     // Finalization is durable and atomic. Keep its marker on any failure so
     // startup or an explicit retry can run it again without rescoring images.
-    lock(db).and_then(|conn| blur_queue::finalize_session(&conn, session_id))?;
+    lock_db(db).and_then(|conn| blur_queue::finalize_session(&conn, session_id))?;
 
     if let Some(err) = failure.into_inner().ok().flatten() {
         return Err(err);
