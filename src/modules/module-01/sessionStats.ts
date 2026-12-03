@@ -16,6 +16,8 @@ export interface SessionStats {
   latestActivityTimeLabel: string;
 }
 
+export const unknownCaptureDate = "Tanggal pengambilan tidak diketahui";
+
 export type SessionStage = 1 | 2 | 3;
 
 export interface TimelinePosition {
@@ -202,8 +204,8 @@ export function calculateSessionStats(
     // The shooting range only reflects sessions with dated images.
     if (hasImageRange(session)) {
       hasImageData = true;
-      overallMinEpoch = Math.min(overallMinEpoch, parseCameraDate(session.dateStart!).getTime());
-      overallMaxEpoch = Math.max(overallMaxEpoch, parseCameraDate(session.dateEnd!).getTime());
+      overallMinEpoch = Math.min(overallMinEpoch, parseCameraDate(session.dateStart).getTime());
+      overallMaxEpoch = Math.max(overallMaxEpoch, parseCameraDate(session.dateEnd).getTime());
     }
 
     if (activityEpoch > latestEndEpoch) {
@@ -215,7 +217,7 @@ export function calculateSessionStats(
   const { periodLabel, durationLabel } = hasImageData
     ? describeRange(overallMinEpoch, overallMaxEpoch)
     : hasAnyImages
-      ? { periodLabel: "Waktu citra tidak ada", durationLabel: "—" }
+      ? { periodLabel: unknownCaptureDate, durationLabel: "—" }
       : { periodLabel: "Belum ada citra", durationLabel: "—" };
 
   const latestActivityDateLabel = latestSession ? formatTimestamp(latestSession.updatedAt) : "—";
@@ -270,14 +272,11 @@ export function calculateTimelinePosition(
   return { leftPercent, widthPercent };
 }
 
-/**
- * True when the session's date range reflects real capture times. The
- * Capture dates are nullable; unknown ranges are explicit. It cannot see
- * images without a capture time; callers that know the count must prefer it.
- */
-export function hasImageRange(session: Session): boolean {
-  if (!session.dateStart || !session.dateEnd) return false;
-  return true;
+/** Both endpoints are present when the session contains a dated image. */
+export function hasImageRange(
+  session: Session,
+): session is Session & { dateStart: string; dateEnd: string } {
+  return session.dateStart !== null && session.dateEnd !== null;
 }
 
 /**

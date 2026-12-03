@@ -1,3 +1,4 @@
+import { unknownCaptureDate } from "../module-01/sessionStats";
 import { useEffect, useState } from "react";
 import { Button, Callout, HTMLSelect, Intent, Spinner, Tag } from "@blueprintjs/core";
 
@@ -194,10 +195,13 @@ export function TemporalComparePanel({
             fill
             value={beforeId}
             onChange={(event) => setBeforeOverride(event.currentTarget.value)}
-            options={sessions.map((session) => ({
-              label: `${session.name} (${session.dateStart?.slice(0, 10) ?? "no date"})`,
-              value: session.id,
-            }))}
+            options={[
+              { label: "Pilih sesi", value: "" },
+              ...orderedSessions.map((session) => ({
+                label: `${session.name} (${session.dateStart?.slice(0, 10) ?? unknownCaptureDate})`,
+                value: session.id,
+              })),
+            ]}
           />
         </div>
         <div className="m10-field">
@@ -206,10 +210,13 @@ export function TemporalComparePanel({
             fill
             value={afterId}
             onChange={(event) => setAfterOverride(event.currentTarget.value)}
-            options={sessions.map((session) => ({
-              label: `${session.name} (${session.dateStart?.slice(0, 10) ?? "no date"})`,
-              value: session.id,
-            }))}
+            options={[
+              { label: "Pilih sesi", value: "" },
+              ...orderedSessions.map((session) => ({
+                label: `${session.name} (${session.dateStart?.slice(0, 10) ?? unknownCaptureDate})`,
+                value: session.id,
+              })),
+            ]}
           />
         </div>
         <Button
