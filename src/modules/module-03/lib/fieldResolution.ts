@@ -7,6 +7,11 @@ let cachedStorageRoot: string | null = null;
 const storageRootListeners = new Set<() => void>();
 const SAFE_DATA_IMAGE_URL =
   /^data:image\/(?:avif|bmp|gif|jpe?g|png|webp);base64,[a-z0-9+/]+={0,2}$/i;
+const SAFE_BLOB_IMAGE_URL = /^blob:https?:\/\/[^\s]+$/i;
+
+function isSafeBlobImageUrl(url: string): boolean {
+  return SAFE_BLOB_IMAGE_URL.test(url);
+}
 
 function notifyStorageRootListeners(): void {
   storageRootListeners.forEach((listener) => {
@@ -268,7 +273,10 @@ export function resolveImageSrc(
   if (!trimmed) return null;
 
   // 1. Allow only safe image schemes; reject active SVG and other data URLs.
-  if (/^(https?:\/\/|data:|asset:|blob:)/i.test(trimmed)) {
+  if (/^blob:/i.test(trimmed)) {
+    return isSafeBlobImageUrl(trimmed) ? trimmed : null;
+  }
+  if (/^(https?:\/\/|data:|asset:)/i.test(trimmed)) {
     return isSafeImageUrl(trimmed) ? trimmed : null;
   }
 
