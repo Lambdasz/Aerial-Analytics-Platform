@@ -513,7 +513,11 @@ export const SessionDetail: FC<SessionDetailProps> = ({
               <div className="m1-sd-fact">
                 <dt>Tanggal mulai</dt>
                 {hasImages ? (
-                  <dd>{formatSingleDate(session.dateStart, true)}</dd>
+                  <dd>
+                    {session.dateStart
+                      ? formatSingleDate(session.dateStart, true)
+                      : "waktu tidak ada"}
+                  </dd>
                 ) : (
                   <dd className="m1-sd-fact__empty">Belum ada citra</dd>
                 )}
@@ -521,7 +525,9 @@ export const SessionDetail: FC<SessionDetailProps> = ({
               <div className="m1-sd-fact">
                 <dt>Tanggal selesai</dt>
                 {hasImages ? (
-                  <dd>{formatSingleDate(session.dateEnd, true)}</dd>
+                  <dd>
+                    {session.dateEnd ? formatSingleDate(session.dateEnd, true) : "waktu tidak ada"}
+                  </dd>
                 ) : (
                   <dd className="m1-sd-fact__empty">Belum ada citra</dd>
                 )}

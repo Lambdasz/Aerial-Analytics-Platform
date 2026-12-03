@@ -57,7 +57,7 @@ interface CachedCount {
 const COUNT_BATCH = 3;
 
 const countKey = (session: Session) =>
-  `${session.updatedAt}|${session.dateStart}|${session.dateEnd}`;
+  `${session.updatedAt}|${session.dateStart ?? ""}|${session.dateEnd ?? ""}`;
 
 /**
  * Counts the stored images of every session, in parallel.
@@ -516,18 +516,24 @@ function Module01PageInner() {
 
     result.sort((a, b) => {
       if (sortOrder === "newest") {
-        const diff = parseCameraDate(b.dateEnd).getTime() - parseCameraDate(a.dateEnd).getTime();
-        // Fallback to createdAt for stable sort when dateEnd is identical
-        return diff !== 0
-          ? diff
-          : new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        if (Boolean(a.dateEnd) !== Boolean(b.dateEnd)) return a.dateEnd ? -1 : 1;
+        const aTime = a.dateEnd
+          ? parseCameraDate(a.dateEnd).getTime()
+          : new Date(a.createdAt).getTime();
+        const bTime = b.dateEnd
+          ? parseCameraDate(b.dateEnd).getTime()
+          : new Date(b.createdAt).getTime();
+        return bTime - aTime;
       }
       if (sortOrder === "oldest") {
-        const diff =
-          parseCameraDate(a.dateStart).getTime() - parseCameraDate(b.dateStart).getTime();
-        return diff !== 0
-          ? diff
-          : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        if (Boolean(a.dateStart) !== Boolean(b.dateStart)) return a.dateStart ? -1 : 1;
+        const aTime = a.dateStart
+          ? parseCameraDate(a.dateStart).getTime()
+          : new Date(a.createdAt).getTime();
+        const bTime = b.dateStart
+          ? parseCameraDate(b.dateStart).getTime()
+          : new Date(b.createdAt).getTime();
+        return aTime - bTime;
       }
       if (sortOrder === "name") {
         return a.name.localeCompare(b.name, "id-ID");

@@ -202,8 +202,8 @@ export function calculateSessionStats(
     // The shooting range only reflects sessions with dated images.
     if (hasImageRange(session)) {
       hasImageData = true;
-      overallMinEpoch = Math.min(overallMinEpoch, parseCameraDate(session.dateStart).getTime());
-      overallMaxEpoch = Math.max(overallMaxEpoch, parseCameraDate(session.dateEnd).getTime());
+      overallMinEpoch = Math.min(overallMinEpoch, parseCameraDate(session.dateStart!).getTime());
+      overallMaxEpoch = Math.max(overallMaxEpoch, parseCameraDate(session.dateEnd!).getTime());
     }
 
     if (activityEpoch > latestEndEpoch) {
@@ -272,27 +272,12 @@ export function calculateTimelinePosition(
 
 /**
  * True when the session's date range reflects real capture times. The
- * `Session` type has no image count, so this is the fallback for callers
- * without one: an empty session has `dateStart = dateEnd = createdAt` (naive
- * UTC), and any other range — including a single image or images sharing one
- * timestamp — means dated images exist. It cannot see images without a
- * capture time; callers that know the count must prefer it.
+ * Capture dates are nullable; unknown ranges are explicit. It cannot see
+ * images without a capture time; callers that know the count must prefer it.
  */
 export function hasImageRange(session: Session): boolean {
-  const start = parseCameraDate(session.dateStart);
-  const end = parseCameraDate(session.dateEnd);
-  const created = parseTimestamp(session.createdAt).getTime();
-  const startAsUtc = Date.UTC(
-    start.getFullYear(),
-    start.getMonth(),
-    start.getDate(),
-    start.getHours(),
-    start.getMinutes(),
-    start.getSeconds(),
-  );
-  const isPlaceholderRange =
-    start.getTime() === end.getTime() && Math.abs(startAsUtc - created) < 2000;
-  return !isPlaceholderRange;
+  if (!session.dateStart || !session.dateEnd) return false;
+  return true;
 }
 
 /**

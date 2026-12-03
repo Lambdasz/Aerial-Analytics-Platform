@@ -304,7 +304,7 @@
 //! | `update_session_name` | Rename a session |
 //! | `update_session_status` | Update a session's status |
 //! | `assign_image_to_session` | Associate an image with a session |
-//! | `recalculate_session_date_range` | Recompute a session's date range from its images |
+//! | `recalculate_session_date_range` | Recompute optional capture dates from assigned images |
 //! | `delete_session` | Delete a session |
 //! | `delete_image` | Delete one image and move its library copy to the trash (requires `confirm`) |
 //! | `move_image_to_session` | Move one image (row and file) into another session of the same project |

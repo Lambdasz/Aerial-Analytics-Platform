@@ -21,7 +21,7 @@
 //! [`ImageMetadata`](crate::models::image::ImageMetadata); [`get_image`]
 //! and [`get_images_by_session`] read records back.
 
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{NaiveDateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
@@ -334,10 +334,42 @@ pub fn init_schema(conn: &Connection) -> Result<(), SessionError> {
         [],
     )?;
     super::blur_queue::migrate_blur_queue_schema(conn)?;
+    backfill_legacy_session_dates(conn)?;
     Ok(())
 }
 
-/// Upgrades a pre-M1-24 `image` table to the current schema, preserving
+/// One-time backfill for sessions whose historic date fields represented
+/// session creation rather than image capture. A marker makes startup work
+/// constant after migration, and this update deliberately leaves activity
+/// timestamps alone.
+fn backfill_legacy_session_dates(conn: &Connection) -> Result<(), SessionError> {
+    with_immediate_transaction(conn, |conn| {
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS schema_migration (
+                name TEXT PRIMARY KEY
+            )",
+            [],
+        )?;
+        conn.execute(
+            "UPDATE session
+           SET date_start = (SELECT MIN(replace(captured_at, ' ', 'T')) FROM image
+                             WHERE image.session_id = session.id AND captured_at IS NOT NULL),
+               date_end = (SELECT MAX(replace(captured_at, ' ', 'T')) FROM image
+                           WHERE image.session_id = session.id AND captured_at IS NOT NULL)
+         WHERE NOT EXISTS (SELECT 1 FROM schema_migration
+                           WHERE name = 'session_capture_date_range_v1')",
+            [],
+        )?;
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migration(name)
+             VALUES ('session_capture_date_range_v1')",
+            [],
+        )?;
+        Ok(())
+    })
+}
+
+/// Upgrades a legacy `image` table to the current schema, preserving
 /// every existing row.
 ///
 /// A pre-M1-24 table is detected by introspection (`PRAGMA table_info`):
@@ -470,8 +502,8 @@ pub fn create_session(
         id: Uuid::new_v4(),
         project_id,
         name: name.unwrap_or_else(|| default_session_name(now.naive_utc())),
-        date_start: now.naive_utc(),
-        date_end: now.naive_utc(),
+        date_start: None,
+        date_end: None,
         status: SessionStatus::Active,
         created_at: now,
         updated_at: now,
@@ -484,8 +516,8 @@ pub fn create_session(
             session.id.to_string(),
             session.project_id.to_string(),
             session.name,
-            naive_to_db(session.date_start),
-            naive_to_db(session.date_end),
+            Option::<String>::None,
+            Option::<String>::None,
             session.status.as_str(),
             session.created_at.to_rfc3339(),
             session.updated_at.to_rfc3339(),
@@ -527,7 +559,7 @@ pub fn get_sessions_by_project(
 ) -> Result<Vec<Session>, SessionError> {
     let mut stmt = conn.prepare(
         "SELECT id, project_id, name, date_start, date_end, status, created_at, updated_at
-         FROM session WHERE project_id = ?1 ORDER BY date_start",
+         FROM session WHERE project_id = ?1 ORDER BY date_start IS NULL, date_start, created_at",
     )?;
     let sessions = stmt
         .query_map(params![project_id.to_string()], row_to_session)?
@@ -637,52 +669,38 @@ pub fn assign_image_to_session(
 /// # Errors
 ///
 /// [`SessionError::NotFound`] if the session doesn't exist. A session with
-/// zero dated images assigned is reset to the range a fresh session starts
-/// with (`date_start = date_end = created_at`), not left at the dates of
-/// images it no longer holds (not an error — `image_ids` may be empty on a
-/// freshly created session).
+/// zero dated images assigned has an unknown capture range (`NULL` for both
+/// dates), not a creation-time placeholder or stale dates.
 pub fn recalculate_session_date_range(
     conn: &Connection,
     session_id: Uuid,
 ) -> Result<(), SessionError> {
-    let created_at: Option<String> = conn
+    let exists: Option<i64> = conn
         .query_row(
-            "SELECT created_at FROM session WHERE id = ?1",
+            "SELECT 1 FROM session WHERE id = ?1",
             params![session_id.to_string()],
             |row| row.get(0),
         )
         .optional()?;
-    let Some(created_at) = created_at else {
+    let Some(_) = exists else {
         return Err(SessionError::NotFound { session_id });
     };
 
     let images = get_images_by_session(conn, session_id)?;
 
-    // No dated image left: fall back to the range a fresh session starts
-    // with (`created_at` for both ends) rather than keeping dates of images
-    // that are no longer in the session.
-    let (start, end) = match compute_date_range(&images) {
-        Some(range) => range,
-        None => {
-            let created = DateTime::parse_from_rfc3339(&created_at)
-                .map_err(|err| {
-                    SessionError::Db(conversion_err(6, rusqlite::types::Type::Text, err))
-                })?
-                .naive_utc();
-            (created, created)
-        }
-    };
+    // No dated image left: clear the range rather than keeping stale dates.
+    let range = compute_date_range(&images);
 
-    let rows = conn.execute(
+    conn.execute(
         "UPDATE session SET date_start = ?1, date_end = ?2, updated_at = ?3 WHERE id = ?4",
         params![
-            naive_to_db(start),
-            naive_to_db(end),
+            range.map(|(start, _)| naive_to_db(start)),
+            range.map(|(_, end)| naive_to_db(end)),
             Utc::now().to_rfc3339(),
             session_id.to_string(),
         ],
     )?;
-    require_changed(rows, session_id)
+    Ok(())
 }
 
 /// Every stored absolute copy path.
@@ -1531,8 +1549,8 @@ fn uuid_col(row: &Row, idx: usize) -> rusqlite::Result<Uuid> {
 
 fn row_to_session(row: &Row) -> rusqlite::Result<Session> {
     let name: String = row.get(2)?;
-    let date_start: String = row.get(3)?;
-    let date_end: String = row.get(4)?;
+    let date_start: Option<String> = row.get(3)?;
+    let date_end: Option<String> = row.get(4)?;
     let status: String = row.get(5)?;
     let created_at: String = row.get(6)?;
     let updated_at: String = row.get(7)?;
@@ -1541,10 +1559,16 @@ fn row_to_session(row: &Row) -> rusqlite::Result<Session> {
         id: uuid_col(row, 0)?,
         project_id: uuid_col(row, 1)?,
         name,
-        date_start: naive_from_db(&date_start)
-            .map_err(|e| conversion_err(3, rusqlite::types::Type::Text, e))?,
-        date_end: naive_from_db(&date_end)
-            .map_err(|e| conversion_err(4, rusqlite::types::Type::Text, e))?,
+        date_start: date_start
+            .map(|value| {
+                naive_from_db(&value).map_err(|e| conversion_err(3, rusqlite::types::Type::Text, e))
+            })
+            .transpose()?,
+        date_end: date_end
+            .map(|value| {
+                naive_from_db(&value).map_err(|e| conversion_err(4, rusqlite::types::Type::Text, e))
+            })
+            .transpose()?,
         status: SessionStatus::from_db(&status),
         created_at: created_at
             .parse()
@@ -2770,11 +2794,10 @@ mod tests {
         let created = create_session(&conn, project.id, Some("Trip".to_string())).expect("create");
         let fetched = get_session(&conn, created.id).expect("get");
         assert_eq!(fetched.id, created.id);
+        assert_eq!(fetched.date_start, None);
+        assert_eq!(fetched.date_end, None);
         // Stored at second precision; the in-memory value keeps nanoseconds.
-        assert_eq!(
-            naive_to_db(fetched.date_start),
-            naive_to_db(created.date_start)
-        );
+        assert_eq!(fetched.date_start, created.date_start);
     }
 
     #[test]
@@ -2807,13 +2830,63 @@ mod tests {
         recalculate_session_date_range(&conn, session.id).expect("recalc");
         let updated = get_session(&conn, session.id).expect("get");
         assert_eq!(
-            updated.date_start,
+            updated.date_start.unwrap(),
             "2026-09-18T07:15:00".parse::<NaiveDateTime>().unwrap()
         );
         assert_eq!(
-            updated.date_end,
+            updated.date_end.unwrap(),
             "2026-09-20T10:00:00".parse::<NaiveDateTime>().unwrap()
         );
+    }
+
+    #[test]
+    fn legacy_date_backfill_uses_images_without_touching_activity_time() {
+        let conn = memory_db();
+        let project = test_project(&conn);
+        let session = create_session(&conn, project.id, None).expect("session");
+        let mut meta = full_metadata();
+        meta.date_time_original = "2026-09-18T07:12:00".parse().ok();
+        insert_image(
+            &conn,
+            &image_from_metadata(Uuid::new_v4(), session.id, "/legacy.jpg".into(), &meta),
+        )
+        .expect("image");
+        meta.date_time_original = "2026-09-18T07:13:00".parse().ok();
+        let later = image_from_metadata(
+            Uuid::new_v4(),
+            session.id,
+            "/legacy-space.jpg".into(),
+            &meta,
+        );
+        insert_image(&conn, &later).expect("second image");
+        conn.execute(
+            "UPDATE image SET captured_at = '2026-09-18 07:13:00' WHERE id = ?1",
+            params![later.id.to_string()],
+        )
+        .expect("legacy space-separated timestamp");
+        let old_updated_at = session.updated_at;
+        conn.execute(
+            "UPDATE session SET date_start = '2026-12-01T00:00:00', date_end = '2026-12-01T00:00:00' WHERE id = ?1",
+            params![session.id.to_string()],
+        )
+        .expect("legacy placeholder");
+        conn.execute(
+            "DELETE FROM schema_migration WHERE name = 'session_capture_date_range_v1'",
+            [],
+        )
+        .expect("reset migration marker");
+
+        backfill_legacy_session_dates(&conn).expect("backfill");
+        let migrated = get_session(&conn, session.id).expect("get");
+        assert_eq!(
+            migrated.date_start.unwrap(),
+            "2026-09-18T07:12:00".parse().unwrap()
+        );
+        assert_eq!(
+            migrated.date_end.unwrap(),
+            "2026-09-18T07:13:00".parse().unwrap()
+        );
+        assert_eq!(migrated.updated_at, old_updated_at);
     }
 
     #[test]
@@ -2930,7 +3003,7 @@ mod tests {
     }
 
     #[test]
-    fn emptied_session_resets_its_range_to_created_at() {
+    fn emptied_session_has_unknown_capture_range() {
         let conn = memory_db();
         let project = test_project(&conn);
         let source = create_session(&conn, project.id, None).expect("source");
@@ -2942,24 +3015,18 @@ mod tests {
         recalculate_session_date_range(&conn, source.id).expect("recalc");
         let with_image = get_session(&conn, source.id).expect("get");
         assert_eq!(
-            with_image.date_start,
+            with_image.date_start.unwrap(),
             "2026-09-18T07:12:00".parse::<NaiveDateTime>().unwrap()
         );
 
         assign_image_to_session(&conn, target.id, image.id).expect("move");
 
         let emptied = get_session(&conn, source.id).expect("get");
-        assert_eq!(
-            naive_to_db(emptied.date_start),
-            naive_to_db(source.date_start)
-        );
-        assert_eq!(
-            naive_to_db(emptied.date_end),
-            naive_to_db(source.date_start)
-        );
+        assert_eq!(emptied.date_start, None);
+        assert_eq!(emptied.date_end, None);
         let moved = get_session(&conn, target.id).expect("get");
         assert_eq!(
-            moved.date_start,
+            moved.date_start.unwrap(),
             "2026-09-18T07:12:00".parse::<NaiveDateTime>().unwrap()
         );
     }
