@@ -33,8 +33,7 @@
 //! | [`error`] | Domain error types and [`CommandError`](error::CommandError) DTO |
 //! | [`executor`] | Imperative shell for async subprocess supervision, timeout enforcement, and progress streaming |
 //! | [`executor_core`] | Pure core for execution DTOs, gating, `payload.yaml` construction, progress parsing, and `result.yaml` parsing |
-//! | [`lifecycle`] | Imperative shell for plugin installation, removal, enable/disable, and `plugin_state.yaml` persistence |
-//! | [`lifecycle_core`] | Pure core for plugin lifecycle validation, immutable state transitions, and removal planning |
+//! | [`lifecycle`] | Domain 2: plugin installation, removal, enable/disable, and `plugin_state.yaml` persistence |
 //! | [`models`] | Pure data models, DTOs, and `plugin.schema.yaml`-conforming types |
 //! | [`payload`] | Compatibility shim for Module 1 (`ImageMetadata`, preflight checks, and `payload.yaml` assembly) |
 //! | [`registry`] | Domain 1: `plugin.yaml` discovery, registry indexing, compatibility queries, and health checks |
@@ -43,10 +42,10 @@
 //!
 //! ## Purity Boundary
 //!
-//! Each domain separates a **Pure Core** (`*_core` modules, `registry` pure submodules, and [`models`]) from an
+//! Each domain separates a **Pure Core** (`*_core` modules, `registry` and `lifecycle` pure submodules, and [`models`]) from an
 //! **Imperative Shell** ([`registry`], [`lifecycle`], [`executor`], [`result_store`]):
 //!
-//! - **Pure Cores** (`registry` pure submodules, `lifecycle_core`, `executor_core`) contain
+//! - **Pure Cores** (`registry` pure submodules, `lifecycle` pure submodules, `executor_core`) contain
 //!   deterministic validation, state transitions, DTO transforms, and parallel
 //!   parsing with zero I/O, clock, RNG, or Tauri state access.
 //! - **Imperative Shells** (`registry`, `lifecycle`, `executor`, `result_store`)
@@ -61,7 +60,6 @@ pub mod error;
 pub mod executor;
 pub mod executor_core;
 pub mod lifecycle;
-pub mod lifecycle_core;
 pub mod models;
 pub mod payload;
 pub mod registry;
