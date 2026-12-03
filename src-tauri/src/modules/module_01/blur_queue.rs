@@ -14,19 +14,19 @@
 //! rebuild migration is involved. Every query matches a queue row to its
 //! image by id and takes the session from the **image row**, so an image
 //! moved to another session carries its pending state along. Rows whose
-//! image no longer exists are ignored and pruned by [`pending_sessions`].
+//! image no longer exists are ignored by reads and explicitly removed by
+//! `prune_orphaned`.
 //!
 //! Only JPEGs are ever queued (see
 //! `flight_session::insert_images_and_recalculate`, which excludes every
 //! DNG from the `enqueue` call). A DNG row can still appear here from a
-//! database written before that exclusion existed; [`pending_for_session`]
-//! treats such a row the same as any other row that can never be scored —
-//! it is dequeued on the spot instead of being handed to the scorer.
+//! database written before that exclusion existed; `prune_unscorable_for_session`
+//! removes those legacy rows before a task counts or scores its work.
 
 use std::path::PathBuf;
 
 use chrono::Utc;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
 use super::error::SessionError;
@@ -56,6 +56,13 @@ pub fn migrate_blur_queue_schema(conn: &Connection) -> Result<(), SessionError> 
         "CREATE INDEX IF NOT EXISTS idx_blur_queue_session ON blur_queue(session_id)",
         [],
     )?;
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS blur_finalize_queue (
+            session_id TEXT PRIMARY KEY,
+            queued_at TEXT NOT NULL
+        )",
+        [],
+    )?;
     Ok(())
 }
 
@@ -76,6 +83,19 @@ pub(crate) fn enqueue(
     for id in image_ids {
         stmt.execute(params![id.to_string(), session_id.to_string(), queued_at])?;
     }
+    if !image_ids.is_empty() {
+        queue_finalization(conn, session_id)?;
+    }
+    Ok(())
+}
+
+/// Marks a session whose scores or image membership need a durable final pass.
+pub(crate) fn queue_finalization(conn: &Connection, session_id: Uuid) -> Result<(), SessionError> {
+    conn.execute(
+        "INSERT INTO blur_finalize_queue(session_id, queued_at) VALUES (?1, ?2)
+         ON CONFLICT(session_id) DO UPDATE SET queued_at = excluded.queued_at",
+        params![session_id.to_string(), Utc::now().to_rfc3339()],
+    )?;
     Ok(())
 }
 
@@ -83,43 +103,33 @@ pub(crate) fn enqueue(
 /// first.
 ///
 /// Matched through `image`, so a queue row whose image was deleted is not
-/// returned, and an image moved here from another session is. A row that can
-/// never be scored — an id that is not a UUID, or a format other than
-/// `"jpeg"` (a DNG queued by a database from before DNGs were excluded at
-/// insert time, or an unknown/NULL format) — is dequeued on the spot instead
-/// of being skipped, so it cannot keep a session "pending" forever or make a
-/// count disagree with the work list.
+/// returned, and an image moved here from another session is. This is a
+/// read-only query; use `prune_unscorable_for_session` for legacy rows.
 pub(crate) fn pending_for_session(
     conn: &Connection,
     session_id: Uuid,
 ) -> Result<Vec<PendingImage>, SessionError> {
     let mut stmt = conn.prepare(
-        "SELECT i.id, i.file_path, i.format
+        "SELECT i.id, i.file_path
          FROM blur_queue q
          JOIN image i ON i.id = q.image_id
-         WHERE i.session_id = ?1
+         WHERE i.session_id = ?1 AND i.format = 'jpeg'
          ORDER BY q.queued_at, i.id",
     )?;
     let rows = stmt
         .query_map(params![session_id.to_string()], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, Option<String>>(2)?,
-            ))
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     let mut pending = Vec::new();
-    for (id, path, format) in rows {
-        match (Uuid::parse_str(&id), format.as_deref()) {
-            (Ok(image_id), Some("jpeg")) => pending.push(PendingImage {
-                image_id,
-                path: PathBuf::from(path),
-            }),
-            _ => {
-                conn.execute("DELETE FROM blur_queue WHERE image_id = ?1", params![id])?;
-            }
-        }
+    for (id, path) in rows {
+        let image_id = Uuid::parse_str(&id).map_err(|err| {
+            SessionError::Storage(format!("invalid queued image id '{id}': {err}"))
+        })?;
+        pending.push(PendingImage {
+            image_id,
+            path: PathBuf::from(path),
+        });
     }
     Ok(pending)
 }
@@ -137,45 +147,133 @@ pub(crate) fn is_queued(conn: &Connection, image_id: Uuid) -> Result<bool, Sessi
 /// Sessions that still have queued images, by the session each image is in
 /// now.
 ///
-/// Prunes queue rows whose image no longer exists first, so a deleted image
-/// cannot keep a session "pending" forever.
+/// Lists queued sessions. This is a read-only query; call `prune_orphaned`
+/// and [`prune_unscorable`] explicitly before startup resume.
 pub(crate) fn pending_sessions(conn: &Connection) -> Result<Vec<Uuid>, SessionError> {
+    let mut stmt = conn.prepare(
+        "SELECT session_id FROM (
+            SELECT i.session_id AS session_id FROM blur_queue q JOIN image i ON i.id = q.image_id
+            UNION SELECT session_id FROM blur_finalize_queue
+         ) ORDER BY session_id",
+    )?;
+    let raw = stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    raw.into_iter()
+        .map(|raw| {
+            Uuid::parse_str(&raw)
+                .map_err(|err| SessionError::Storage(format!("invalid queued session id: {err}")))
+        })
+        .collect()
+}
+
+/// Removes legacy queued rows that cannot be scored (non-JPEG or missing
+/// format). Kept separate from read/count queries so inspection is read-only.
+pub(crate) fn prune_unscorable_for_session(
+    conn: &Connection,
+    session_id: Uuid,
+) -> Result<(), SessionError> {
+    conn.execute(
+        "DELETE FROM blur_queue WHERE image_id IN (
+            SELECT i.id FROM image i WHERE i.session_id = ?1 AND (i.format IS NULL OR i.format != 'jpeg')
+         )",
+        params![session_id.to_string()],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn prune_unscorable(conn: &Connection) -> Result<(), SessionError> {
+    conn.execute(
+        "DELETE FROM blur_queue WHERE image_id IN (
+            SELECT i.id FROM image i WHERE i.format IS NULL OR i.format != 'jpeg'
+         )",
+        [],
+    )?;
+    Ok(())
+}
+
+/// Prunes only queue records that refer to rows no longer present.
+pub(crate) fn prune_orphaned(conn: &Connection) -> Result<(), SessionError> {
     conn.execute(
         "DELETE FROM blur_queue
          WHERE NOT EXISTS (SELECT 1 FROM image i WHERE i.id = blur_queue.image_id)",
         [],
     )?;
-    let mut stmt = conn.prepare(
-        "SELECT DISTINCT i.session_id FROM blur_queue q
-         JOIN image i ON i.id = q.image_id
-         ORDER BY i.session_id",
-    )?;
-    let ids = stmt
-        .query_map([], |row| row.get::<_, String>(0))?
-        .filter_map(Result::ok)
-        .filter_map(|raw| Uuid::parse_str(&raw).ok())
-        .collect();
-    Ok(ids)
+    conn.execute("DELETE FROM blur_finalize_queue WHERE NOT EXISTS (SELECT 1 FROM session s WHERE s.id = blur_finalize_queue.session_id)", [])?;
+    Ok(())
+}
+
+/// Finalizes a session's paired scores and classification atomically, clearing
+/// the durable marker only after both writes succeed.
+pub(crate) fn finalize_session(conn: &Connection, session_id: Uuid) -> Result<(), SessionError> {
+    super::flight_session::with_immediate_transaction(conn, |conn| {
+        copy_paired_dng_scores(conn, session_id)?;
+        super::flight_session::reclassify_session_blur_in_transaction(
+            conn,
+            session_id,
+            super::blur_detection::classify_with_stats,
+        )?;
+        conn.execute(
+            "DELETE FROM blur_finalize_queue WHERE session_id = ?1",
+            params![session_id.to_string()],
+        )?;
+        Ok(())
+    })
+}
+
+/// Refreshes flags after a committed image change. If it fails, the marker
+/// remains available to the session task and its Retry action.
+pub(crate) fn finalize_after_change(conn: &Connection, session_id: Uuid) {
+    if let Err(err) = finalize_session(conn, session_id) {
+        eprintln!("warning: could not finalize session blur state: {err}");
+    }
+}
+
+pub(crate) fn finalization_pending(
+    conn: &Connection,
+    session_id: Uuid,
+) -> Result<bool, SessionError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM blur_finalize_queue WHERE session_id = ?1)",
+        params![session_id.to_string()],
+        |row| row.get(0),
+    )?)
 }
 
 /// Stores `score` (`None` = unscorable) for `image_id` and dequeues it.
 ///
 /// A `None` score is final: the row leaves the queue, so an image that is too
 /// small or cannot be decoded is not retried on every launch. The two
-/// statements are idempotent, so no transaction is needed — if the process
-/// dies between them the image is simply scored again on the next run.
+/// score, dequeue, and durable finalization marker commit together.
 pub(crate) fn record_score(
     conn: &Connection,
     image_id: Uuid,
     score: Option<f64>,
 ) -> Result<(), SessionError> {
     let id = image_id.to_string();
-    conn.execute(
-        "UPDATE image SET blur_score = ?1 WHERE id = ?2",
-        params![score, id],
-    )?;
-    conn.execute("DELETE FROM blur_queue WHERE image_id = ?1", params![id])?;
-    Ok(())
+    super::flight_session::with_immediate_transaction(conn, |conn| {
+        let session_id: Option<String> = conn
+            .query_row(
+                "SELECT session_id FROM image WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(session_id) = session_id else {
+            conn.execute("DELETE FROM blur_queue WHERE image_id = ?1", params![id])?;
+            return Ok(());
+        };
+        conn.execute(
+            "UPDATE image SET blur_score = ?1 WHERE id = ?2",
+            params![score, id],
+        )?;
+        conn.execute("DELETE FROM blur_queue WHERE image_id = ?1", params![id])?;
+        let session_id = Uuid::parse_str(&session_id).map_err(|err| {
+            SessionError::Storage(format!("invalid session id for image {id}: {err}"))
+        })?;
+        queue_finalization(conn, session_id)?;
+        Ok(())
+    })
 }
 
 /// Copies a paired DNG's `blur_score` from its JPEG sibling.
@@ -183,8 +281,8 @@ pub(crate) fn record_score(
 /// A paired DNG is never queued (see `flight_session::insert_images_and_recalculate`,
 /// which excludes it from the `enqueue` call) — its preview is the same
 /// capture as its JPEG sibling, so decoding it a second time would be
-/// wasted work for a score that just gets mirrored here. Call once after
-/// the worker pool drains, before `reclassify_session_blur`.
+/// wasted work for a score that just gets mirrored here. This runs inside
+/// [`finalize_session`] with reclassification and marker removal atomically.
 ///
 /// Idempotent, and kept in sync rather than only filled once: every paired
 /// DNG whose sibling has a score is copied, even when the DNG already has
@@ -366,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn pending_for_session_dequeues_a_legacy_dng_row_instead_of_returning_it() {
+    fn legacy_dng_pruning_is_separate_from_pending_query() {
         // Simulates a `blur_queue` row written before DNGs were excluded at
         // insert time (or a row left over from an older build) — it must be
         // self-healed away rather than handed to a scorer that cannot
@@ -383,10 +481,133 @@ mod tests {
 
         let pending = pending_for_session(&conn, session.id).expect("pending");
         assert!(pending.is_empty(), "the dng row must not be scored");
+        assert!(is_queued(&conn, dng_id).expect("queued before explicit prune"));
+        prune_unscorable_for_session(&conn, session.id).expect("prune legacy row");
         assert!(
             !is_queued(&conn, dng_id).expect("is_queued"),
             "the dng row must be dequeued, not merely skipped"
         );
+    }
+
+    #[test]
+    fn finalization_and_scores_are_retried_from_durable_session_queue() {
+        let conn = memory_db();
+        let project = create_project(&conn, "proj".to_string(), None).expect("project");
+        let session = create_session(&conn, project.id, None).expect("session");
+        queue_finalization(&conn, session.id).expect("queue marker");
+        assert_eq!(
+            pending_sessions(&conn).expect("read queue"),
+            vec![session.id]
+        );
+        finalize_session(&conn, session.id).expect("finish");
+        assert!(!finalization_pending(&conn, session.id).expect("marker cleared"));
+        assert!(pending_sessions(&conn).expect("empty queue").is_empty());
+    }
+
+    #[test]
+    fn failed_finalization_rolls_back_score_mirror_and_classification() {
+        let conn = memory_db();
+        let project = create_project(&conn, "proj".to_string(), None).expect("project");
+        let session = create_session(&conn, project.id, None).expect("session");
+        let jpeg_id = Uuid::new_v4();
+        let dng_id = Uuid::new_v4();
+        let mut jpeg = image_row(session.id, "/photos/pair.jpg");
+        jpeg.id = jpeg_id;
+        jpeg.format = Some("jpeg".to_string());
+        jpeg.raw_sibling_id = Some(dng_id);
+        jpeg.blur_score = Some(12.0);
+        let mut dng = image_row(session.id, "/photos/pair.dng");
+        dng.id = dng_id;
+        dng.format = Some("dng".to_string());
+        dng.raw_sibling_id = Some(jpeg_id);
+        dng.blur_score = Some(88.0);
+        dng.is_blurry = Some(true);
+        insert_image(&conn, &jpeg).expect("insert jpeg");
+        insert_image(&conn, &dng).expect("insert dng");
+        queue_finalization(&conn, session.id).expect("queue marker");
+        conn.execute_batch(
+            "CREATE TRIGGER fail_finalize BEFORE DELETE ON blur_finalize_queue
+             BEGIN SELECT RAISE(ABORT, 'injected failure'); END;",
+        )
+        .expect("trigger");
+
+        assert!(finalize_session(&conn, session.id).is_err());
+        let unchanged =
+            crate::modules::module_01::flight_session::get_image(&conn, dng_id).expect("read dng");
+        assert_eq!(unchanged.blur_score, Some(88.0), "score mirror rolled back");
+        assert_eq!(
+            unchanged.is_blurry,
+            Some(true),
+            "classification rolled back"
+        );
+        assert!(finalization_pending(&conn, session.id).expect("marker remains"));
+
+        conn.execute_batch("DROP TRIGGER fail_finalize")
+            .expect("drop trigger");
+        finalize_session(&conn, session.id).expect("retry finalization");
+        let finalized = crate::modules::module_01::flight_session::get_image(&conn, dng_id)
+            .expect("read finalized dng");
+        assert_eq!(finalized.blur_score, Some(12.0));
+        assert!(!finalization_pending(&conn, session.id).expect("marker cleared"));
+    }
+
+    #[test]
+    fn pending_sessions_surfaces_malformed_queue_ids() {
+        let conn = memory_db();
+        conn.execute(
+            "INSERT INTO blur_finalize_queue(session_id, queued_at) VALUES ('not-a-uuid', 'now')",
+            [],
+        )
+        .expect("insert malformed id");
+        assert!(
+            pending_sessions(&conn).is_err(),
+            "corrupt row must not be silently skipped"
+        );
+    }
+
+    #[test]
+    fn score_recorded_after_move_uses_the_images_current_session() {
+        let conn = memory_db();
+        let project = create_project(&conn, "proj".to_string(), None).expect("project");
+        let source = create_session(&conn, project.id, None).expect("source");
+        let target = create_session(&conn, project.id, None).expect("target");
+        let mut image = image_row(source.id, "/photos/moving.jpg");
+        image.format = Some("jpeg".to_string());
+        let image_id = image.id;
+        insert_image(&conn, &image).expect("insert image");
+        enqueue(&conn, source.id, &[image_id]).expect("queue score");
+
+        super::super::flight_session::move_image_row(
+            &conn,
+            image_id,
+            target.id,
+            "/photos/moved.jpg",
+        )
+        .expect("move before score returns");
+        record_score(&conn, image_id, Some(11.0)).expect("store late score");
+
+        assert!(finalization_pending(&conn, target.id).expect("target marker"));
+        let target_work = pending_for_session(&conn, target.id).expect("target pending query");
+        assert!(target_work.is_empty(), "the late score consumes moved work");
+    }
+
+    #[test]
+    fn score_returning_after_image_delete_prunes_its_orphan_queue_row() {
+        let conn = memory_db();
+        let project = create_project(&conn, "proj".to_string(), None).expect("project");
+        let session = create_session(&conn, project.id, None).expect("session");
+        let mut image = image_row(session.id, "/photos/deleted.jpg");
+        image.format = Some("jpeg".to_string());
+        let image_id = image.id;
+        insert_image(&conn, &image).expect("insert image");
+        enqueue(&conn, session.id, &[image_id]).expect("queue score");
+
+        super::super::flight_session::delete_image_row(&conn, image_id)
+            .expect("delete while score is in flight");
+        record_score(&conn, image_id, Some(11.0)).expect("discard late result");
+
+        assert!(!is_queued(&conn, image_id).expect("orphan pruned"));
+        assert!(finalization_pending(&conn, session.id).expect("deletion marker remains"));
     }
 
     #[test]

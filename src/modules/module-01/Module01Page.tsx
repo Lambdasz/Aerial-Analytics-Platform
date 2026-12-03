@@ -46,7 +46,14 @@ const PAGE_SIZE = 9;
 
 type StatusFilter = "all" | "active" | "archived";
 const DEFAULT_STATUS_FILTER: StatusFilter = "active";
-type SortOrder = "newest" | "oldest" | "name";
+const sortLabels = {
+  newest: "Pengambilan terbaru",
+  oldest: "Pengambilan terlama",
+  created: "Terakhir dibuat",
+  name: "Nama A–Z",
+} as const;
+type SortOrder = keyof typeof sortLabels;
+const sortOrders = Object.keys(sortLabels) as SortOrder[];
 type View = { kind: "list" } | { kind: "detail"; sessionId: string };
 
 interface CachedCount {
@@ -57,7 +64,7 @@ interface CachedCount {
 const COUNT_BATCH = 3;
 
 const countKey = (session: Session) =>
-  `${session.updatedAt}|${session.dateStart}|${session.dateEnd}`;
+  `${session.updatedAt}|${session.dateStart ?? ""}|${session.dateEnd ?? ""}`;
 
 /**
  * Counts the stored images of every session, in parallel.
@@ -515,24 +522,18 @@ function Module01PageInner() {
     }
 
     result.sort((a, b) => {
-      if (sortOrder === "newest") {
-        const diff = parseCameraDate(b.dateEnd).getTime() - parseCameraDate(a.dateEnd).getTime();
-        // Fallback to createdAt for stable sort when dateEnd is identical
-        return diff !== 0
-          ? diff
-          : new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      if (sortOrder === "name") return a.name.localeCompare(b.name, "id-ID");
+      if (sortOrder === "created") return b.createdAt.localeCompare(a.createdAt);
+      const descending = sortOrder === "newest";
+      const left = descending ? a.dateEnd : a.dateStart;
+      const right = descending ? b.dateEnd : b.dateStart;
+      if (!left || !right) {
+        if (left) return -1;
+        if (right) return 1;
+        return b.createdAt.localeCompare(a.createdAt);
       }
-      if (sortOrder === "oldest") {
-        const diff =
-          parseCameraDate(a.dateStart).getTime() - parseCameraDate(b.dateStart).getTime();
-        return diff !== 0
-          ? diff
-          : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-      }
-      if (sortOrder === "name") {
-        return a.name.localeCompare(b.name, "id-ID");
-      }
-      return 0;
+      const delta = parseCameraDate(left).getTime() - parseCameraDate(right).getTime();
+      return descending ? -delta : delta;
     });
 
     return result;
@@ -816,13 +817,7 @@ function Module01PageInner() {
                       <line x1="7" y1="12" x2="17" y2="12" />
                       <line x1="10" y1="18" x2="14" y2="18" />
                     </svg>
-                    <span className="m1-sort-label">
-                      {sortOrder === "newest"
-                        ? "Terbaru"
-                        : sortOrder === "oldest"
-                          ? "Terlama"
-                          : "Nama A–Z"}
-                    </span>
+                    <span className="m1-sort-label">{sortLabels[sortOrder]}</span>
                     <svg
                       className={`m1-sort-chevron ${isSortOpen ? "m1-sort-chevron--open" : ""}`}
                       width="12"
@@ -841,89 +836,36 @@ function Module01PageInner() {
 
                   {isSortOpen && (
                     <div className="m1-sort-dropdown-menu" role="menu">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={`m1-sort-item ${sortOrder === "newest" ? "m1-sort-item--active" : ""}`}
-                        onClick={() => {
-                          handleSortOrderChange("newest");
-                          setIsSortOpen(false);
-                        }}
-                      >
-                        <span className="m1-sort-check">
-                          {sortOrder === "newest" ? (
-                            <svg
-                              width="12"
-                              height="12"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2.5"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                          ) : null}
-                        </span>
-                        <span>Terbaru</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={`m1-sort-item ${sortOrder === "oldest" ? "m1-sort-item--active" : ""}`}
-                        onClick={() => {
-                          handleSortOrderChange("oldest");
-                          setIsSortOpen(false);
-                        }}
-                      >
-                        <span className="m1-sort-check">
-                          {sortOrder === "oldest" ? (
-                            <svg
-                              width="12"
-                              height="12"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2.5"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                          ) : null}
-                        </span>
-                        <span>Terlama</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={`m1-sort-item ${sortOrder === "name" ? "m1-sort-item--active" : ""}`}
-                        onClick={() => {
-                          handleSortOrderChange("name");
-                          setIsSortOpen(false);
-                        }}
-                      >
-                        <span className="m1-sort-check">
-                          {sortOrder === "name" ? (
-                            <svg
-                              width="12"
-                              height="12"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2.5"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                          ) : null}
-                        </span>
-                        <span>Nama A–Z</span>
-                      </button>
+                      {sortOrders.map((order) => (
+                        <button
+                          key={order}
+                          type="button"
+                          role="menuitem"
+                          className={`m1-sort-item ${sortOrder === order ? "m1-sort-item--active" : ""}`}
+                          onClick={() => {
+                            handleSortOrderChange(order);
+                            setIsSortOpen(false);
+                          }}
+                        >
+                          <span className="m1-sort-check">
+                            {sortOrder === order ? (
+                              <svg
+                                width="12"
+                                height="12"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.5"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
+                            ) : null}
+                          </span>
+                          <span>{sortLabels[order]}</span>
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>

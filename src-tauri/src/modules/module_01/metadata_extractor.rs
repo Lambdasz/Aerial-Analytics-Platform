@@ -1,19 +1,15 @@
-#![allow(dead_code)]
-
 //! Image Metadata Extraction (Module 1.3).
 //!
 //! Extracts GPS coordinates, acquisition date, altitude, resolution, and
 //! camera/flight tags from EXIF and XMP DJI data embedded in aerial images,
-//! populating [`ImageMetadata`](crate::models::ImageMetadata).
+//! populating [`ImageMetadata`].
 //!
 //! ## Purity Boundary
 //!
-//! [`extract_metadata`] and [`read_dng`] are the impure functions in this
-//! module — they are the only points that touch the filesystem. Every other
-//! function is a pure transformation over bytes and values, so they can be
-//! exercised with in-memory fixtures without a real file on disk.
+//! File entry points read source bytes. Format detection, tag merging and
+//! completeness checks operate on in-memory values.
 //!
-//! [`extract_metadata`] is defined as the composition:
+//! `extract_metadata` is defined as the composition:
 //!
 //! ```text
 //! read file bytes
@@ -22,12 +18,12 @@
 //!   -> read_exif(bytes) + from_exif(&exif)
 //!   -> parse_xmp_dji(bytes)
 //!   -> merge_tags(exif, xmp, dimensions, format)
-//!
-//! The EXIF entities ([`read_exif`] + [`from_exif`]) are backed by the
-//! `kamadak-exif` library, so the module never hand-parses TIFF IFDs for
-//! tags. XMP DJI ([`parse_xmp_dji`]) and dimension reading
-//! ([`read_dimensions`]) stay hand-written — no library covers them.
 //! ```
+//!
+//! The EXIF entities (`read_exif` + `from_exif`) are backed by the
+//! `kamadak-exif` library, so the module never hand-parses TIFF IFDs for
+//! tags. XMP DJI (`parse_xmp_dji`) and dimension reading
+//! (`read_dimensions`) use the same source bytes.
 //!
 //! A missing individual tag is not an error: fields are simply left as
 //! `None` in [`ImageMetadata`]. A malformed XMP DJI packet counts as a
@@ -42,29 +38,18 @@
 //!
 //! | Function | Direction | Purpose |
 //! |----------|-----------|---------|
-//! | [`to_plugin_metadata`] | Module 1 → Module 2 | Pre-flight image metadata for `plugin_manager::payload::preflight_check` |
+//! | `to_plugin_metadata` | Module 1 → Module 2 | Pre-flight image metadata for `plugin_manager::payload::preflight_check` |
 //! | [`describe_completeness`] | Module 1 → Module 1.5 | Missing-tag report feeding Image Quality Checking |
 //! | [`read_dng`] | Module 1 → other modules | Reads one DNG into `ImageMetadata` without exposing the TIFF parsers |
-//! | [`read_dng_preview`] | Module 1 → other modules | The stored JPEG preview of one DNG, so a browser can display it |
+//! | `super::dng_preview::read_dng_preview` | Module 1 → other modules | The stored JPEG preview of one DNG, so a browser can display it |
 
 use crate::models::image::{ImageFormat, ImageMetadata};
 use crate::modules::module_01::error::MetadataError;
 use chrono::NaiveDateTime;
 use exif::{In, Reader, Tag, Value};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
-use unicode_normalization::UnicodeNormalization;
-
-/// Folds a field name into an alias-table key: NFC-composed, then
-/// Unicode-lowercased, so `Élévation` matches `élévation` and composed
-/// matches decomposed accents. Deliberately conservative: it only has to make
-/// user-typed field names compare sensibly, and is unrelated to how any
-/// filesystem compares file names (see `image_importer::NameFolding`).
-fn normalize_alias_key(name: &str) -> String {
-    name.nfc().collect::<String>().to_lowercase()
-}
 
 /// Raw EXIF tags read from a JPEG APP1 segment or DNG IFD0, prior to being
 /// merged into [`ImageMetadata`].
@@ -155,7 +140,7 @@ struct PixelDimensions {
 /// Report of which [`ImageMetadata`] fields could and could not be
 /// populated from a source image, consumed by Image Quality Checking (M1.5).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub(crate) struct MetadataCompleteness {
+pub struct MetadataCompleteness {
     /// Names of fields that were successfully populated.
     pub present: Vec<String>,
     /// Names of fields that are `None` in the extracted metadata.
@@ -168,8 +153,8 @@ pub(crate) struct MetadataCompleteness {
 ///
 /// Impure — the only function in this module that performs file I/O. It is
 /// defined as reading the file's bytes and then composing
-/// [`detect_format`], [`read_dimensions`], [`read_exif`]/[`from_exif`],
-/// [`parse_xmp_dji`], and [`merge_tags`] (see module-level docs for the
+/// [`detect_format`], `read_dimensions`, `read_exif`/`from_exif`,
+/// `parse_xmp_dji`, and [`merge_tags`] (see module-level docs for the
 /// exact pipeline).
 ///
 /// # Arguments
@@ -189,10 +174,18 @@ pub(crate) struct MetadataCompleteness {
 /// or has an unparseable dimension header
 /// ([`MetadataError::MalformedExif`]). A missing, present-but-corrupt or
 /// partially salvageable EXIF block is never an error: it composes into
-/// the tags that could be read (see [`read_exif`]). A malformed XMP DJI
+/// the tags that could be read (see `read_exif`). A malformed XMP DJI
 /// packet is not an error: it leaves the flight-telemetry fields `None`
 /// like a missing tag.
 pub(crate) fn extract_metadata(path: &Path) -> Result<ImageMetadata, MetadataError> {
+    extract_with_diagnostic(path).map(|(metadata, _)| metadata)
+}
+
+/// Extracts usable tags together with a diagnostic if an embedded EXIF block
+/// was damaged. An image with no EXIF block has no diagnostic.
+pub(super) fn extract_with_diagnostic(
+    path: &Path,
+) -> Result<(ImageMetadata, Option<&'static str>), MetadataError> {
     let mut file = std::fs::File::open(path)?;
     let extension = path
         .extension()
@@ -229,15 +222,14 @@ pub(crate) fn extract_metadata(path: &Path) -> Result<ImageMetadata, MetadataErr
     // Absent, corrupt or partially salvageable EXIF never fails the
     // extraction (see `read_exif`): whatever was recovered composes into
     // the tags, the rest stay `None`.
-    let exif = read_exif(&bytes)
-        .map(|exif| from_exif(&exif))
-        .unwrap_or_default();
+    let (exif, diagnostic) = read_exif(&bytes);
+    let exif = exif.map(|exif| from_exif(&exif)).unwrap_or_default();
     // Never fails: a malformed XMP packet leaves flight telemetry unset
     // instead of discarding the EXIF, GPS and dimensions above.
     let xmp = xmp_packet(&bytes, format)
         .map(parse_xmp_dji)
         .unwrap_or_default();
-    Ok(merge_tags(exif, xmp, dimensions, format))
+    Ok((merge_tags(exif, xmp, dimensions, format), diagnostic))
 }
 
 /// Reads a single DNG file from disk and returns its metadata.
@@ -262,7 +254,7 @@ pub(crate) fn extract_metadata(path: &Path) -> Result<ImageMetadata, MetadataErr
 /// # Purity
 ///
 /// Impure — it opens the file to sniff the header, then delegates the read
-/// to [`extract_metadata`].
+/// to `extract_metadata`.
 ///
 /// # Arguments
 ///
@@ -272,7 +264,7 @@ pub(crate) fn extract_metadata(path: &Path) -> Result<ImageMetadata, MetadataErr
 ///
 /// `Ok(ImageMetadata)` with every field populated that could be read; absent
 /// tags are `None`, not an error. An absent or unsalvageable EXIF block
-/// composes into default tags the same way [`extract_metadata`] treats a
+/// composes into default tags the same way `extract_metadata` treats a
 /// JPEG, so it is not an error either.
 ///
 /// # Errors
@@ -286,7 +278,7 @@ pub(crate) fn extract_metadata(path: &Path) -> Result<ImageMetadata, MetadataErr
 /// # Module Contract
 ///
 /// **Module 1.3 → other modules (DNG read)**.
-pub(crate) fn read_dng(path: &Path) -> Result<ImageMetadata, MetadataError> {
+pub fn read_dng(path: &Path) -> Result<ImageMetadata, MetadataError> {
     require_dng_file(path)?;
     extract_metadata(path)
 }
@@ -631,7 +623,7 @@ fn jpeg_segments(bytes: &[u8]) -> impl Iterator<Item = Result<(u8, &[u8]), Metad
 }
 
 // ============================================================================
-// The EXIF layer is read by `kamadak-exif` (see [`read_exif`]); the XMP DJI
+// The EXIF layer is read by `kamadak-exif` (see `read_exif`); the XMP DJI
 // packet and the dimension readers below remain hand-written.
 // ============================================================================
 
@@ -734,37 +726,35 @@ fn tiff_dimensions(tiff: &[u8]) -> Result<PixelDimensions, MetadataError> {
 // library covers them.
 // ============================================================================
 
-/// Reads the EXIF attributes of an image via `kamadak-exif` (the
-/// design-sketch `read_exif`).
+/// Parses a JPEG EXIF segment or TIFF container without I/O.
 ///
-/// kamadak locates and parses the EXIF block itself (the JPEG APP1
-/// `Exif\0\0` segment, or the TIFF payload of a DNG container) and
-/// returns the raw fields; every interpretation — DMS→decimal, string
-/// cleanup, sanity heuristics — stays in [`from_exif`].
-///
-/// # Purity
-///
-/// Pure over `bytes`.
-///
-/// # Returns
-///
-/// `Some(Exif)` when EXIF data is present, also for a partially
-/// parseable block: `continue_on_error(true)` salvages whatever kamadak
-/// could recover (e.g. valid tags survive a stale GPS pointer). `None`
-/// when the file carries no EXIF at all or the block is too broken for
-/// any recovery — in both cases the caller treats missing EXIF as
-/// absent tags, not an error. The XMP DJI packet is not an EXIF block
-/// and is not covered by this reader (see [`xmp_packet`]).
-fn read_exif(bytes: &[u8]) -> Option<exif::Exif> {
-    Reader::new()
-        .continue_on_error(true)
-        .read_from_container(&mut std::io::Cursor::new(bytes))
-        .or_else(|err| err.distill_partial_result(|_errors| {}))
-        .ok()
+/// Returns any recoverable fields and a diagnostic when the block is damaged.
+/// A JPEG without an EXIF segment returns neither fields nor a diagnostic.
+fn read_exif(bytes: &[u8]) -> (Option<exif::Exif>, Option<&'static str>) {
+    let mut reader = Reader::new();
+    reader.continue_on_error(true);
+    let result = if bytes.starts_with(&[0xff, 0xd8]) {
+        let packet = jpeg_segments(bytes)
+            .filter_map(Result::ok)
+            .filter(|(marker, _)| *marker == 0xe1)
+            .find_map(|(_, data)| data.strip_prefix(b"Exif\0\0"));
+        let Some(packet) = packet else {
+            return (None, None);
+        };
+        reader.read_raw(packet.to_vec())
+    } else {
+        reader.read_from_container(&mut std::io::Cursor::new(bytes))
+    };
+    match result {
+        Ok(exif) => (Some(exif), None),
+        Err(err) => (
+            err.distill_partial_result(|_| {}).ok(),
+            Some("MALFORMED_EXIF"),
+        ),
+    }
 }
 
-/// Converts raw kamadak EXIF fields into [`RawExifTags`] (the
-/// design-sketch `from_exif`).
+/// Converts raw EXIF fields into normalized camera and GPS values.
 ///
 /// kamadak hands over raw field values — `Rational` pairs, ASCII byte
 /// strings, plain integers — so everything that gives a value *meaning*
@@ -1309,9 +1299,9 @@ fn parse_exif_datetime(raw: &str) -> Option<NaiveDateTime> {
 ///
 /// # Arguments
 ///
-/// * `exif` — EXIF tags from [`read_exif`] + [`from_exif`].
-/// * `xmp` — XMP DJI tags from [`parse_xmp_dji`].
-/// * `dimensions` — pixel dimensions from [`read_dimensions`].
+/// * `exif` — EXIF tags from `read_exif` + `from_exif`.
+/// * `xmp` — XMP DJI tags from `parse_xmp_dji`.
+/// * `dimensions` — pixel dimensions from `read_dimensions`.
 /// * `format` — image format from [`detect_format`].
 ///
 /// # Returns
@@ -1364,13 +1354,13 @@ fn merge_tags(
 }
 
 /// Required [`ImageMetadata`] fields for the "incomplete metadata" import
-/// flag (M1-23).
+/// flag.
 ///
-/// Covers the acceptance criteria of Image Metadata Extraction (M1-9): GPS
+/// Required fields cover GPS
 /// coordinates, acquisition date, altitude, and resolution. XMP DJI flight
 /// telemetry is deliberately excluded — a non-DJI drone never carries it,
 /// so requiring it would flag every such image.
-pub(crate) const REQUIRED_METADATA_FIELDS: &[&str] = &[
+pub const REQUIRED_METADATA_FIELDS: &[&str] = &[
     "gps_latitude",
     "gps_longitude",
     "gps_altitude_m",
@@ -1452,7 +1442,7 @@ fn field_presence(metadata: &ImageMetadata) -> [(&'static str, bool); 33] {
 ///
 /// A [`MetadataCompleteness`] listing present and missing field names, used
 /// by Image Quality Checking to flag images with missing metadata.
-pub(crate) fn describe_completeness(metadata: &ImageMetadata) -> MetadataCompleteness {
+pub fn describe_completeness(metadata: &ImageMetadata) -> MetadataCompleteness {
     let fields = field_presence(metadata);
     let mut present = Vec::with_capacity(fields.len());
     let mut missing = Vec::with_capacity(fields.len());
@@ -1472,7 +1462,7 @@ pub(crate) fn describe_completeness(metadata: &ImageMetadata) -> MetadataComplet
 /// Pure, total. Empty means the image counts as fully described for import
 /// purposes; non-empty feeds [`IncompleteMetadataFlag`](crate::models::image::IncompleteMetadataFlag)
 /// via `image_importer::flag_incomplete_metadata`.
-pub(crate) fn missing_required_fields(metadata: &ImageMetadata) -> Vec<String> {
+pub fn missing_required_fields(metadata: &ImageMetadata) -> Vec<String> {
     field_presence(metadata)
         .into_iter()
         .filter(|(name, is_present)| REQUIRED_METADATA_FIELDS.contains(name) && !is_present)
@@ -1524,52 +1514,6 @@ pub(crate) fn to_plugin_metadata(
         format: metadata
             .format
             .map_or_else(String::new, |f| f.as_str().to_string()),
-    }
-}
-
-/// A user-supplied alias table, folded once so each lookup is one hash probe.
-///
-/// Different image/drone providers label the same logical field with
-/// different strings (e.g. `"Tinggi_meter"` vs. this module's canonical
-/// `"height_meter"`). The platform does not guess at such matches; the user
-/// supplies the alias table explicitly, so a wrong or missing mapping is the
-/// user's responsibility, not an inference the platform performed for them.
-///
-/// Keys are folded with [`normalize_alias_key`], so case and accent composition do
-/// not matter. If two user keys fold to the same string, the one that sorts
-/// first wins, so the result does not depend on `HashMap` iteration order.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct AliasTable(HashMap<String, String>);
-
-impl AliasTable {
-    /// Folds every key of `aliases` once.
-    pub(crate) fn new(aliases: &HashMap<String, String>) -> Self {
-        let mut sorted: Vec<(&String, &String)> = aliases.iter().collect();
-        sorted.sort();
-        let mut folded = HashMap::with_capacity(sorted.len());
-        for (key, canonical) in sorted {
-            folded
-                .entry(normalize_alias_key(key))
-                .or_insert_with(|| canonical.clone());
-        }
-        Self(folded)
-    }
-
-    /// Resolves a provider-specific field name to this module's canonical
-    /// field name.
-    ///
-    /// # Purity
-    ///
-    /// Pure, total (never fails).
-    ///
-    /// # Returns
-    ///
-    /// `Some(canonical_name)` if `raw_key` matches a key after folding,
-    /// otherwise `None`.
-    pub(crate) fn resolve(&self, raw_key: &str) -> Option<&str> {
-        self.0
-            .get(&normalize_alias_key(raw_key))
-            .map(String::as_str)
     }
 }
 
@@ -1701,8 +1645,9 @@ mod tests {
         let bytes = jpeg_with_sof(10, 10);
         // No EXIF block: the reader reports None, and the composed tags
         // are the defaults the pipeline stores — never an error.
-        assert!(read_exif(&bytes).is_none());
+        assert!(read_exif(&bytes).0.is_none());
         let tags = read_exif(&bytes)
+            .0
             .map(|exif| from_exif(&exif))
             .unwrap_or_default();
         assert_eq!(tags, RawExifTags::default());
@@ -1718,6 +1663,7 @@ mod tests {
         ];
         bytes.extend_from_slice(&[0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0xFF, 0xFF]);
         let tags = read_exif(&bytes)
+            .0
             .map(|exif| from_exif(&exif))
             .unwrap_or_default();
         assert_eq!(tags, RawExifTags::default());
@@ -1741,9 +1687,9 @@ mod tests {
         tiff[18..22].copy_from_slice(&38u32.to_le_bytes());
         // A stale GPS pointer is not fatal: kamadak's continue_on_error
         // salvages the valid entries and the pipeline keeps their tags.
-        let tags = read_exif(&tiff)
-            .map(|exif| from_exif(&exif))
-            .unwrap_or_default();
+        let (recovered, warning) = read_exif(&tiff);
+        assert_eq!(warning, Some("MALFORMED_EXIF"));
+        let tags = recovered.map(|exif| from_exif(&exif)).unwrap_or_default();
         assert_eq!(tags.make.as_deref(), Some("TestCam"));
         assert_eq!(tags.gps_latitude, None);
     }
@@ -1763,7 +1709,7 @@ mod tests {
     #[test]
     fn exif_reads_make_from_tiff() {
         let bytes = tiff_le_with_make("TestCam");
-        let exif = read_exif(&bytes).expect("make");
+        let exif = read_exif(&bytes).0.expect("make");
         let tags = from_exif(&exif);
         assert_eq!(tags.make.as_deref(), Some("TestCam"));
     }
@@ -1872,9 +1818,6 @@ mod tests {
         );
     }
 
-    // Restored (deleted without justification in 5f09e0c): serde and
-    // default coverage for the module's plain data types. `GpsCoordinate`
-    // no longer exists (the kamadak-exif conversion replaced it).
     #[test]
     fn pixel_dimensions_round_trips_through_serde() {
         let dims = PixelDimensions {
@@ -2114,61 +2057,6 @@ mod tests {
             ..ImageMetadata::default()
         };
         assert!(!to_plugin_metadata(&half, Path::new("a.jpg")).has_gps);
-    }
-
-    #[test]
-    fn alias_table_matches_case_insensitively() {
-        let aliases: HashMap<String, String> =
-            [("Tinggi_meter".to_string(), "height_meter".to_string())]
-                .into_iter()
-                .collect();
-        let table = AliasTable::new(&aliases);
-        assert_eq!(table.resolve("tinggi_METER"), Some("height_meter"));
-        assert_eq!(table.resolve("unknown"), None);
-        assert_eq!(
-            AliasTable::new(&HashMap::new()).resolve("Tinggi_meter"),
-            None
-        );
-    }
-
-    #[test]
-    fn alias_table_folds_unicode_keys() {
-        let aliases: HashMap<String, String> =
-            [("Élévation".to_string(), "height_meter".to_string())]
-                .into_iter()
-                .collect();
-        let table = AliasTable::new(&aliases);
-        assert_eq!(table.resolve("élévation"), Some("height_meter"));
-        assert_eq!(table.resolve("e\u{0301}lévation"), Some("height_meter"));
-    }
-
-    #[test]
-    fn normalize_alias_key_folds_case_and_accent_composition() {
-        assert_eq!(
-            normalize_alias_key("Élévation"),
-            normalize_alias_key("e\u{0301}lévation")
-        );
-        assert_eq!(normalize_alias_key("HEIGHT"), normalize_alias_key("height"));
-        // Not a filesystem rule: ß is left alone.
-        assert_ne!(
-            normalize_alias_key("Stra\u{00DF}e"),
-            normalize_alias_key("STRASSE")
-        );
-    }
-
-    #[test]
-    fn alias_table_folded_collision_is_deterministic() {
-        let aliases: HashMap<String, String> = [
-            ("Height".to_string(), "from_upper".to_string()),
-            ("height".to_string(), "from_lower".to_string()),
-        ]
-        .into_iter()
-        .collect();
-        // "Height" sorts before "height", so it wins on every run.
-        assert_eq!(
-            AliasTable::new(&aliases).resolve("HEIGHT"),
-            Some("from_upper")
-        );
     }
 
     fn jpeg_sof_no_exif() -> Vec<u8> {

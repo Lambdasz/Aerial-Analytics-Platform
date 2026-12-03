@@ -1,3 +1,4 @@
+import { unknownCaptureDate } from "../module-01/sessionStats";
 import { useEffect, useState } from "react";
 import { Button, Callout, HTMLSelect, Intent, Spinner, Tag } from "@blueprintjs/core";
 
@@ -101,9 +102,15 @@ export function TemporalComparePanel({
 
   // Default the pair to the oldest and newest session, without writing state
   // from an effect: explicit picks win, otherwise the derived pair is used.
-  const orderedSessions = [...sessions].sort((a, b) => a.dateStart.localeCompare(b.dateStart));
-  const beforeId = beforeOverride ?? orderedSessions[0]?.id ?? "";
-  const afterId = afterOverride ?? orderedSessions[orderedSessions.length - 1]?.id ?? "";
+  const orderedSessions = [...sessions].sort((a, b) => {
+    if (Boolean(a.dateStart) !== Boolean(b.dateStart)) return a.dateStart ? -1 : 1;
+    return (
+      (a.dateStart ?? "").localeCompare(b.dateStart ?? "") || a.createdAt.localeCompare(b.createdAt)
+    );
+  });
+  const datedSessions = orderedSessions.filter((session) => session.dateStart);
+  const beforeId = beforeOverride ?? datedSessions[0]?.id ?? "";
+  const afterId = afterOverride ?? datedSessions[datedSessions.length - 1]?.id ?? "";
 
   // Comparison history for the project (state updates in promise callbacks).
   useEffect(() => {
@@ -188,10 +195,13 @@ export function TemporalComparePanel({
             fill
             value={beforeId}
             onChange={(event) => setBeforeOverride(event.currentTarget.value)}
-            options={sessions.map((session) => ({
-              label: `${session.name} (${session.dateStart.slice(0, 10)})`,
-              value: session.id,
-            }))}
+            options={[
+              { label: "Pilih sesi", value: "" },
+              ...orderedSessions.map((session) => ({
+                label: `${session.name} (${session.dateStart?.slice(0, 10) ?? unknownCaptureDate})`,
+                value: session.id,
+              })),
+            ]}
           />
         </div>
         <div className="m10-field">
@@ -200,10 +210,13 @@ export function TemporalComparePanel({
             fill
             value={afterId}
             onChange={(event) => setAfterOverride(event.currentTarget.value)}
-            options={sessions.map((session) => ({
-              label: `${session.name} (${session.dateStart.slice(0, 10)})`,
-              value: session.id,
-            }))}
+            options={[
+              { label: "Pilih sesi", value: "" },
+              ...orderedSessions.map((session) => ({
+                label: `${session.name} (${session.dateStart?.slice(0, 10) ?? unknownCaptureDate})`,
+                value: session.id,
+              })),
+            ]}
           />
         </div>
         <Button

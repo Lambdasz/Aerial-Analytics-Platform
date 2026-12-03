@@ -386,6 +386,181 @@ fn e2e_sweep_trashes_orphan_in_known_session_only() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn e2e_delete_session_does_not_follow_symlinked_images_directory() {
+    use std::os::unix::fs::symlink;
+
+    let env = test_env();
+    let session_id = env_session(&env);
+    let project_id = env_session_project(&env, session_id);
+    let images = session_images_dir(
+        &env.state.library_root,
+        &project_id,
+        &session_id.to_string(),
+    );
+    std::fs::create_dir_all(images.parent().expect("session parent")).expect("create session");
+    let outside = env._root.path().join("outside");
+    std::fs::create_dir(&outside).expect("outside dir");
+    let sentinel = outside.join("keep.txt");
+    std::fs::write(&sentinel, b"outside library").expect("sentinel");
+    symlink(&outside, &images).expect("symlink images outside library");
+
+    let outcome = delete_session_impl(&env.state, session_id, true).expect("delete session rows");
+    assert!(
+        outcome.files_left,
+        "unsafe external link is reported as remaining"
+    );
+    assert_eq!(
+        std::fs::read(&sentinel).expect("outside data survives"),
+        b"outside library"
+    );
+    assert!(std::fs::symlink_metadata(&images)
+        .expect("link remains")
+        .file_type()
+        .is_symlink());
+}
+
+#[cfg(unix)]
+#[test]
+fn e2e_sweep_skips_symlinked_known_scope_directories() {
+    use std::os::unix::fs::symlink;
+
+    let env = test_env();
+    let session_id = env_session(&env);
+    let project_id = env_session_project(&env, session_id);
+    let session_dir = env
+        .state
+        .library_root
+        .join("projects")
+        .join(project_id)
+        .join("sessions")
+        .join(session_id.to_string());
+    std::fs::create_dir_all(session_dir.parent().expect("sessions parent")).expect("parent");
+    let outside = env._root.path().join("outside");
+    std::fs::create_dir(&outside).expect("outside dir");
+    let sentinel = outside.join("keep.txt");
+    std::fs::write(&sentinel, b"outside library").expect("sentinel");
+    symlink(&outside, &session_dir).expect("symlink session outside library");
+
+    let moved = crate::run_library_sweep(&env.state.db, &env.state.library_root, Duration::ZERO);
+    assert_eq!(moved, 0);
+    assert_eq!(
+        std::fs::read(&sentinel).expect("outside data survives"),
+        b"outside library"
+    );
+}
+
+#[cfg(unix)]
+struct RestoreMode {
+    path: std::path::PathBuf,
+    mode: u32,
+}
+
+#[cfg(unix)]
+impl RestoreMode {
+    fn readonly(path: &std::path::Path) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let metadata = std::fs::metadata(path).expect("mode metadata");
+        let mode = metadata.permissions().mode();
+        let mut permissions = metadata.permissions();
+        permissions.set_mode(0o500);
+        std::fs::set_permissions(path, permissions).expect("make directory read only");
+        Self {
+            path: path.to_path_buf(),
+            mode,
+        }
+    }
+
+    fn restore(&self) {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(metadata) = std::fs::metadata(&self.path) {
+            let mut permissions = metadata.permissions();
+            permissions.set_mode(self.mode);
+            let _ = std::fs::set_permissions(&self.path, permissions);
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for RestoreMode {
+    fn drop(&mut self) {
+        self.restore();
+    }
+}
+
+#[test]
+fn e2e_delete_session_rescues_images_when_direct_removal_fails() {
+    let env = test_env();
+    let session_id = env_session(&env);
+    let jpeg = write_jpeg(env.source_dir.path(), "rescue.JPG", 10);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[jpeg]),
+        false,
+        |_, _, _| {},
+    )
+    .expect("import");
+    let image = only_image(&env, session_id);
+    let original_bytes = std::fs::read(&image.file_path).expect("image bytes");
+    let outcome =
+        super::session::delete_session_with(&env.state, session_id, true, |_, _, _| false)
+            .expect("delete and rescue");
+    assert!(
+        !outcome.files_left,
+        "whole images folder should move to trash"
+    );
+    let trashed = files_under(&env.state.library_root.join(".trash"));
+    assert_eq!(trashed.len(), 1);
+    assert_eq!(
+        std::fs::read(&trashed[0]).expect("rescued bytes"),
+        original_bytes
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn e2e_delete_session_reports_partial_rescue_when_trash_is_read_only() {
+    let env = test_env();
+    let session_id = env_session(&env);
+    let jpeg = write_jpeg(env.source_dir.path(), "partial.JPG", 11);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[jpeg]),
+        false,
+        |_, _, _| {},
+    )
+    .expect("import");
+    let image = only_image(&env, session_id);
+    let images = std::path::Path::new(&image.file_path)
+        .parent()
+        .expect("images dir");
+    let trash = env.state.library_root.join(".trash");
+    std::fs::create_dir_all(&trash).expect("trash directory");
+    let images_guard = RestoreMode::readonly(images);
+    let trash_guard = RestoreMode::readonly(&trash);
+    let probe = images.join("permission-probe");
+    if std::fs::write(&probe, b"probe").is_ok() {
+        trash_guard.restore();
+        images_guard.restore();
+        let _ = std::fs::remove_file(probe);
+        return;
+    }
+
+    let outcome = delete_session_impl(&env.state, session_id, true).expect("delete rows");
+    assert!(outcome.files_left, "failed rescue must be surfaced");
+    assert!(
+        std::path::Path::new(&image.file_path).is_file(),
+        "uncopied file stays in place"
+    );
+    assert!(
+        files_under(&trash).is_empty(),
+        "failed rescue publishes no partial trash file"
+    );
+}
+
 #[test]
 fn e2e_get_analysis_input_rejects_unknown_image() {
     let env = test_env();
@@ -472,7 +647,7 @@ fn e2e_delete_image_requires_confirm_then_removes_row_and_copy() {
     }
     assert_eq!(files_under(&session_dir).len(), 1, "copy untouched too");
 
-    let outcome = delete_image_impl(&env.state, image.id, true).expect("delete");
+    let (outcome, _) = delete_image_impl(&env.state, image.id, true).expect("delete");
     assert!(!outcome.files_left, "nothing left behind");
     {
         let conn = env.state.db.lock().expect("db lock");
@@ -685,7 +860,7 @@ fn e2e_delete_image_works_when_the_library_root_is_a_symlink() {
         "the import stored the resolved path"
     );
 
-    let outcome = delete_image_impl(&env.state, image.id, true).expect("delete");
+    let (outcome, _) = delete_image_impl(&env.state, image.id, true).expect("delete");
     assert!(
         !outcome.files_left,
         "the copy must be recognized and removed"
@@ -945,6 +1120,129 @@ fn queued(env: &TestEnv) -> i64 {
         .expect("db lock")
         .query_row("SELECT COUNT(*) FROM blur_queue", [], |row| row.get(0))
         .expect("count queue")
+}
+
+#[test]
+fn e2e_failed_blur_finalization_is_durable_and_retryable_without_scoring() {
+    use crate::modules::module_01::blur_queue;
+
+    let env = test_env();
+    let session_id = env_session(&env);
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        blur_queue::queue_finalization(&conn, session_id).expect("queue finalization");
+        conn.execute_batch(
+            "CREATE TRIGGER fail_blur_finalize BEFORE DELETE ON blur_finalize_queue
+             BEGIN SELECT RAISE(ABORT, 'injected finalize failure'); END;",
+        )
+        .expect("install failure trigger");
+    }
+
+    let tasks = BackgroundTasks::default();
+    let failed = run_blur_task_impl(&env.state.db, &tasks, session_id, |_| {})
+        .expect("task registration")
+        .expect("durable work exists");
+    assert_eq!(failed.state, TaskState::Failed);
+    assert!(
+        blur_queue::finalization_pending(&env.state.db.lock().expect("db lock"), session_id)
+            .expect("marker remains")
+    );
+
+    let failed_again = run_blur_task_impl(
+        &env.state.db,
+        &BackgroundTasks::default(),
+        session_id,
+        |_| {},
+    )
+    .expect("second task registration")
+    .expect("failed finalization remains queued");
+    assert_eq!(failed_again.state, TaskState::Failed);
+
+    env.state
+        .db
+        .lock()
+        .expect("db lock")
+        .execute_batch("DROP TRIGGER fail_blur_finalize")
+        .expect("remove failure trigger");
+    let retried = run_blur_task_impl(
+        &env.state.db,
+        &BackgroundTasks::default(),
+        session_id,
+        |_| {},
+    )
+    .expect("retry")
+    .expect("pending finalization retried");
+    assert_eq!(retried.state, TaskState::Done);
+    assert!(
+        !blur_queue::finalization_pending(&env.state.db.lock().expect("db lock"), session_id)
+            .expect("marker cleared")
+    );
+    assert!(run_blur_task_impl(
+        &env.state.db,
+        &BackgroundTasks::default(),
+        session_id,
+        |_| {}
+    )
+    .expect("empty queue after retry")
+    .is_none());
+}
+
+#[test]
+fn e2e_finalization_only_pass_picks_up_work_queued_during_finalization() {
+    use crate::modules::module_01::blur_queue;
+
+    let env = test_env();
+    let session_id = env_session(&env);
+    write_scorable_jpeg(env.source_dir.path(), "DJI_0042.JPG", 42);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[env.source_dir.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import JPEG");
+    let image_id = {
+        let conn = env.state.db.lock().expect("db lock");
+        flight_session::get_images_by_session(&conn, session_id).expect("images")[0].id
+    };
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        conn.execute(
+            "DELETE FROM blur_queue WHERE image_id = ?1",
+            [image_id.to_string()],
+        )
+        .expect("make this finalization-only initially");
+        blur_queue::queue_finalization(&conn, session_id).expect("queue finalization");
+        conn.execute_batch(&format!(
+            "CREATE TABLE test_blur_queue_gate (armed INTEGER NOT NULL);
+             INSERT INTO test_blur_queue_gate VALUES (1);
+             CREATE TRIGGER add_work_during_finalize AFTER DELETE ON blur_finalize_queue
+             WHEN (SELECT armed FROM test_blur_queue_gate) = 1
+             BEGIN
+               UPDATE test_blur_queue_gate SET armed = 0;
+               INSERT INTO blur_queue(image_id, session_id, queued_at)
+                 VALUES ('{image_id}', '{session_id}', 'now');
+             END;",
+        ))
+        .expect("install one-shot work trigger");
+    }
+
+    let finished = run_blur_task_impl(
+        &env.state.db,
+        &BackgroundTasks::default(),
+        session_id,
+        |_| {},
+    )
+    .expect("task runs")
+    .expect("task had finalization work");
+    assert_eq!(finished.state, TaskState::Done);
+    assert_eq!((finished.done, finished.total), (1, 1));
+    assert_eq!(
+        queued(&env),
+        0,
+        "late queue insertion was drained in same run"
+    );
 }
 
 #[test]

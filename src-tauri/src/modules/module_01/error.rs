@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! Error types for the Image Metadata Extraction module (Module 1.3).
 
 use thiserror::Error;
@@ -39,10 +37,6 @@ pub enum MetadataError {
     /// than report a failure to read the image.
     #[error("no preview image available for '{path}'")]
     PreviewUnavailable { path: String },
-
-    /// Extraction is declared but not implemented yet.
-    #[error("metadata extraction is not implemented for '{path}'")]
-    NotImplemented { path: String },
 }
 
 impl MetadataError {
@@ -55,7 +49,6 @@ impl MetadataError {
             Self::MalformedExif(_) => "MALFORMED_EXIF",
             Self::MalformedXmp(_) => "MALFORMED_XMP",
             Self::PreviewUnavailable { .. } => "PREVIEW_UNAVAILABLE",
-            Self::NotImplemented { .. } => "NOT_IMPLEMENTED",
         }
     }
 }
@@ -88,6 +81,10 @@ pub enum SessionError {
     #[error("image '{image_id}' not found")]
     ImageNotFound { image_id: uuid::Uuid },
 
+    /// A table rebuild would lose data or a constraint.
+    #[error("migration refused: {0}")]
+    MigrationRefused(String),
+
     /// The underlying SQLite operation failed.
     #[error("database error: {0}")]
     Db(#[from] rusqlite::Error),
@@ -111,6 +108,7 @@ impl SessionError {
             Self::NotFound { .. } => "SESSION_NOT_FOUND",
             Self::ProjectNotFound { .. } => "PROJECT_NOT_FOUND",
             Self::ImageNotFound { .. } => "IMAGE_NOT_FOUND",
+            Self::MigrationRefused(_) => "MIGRATION_REFUSED",
             Self::Db(_) => "DB_ERROR",
             Self::Storage(_) => "STORAGE_ERROR",
             Self::LockPoisoned(_) => "DB_LOCK_POISONED",
