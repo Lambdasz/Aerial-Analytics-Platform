@@ -1,0 +1,146 @@
+use std::path::PathBuf;
+
+use super::super::discovery_core::assemble_plugin_bundle;
+use super::super::section_validators::{
+    validate_inputs_value, validate_outputs_value, validate_parameters_value,
+};
+use crate::plugin_manager::error::PluginError;
+use crate::plugin_manager::models::{InputsSpec, PluginManifest, PluginMetadata, PluginRuntime};
+
+#[test]
+fn test_validate_parameters_value_accepts_list_and_object_rejects_invalid() {
+    let bare_list = serde_json::json!([
+        { "name": "x", "label": "X", "type": "number", "default": 1 }
+    ]);
+    assert!(validate_parameters_value(&bare_list, "plugin.yaml").is_ok());
+
+    let wrapped_obj = serde_json::json!({
+        "parameters": [
+            { "name": "x", "label": "X", "type": "number", "default": 1 }
+        ]
+    });
+    assert!(validate_parameters_value(&wrapped_obj, "plugin.yaml").is_ok());
+
+    let non_array = serde_json::json!({ "parameters": "not-an-array" });
+    match validate_parameters_value(&non_array, "plugin.yaml").unwrap_err() {
+        PluginError::SubcontractInvalid { path, .. } => assert_eq!(path, "plugin.yaml"),
+        other => panic!("Expected SubcontractInvalid, got {:?}", other),
+    }
+
+    let bad_name = serde_json::json!([
+        { "name": "Bad-Name", "label": "X", "type": "number", "default": 1 }
+    ]);
+    match validate_parameters_value(&bad_name, "plugin.yaml").unwrap_err() {
+        PluginError::SubcontractInvalid { path, .. } => assert_eq!(path, "plugin.yaml"),
+        other => panic!("Expected SubcontractInvalid, got {:?}", other),
+    }
+}
+
+#[test]
+fn test_validate_inputs_value_pure() {
+    let valid = serde_json::json!({
+        "granularity": "single_image",
+        "supported_mime_types": ["image/jpeg", "image/png"]
+    });
+    let spec = validate_inputs_value(&valid, "plugin.yaml").expect("valid inputs");
+    assert_eq!(spec.granularity, "single_image");
+    assert_eq!(spec.supported_mime_types.len(), 2);
+
+    let err_empty = validate_inputs_value(
+        &serde_json::json!({"granularity": "single_image", "supported_mime_types": []}),
+        "plugin.yaml",
+    )
+    .unwrap_err();
+    assert!(matches!(err_empty, PluginError::SubcontractInvalid { .. }));
+
+    let err_gran = validate_inputs_value(
+        &serde_json::json!({"granularity": "world_scale", "supported_mime_types": ["image/jpeg"]}),
+        "plugin.yaml",
+    )
+    .unwrap_err();
+    assert!(matches!(err_gran, PluginError::SubcontractInvalid { .. }));
+
+    let err_mime = validate_inputs_value(
+        &serde_json::json!({"granularity": "single_image", "supported_mime_types": ["video/mp4"]}),
+        "plugin.yaml",
+    )
+    .unwrap_err();
+    assert!(matches!(err_mime, PluginError::SubcontractInvalid { .. }));
+}
+
+#[test]
+fn test_validate_outputs_value_pure() {
+    let valid = serde_json::json!({
+        "metrics": [
+            {"key": "green_pct", "type": "float"},
+            {"key": "tree_count", "type": "integer"}
+        ],
+        "artifacts": []
+    });
+    assert!(validate_outputs_value(&valid, "plugin.yaml").is_ok());
+
+    let err_arr =
+        validate_outputs_value(&serde_json::json!(["not", "an", "object"]), "plugin.yaml")
+            .unwrap_err();
+    assert!(matches!(err_arr, PluginError::SubcontractInvalid { .. }));
+
+    let err_metric_type = validate_outputs_value(
+        &serde_json::json!({"metrics": [{"key": "score", "type": "complex_number"}]}),
+        "plugin.yaml",
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err_metric_type,
+        PluginError::SubcontractInvalid { .. }
+    ));
+}
+
+#[test]
+fn test_assemble_plugin_bundle_pure() {
+    let manifest = PluginManifest {
+        schema: None,
+        manifest_version: 1,
+        metadata: PluginMetadata {
+            id: "pure-test".to_string(),
+            name: "Pure Test".to_string(),
+            version: "1.0.0".to_string(),
+            author: None,
+            license: None,
+            description: "Test description".to_string(),
+            category: None,
+            tags: vec![],
+            min_core_version: None,
+        },
+        runtime: PluginRuntime {
+            runtime_type: "python".to_string(),
+            entrypoint: "main.py".to_string(),
+            min_python_version: None,
+            dependencies_file: None,
+            healthcheck_flag: None,
+        },
+        execution: None,
+    };
+
+    let inputs_spec = InputsSpec {
+        granularity: "single_image".to_string(),
+        supported_mime_types: vec!["image/jpeg".to_string()],
+        requires_metadata: vec![],
+        optional_metadata: vec![],
+        supports_aoi: false,
+        aoi_format: None,
+    };
+
+    let bundle = assemble_plugin_bundle(
+        PathBuf::from("/path/to/plugin"),
+        manifest,
+        inputs_spec,
+        serde_json::json!({}),
+        serde_json::json!([]),
+        serde_json::json!({}),
+    );
+
+    assert_eq!(bundle.manifest.metadata.id, "pure-test");
+    assert!(bundle.enabled);
+    assert_eq!(bundle.source, "builtin");
+    assert_eq!(bundle.install_path, PathBuf::from("/path/to/plugin"));
+}
