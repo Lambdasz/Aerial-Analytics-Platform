@@ -1,9 +1,9 @@
 # Module 7 Contract: Tree Detection & Counting
 
 > For: the Module 2 (Plugin Manager), 3 (Map Explorer), 9 (Area & Plot), 10 (Temporal), and 11 (Dashboard) teams.
-> Status: **v0.5.0**. Three real detectors are registered (`opencv_watershed` as the default,
-> `deepforest`, and `deeplabv3plus`). The [To be agreed](#6-to-be-agreed) section is still waiting for
-> answers from the teams involved. Field names in this document match the ones used in the code exactly.
+> Status: **v1.0.0**. `deepforest` (pre-trained RetinaNet) is the primary detector, with `stub`
+> available for offline pipeline checks. Field names and defaults in this document match
+> `plugin.yaml` and the code exactly.
 
 This document describes what Module 7 **accepts** and **produces**. Other modules do not need to
 read Module 7's Python code to use it.
@@ -15,25 +15,26 @@ Module 2 as a **separate process**, following the `plugins/template` template:
 
 ```text
 python main.py --healthcheck                                  → exit 0 healthy / 1 unhealthy
-python main.py --input <payload.json> --output <result.json>  → exit 0 finished / 1 failed
+python main.py --input <payload.yaml> --output <result.yaml>  → exit 0 finished / 1 failed
 ```
 
-All data is exchanged through JSON files validated against the schemas in `schemas/`:
+Runtime execution exchange uses YAML files validated against the schemas in `schemas/`:
 
 ```text
 M1 (image+metadata) ──┐
-M3 (AOI) ─────────────┼─► M2 builds execution_payload.json ─► Module 7 ─► execution_result.json
-                      │                                               ├─► <id>_tree_points.geojson
-                      │                                               └─► <id>_plugin_output.json
-                      └──────────────────── M3 / M9 / M10 / M11 read the results through M2
+M3 (AOI) ─────────────┼─► M2 builds payload.yaml ─► Module 7 ─► result.yaml
+                      │                                     ├─► <id>_detection_overlay.png
+                      │                                     ├─► <id>_tree_points.geojson
+                      │                                     └─► <id>_plugin_output.json
+                      └──────────────── M3 / M9 / M10 / M11 read the results through M2
 ```
 
 If the plugin fails (missing image, broken GeoJSON, and so on), it **still** writes
-`result.json` with `status: "failure"` and a message in `error`, then exits with code 1.
+`result.yaml` with `status: "failure"` and a message in `error`, then exits with code 1.
 
 ## 2. Input (from Modules 1, 2, and 3)
 
-Follows `schemas/execution_payload.schema.json`. Fields used by Module 7:
+Follows `schemas/execution_payload.schema.yaml`. Fields used by Module 7:
 
 | Payload field                         | Required | Source    | Used for                                                                 |
 | :------------------------------------ | :------: | :-------- | :----------------------------------------------------------------------- |
@@ -49,18 +50,18 @@ Follows `schemas/execution_payload.schema.json`. Fields used by Module 7:
 | `aoi.geometry`                        |    no    | M3        | WGS84 GeoJSON `Polygon`/`MultiPolygon`; only trees inside it are counted |
 | `parameters.*`                        |   yes    | M2 (form) | see the parameter table below                                            |
 
-\* If `gsd_m` is missing, the `gsd_cm` parameter is used (default 3 cm/px).
+\* If `gsd_m` is missing, Module 7 estimates it from `relative_altitude` / `altitude` (for valid drone AGL `<= 400 m`) and `resolution`, falling back to `parameters.gsd_cm` (default `2.0` cm/px).
 
-**Parameters** (`parameters.json`, rendered by Module 2 as a form):
+**Parameters** (`plugin.yaml` `parameters`, rendered by Module 2 as a form):
 
-| `name`                 | Type       | Default      | Description                                                |
-| :--------------------- | :--------- | :----------- | :--------------------------------------------------------- |
-| `confidence_threshold` | number 0–1 | `0.35`       | detections below this value are discarded                  |
-| `density_unit`         | select     | `per_ha`     | `per_ha` or `per_m2`                                       |
-| `detector`             | select     | `deepforest` | `deepforest` (primary) or `stub` (offline pipeline tests)  |
-| `model_path`           | string     | `""`         | optional fine-tuned DeepForest `.pt` checkpoint            |
-| `iou_threshold`        | number 0–1 | `0.5`        | overlap limit for cross-tile deduplication                 |
-| `gsd_cm`               | number     | `2.0`        | fallback when the metadata has no `gsd_m`                  |
+| `name`                 | Type       | Default      | Description                                                   |
+| :--------------------- | :--------- | :----------- | :------------------------------------------------------------ |
+| `confidence_threshold` | number 0–1 | `0.20`       | detections below this value are discarded                     |
+| `density_unit`         | select     | `per_ha`     | `per_ha` or `per_m2`                                          |
+| `detector`             | select     | `deepforest` | `deepforest` (primary) or `stub` (offline pipeline tests)     |
+| `model_path`           | string     | `""`         | optional fine-tuned DeepForest `.pt` checkpoint               |
+| `iou_threshold`        | number 0–1 | `0.35`       | overlap limit for cross-tile deduplication                    |
+| `gsd_cm`               | number     | `2.0`        | fallback when neither `gsd_m` nor valid drone altitude exists |
 
 `deepforest` uses the released model when `model_path` is empty, or a checkpoint produced by
 `training/train_deepforest.py` when it is set. It downscales the photo by `gsd_cm / 10` (using
@@ -68,7 +69,7 @@ Follows `schemas/execution_payload.schema.json`. Fields used by Module 7:
 
 ## 3. Output
 
-### 3.1 `execution_result.json` (read by Module 2, then passed on to other modules)
+### 3.1 `execution_result` (`result.yaml`, read by Module 2, then passed on to other modules)
 
 `status`: `success`, `warning` (finished but with notes, e.g. the `stub` detector), or `failure`.
 
@@ -86,11 +87,11 @@ Follows `schemas/execution_payload.schema.json`. Fields used by Module 7:
 
 **Artifacts** (`artifacts`):
 
-| Key                 | Format                 | Contents                                                            |
-| :------------------ | :--------------------- | :------------------------------------------------------------------ |
+| Key                 | Format                 | Contents                                                                            |
+| :------------------ | :--------------------- | :---------------------------------------------------------------------------------- |
 | `detection_overlay` | `image/png`            | annotated RGB image with crown boxes, confidence scores, and AOI (+ WGS84 `bounds`) |
-| `tree_points`       | `application/geo+json` | one point per tree (see 3.2)                                        |
-| `plugin_output`     | `application/json`     | the full `PluginOutput` result (see 3.3)                            |
+| `tree_points`       | `application/geo+json` | one point per tree (see 3.2)                                                        |
+| `plugin_output`     | `application/json`     | the full `PluginOutput` result (see 3.3)                                            |
 
 ### 3.2 `tree_points`: GeoJSON FeatureCollection
 
@@ -102,10 +103,10 @@ One `Feature` per counted tree. Coordinates are `[longitude, latitude]` in EPSG:
   "features": [
     {
       "type": "Feature",
-      "id": "DJI_0042-deeplabv3plus-0001",
+      "id": "DJI_0042-deepforest-0001",
       "geometry": { "type": "Point", "coordinates": [116.8535, -1.2445] },
       "properties": {
-        "detection_id": "DJI_0042-deeplabv3plus-0001",
+        "detection_id": "DJI_0042-deepforest-0001",
         "confidence": 0.93,
         "area_m2": 18.4,
         "bbox_px": [1990.0, 1490.0, 2010.0, 1510.0]
@@ -151,8 +152,8 @@ Matches the `PluginOutput` model in the Module 7 progress report (`treedet/model
   },
   "geojson": "<string containing the tree_points above>",
   "metadata": {
-    "plugin_version": "0.5.0",
-    "model_name": "deeplabv3plus",
+    "plugin_version": "1.0.0",
+    "model_name": "deepforest",
     "model_version": null,
     "executed_at": "2026-09-21T09:15:00+00:00",
     "device": "cpu",
@@ -168,13 +169,13 @@ Matches the `PluginOutput` model in the Module 7 progress report (`treedet/model
 
 ## 4. Per consuming module
 
-| Module                | What it uses                                                                            | Notes                                                                                                                                                                                                                                                                                                                                        |
-| :-------------------- | :-------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **M2** Plugin Manager | The CLI in section 1; `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` | all pass `check-jsonschema` validation against `schemas/`                                                                                                                                                                                                                                                                                    |
-| **M3** Map Explorer   | the `tree_points` artifact                                                              | layer_hint `point_marker`. The M3 example in `docs/examples/spatial-result.example.json` uses the `spatial_results` format; M3 only needs to turn each `Feature` into `{source, geometry, properties}` with `source = "tree-detection-counting"`. `height_est_m` is **not** available because a single RGB image gives no height information |
-| **M9** Area & Plot    | `tree_points` or `plugin_output.detections[].center`                                    | count per plot with point-in-polygon against M9's `Plot.rings`, or call `plot_summaries` with the full plot list. Alternative: M2 runs Module 7 with `aoi` = one plot, and `tree_count` = the trees in that plot                                                                                                                             |
-| **M10** Temporal      | the `tree_count` metric from two executions (different dates)                           | compare only if `confidence_threshold`, `detector`, and the AOI are the same; `compare_plot_summaries` sums the differences per `plot_id`                                                                                                                                                                                                    |
-| **M11** Dashboard     | all `metrics` + `plugin_output.statistics`                                              | labels & units are available in `outputs.json`                                                                                                                                                                                                                                                                                               |
+| Module                | What it uses                                                  | Notes                                                                                                                                                                                                                                                                                                                                        |
+| :-------------------- | :------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **M2** Plugin Manager | The CLI in section 1; `plugin.yaml`                           | passes Module 2 unified `schemas/plugin.schema.yaml` discovery validation                                                                                                                                                                                                                                                                    |
+| **M3** Map Explorer   | the `tree_points` artifact                                    | layer_hint `point_marker`. The M3 example in `docs/examples/spatial-result.example.json` uses the `spatial_results` format; M3 only needs to turn each `Feature` into `{source, geometry, properties}` with `source = "tree-detection-counting"`. `height_est_m` is **not** available because a single RGB image gives no height information |
+| **M9** Area & Plot    | `tree_points` or `plugin_output.detections[].center`          | count per plot with point-in-polygon against M9's `Plot.rings`, or call `plot_summaries` with the full plot list. Alternative: M2 runs Module 7 with `aoi` = one plot, and `tree_count` = the trees in that plot                                                                                                                             |
+| **M10** Temporal      | the `tree_count` metric from two executions (different dates) | compare only if `confidence_threshold`, `detector`, and the AOI are the same; `compare_plot_summaries` sums the differences per `plot_id`                                                                                                                                                                                                    |
+| **M11** Dashboard     | all `metrics` + `plugin_output.statistics`                    | labels & units are available in `plugin.yaml` (`outputs`)                                                                                                                                                                                                                                                                                    |
 
 ## 5. Public functions inside the plugin
 
@@ -197,9 +198,8 @@ Module 7 progress report. All of them are pure, except `detect_trees`.
 
 Differences from the progress report, with the reasons:
 
-- `manifest.json` uses the official `schemas/plugin.schema.json` format. That schema rejects the
-  `input_schema`, `output_schema`, and `config` fields from the report's appendix, so their
-  contents moved to `inputs.json`, `outputs.json`, and `parameters.json`.
+- Historical split contract fields (`input_schema`, `output_schema`, `config`) from the
+  earlier report appendix are unified under `inputs`, `outputs`, and `parameters` in `plugin.yaml`.
 - `count_trees` takes `image_id` and `counted_at` as arguments. Without them, `image_id` cannot be
   known when there are no detections, and reading the clock inside the function makes it impure.
 - `TreeDetection.center` and `area_m2` are `null` before Feature 4 runs, because the detector only
@@ -210,21 +210,22 @@ Differences from the progress report, with the reasons:
 
 ## 6. To be agreed
 
-|  #  | Question                                                                                                                                                                             | With          | Module 7 proposal                                                                                                                  |
-| :-: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------ | :--------------------------------------------------------------------------------------------------------------------------------- |
-|  1  | Can M1 fill `gsd_m`, `rotation_deg`, and `image_id` in `target.metadata`? GSD can be computed from relative altitude + focal length + sensor size; rotation from `gimbal_yaw_degree` | M1, M2        | yes, with field names exactly as in the input table                                                                                |
-|  2  | Per-plot counting: aggregate points in M9, or have M2 run Module 7 per plot?                                                                                                         | M2, M9        | resolved per architecture diagram: M9 runs Module 7 per plot via M2 with `aoi` = plot boundary (`plot_summaries` remains available as an optional helper)          |
-|  3  | Detection Review needs a place to store user corrections and a way to send them to the plugin. This needs a new Tauri command in the core                                            | M2            | M2 adds a command to save corrections; Module 7 receives the correction file path through a parameter                              |
-|  4  | Who converts the GeoJSON to M3's `spatial_results` format?                                                                                                                           | M3            | M3 (the plugin keeps emitting standard GeoJSON)                                                                                    |
-|  5  | Which detection model to use (classic OpenCV or deep learning such as DeepLabV3+)?                                                                                                   | lecturer/team | decided on DeepLabV3+ with a ResNet101 or Xception encoder; `opencv_watershed` stays the default until a trained checkpoint exists |
-|  6  | Should the plugin live in this repo (`plugins/tree_detection/`) or a separate repo? `CONTRIBUTING.md` says analytics plugins live in a separate repo                                 | team          | in this repo for now, following `plugins/mock`                                                                                     |
+|  #  | Question                                                                                                                                                                             | With          | Module 7 proposal                                                                                                                                          |
+| :-: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|  1  | Can M1 fill `gsd_m`, `rotation_deg`, and `image_id` in `target.metadata`? GSD can be computed from relative altitude + focal length + sensor size; rotation from `gimbal_yaw_degree` | M1, M2        | yes, with field names exactly as in the input table                                                                                                        |
+|  2  | Per-plot counting: aggregate points in M9, or have M2 run Module 7 per plot?                                                                                                         | M2, M9        | resolved per architecture diagram: M9 runs Module 7 per plot via M2 with `aoi` = plot boundary (`plot_summaries` remains available as an optional helper)  |
+|  3  | Detection Review needs a place to store user corrections and a way to send them to the plugin. This needs a new Tauri command in the core                                            | M2            | M2 adds a command to save corrections; Module 7 receives the correction file path through a parameter                                                      |
+|  4  | Who converts the GeoJSON to M3's `spatial_results` format?                                                                                                                           | M3            | M3 (the plugin keeps emitting standard GeoJSON)                                                                                                            |
+|  5  | Which detection model to use?                                                                                                                                                        | lecturer/team | resolved: `deepforest` (pre-trained RetinaNet + optional fine-tuned checkpoint via `model_path`) is the primary detector; `stub` remains for offline tests |
+|  6  | Should the plugin live in this repo (`plugins/tree_detection/`) or a separate repo? `CONTRIBUTING.md` says analytics plugins live in a separate repo                                 | team          | in this repo for now, following `plugins/mock`                                                                                                             |
 
 ## 7. Version history
 
 | Version | Date       | Changes                                                                                                           |
 | :------ | :--------- | :---------------------------------------------------------------------------------------------------------------- |
+| 1.0.0   | 2026-12-03 | Unified `plugin.yaml` contract, 4-scale DeepForest TTA, PNG overlay, altitude GSD estimation, FP refactor         |
 | 0.5.0   | 2026-11-01 | `deepforest` detector (released model or a fine-tuned checkpoint via `model_path`)                                |
 | 0.4.0   | 2026-10-21 | M9/M10 connectors (`plot_summaries`, `compare_plot_summaries`, `tree_points_of`); metrics and artifacts unchanged |
 | 0.3.0   | 2026-10-21 | `deeplabv3plus` detector with `model_path`, `backbone`, `probability_threshold`                                   |
-| 0.2.0   | 2026-10-18 | `opencv_watershed` becomes the default detector; `manifest.json` bumped to 0.2.0                                  |
+| 0.2.0   | 2026-10-18 | `opencv_watershed` becomes the default detector; manifest version bumped to 0.2.0                                 |
 | 0.1.0   | 2026-09-21 | Initial draft: plugin skeleton, input/output contract, `stub` detector                                            |

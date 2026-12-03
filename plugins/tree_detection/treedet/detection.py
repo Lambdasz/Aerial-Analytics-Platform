@@ -39,26 +39,37 @@ def deduplicate(
 ) -> tuple[RawBox, ...]:
     """Drop IoU duplicates (highest confidence wins) and sub-boxes nested inside a whole crown."""
 
+    by_area = sorted(boxes, key=lambda box: box[0].area_px, reverse=True)
+
+    def keep_outer_crown(kept: tuple[RawBox, ...], candidate: RawBox) -> tuple[RawBox, ...]:
+        # Prefer a whole-crown box over nested sub-boxes or tiny branch fragments straddling its edge.
+        for idx, outer in enumerate(kept):
+            area_ratio = candidate[0].area_px / outer[0].area_px if outer[0].area_px > 0 else 1.0
+            inside = _inside_fraction(candidate[0], outer[0])
+            if (area_ratio < 0.70 and inside >= containment_threshold) or (
+                area_ratio < 0.25 and inside >= 0.45
+            ):
+                # Keep any real whole-crown box over nested sub-boxes and boost its confidence.
+                if outer[1] >= 0.18 or outer[1] >= 0.65 * candidate[1]:
+                    if candidate[1] > outer[1]:
+                        merged = (outer[0], candidate[1])
+                        return (*kept[:idx], merged, *kept[idx + 1 :])
+                    return kept
+        return (*kept, candidate)
+
+    crowns = reduce(keep_outer_crown, by_area, ())
+
     def keep_by_iou(kept: tuple[RawBox, ...], box: RawBox) -> tuple[RawBox, ...]:
-        if any(iou(box[0], other[0]) > iou_threshold for other in kept):
-            return kept
+        for idx, other in enumerate(kept):
+            if iou(box[0], other[0]) > iou_threshold:
+                # Among overlapping boxes with similar confidence, prefer the larger whole-crown box.
+                if box[0].area_px > other[0].area_px * 1.25 and box[1] >= 0.80 * other[1]:
+                    return (*kept[:idx], (box[0], max(box[1], other[1])), *kept[idx + 1 :])
+                return kept
         return (*kept, box)
 
-    by_conf = sorted(boxes, key=lambda box: box[1], reverse=True)
-    after_iou = reduce(keep_by_iou, by_conf, ())
-
-    # Prefer a whole-crown box over smaller branch sub-boxes nested inside it.
-    by_area = sorted(after_iou, key=lambda box: box[0].area_px, reverse=True)
-    kept_crowns: list[RawBox] = []
-    for candidate in by_area:
-        if any(
-            candidate[0].area_px < 0.70 * outer[0].area_px
-            and _inside_fraction(candidate[0], outer[0]) >= containment_threshold
-            for outer in kept_crowns
-        ):
-            continue
-        kept_crowns.append(candidate)
-    return tuple(sorted(kept_crowns, key=lambda box: box[1], reverse=True))
+    by_conf = sorted(crowns, key=lambda box: box[1], reverse=True)
+    return tuple(sorted(reduce(keep_by_iou, by_conf, ()), key=lambda box: box[1], reverse=True))
 
 
 def to_detections(

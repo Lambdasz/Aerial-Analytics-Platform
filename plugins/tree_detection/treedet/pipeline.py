@@ -2,8 +2,8 @@
 
 ``parse_payload`` and ``analyze`` are pure; ``main.py`` does the I/O around them:
 
-    payload.json --parse_payload--> RunRequest --detect_trees--> DetectionOutput
-                 --analyze--> PluginOutput --to_execution_result--> result.json
+    payload.yaml --parse_payload--> RunRequest --detect_trees--> DetectionOutput
+                 --analyze--> PluginOutput --to_execution_result--> result.yaml
 """
 
 import os
@@ -31,11 +31,11 @@ from .output import build_plugin_output
 
 
 class RunParameters(BaseModel):
-    """User parameters from parameters.json (unknown keys are ignored)."""
+    """User parameters from plugin.yaml (unknown keys are ignored)."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
-    confidence_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
+    confidence_threshold: float = Field(default=0.20, ge=0.0, le=1.0)
     density_unit: DensityUnit = "per_ha"
     detector: str = "deepforest"
     model_path: str = ""
@@ -60,30 +60,90 @@ def aoi_geometry_of(aoi: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
     return aoi["geometry"] if "geometry" in aoi else aoi
 
 
+DEFAULT_FOCAL_35MM = 24.0
+FULL_FRAME_WIDTH_MM = 36.0
+MAX_AGL_ALTITUDE_M = 400.0
+GSD_M_BOUNDS = (0.005, 0.50)
+
+
+def resolve_gsd_m(metadata: Mapping[str, Any], width_px: int, fallback_gsd_cm: float) -> float:
+    """Resolve ground sampling distance (m/px) from explicit gsd_m, drone altitude, or fallback."""
+    explicit = metadata.get("gsd_m")
+    if explicit is not None and float(explicit) > 0:
+        return float(explicit)
+
+    raw_alt = metadata.get("relative_altitude")
+    if raw_alt is None:
+        raw_alt = metadata.get("altitude")
+    if raw_alt is not None and width_px > 0:
+        alt_m = float(raw_alt)
+        # Ignore values above typical drone AGL ceiling (likely GPS ASL altitude).
+        if 0.0 < alt_m <= MAX_AGL_ALTITUDE_M:
+            sensor_mm = metadata.get("sensor_width_mm")
+            focal_mm = metadata.get("focal_length_mm")
+            if sensor_mm and focal_mm and float(focal_mm) > 0:
+                ratio = float(sensor_mm) / float(focal_mm)
+            else:
+                focal_35 = float(metadata.get("focal_length_35mm") or DEFAULT_FOCAL_35MM)
+                ratio = FULL_FRAME_WIDTH_MM / focal_35
+            low, high = GSD_M_BOUNDS
+            return min(high, max(low, (alt_m * ratio) / width_px))
+
+    return fallback_gsd_cm / 100.0
+
+
 def parse_payload(payload: Mapping[str, Any]) -> RunRequest:
     """Validate an execution payload and pull out what Module 7 needs."""
-    target = payload.get("target") or {}
+    if not isinstance(payload, Mapping):
+        raise PluginExecutionError("Execution payload must be a YAML/JSON mapping")
+
+    target = payload.get("target")
+    if not isinstance(target, Mapping):
+        raise PluginExecutionError("Execution payload must contain a 'target' mapping")
+
     metadata = target.get("metadata") or {}
-    parameters = RunParameters.model_validate(payload.get("parameters") or {})
+    if not isinstance(metadata, Mapping):
+        raise PluginExecutionError("Target 'metadata' must be a mapping")
+
+    raw_params = payload.get("parameters") or {}
+    if not isinstance(raw_params, Mapping):
+        raise PluginExecutionError("Payload 'parameters' must be a mapping")
+    parameters = RunParameters.model_validate(raw_params)
 
     gps = metadata.get("gps")
     resolution = metadata.get("resolution")
-    if not gps or not resolution:
-        raise PluginExecutionError("Image metadata must contain 'gps' and 'resolution'")
+    if not isinstance(gps, Mapping) or "lat" not in gps or "lon" not in gps:
+        raise PluginExecutionError("Image metadata must contain 'gps' with 'lat' and 'lon'")
+    if not isinstance(resolution, (list, tuple)) or len(resolution) < 2:
+        raise PluginExecutionError("Image metadata must contain 'resolution' as [width, height]")
 
-    image_path = str(target.get("image_path", ""))
-    image_id = str(metadata.get("image_id") or os.path.splitext(os.path.basename(image_path))[0])
-    georef = ImageGeoreference(
-        center=GeoCoordinate(latitude=gps["lat"], longitude=gps["lon"]),
-        gsd_m=float(metadata.get("gsd_m") or parameters.gsd_cm / 100),
-        width_px=int(resolution[0]),
-        height_px=int(resolution[1]),
-        rotation_deg=float(metadata.get("rotation_deg", 0.0)),
-    )
     aoi = payload.get("aoi")
     geometry = aoi_geometry_of(aoi)
     if geometry is not None:
         parse_polygons(geometry)  # fail early on an invalid AOI
+
+    try:
+        width_px, height_px = int(resolution[0]), int(resolution[1])
+        lat, lon = float(gps["lat"]), float(gps["lon"])
+        rotation_deg = float(metadata.get("rotation_deg", 0.0))
+    except (TypeError, ValueError) as exc:
+        raise PluginExecutionError(f"Invalid numeric image metadata: {exc}") from exc
+
+    if width_px <= 0 or height_px <= 0:
+        raise PluginExecutionError(f"Image resolution must be positive, got [{width_px}, {height_px}]")
+
+    image_path = str(target.get("image_path") or "").strip()
+    if not image_path:
+        raise PluginExecutionError("Target must contain a non-empty 'image_path'")
+
+    image_id = str(metadata.get("image_id") or os.path.splitext(os.path.basename(image_path))[0])
+    georef = ImageGeoreference(
+        center=GeoCoordinate(latitude=lat, longitude=lon),
+        gsd_m=resolve_gsd_m(metadata, width_px, parameters.gsd_cm),
+        width_px=width_px,
+        height_px=height_px,
+        rotation_deg=rotation_deg,
+    )
 
     return RunRequest(
         execution_id=str(payload.get("execution_id", "exec_unknown")),

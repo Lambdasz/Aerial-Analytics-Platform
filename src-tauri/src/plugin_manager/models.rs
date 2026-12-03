@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 pub use crate::plugin_manager::payload::ImageMetadata;
 
 // ---------------------------------------------------------------------------
-// Plugin Manifest Definition (Conforms to schemas/plugin.schema.json)
+// Plugin Manifest Definition (Conforms to schemas/plugin.schema.yaml)
 // ---------------------------------------------------------------------------
 
 /// Metadata describing plugin identity, author, version, and categorization.
 ///
-/// Corresponds to the `metadata` block in `manifest.json` conforming to `plugin.schema.json`.
+/// Corresponds to the `metadata` block in `plugin.yaml` conforming to `plugin.schema.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PluginMetadata {
     pub id: String,
@@ -83,7 +83,7 @@ fn default_concurrency() -> String {
     "sequential".to_string()
 }
 
-/// Canonical plugin manifest model strictly validated against `plugin.schema.json`.
+/// Canonical plugin manifest model strictly validated against `plugin.schema.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PluginManifest {
     #[serde(default, rename = "$schema")]
@@ -91,18 +91,62 @@ pub struct PluginManifest {
     pub manifest_version: u32,
     pub metadata: PluginMetadata,
     pub runtime: PluginRuntime,
-    pub parameters: String, // relative path to parameters.json
-    pub inputs: String,     // relative path to inputs.json
-    pub outputs: String,    // relative path to outputs.json
     #[serde(default)]
     pub execution: Option<PluginExecutionConfig>,
 }
 
+/// Unified single-file plugin contract (`plugin.yaml`) conforming to `schemas/plugin.schema.yaml`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct UnifiedPluginContract {
+    #[serde(default, rename = "$schema")]
+    pub schema: Option<String>,
+    pub manifest_version: u32,
+    pub metadata: PluginMetadata,
+    pub runtime: PluginRuntime,
+    #[serde(default)]
+    pub execution: Option<PluginExecutionConfig>,
+    pub parameters: serde_json::Value,
+    pub inputs: serde_json::Value,
+    pub outputs: serde_json::Value,
+    #[serde(default)]
+    pub examples: Option<serde_json::Value>,
+}
+
+impl PluginManifest {
+    /// Projects a [`PluginManifest`] view from a parsed [`UnifiedPluginContract`].
+    ///
+    /// # Purity
+    /// Pure deterministic struct projection; zero I/O, zero side effects.
+    pub(crate) fn from_contract(contract: &UnifiedPluginContract) -> Self {
+        Self {
+            schema: contract.schema.clone(),
+            manifest_version: contract.manifest_version,
+            metadata: contract.metadata.clone(),
+            runtime: contract.runtime.clone(),
+            execution: contract.execution.clone(),
+        }
+    }
+}
+
+/// Extracts the parameter definition slice from either a bare array `[...]` (unified `plugin.yaml`)
+/// or a wrapped `{ "parameters": [...] }` object (legacy `parameters.json`).
+///
+/// # Purity
+/// Pure deterministic reference inspection; zero I/O, zero allocations.
+pub(crate) fn extract_parameters_slice(raw: &serde_json::Value) -> Option<&[serde_json::Value]> {
+    if let Some(arr) = raw.as_array() {
+        Some(arr.as_slice())
+    } else {
+        raw.get("parameters")?.as_array().map(Vec::as_slice)
+    }
+}
+
 // ---------------------------------------------------------------------------
-// Inputs Specification (Conforms to schemas/inputs.schema.json)
+// Inputs Specification (Conforms to schemas/plugin.schema.yaml)
 // ---------------------------------------------------------------------------
 
-/// Input data constraints and metadata requirements validated against `inputs.schema.json`.
+/// Input data constraints and metadata requirements validated against `plugin.schema.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct InputsSpec {
     pub granularity: String,
@@ -118,14 +162,14 @@ pub struct InputsSpec {
 }
 
 // ---------------------------------------------------------------------------
-// Execution Payload & Result (Conforms to schemas/execution_payload.schema.json
-// and schemas/execution_result.schema.json)
+// Execution Payload & Result (Conforms to schemas/execution_payload.schema.yaml
+// and schemas/execution_result.schema.yaml)
 // ---------------------------------------------------------------------------
 
 /// Target image descriptor within an `ExecutionPayload`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExecutionTarget {
-    /// Matches `inputs.json` granularity: `"single_image"`, `"batch"`, etc.
+    /// Matches `inputs` granularity in `plugin.yaml`: `"single_image"`, `"batch"`, etc.
     pub granularity: String,
     /// Absolute filesystem path to the source image.
     pub image_path: String,
@@ -138,7 +182,7 @@ pub struct ExecutionTarget {
 
 /// Internal payload written to disk and passed to the plugin via `--input`.
 ///
-/// Matches the `execution_payload.schema.json` canonical schema.
+/// Matches the `execution_payload.schema.yaml` canonical schema.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExecutionPayload {
     pub execution_id: String,
@@ -183,7 +227,7 @@ pub struct StandardJobResultDto {
 }
 
 // ---------------------------------------------------------------------------
-// Plugin State Persistence Models (plugin_state.json)
+// Plugin State Persistence Models (plugin_state.yaml)
 // ---------------------------------------------------------------------------
 
 /// Origin source classification of an installed plugin.
@@ -231,7 +275,7 @@ pub struct PluginStats {
     pub last_executed_at: Option<String>,
 }
 
-/// Operational state record stored per plugin in `plugin_state.json`.
+/// Operational state record stored per plugin in `plugin_state.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PluginStateRecord {
     pub version: String,
@@ -246,7 +290,7 @@ pub struct PluginStateRecord {
     pub stats: PluginStats,
 }
 
-/// Canonical root state store atomically persisted to `plugin_state.json`.
+/// Canonical root state store atomically persisted to `plugin_state.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PluginStateStore {
     pub schema_version: u32,

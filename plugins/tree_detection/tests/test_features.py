@@ -75,6 +75,13 @@ class DeduplicationTest(unittest.TestCase):
         result = deduplicate([(box, 0.6), (shifted, 0.9), (nested, 0.7), (far, 0.5)], 0.5)
         self.assertEqual([conf for _, conf in result], [0.9, 0.5])
 
+    def test_edge_branch_fragment_is_dropped_but_neighbor_stays(self) -> None:
+        crown = BBox(x_min=0, y_min=0, x_max=100, y_max=100)
+        edge_fragment = BBox(x_min=40, y_min=90, x_max=60, y_max=110)
+        neighbor = BBox(x_min=95, y_min=0, x_max=160, y_max=65)
+        result = deduplicate([(crown, 0.6), (edge_fragment, 0.35), (neighbor, 0.5)], 0.35)
+        self.assertEqual([conf for _, conf in result], [0.6, 0.5])
+
 
 class TreeLocationMappingTest(unittest.TestCase):
     METADATA = {"gps": {"lat": -1.0, "lon": 116.0}, "resolution": [100, 100], "gsd_m": 1.0}

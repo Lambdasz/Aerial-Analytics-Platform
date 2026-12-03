@@ -13,7 +13,7 @@ from .models import (
     TreeDetection,
 )
 
-# PluginOutput.status -> execution_result.schema.json status
+# PluginOutput.status -> execution_result.schema.yaml status
 EXECUTION_STATUS = {"success": "success", "partial": "warning", "failed": "failure"}
 
 
@@ -58,7 +58,7 @@ def to_execution_result(
     artifact_paths: Mapping[str, str],
     artifact_bounds: Mapping[str, Sequence[float]] | None = None,
 ) -> dict[str, Any]:
-    """Translate ``PluginOutput`` into the platform's ``execution_result.json`` shape."""
+    """Translate ``PluginOutput`` into the platform's ``execution_result.yaml`` shape."""
     stats = output.statistics
     warnings = output.metadata.get("warnings") or []
     formats = {
@@ -67,12 +67,14 @@ def to_execution_result(
         "plugin_output": "application/json",
     }
     bounds_map = artifact_bounds or {}
-    artifacts: dict[str, dict[str, Any]] = {}
-    for key, path in artifact_paths.items():
-        entry: dict[str, Any] = {"file_path": path, "format": formats[key]}
-        if key in bounds_map:
-            entry["bounds"] = [float(v) for v in bounds_map[key]]
-        artifacts[key] = entry
+    artifacts = {
+        key: {
+            "file_path": path,
+            "format": formats[key],
+            **({"bounds": [float(v) for v in bounds_map[key]]} if key in bounds_map else {}),
+        }
+        for key, path in artifact_paths.items()
+    }
     return {
         "execution_id": execution_id,
         "status": EXECUTION_STATUS[output.status],

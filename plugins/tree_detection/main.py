@@ -26,10 +26,10 @@ sys.path.insert(0, PLUGIN_DIR)
 
 
 def load_manifest_metadata() -> Tuple[str, str]:
-    """Read plugin ID and version from the adjacent manifest.yaml."""
+    """Read plugin ID and version from the adjacent plugin.yaml."""
     plugin_id, version = "tree-detection-counting", "0.0.0"
     try:
-        with open(os.path.join(PLUGIN_DIR, "manifest.yaml"), "r", encoding="utf-8") as f:
+        with open(os.path.join(PLUGIN_DIR, "plugin.yaml"), "r", encoding="utf-8") as f:
             meta = (yaml.safe_load(f) or {}).get("metadata", {})
             plugin_id = meta.get("id", plugin_id)
             version = meta.get("version", version)
@@ -134,7 +134,9 @@ def run_analysis(input_path: str, output_path: str) -> None:
         from treedet.pipeline import analyze, aoi_geometry_of, model_config_of, parse_payload
 
         with open(input_path, "r", encoding="utf-8") as f:
-            payload: Dict[str, Any] = yaml.safe_load(f) or {}
+            payload = yaml.safe_load(f)
+        if not isinstance(payload, dict):
+            raise ValueError("Execution payload must be a YAML mapping")
         execution_id = str(payload.get("execution_id", "unknown"))
         emit_progress(execution_id, 10, "loading_payload")
 
@@ -154,7 +156,7 @@ def run_analysis(input_path: str, output_path: str) -> None:
         artifact_paths = {
             "detection_overlay": os.path.join(output_dir, f"{execution_id}_detection_overlay.png"),
             "tree_points": os.path.join(output_dir, f"{execution_id}_tree_points.geojson"),
-            "plugin_output": os.path.join(output_dir, f"{execution_id}_plugin_output.yaml"),
+            "plugin_output": os.path.join(output_dir, f"{execution_id}_plugin_output.json"),
         }
 
         emit_progress(execution_id, 85, "rendering_overlay")

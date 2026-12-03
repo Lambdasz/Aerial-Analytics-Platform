@@ -8,13 +8,13 @@
 //!
 //! Data models and `From` conversions are strictly pure and perform no I/O or
 //! mutation. [`parse_execution_result`] and [`record_run_history`] are impure
-//! filesystem I/O boundaries that read and write JSON files on disk.
+//! filesystem I/O boundaries that read and write YAML files on disk.
 
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 
-/// Analytical execution result parsed from `result.json` written by the plugin.
+/// Analytical execution result parsed from `result.yaml` written by the plugin.
 ///
 /// Retained as a compatibility contract for Module 9 (`plot_api.rs`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -119,21 +119,21 @@ pub struct RunHistoryEntry {
     pub output_files: Vec<String>,
 }
 
-/// Reads and parses `result.json` from `output_dir` into an [`ExecutionResult`].
+/// Reads and parses `result.yaml` from `output_dir` into an [`ExecutionResult`].
 ///
 /// # Purity
-/// Impure filesystem I/O: checks for and reads `result.json` from `output_dir`.
+/// Impure filesystem I/O: checks for and reads `result.yaml` from `output_dir`.
 pub fn parse_execution_result(output_dir: &Path) -> Result<ExecutionResult, String> {
-    let result_file = output_dir.join("result.json");
+    let result_file = output_dir.join("result.yaml");
     if !result_file.exists() {
-        return Err("result.json not found in output directory.".to_string());
+        return Err("result.yaml not found in output directory.".to_string());
     }
 
     let content = fs::read_to_string(&result_file)
-        .map_err(|e| format!("Failed to read result.json: {}", e))?;
+        .map_err(|e| format!("Failed to read result.yaml: {}", e))?;
 
-    let result: ExecutionResult = serde_json::from_str(&content)
-        .map_err(|e| format!("result.json contains invalid JSON: {}", e))?;
+    let result: ExecutionResult = serde_yaml::from_str(&content)
+        .map_err(|e| format!("result.yaml contains invalid YAML: {}", e))?;
 
     if result.status == "error" {
         let msg = result
@@ -145,25 +145,25 @@ pub fn parse_execution_result(output_dir: &Path) -> Result<ExecutionResult, Stri
     Ok(result)
 }
 
-/// Appends a [`RunHistoryEntry`] to the JSON run history file at `history_file_path`.
+/// Appends a [`RunHistoryEntry`] to the YAML run history file at `history_file_path`.
 ///
 /// # Purity
-/// Impure filesystem I/O: reads existing history JSON if present and writes updated JSON to disk.
+/// Impure filesystem I/O: reads existing history YAML if present and writes updated YAML to disk.
 pub fn record_run_history(history_file_path: &Path, entry: RunHistoryEntry) -> Result<(), String> {
     let mut history: Vec<RunHistoryEntry> = if history_file_path.exists() {
         let content = fs::read_to_string(history_file_path)
             .map_err(|e| format!("Failed to read run history: {}", e))?;
-        serde_json::from_str(&content).unwrap_or_else(|_| Vec::new())
+        serde_yaml::from_str(&content).unwrap_or_else(|_| Vec::new())
     } else {
         Vec::new()
     };
 
     history.push(entry);
 
-    let json_data = serde_json::to_string_pretty(&history)
-        .map_err(|e| format!("Failed to serialise run history JSON: {}", e))?;
+    let yaml_data = serde_yaml::to_string(&history)
+        .map_err(|e| format!("Failed to serialise run history YAML: {}", e))?;
 
-    fs::write(history_file_path, json_data)
+    fs::write(history_file_path, yaml_data)
         .map_err(|e| format!("Failed to write run history file: {}", e))?;
 
     Ok(())
@@ -247,29 +247,29 @@ mod tests {
         let missing_err = parse_execution_result(out_dir).unwrap_err();
         assert!(missing_err.contains("not found"));
 
-        fs::write(out_dir.join("result.json"), "{ invalid json").unwrap();
-        let json_err = parse_execution_result(out_dir).unwrap_err();
-        assert!(json_err.contains("invalid JSON"));
+        fs::write(out_dir.join("result.yaml"), "{ invalid yaml").unwrap();
+        let yaml_err = parse_execution_result(out_dir).unwrap_err();
+        assert!(yaml_err.contains("invalid YAML"));
 
         fs::write(
-            out_dir.join("result.json"),
-            r#"{"status":"error","metrics":{},"output_files":[],"error_message":"GPU OOM"}"#,
+            out_dir.join("result.yaml"),
+            "status: error\nmetrics: {}\noutput_files: []\nerror_message: GPU OOM\n",
         )
         .unwrap();
         let plugin_err = parse_execution_result(out_dir).unwrap_err();
         assert!(plugin_err.contains("GPU OOM"));
 
         fs::write(
-            out_dir.join("result.json"),
-            r#"{"status":"error","metrics":{},"output_files":[],"error_message":null}"#,
+            out_dir.join("result.yaml"),
+            "status: error\nmetrics: {}\noutput_files: []\nerror_message: ~\n",
         )
         .unwrap();
         let unknown_err = parse_execution_result(out_dir).unwrap_err();
         assert!(unknown_err.contains("Unknown plugin error"));
 
         fs::write(
-            out_dir.join("result.json"),
-            r#"{"status":"success","metrics":{"coverage":0.75},"output_files":["overlay.png"],"error_message":null}"#,
+            out_dir.join("result.yaml"),
+            "status: success\nmetrics:\n  coverage: 0.75\noutput_files:\n  - overlay.png\nerror_message: null\n",
         )
         .unwrap();
         let ok = parse_execution_result(out_dir).unwrap();
@@ -281,7 +281,7 @@ mod tests {
     #[test]
     fn test_record_run_history_creates_appends_and_recovers_from_corrupt_file() {
         let temp_dir = tempfile::tempdir().unwrap();
-        let history_path = temp_dir.path().join("history.json");
+        let history_path = temp_dir.path().join("history.yaml");
 
         let e1 = RunHistoryEntry {
             timestamp: "2026-11-26T00:00:00Z".to_string(),
@@ -302,18 +302,18 @@ mod tests {
         record_run_history(&history_path, e2.clone()).unwrap();
 
         let loaded: Vec<RunHistoryEntry> =
-            serde_json::from_str(&fs::read_to_string(&history_path).unwrap()).unwrap();
+            serde_yaml::from_str(&fs::read_to_string(&history_path).unwrap()).unwrap();
         assert_eq!(loaded, vec![e1.clone(), e2]);
 
-        // Corrupt JSON recovers as empty list before pushing new entry
-        fs::write(&history_path, "not-json").unwrap();
+        // Corrupt YAML recovers as empty list before pushing new entry
+        fs::write(&history_path, "not: [valid: yaml").unwrap();
         record_run_history(&history_path, e1.clone()).unwrap();
         let recovered: Vec<RunHistoryEntry> =
-            serde_json::from_str(&fs::read_to_string(&history_path).unwrap()).unwrap();
+            serde_yaml::from_str(&fs::read_to_string(&history_path).unwrap()).unwrap();
         assert_eq!(recovered, vec![e1.clone()]);
 
         // Missing parent directory returns error
-        let missing_parent = temp_dir.path().join("no_such_dir").join("history.json");
+        let missing_parent = temp_dir.path().join("no_such_dir").join("history.yaml");
         let write_err = record_run_history(&missing_parent, e1).unwrap_err();
         assert!(write_err.contains("Failed to write run history file"));
     }

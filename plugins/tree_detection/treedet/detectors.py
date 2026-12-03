@@ -10,7 +10,8 @@ import importlib
 import os
 import sys
 import warnings
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from functools import lru_cache
 from typing import Any
 
 from .errors import PluginExecutionError
@@ -26,17 +27,22 @@ DEEPFOREST_GSD_CM = 10.0  # training resolution of the released DeepForest model
 DEEPFOREST_PATCH_PX = 400
 DEEPFOREST_PATCH_OVERLAP = 0.40
 DEEPFOREST_SCALE_LIMITS = (0.08, 4.0)
-MAX_CANOPY_BRIGHTNESS = 175.0
+MAX_CANOPY_BRIGHTNESS = 178.0
 BLUE_DOMINANCE_MARGIN = 5.0
 RED_ARTIFICIAL_MARGIN = 22.0
-MAX_CROWN_ASPECT_RATIO = 2.2
-MIN_CANOPY_TEXTURE = 65.0
+MAX_CROWN_ASPECT_RATIO = 2.4
+MIN_CANOPY_TEXTURE = 55.0
+LOW_CONF_THRESHOLD = 0.30
+FLAT_GRASS_MAX_TEXTURE = 85.0
+FLAT_GRASS_MIN_P10 = 110.0
+MIN_CROWN_DIAMETER_M = 1.6
 MIN_DRY_CROWN_PX = 120
-MIN_DRY_TEXTURE = 240.0
-MIN_DRY_STD = 15.0
-MAX_DRY_P10 = 119.0
+MIN_DRY_TEXTURE = 140.0
+MAX_DRY_P10 = 112.0
+MIN_DRY_P90 = 95.0
 MIN_DRY_CONFIDENCE = 0.30
-DRY_CORE_HSV_GREEN = 0.22
+HIGH_DRY_CONFIDENCE = 0.42
+DRY_CORE_HSV_GREEN = 0.16
 
 ScoredBox = tuple[float, float, float, float, float]
 BoxPredictor = Callable[[Any], Iterable[ScoredBox]]
@@ -79,6 +85,7 @@ def _rescaled_boxes(rows: Iterable[ScoredBox], scale: float) -> tuple[RawBox, ..
     )
 
 
+@lru_cache(maxsize=2)
 def _deepforest_predictor(model_path: str) -> BoxPredictor:
     """Load the released DeepForest model or a fine-tuned checkpoint and return a predictor."""
     install_hint = "install it with 'pip install deepforest'"
@@ -126,26 +133,39 @@ def _enhance_contrast(bgr: Any, cv2: Any) -> Any:
     return cv2.cvtColor(cv2.merge((clahe.apply(l_ch), a_ch, b_ch)), cv2.COLOR_LAB2BGR)
 
 
-def _core_hsv_green_ratio(bgr: Any, x1: int, y1: int, x2: int, y2: int, cv2: Any) -> float:
-    """Fraction of saturated green foliage pixels in the center 60% of a box."""
+def core_hsv_green_ratio(bgr: Any, x1: int, y1: int, x2: int, y2: int, cv2: Any) -> float:
+    """Fraction of green foliage pixels (HSV or Excess-Green) in the center 60% of a box."""
     dx, dy = int((x2 - x1) * 0.2), int((y2 - y1) * 0.2)
     core = bgr[max(y1, y1 + dy) : max(y1 + 1, y2 - dy), max(x1, x1 + dx) : max(x1 + 1, x2 - dx)]
     if core.size == 0:
         return 0.0
     hsv = cv2.cvtColor(core, cv2.COLOR_BGR2HSV)
     h_ch, s_ch, v_ch = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
-    return float(((h_ch >= 28) & (h_ch <= 95) & (s_ch >= 40) & (v_ch >= 25)).mean())
+    # OpenCV Hue: yellow/brown sits around 20-32; genuine green foliage starts at ~33.
+    hsv_green = (h_ch >= 33) & (h_ch <= 95) & (s_ch >= 35) & (v_ch >= 25)
+    b = core[:, :, 0].astype(float)
+    g = core[:, :, 1].astype(float)
+    r = core[:, :, 2].astype(float)
+    exg_green = ((2.0 * g - r - b) >= 22.0) & (g > r + 6.0) & (g > b + 6.0)
+    return float((hsv_green | exg_green).mean())
 
 
 def _is_plausible_canopy(
-    bgr: Any, bbox: BBox, confidence: float = 1.0, *, check_texture: bool = False
+    bgr: Any,
+    bbox: BBox,
+    confidence: float = 1.0,
+    *,
+    check_texture: bool = False,
+    min_crown_px: int = 0,
 ) -> bool:
-    """Reject non-crown slivers, bright/blue roofs, artificial red/orange objects, and ground shadows."""
+    """Reject non-crown slivers, bright/blue roofs, artificial red/orange objects, flat grass, and bare dirt."""
     h, w = bgr.shape[:2]
     x1, y1 = max(0, int(bbox.x_min)), max(0, int(bbox.y_min))
     x2, y2 = min(w, int(bbox.x_max)), min(h, int(bbox.y_max))
     bw, bh = x2 - x1, y2 - y1
     if bw <= 0 or bh <= 0:
+        return False
+    if min_crown_px > 0 and min(bw, bh) < min_crown_px:
         return False
     if max(bw, bh) / min(bw, bh) > MAX_CROWN_ASPECT_RATIO:
         return False
@@ -165,21 +185,67 @@ def _is_plausible_canopy(
         return False
     if check_texture:
         cv2 = _require("cv2")
+        np = _require("numpy")
         gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
         lap = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        p10 = float(np.percentile(gray, 10))
         if lap < MIN_CANOPY_TEXTURE:
             return False
-        if _core_hsv_green_ratio(bgr, x1, y1, x2, y2, cv2) < DRY_CORE_HSV_GREEN:
-            np = _require("numpy")
+        # Flat bright grass has both low texture and no dark internal canopy shadows.
+        if confidence < LOW_CONF_THRESHOLD and lap < FLAT_GRASS_MAX_TEXTURE and p10 > FLAT_GRASS_MIN_P10:
+            return False
+        if core_hsv_green_ratio(bgr, x1, y1, x2, y2, cv2) < DRY_CORE_HSV_GREEN:
+            p90 = float(np.percentile(gray, 90))
+            # Reject uniformly dark cast shadows on ground/asphalt (real crowns have sunlit highlights).
             if (
                 confidence < MIN_DRY_CONFIDENCE
                 or min(bw, bh) < MIN_DRY_CROWN_PX
                 or lap < MIN_DRY_TEXTURE
-                or float(gray.std()) < MIN_DRY_STD
-                or float(np.percentile(gray, 10)) > MAX_DRY_P10
+                or p90 < MIN_DRY_P90
             ):
                 return False
+            if confidence < HIGH_DRY_CONFIDENCE and p10 > MAX_DRY_P10:
+                return False
     return True
+
+
+def _iter_tta_boxes(
+    enhanced: Any,
+    scales: Sequence[float],
+    predictor: BoxPredictor,
+    cv2: Any,
+    np: Any,
+) -> Iterator[RawBox]:
+    """Lazily yield rescaled boxes across multi-scale and flip test-time augmentations."""
+    for idx, current_scale in enumerate(scales):
+        if current_scale != 1.0:
+            interp = cv2.INTER_AREA if current_scale < 1.0 else cv2.INTER_LINEAR
+            work = cv2.resize(
+                enhanced, None, fx=current_scale, fy=current_scale, interpolation=interp
+            )
+        else:
+            work = enhanced
+        rgb = np.ascontiguousarray(cv2.cvtColor(work, cv2.COLOR_BGR2RGB))
+        yield from _rescaled_boxes(predictor(rgb), current_scale)
+
+        fh, fw = float(work.shape[0]), float(work.shape[1])
+        rgb_hflip = np.ascontiguousarray(rgb[:, ::-1, :])
+        hflip_rows = (
+            (fw - x_max, y_min, fw - x_min, y_max, score)
+            for x_min, y_min, x_max, y_max, score in predictor(rgb_hflip)
+        )
+        yield from _rescaled_boxes(hflip_rows, current_scale)
+
+        # Nadir crowns are flip-invariant; full-frame on coarse scales catches huge crowns without tile splits.
+        if idx in (0, 1):
+            yield from _rescaled_boxes(predictor(rgb, True), current_scale)
+        if idx == 1:
+            rgb_vflip = np.ascontiguousarray(rgb[::-1, :, :])
+            vflip_rows = (
+                (x_min, fh - y_max, x_max, fh - y_min, score)
+                for x_min, y_min, x_max, y_max, score in predictor(rgb_vflip)
+            )
+            yield from _rescaled_boxes(vflip_rows, current_scale)
 
 
 def deepforest_detector(image_path: str, model_config: Mapping[str, Any]) -> Sequence[RawBox]:
@@ -196,48 +262,27 @@ def deepforest_detector(image_path: str, model_config: Mapping[str, Any]) -> Seq
         raise PluginExecutionError(f"Cannot read image: {image_path}")
 
     enhanced = _enhance_contrast(bgr, cv2)
-    base_scale = deepforest_scale(float(model_config.get("gsd_cm") or DEFAULT_GSD_CM))
+    gsd_cm = float(model_config.get("gsd_cm") or DEFAULT_GSD_CM)
+    base_scale = deepforest_scale(gsd_cm)
+    min_crown_px = max(24, int(round((MIN_CROWN_DIAMETER_M * 100.0) / gsd_cm)))
     low, high = DEEPFOREST_SCALE_LIMITS
+    # 4-scale pyramid covers huge crowns (0.45x), medium crowns (0.75x, 1.20x), and small/dense crowns (1.60x).
     scales = tuple(
         dict.fromkeys(
-            min(high, max(low, round(base_scale * factor, 3))) for factor in (0.45, 0.75, 1.20)
+            min(high, max(low, round(base_scale * factor, 3)))
+            for factor in (0.45, 0.75, 1.20, 1.60)
         )
     )
 
     predictor = _deepforest_predictor(model_path)
-    all_boxes: list[RawBox] = []
-    for idx, current_scale in enumerate(scales):
-        work = enhanced
-        if current_scale != 1.0:
-            interpolation = cv2.INTER_AREA if current_scale < 1.0 else cv2.INTER_LINEAR
-            work = cv2.resize(
-                enhanced, None, fx=current_scale, fy=current_scale, interpolation=interpolation
-            )
-        rgb = np.ascontiguousarray(cv2.cvtColor(work, cv2.COLOR_BGR2RGB))
-        all_boxes.extend(_rescaled_boxes(predictor(rgb), current_scale))
-
-        fh, fw = float(work.shape[0]), float(work.shape[1])
-        rgb_hflip = np.ascontiguousarray(rgb[:, ::-1, :])
-        hflip_rows = (
-            (fw - x_max, y_min, fw - x_min, y_max, score)
-            for x_min, y_min, x_max, y_max, score in predictor(rgb_hflip)
-        )
-        all_boxes.extend(_rescaled_boxes(hflip_rows, current_scale))
-
-        # Nadir aerial crowns are flip-invariant; vertical flip + full-frame pass lift recall on large/shadowed crowns.
-        if idx == 1:
-            all_boxes.extend(_rescaled_boxes(predictor(rgb, True), current_scale))
-            rgb_vflip = np.ascontiguousarray(rgb[::-1, :, :])
-            vflip_rows = (
-                (x_min, fh - y_max, x_max, fh - y_min, score)
-                for x_min, y_min, x_max, y_max, score in predictor(rgb_vflip)
-            )
-            all_boxes.extend(_rescaled_boxes(vflip_rows, current_scale))
-
+    candidates = _iter_tta_boxes(enhanced, scales, predictor, cv2, np)
     return tuple(
-        item
-        for item in all_boxes
-        if _is_plausible_canopy(bgr, item[0], item[1], check_texture=True)
+        filter(
+            lambda item: _is_plausible_canopy(
+                bgr, item[0], item[1], check_texture=True, min_crown_px=min_crown_px
+            ),
+            candidates,
+        )
     )
 
 

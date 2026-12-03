@@ -1,16 +1,14 @@
-# Module 7: Tree Detection & Counting Plugin Configuration
-# Platform runtime contracts (manifest.json, parameters.json, inputs.json, outputs.json)
-# remain JSON because Module 2's Rust plugin_manager hardcodes manifest.json at runtime.
+# Module 7 overlay and detection defaults (platform contract lives in plugin.yaml).
 
 module:
   id: tree-detection-counting
   name: Tree Detection & Counting
-  version: 0.5.0
+  version: 1.0.0
   python_target: "3.12"
 
 detection:
   default_detector: deepforest
-  confidence_threshold: 0.25
+  confidence_threshold: 0.20
   iou_threshold: 0.35
   fallback_gsd_cm: 2.0
   deepforest:
@@ -22,7 +20,7 @@ overlay:
   format: image/png
   box_color_bgr: [55, 195, 55]
   dry_box_color_bgr: [30, 140, 255]
-  dry_green_ratio_threshold: 0.22
+  dry_green_ratio_threshold: 0.25
   center_color_bgr: [0, 230, 255]
   aoi_color_bgr: [0, 180, 255]
   label_bg_bgr: [20, 20, 20]

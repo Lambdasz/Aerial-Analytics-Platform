@@ -6,7 +6,7 @@ and computes their density.
 
 - **Plugin ID:** `tree-detection-counting`
 - **Category:** `tree_detection`
-- **Runtime:** Python ≥ 3.10
+- **Runtime:** Python >= 3.10
 - **Inter-module contract:** [CONTRACT.md](CONTRACT.md) (read this if you work on Module 2, 3, 9, 10, or 11)
 
 > **Status:** `deepforest` (pre-trained RetinaNet for RGB tree crowns) is the default and primary
@@ -20,14 +20,9 @@ and computes their density.
 
 ```text
 plugins/tree_detection/
-├── manifest.yaml            # Contract 1: plugin identity & runtime
-├── parameters.yaml          # Contract 2: user-adjustable parameters (Module 2 form)
-├── inputs.yaml              # Contract 3: required inputs (image formats, metadata, AOI)
-├── outputs.yaml             # Contract 4: produced metrics & artifacts (including PNG overlay)
+├── plugin.yaml              # Unified contract (metadata, runtime, parameters, inputs, outputs, examples)
 ├── config.yaml              # Module 7 detection & overlay defaults
-├── execution_payload.yaml   # Fixture: sample payload from the host
-├── execution_result.yaml    # Fixture: sample result written by the plugin
-├── main.py                  # CLI entrypoint (YAML I/O layer)
+├── main.py                  # CLI entrypoint (YAML I/O layer / impure shell)
 ├── requirements.txt
 ├── CONTRACT.md              # Module 7 contract document for other modules
 ├── treedet/                 # Core logic (pure functions + PNG overlay renderer)
@@ -37,20 +32,18 @@ plugins/tree_detection/
 
 ## Setup
 
-Run from the repo root:
+Create the plugin virtual environment at `plugins/tree_detection/.venv` so Module 2's
+Plugin Manager auto-detects it even when Python is not on `PATH` (`.venv` is ignored by
+both `.gitignore` and `.prettierignore`):
 
 ```powershell
-py -3.12 -m venv $HOME\.venvs\aerial-m7
-& $HOME\.venvs\aerial-m7\Scripts\Activate.ps1
+py -3.10 -m venv plugins\tree_detection\.venv
+& plugins\tree_detection\.venv\Scripts\Activate.ps1
 pip install -r plugins\tree_detection\requirements.txt
-pip install check-jsonschema   # for contract validation
 ```
 
-On Linux/macOS: `python3.12 -m venv ~/.venvs/aerial-m7 && source ~/.venvs/aerial-m7/bin/activate`.
-
-> Keep the virtual environment **outside the repo**. Prettier in the pre-commit hook
-> (`npm run format:check`) does not read `.gitignore` files in subfolders, so a venv inside
-> `plugins/` gets checked too and makes the commit fail.
+On Linux/macOS:
+`python3.10 -m venv plugins/tree_detection/.venv && source plugins/tree_detection/.venv/bin/activate && pip install -r plugins/tree_detection/requirements.txt`.
 
 ## Running
 
@@ -58,29 +51,26 @@ On Linux/macOS: `python3.12 -m venv ~/.venvs/aerial-m7 && source ~/.venvs/aerial
 # Healthcheck (called by Module 2 before showing the plugin as active)
 python plugins/tree_detection/main.py --healthcheck
 
-# Analysis (YAML payload in -> YAML result + PNG overlay out)
-python plugins/tree_detection/main.py --input <execution_payload.yaml> --output <result.yaml>
+# Analysis (YAML payload in -> YAML result + PNG overlay + GeoJSON out)
+python plugins/tree_detection/main.py --input <payload.yaml> --output <result.yaml>
 ```
 
-The `execution_payload.json` in this folder holds a placeholder image path (`/absolute/path/...`),
-so running it as-is yields `status: "failure"` with the message `Image not found`. That is on
-purpose and shows the plugin fails cleanly without crashing. Replace `target.image_path` with a
-real image to try the success path.
+The sample payload in `plugin.yaml` (`examples.payload`) holds a placeholder image path
+(`/absolute/path/...`), so running it as-is yields `status: "failure"` with `Image not found`,
+demonstrating clean error isolation without crashing the host.
 
 ## Detectors
 
-| `detector`   | Requires                                           | When to use                                                |
-| :----------- | :------------------------------------------------- | :--------------------------------------------------------- |
-| `deepforest` | `deepforest` (brings `torch`); optional `.pt` file | default; pre-trained RGB tree-crown detection (RetinaNet)  |
-| `stub`       | -                                                  | offline pipeline testing without loading model weights     |
+| `detector`   | Requires                                           | When to use                                               |
+| :----------- | :------------------------------------------------- | :-------------------------------------------------------- |
+| `deepforest` | `deepforest` (brings `torch`); optional `.pt` file | default; pre-trained RGB tree-crown detection (RetinaNet) |
+| `stub`       | -                                                  | offline pipeline testing without loading model weights    |
 
 `--healthcheck` checks `torch` and `deepforest` via `importlib.util.find_spec` (keeping healthcheck
 well under Module 2's 10-second timeout).
 
-`deepforest` downscales the photo to 10 cm/px (the model's training resolution) based on
-`gsd_cm`. Set `gsd_cm` correctly: on UAV-VisLoc flight 01 photos (about 5 cm/px), without
-rescaling the boxes cover only half a crown. On a CPU, one 4000×2650 px photo takes about
-40 seconds.
+`deepforest` rescales the photo toward its 10 cm/px training resolution using `gsd_m` from metadata
+(or `gsd_cm` parameter fallback), with multi-scale CLAHE + flip TTA and canopy plausibility filtering.
 
 ## Tests
 
@@ -89,51 +79,31 @@ cd plugins/tree_detection
 python -m unittest discover -s tests -v
 ```
 
-71 tests: 20 for the eight features and the payload flow, 21 for the `opencv_watershed` and
-`deeplabv3plus` detectors on synthetic imagery, 9 for the `deepforest` detector (without a model),
-12 for the training tools in `training/`, and 9 for the M9/M10 connectors.
-
-The tests cover all eight features, including the edge cases from the specification: no
-detections (`0`, not an error), a threshold outside 0–1 (rejected by Pydantic), zero area
-(`ZeroAreaError`), invalid GeoJSON (`InvalidGeometryError`), a missing image
-(`PluginExecutionError`), and an unsupported format (`UnsupportedFormatError`).
+The suite covers all eight features, DeepForest scaling/filtering contracts, overlay rendering,
+YAML config loading, training utilities, and M9/M10 connectors, including edge cases:
+zero detections (`0`, not an error), threshold out of range (Pydantic `ValidationError`),
+zero area (`ZeroAreaError`), invalid GeoJSON (`InvalidGeometryError`), missing image
+(`PluginExecutionError`), and unsupported format (`UnsupportedFormatError`).
 
 ## Contract validation
 
-From the repo root:
-
-```bash
-check-jsonschema --schemafile schemas/plugin.schema.json            plugins/tree_detection/manifest.json
-check-jsonschema --schemafile schemas/parameters.schema.json        plugins/tree_detection/parameters.json
-check-jsonschema --schemafile schemas/inputs.schema.json            plugins/tree_detection/inputs.json
-check-jsonschema --schemafile schemas/outputs.schema.json           plugins/tree_detection/outputs.json
-check-jsonschema --schemafile schemas/execution_payload.schema.json plugins/tree_detection/execution_payload.json
-check-jsonschema --schemafile schemas/execution_result.schema.json  plugins/tree_detection/execution_result.json
-```
+`plugin.yaml` conforms to `schemas/plugin.schema.yaml`, and runtime `--input`/`--output` files
+conform to `schemas/execution_payload.schema.yaml` and `schemas/execution_result.schema.yaml`
+(validated by Module 2 in `cargo test --manifest-path src-tauri/Cargo.toml`).
 
 ## Design (functional programming)
 
-- **Pure core, impure shell.** Every function in `treedet/` is pure: the same input always gives
-  the same output, with no I/O. The only exception is `detect_trees`, because the detector has to
-  read the image. File reads/writes, the clock, and exit codes live only in `main.py`.
-- **Immutable data.** All Pydantic models use `frozen=True`, and lists are `tuple`s. Functions
-  never mutate their input; changes are made through `model_copy(update=...)`.
-- **Time as a parameter.** `count_trees` and `analyze` take `counted_at` from the caller instead
-  of reading the clock themselves, so results are testable and reproducible.
-- **Detectors as functions.** A detection model is a plain function injected through a registry,
-  so tests use fake detectors without a real model.
-- **Isolated errors.** Every `PluginExecutionError` subclass is caught by `main.py` and written as
-  a `failure` result. The plugin never crashes without writing a result (a Module 2 requirement).
-
-## Adding a detection model
-
-1. Write a `(image_path: str, model_config: Mapping) -> Sequence[tuple[BBox, float]]` function in
-   `treedet/detectors.py`. It returns crown boxes in pixels together with a 0–1 confidence.
-2. Register it in `DETECTORS`, e.g. `"opencv_watershed": opencv_watershed_detector`.
-3. Add its name to the `options` of the `detector` parameter in `parameters.json`.
-4. Add its packages to `requirements.txt` and to `check_dependencies()` in `main.py`.
-5. If it uses a GPU, adjust `execution.gpu` in `manifest.json`.
-
-The detector handles tiling (the size is in `model_config["tile_size"]`) and inference.
-Cross-tile deduplication, confidence filtering, georeferencing, and counting are already handled
-by the pipeline.
+- **Pure core, impure shell.** Business logic in `treedet/` is pure and deterministic. File I/O,
+  clock reads, progress stdout, and process exit codes stay isolated in `main.py` (and image reads
+  in `detect_trees` / `render_detection_overlay`).
+- **Immutable data.** All Pydantic models use `frozen=True`, sequences are `tuple`s, and updates
+  return new copies via `model_copy(update=...)`.
+- **Higher-order functions & `functools`.** Deduplication uses `functools.reduce` folds; M9/M10
+  connectors use `map`, `functools.partial`, and `functools.singledispatch`; model loading uses
+  `functools.lru_cache` memoization; multi-scale TTA streams boxes lazily via a generator (`yield from`).
+- **Time as a parameter.** `count_trees` and `analyze` take `counted_at` from the caller so results
+  are reproducible and easy to test.
+- **Detectors as functions.** A detector is a plain `(image_path, model_config) -> Sequence[RawBox]`
+  callable injected via a registry, so tests pass fake functions without loading weights.
+- **Isolated errors.** Every `PluginExecutionError` subclass is caught in `main.py` and written as
+  a `failure` YAML result so a failing plugin never crashes the core app.

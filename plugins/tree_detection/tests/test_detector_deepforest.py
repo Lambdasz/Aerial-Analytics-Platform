@@ -106,10 +106,10 @@ class DeepForestFailureTest(unittest.TestCase):
 
 
 class DetectorContractTest(unittest.TestCase):
-    """The registry, parameters.json, and healthcheck must stay in sync."""
+    """The registry, plugin.yaml, and healthcheck must stay in sync."""
 
     def test_every_registered_detector_is_offered_in_parameters(self) -> None:
-        with open(os.path.join(PLUGIN_DIR, "parameters.yaml"), encoding="utf-8") as handle:
+        with open(os.path.join(PLUGIN_DIR, "plugin.yaml"), encoding="utf-8") as handle:
             parameters = yaml.safe_load(handle)["parameters"]
         offered = next(p for p in parameters if p["name"] == "detector")
         self.assertEqual(sorted(offered["options"]), sorted(DETECTORS))

@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from .area import parse_polygons
-from .detectors import _require
+from .detectors import _require, core_hsv_green_ratio
 from .errors import PluginExecutionError
 from .location import geo_to_pixel
 from .models import GeoCoordinate, ImageGeoreference, TreeDetection
@@ -16,7 +16,7 @@ DEFAULT_CONFIG_PATH = os.path.join(PLUGIN_DIR, "config.yaml")
 DEFAULT_OVERLAY_STYLE: dict[str, Any] = {
     "box_color_bgr": [55, 195, 55],
     "dry_box_color_bgr": [30, 140, 255],
-    "dry_green_ratio_threshold": 0.22,
+    "dry_green_ratio_threshold": 0.25,
     "center_color_bgr": [0, 230, 255],
     "aoi_color_bgr": [0, 180, 255],
     "label_bg_bgr": [20, 20, 20],
@@ -100,17 +100,7 @@ def render_detection_overlay(
         cx2, cy2 = min(width, x2), min(height, y2)
         if cx2 <= cx1 or cy2 <= cy1:
             return False
-        dx, dy = int((cx2 - cx1) * 0.2), int((cy2 - cy1) * 0.2)
-        core = canvas[
-            max(cy1, cy1 + dy) : max(cy1 + 1, cy2 - dy),
-            max(cx1, cx1 + dx) : max(cx1 + 1, cx2 - dx),
-        ]
-        if core.size == 0:
-            return False
-        hsv = cv2.cvtColor(core, cv2.COLOR_BGR2HSV)
-        h_ch, s_ch, v_ch = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
-        green_ratio = float(((h_ch >= 28) & (h_ch <= 95) & (s_ch >= 40) & (v_ch >= 25)).mean())
-        return green_ratio < dry_green_ratio
+        return core_hsv_green_ratio(canvas, cx1, cy1, cx2, cy2, cv2) < dry_green_ratio
 
     classified: list[tuple[TreeDetection, bool]] = [
         (
