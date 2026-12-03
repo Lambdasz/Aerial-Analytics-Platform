@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use crate::plugin_manager::lifecycle::state_planner::{
-    with_applied_state, with_bulk_status_update, with_config_update, with_install_update,
-    with_removed_plugin, with_status_update, BulkStatusItem, ConfigUpdateInput,
+    with_applied_state, with_config_update, with_install_update, with_removed_plugin,
+    with_status_update, ConfigUpdateInput,
 };
 use crate::plugin_manager::models::{
     CachedHealthcheck, PluginSource, PluginStateRecord, PluginStats,
@@ -230,57 +230,4 @@ fn test_with_applied_state_pure() {
     let next_beta = applied.plugins.get("beta").unwrap();
     assert!(next_beta.enabled);
     assert!(!applied.plugins.contains_key("orphan"));
-}
-
-#[test]
-fn test_with_bulk_status_update_pure_preserves_existing_and_inserts_new() {
-    let t0 = "2026-11-01T00:00:00Z";
-    let base = with_config_update(
-        &empty_store(),
-        &ConfigUpdateInput {
-            plugin_id: "existing-plugin",
-            version: "1.0.0",
-            source: PluginSource::Builtin,
-            enabled: true,
-            custom_params: &serde_json::json!({ "threshold": 0.42 }),
-        },
-        t0,
-    );
-
-    let t1 = "2026-11-08T10:00:00Z";
-    let items = vec![
-        BulkStatusItem {
-            plugin_id: "existing-plugin",
-            version: "2.0.0",
-            source: PluginSource::User,
-        },
-        BulkStatusItem {
-            plugin_id: "brand-new-plugin",
-            version: "0.5.0",
-            source: PluginSource::User,
-        },
-    ];
-
-    let next = with_bulk_status_update(&base, &items, false, t1);
-
-    // Caller's store stays immutable
-    assert!(base.plugins["existing-plugin"].enabled);
-    assert!(!base.plugins.contains_key("brand-new-plugin"));
-    assert_eq!(base.updated_at, t0);
-
-    // Existing record updated in-place while preserving prior fields
-    assert_eq!(next.updated_at, t1);
-    let existing = &next.plugins["existing-plugin"];
-    assert!(!existing.enabled);
-    assert_eq!(existing.version, "1.0.0");
-    assert_eq!(existing.source, PluginSource::Builtin);
-    assert_eq!(existing.installed_at, t0);
-    assert_eq!(existing.custom_parameters["threshold"], 0.42);
-
-    // Absent record inserted with default values
-    let inserted = &next.plugins["brand-new-plugin"];
-    assert!(!inserted.enabled);
-    assert_eq!(inserted.version, "0.5.0");
-    assert_eq!(inserted.source, PluginSource::User);
-    assert_eq!(inserted.installed_at, t1);
 }

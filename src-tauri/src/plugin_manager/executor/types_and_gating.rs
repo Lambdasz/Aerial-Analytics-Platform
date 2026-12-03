@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::plugin_manager::error::PluginError;
-use crate::plugin_manager::models::{extract_parameters_slice, ExecutionPayload, ExecutionTarget};
+use crate::plugin_manager::models::{ExecutionPayload, ExecutionTarget};
 use crate::plugin_manager::registry::PluginRegistry;
 
 /// Analysis request delivered by the Frontend or Modules 1 & 3.
@@ -152,48 +152,6 @@ pub(super) fn extract_execution_target(
             .map(|e| e.timeout_seconds)
             .unwrap_or(60),
     })
-}
-
-/// Resolves the effective parameter map for a plugin execution in three precedence layers:
-/// 1. Schema `default` values declared in `plugin.yaml` (`parameters_raw`),
-/// 2. User-persisted custom defaults from `plugin_state.yaml` (`custom_parameters`),
-/// 3. Explicit per-run `overrides` supplied by the caller.
-///
-/// # Purity
-/// Pure deterministic merge over borrowed JSON/map references; zero I/O, zero mutation.
-///
-/// # Complexity
-/// Time and Space: `O(p + c + o)` across `p` declared schema parameters, `c` custom defaults,
-/// and `o` explicit overrides.
-pub(crate) fn resolve_effective_parameters(
-    parameters_raw: &serde_json::Value,
-    custom_parameters: &serde_json::Value,
-    overrides: &HashMap<String, serde_json::Value>,
-) -> HashMap<String, serde_json::Value> {
-    let schema_defaults = extract_parameters_slice(parameters_raw)
-        .into_iter()
-        .flatten()
-        .filter_map(|param_def| {
-            let name = param_def.get("name").and_then(|v| v.as_str())?;
-            let default_val = param_def.get("default").filter(|v| !v.is_null())?;
-            Some((name.to_string(), default_val.clone()))
-        });
-
-    let custom_defaults = custom_parameters
-        .as_object()
-        .into_iter()
-        .flat_map(|obj| obj.iter())
-        .filter(|(_, value)| !value.is_null())
-        .map(|(key, value)| (key.clone(), value.clone()));
-
-    let explicit_overrides = overrides
-        .iter()
-        .map(|(key, value)| (key.clone(), value.clone()));
-
-    schema_defaults
-        .chain(custom_defaults)
-        .chain(explicit_overrides)
-        .collect()
 }
 
 /// Constructs the `ExecutionPayload` struct for a given job request.

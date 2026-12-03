@@ -14,7 +14,6 @@ use super::install_validator::{
 };
 use super::state_io::{
     load_plugin_state, plugins_dir_from_state_path, resolve_state_path, save_plugin_state,
-    with_state_file_lock,
 };
 use super::state_planner::with_install_update;
 
@@ -143,12 +142,8 @@ pub(super) fn commit_staged_plugin(
         staged.contract.outputs_raw,
     );
 
-    let persist_result = with_state_file_lock(|| {
-        let latest_store = load_plugin_state(&staged.state_path).unwrap_or_default();
-        let next_store = with_install_update(&latest_store, &plugin_id, &plugin_version, now_iso);
-        save_plugin_state(&staged.state_path, &next_store)
-    });
-    if let Err(err) = persist_result {
+    let next_store = with_install_update(&store, &plugin_id, &plugin_version, now_iso);
+    if let Err(err) = save_plugin_state(&staged.state_path, &next_store) {
         // Rollback filesystem commit on persistence failure; registry was not mutated yet
         let _ = std::fs::remove_dir_all(&target_dir);
         return Err(err);

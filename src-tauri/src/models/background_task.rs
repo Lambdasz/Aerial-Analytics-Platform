@@ -15,8 +15,6 @@ pub const BACKGROUND_TASK_EVENT: &str = "background-task-updated";
 pub enum TaskKind {
     /// Scoring the sharpness of imported images.
     BlurScoring,
-    /// Running enabled analytical plugins across a project, session, or image.
-    PluginBatch,
 }
 
 /// Where a task is in its life.

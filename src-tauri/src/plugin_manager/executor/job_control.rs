@@ -3,15 +3,11 @@
 //! Cancellation (`abort_plugin_job_internal`), status/result polling, IPC
 //! progress emission, and execution ID generation.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
-
 use chrono::Utc;
 use uuid::Uuid;
 
-use super::job_launch::start_plugin_job_internal;
 use super::process_runner::kill_process_tree;
-use super::types_and_gating::{JobProgress, JobStatusDto, StartJobRequestDto};
+use super::types_and_gating::{JobProgress, JobStatusDto};
 use crate::plugin_manager::error::{CommandError, PluginError};
 use crate::plugin_manager::models::StandardJobResultDto;
 
@@ -107,76 +103,6 @@ pub(crate) async fn get_job_result_internal(
             message: format!("Job '{}' is completed but result is missing", job_id),
         }),
         _ => Err(PluginError::NotCompleted(job_id.to_string()).into()),
-    }
-}
-
-/// Launches one plugin job and awaits its terminal result while monitoring `cancel`.
-///
-/// If `cancel` becomes `true` while the job is still queued or running, calls
-/// [`abort_plugin_job_internal`] to terminate the subprocess tree and clean up its
-/// sandbox directory, then returns a `CANCELLED` [`CommandError`].
-///
-/// # Purity
-/// Imperative shell: spawns an isolated subprocess via [`start_plugin_job_internal`],
-/// polls `state.jobs` asynchronously, and aborts the child process tree on cancellation.
-pub(crate) async fn run_job_and_wait(
-    request: StartJobRequestDto,
-    app: Option<tauri::AppHandle>,
-    state: &crate::AppState,
-    cancel: &AtomicBool,
-) -> Result<StandardJobResultDto, CommandError> {
-    if cancel.load(Ordering::Relaxed) {
-        return Err(CommandError {
-            code: "CANCELLED".to_string(),
-            message: "Plugin execution cancelled before launch".to_string(),
-        });
-    }
-
-    let handle = start_plugin_job_internal(request, app, state).await?;
-
-    loop {
-        let snapshot = {
-            let tracker = state.jobs.read().await;
-            tracker
-                .jobs
-                .get(&handle.job_id)
-                .map(|record| (record.status.clone(), record.result.clone()))
-        };
-
-        match snapshot {
-            Some((JobStatusDto::Completed { .. }, Some(result))) => return Ok(result),
-            Some((JobStatusDto::Completed { .. }, None)) => {
-                return Err(CommandError {
-                    code: "RESULT_MISSING".to_string(),
-                    message: format!("Job '{}' completed without a result", handle.job_id),
-                });
-            }
-            Some((JobStatusDto::Failed { error }, _)) => {
-                return Err(CommandError {
-                    code: "EXECUTION_ERROR".to_string(),
-                    message: error,
-                });
-            }
-            Some((JobStatusDto::Aborted, _)) => {
-                return Err(CommandError {
-                    code: "CANCELLED".to_string(),
-                    message: format!("Job '{}' was aborted", handle.job_id),
-                });
-            }
-            Some((JobStatusDto::Queued | JobStatusDto::Running { .. }, _)) => {
-                if cancel.load(Ordering::Relaxed) {
-                    let _ = abort_plugin_job_internal(&handle.job_id, state).await;
-                    return Err(CommandError {
-                        code: "CANCELLED".to_string(),
-                        message: "Plugin execution cancelled by user".to_string(),
-                    });
-                }
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-            None => {
-                return Err(PluginError::JobNotFound(handle.job_id).into());
-            }
-        }
     }
 }
 

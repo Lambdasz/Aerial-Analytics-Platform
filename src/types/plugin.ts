@@ -136,15 +136,5 @@ export interface StandardJobResult {
   error?: string | null;
 }
 
-export type BatchTargetScope =
-  | { kind: "project"; project_id: string }
-  | { kind: "session"; session_id: string }
-  | { kind: "image"; image_id: string };
-
-export interface StartPluginBatchRequest {
-  scope: BatchTargetScope;
-  pluginIds?: string[];
-}
-
 export type ValidationResult<T> =
   { isValid: true; data: T } | { isValid: false; errors: Record<string, string> };

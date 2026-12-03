@@ -74,30 +74,9 @@ function skippedSuffix(task: TaskSnapshot): string {
 
 /** The one-line status under a task's title. `now` is the current time in ms. */
 export function metaText(task: TaskSnapshot, now: number): string {
-  const succeeded = Math.max(0, task.done - task.unscorable);
+  const scored = Math.max(0, task.done - task.unscorable);
   const took = formatDuration(elapsedMs(task, now));
   const skipped = skippedSuffix(task);
-
-  if (task.kind === "plugin_batch") {
-    if (task.state === "done" && task.total === 0) {
-      return `Tidak ada analisis untuk dijalankan${skipped}`;
-    }
-    switch (task.state) {
-      case "queued":
-        return "Menunggu giliran";
-      case "running":
-        return `${task.done} dari ${task.total} analisis selesai · ${took}${skipped}`;
-      case "done":
-        return `${task.total} analisis selesai selama ${took} · selesai ${formatClock(task.finishedAt)}${skipped}`;
-      case "warn":
-        return `${succeeded} dari ${task.total} analisis berhasil · ${task.unscorable} gagal${skipped}`;
-      case "cancelled":
-        return `Dibatalkan setelah ${took} · ${task.done} dari ${task.total} analisis selesai${skipped}`;
-      case "failed":
-        return `Gagal setelah ${took} · ${task.error ?? "kesalahan tidak diketahui"}`;
-    }
-  }
-
   // A skip-only pass (standalone DNGs only, nothing queued to score) has no
   // scoring work at all, so it gets its own wording rather than "0 dari 0".
   if (task.state === "done" && task.total === 0) {
@@ -111,7 +90,7 @@ export function metaText(task: TaskSnapshot, now: number): string {
     case "done":
       return `${task.total} citra dinilai selama ${took} · selesai ${formatClock(task.finishedAt)}${skipped}`;
     case "warn":
-      return `${succeeded} dari ${task.total} citra dinilai selama ${took} · ${task.unscorable} tidak dapat dinilai${skipped}`;
+      return `${scored} dari ${task.total} citra dinilai selama ${took} · ${task.unscorable} tidak dapat dinilai${skipped}`;
     case "cancelled":
       return `Dibatalkan setelah ${took} · ${task.done} dari ${task.total} citra dinilai${skipped}`;
     case "failed":
@@ -120,55 +99,14 @@ export function metaText(task: TaskSnapshot, now: number): string {
 }
 
 /** Why standalone DNGs were skipped, for the expanded detail's sub line. */
-const SKIPPED_REASON_BLUR =
+const SKIPPED_REASON =
   "citra DNG tanpa pasangan JPEG tidak dinilai; ketajamannya tidak dapat diukur dari pratinjau.";
-
-const SKIPPED_REASON_BATCH =
-  "citra DNG tanpa pasangan JPEG dilewati karena plugin hanya memproses citra RGB.";
 
 /** The "Pekerjaan saat ini" strip shown when a task card is expanded. */
 export function currentWork(task: TaskSnapshot): { title: string; sub: string } {
   const skipped = skippedOf(task);
-  const reason = task.kind === "plugin_batch" ? SKIPPED_REASON_BATCH : SKIPPED_REASON_BLUR;
-  const skippedNote = skipped > 0 ? `${skipped} ${reason}` : "";
+  const skippedNote = skipped > 0 ? `${skipped} ${SKIPPED_REASON}` : "";
   const withSkipped = (sub: string) => (skippedNote ? `${sub} ${skippedNote}` : sub);
-
-  if (task.kind === "plugin_batch") {
-    switch (task.state) {
-      case "queued":
-        return { title: "Belum dimulai", sub: "Mulai otomatis setelah tugas sebelumnya selesai." };
-      case "running":
-        return {
-          title: task.current ? task.current : "Memulai analisis…",
-          sub: withSkipped(`${task.done} dari ${task.total} analisis`),
-        };
-      case "done":
-        if (task.total === 0) {
-          return { title: "Tidak ada pekerjaan", sub: skippedNote };
-        }
-        return {
-          title: "Tidak ada pekerjaan",
-          sub: withSkipped("Semua analisis plugin selesai dan tersimpan."),
-        };
-      case "warn":
-        return {
-          title: "Tidak ada pekerjaan",
-          sub: withSkipped(
-            task.error
-              ? `Sebagian analisis gagal. Galat terakhir: ${task.error}`
-              : "Sebagian analisis gagal atau melewati batas waktu.",
-          ),
-        };
-      case "cancelled":
-        return {
-          title: "Tidak ada pekerjaan",
-          sub: withSkipped("Analisis batch dihentikan oleh pengguna."),
-        };
-      case "failed":
-        return { title: "Tidak ada pekerjaan", sub: task.error ?? "Analisis batch gagal." };
-    }
-  }
-
   switch (task.state) {
     case "queued":
       return { title: "Belum dimulai", sub: "Mulai otomatis setelah tugas sebelumnya selesai." };
@@ -215,11 +153,9 @@ export type BarSummary = {
 export function summarize(tasks: TaskSnapshot[]): BarSummary {
   const live = tasks.filter((task) => isLive(task.state));
   const primary = live.find((task) => task.state === "running") ?? live[0] ?? null;
-  const primaryLabel =
-    primary?.kind === "plugin_batch" ? "Menjalankan analisis" : "Menilai ketajaman";
   return {
     text: primary
-      ? `${primaryLabel} · ${primary.done}/${primary.total}`
+      ? `Menilai ketajaman · ${primary.done}/${primary.total}`
       : tasks.length === 0
         ? "Tidak ada tugas latar belakang"
         : "Semua tugas selesai",

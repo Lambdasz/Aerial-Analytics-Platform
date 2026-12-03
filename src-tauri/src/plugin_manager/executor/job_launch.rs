@@ -12,8 +12,8 @@ use super::process_runner::resolve_executable;
 use super::supervisor::supervise_execution;
 use super::target_lookup::autofill_image_metadata;
 use super::types_and_gating::{
-    build_execution_payload, extract_execution_target, resolve_effective_parameters, JobHandleDto,
-    JobStatusDto, PluginExecutionTarget, StartJobRequestDto,
+    build_execution_payload, extract_execution_target, JobHandleDto, JobStatusDto,
+    PluginExecutionTarget, StartJobRequestDto,
 };
 use super::{ActiveJobTracker, JobRecord};
 use crate::plugin_manager::error::CommandError;
@@ -32,9 +32,7 @@ pub(crate) async fn start_plugin_job_internal(
     app: Option<tauri::AppHandle>,
     state: &crate::AppState,
 ) -> Result<JobHandleDto, CommandError> {
-    let (target, effective_parameters) =
-        resolve_plugin_target_and_params(&request.plugin_id, &request.parameters, state).await?;
-    request.parameters = effective_parameters;
+    let target = resolve_plugin_target(&request.plugin_id, state).await?;
     validate_and_autofill_request(&mut request, state).await?;
 
     let job_id = generate_job_id();
@@ -133,33 +131,13 @@ pub(crate) async fn start_plugin_job_internal(
 }
 
 /// Acquires a short read lock on `state.plugins` and delegates pure execution
-/// gating, target extraction, and three-layer parameter resolution to
-/// [`extract_execution_target`] and [`resolve_effective_parameters`].
-async fn resolve_plugin_target_and_params(
+/// gating + target extraction to [`extract_execution_target`].
+async fn resolve_plugin_target(
     plugin_id: &str,
-    overrides: &std::collections::HashMap<String, serde_json::Value>,
     state: &crate::AppState,
-) -> Result<
-    (
-        PluginExecutionTarget,
-        std::collections::HashMap<String, serde_json::Value>,
-    ),
-    CommandError,
-> {
+) -> Result<PluginExecutionTarget, CommandError> {
     let registry = state.plugins.read().await;
-    let target = extract_execution_target(plugin_id, &registry)?;
-    let effective_parameters = registry
-        .plugins
-        .get(plugin_id)
-        .map(|bundle| {
-            resolve_effective_parameters(
-                &bundle.parameters_raw,
-                &bundle.custom_parameters,
-                overrides,
-            )
-        })
-        .unwrap_or_else(|| overrides.clone());
-    Ok((target, effective_parameters))
+    extract_execution_target(plugin_id, &registry).map_err(Into::into)
 }
 
 /// Validates target image existence on disk and backfills missing EXIF/image
