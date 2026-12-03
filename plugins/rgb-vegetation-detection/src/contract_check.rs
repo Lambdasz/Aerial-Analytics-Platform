@@ -8,6 +8,9 @@
 //! - [`validate_parameters`] checks payload parameters against the
 //!   `parameters` block of `plugin.yaml`, which is embedded at build time
 //!   ([`MANIFEST_YAML`]) so the rules can never drift from the manifest.
+//! - [`check_image_integrity`] rejects a JPEG whose data stops before the
+//!   end-of-image marker. The image decoder silently pads such files with
+//!   grey, which would otherwise be analysed as if it were real imagery.
 
 use serde_json::Value;
 
@@ -92,6 +95,72 @@ fn check_value(name: &str, def: &Value, value: &Value) -> Result<(), String> {
     }
 }
 
+/// Rejects a JPEG that ends before its end-of-image (EOI) marker.
+///
+/// Walks the marker segments from SOI, skipping segment payloads (so an EOI
+/// inside an embedded EXIF thumbnail is never mistaken for the real one) and
+/// entropy-coded scan data (`FF 00` stuffing and `RSTn` markers), until the
+/// EOI marker. Non-JPEG data is accepted here and left to the decoder. Pure.
+pub fn check_image_integrity(bytes: &[u8]) -> Result<(), String> {
+    if !bytes.starts_with(&[0xFF, 0xD8]) {
+        return Ok(());
+    }
+    let truncated = || {
+        Err(
+            "JPEG data ends before its end-of-image marker; the file is incomplete or damaged"
+                .to_string(),
+        )
+    };
+    let mut i = 2;
+    loop {
+        // Every segment starts with 0xFF (optionally repeated as fill bytes).
+        if bytes.get(i) != Some(&0xFF) {
+            return if i >= bytes.len() {
+                truncated()
+            } else {
+                Err(format!(
+                    "JPEG marker expected at byte {i}; the file is damaged"
+                ))
+            };
+        }
+        while bytes.get(i) == Some(&0xFF) {
+            i += 1;
+        }
+        let Some(&marker) = bytes.get(i) else {
+            return truncated();
+        };
+        i += 1;
+        match marker {
+            0xD9 => return Ok(()),
+            0x01 | 0xD0..=0xD7 => continue,
+            _ => {
+                let (Some(&hi), Some(&lo)) = (bytes.get(i), bytes.get(i + 1)) else {
+                    return truncated();
+                };
+                let length = usize::from(u16::from_be_bytes([hi, lo]));
+                if length < 2 {
+                    return Err(format!("JPEG segment at byte {i} has an invalid length"));
+                }
+                i += length;
+                if i > bytes.len() {
+                    return truncated();
+                }
+                if marker == 0xDA {
+                    // Start of scan: skip entropy-coded data up to the next marker.
+                    loop {
+                        match (bytes.get(i), bytes.get(i + 1)) {
+                            (Some(0xFF), Some(0x00 | 0xD0..=0xD7)) => i += 2,
+                            (Some(0xFF), Some(_)) => break,
+                            (Some(_), _) => i += 1,
+                            (None, _) => return truncated(),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod contract_check_tests {
     use super::*;
@@ -115,6 +184,17 @@ parameters:
     type: string
     default: ""
 "#;
+
+    fn jpeg(width: u32, height: u32) -> Vec<u8> {
+        let img = image::RgbImage::from_fn(width, height, |x, y| {
+            image::Rgb([(x * 7) as u8, (y * 3) as u8, 90])
+        });
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
+            .encode_image(&img)
+            .unwrap();
+        out
+    }
 
     #[test]
     fn embedded_manifest_parses() {
@@ -144,5 +224,39 @@ parameters:
     fn requires_a_parameters_object() {
         assert!(validate_parameters(MANIFEST, &Value::Null).is_err());
         assert!(validate_parameters(MANIFEST, &json!([1])).is_err());
+    }
+
+    #[test]
+    fn complete_jpeg_passes_and_non_jpeg_is_left_to_the_decoder() {
+        assert!(check_image_integrity(&jpeg(64, 48)).is_ok());
+        assert!(check_image_integrity(b"\x89PNG\r\n\x1a\n....").is_ok());
+        assert!(check_image_integrity(b"").is_ok());
+    }
+
+    #[test]
+    fn truncated_jpeg_is_rejected_at_any_cut() {
+        let full = jpeg(64, 48);
+        for cut in [3, 20, full.len() / 3, full.len() / 2, full.len() - 1] {
+            assert!(
+                check_image_integrity(&full[..cut]).is_err(),
+                "cut at {cut} of {} passed",
+                full.len()
+            );
+        }
+    }
+
+    #[test]
+    fn trailing_bytes_after_eoi_are_allowed() {
+        let mut data = jpeg(16, 16);
+        data.extend_from_slice(&[0u8; 32]);
+        assert!(check_image_integrity(&data).is_ok());
+    }
+
+    #[test]
+    fn eoi_inside_a_segment_payload_is_not_the_end() {
+        // An APP1 segment whose payload contains FF D9 (like an EXIF thumbnail),
+        // followed by nothing: still truncated.
+        let data = [0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x06, 0xFF, 0xD9, 0x00, 0x00];
+        assert!(check_image_integrity(&data).is_err());
     }
 }

@@ -801,7 +801,9 @@ pub fn load_image(image_path: &str) -> Result<RgbArray> {
             "Image file not found: {image_path}"
         )));
     }
-    let rgb = image::open(image_path)
+    let bytes = fs::read(image_path).map_err(|e| PluginError::Io(e.to_string()))?;
+    contract_check::check_image_integrity(&bytes).map_err(PluginError::Value)?;
+    let rgb = image::load_from_memory(&bytes)
         .map_err(|e| PluginError::Io(e.to_string()))?
         .to_rgb8();
     let (width, height) = (rgb.width() as usize, rgb.height() as usize);
