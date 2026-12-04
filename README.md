@@ -16,12 +16,17 @@ The Aerial Analytics Platform is designed to process and analyze RGB aerial imag
 [![Node](https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE.md)
 
+<p align="center">
+  <img src="docs/images/screenshots/map-explorer.webp" alt="Map Explorer showing drone photos, a vegetation mask, a coverage grid and an area of interest over OpenStreetMap" width="900">
+</p>
+
 ## Table of Contents
 
 <!-- prettier-ignore-start -->
 <!-- TOC -->
 * [Aerial Analytics Platform](#aerial-analytics-platform)
   * [Table of Contents](#table-of-contents)
+  * [Screenshots](#screenshots)
   * [Tech Stack](#tech-stack)
   * [Getting Started](#getting-started)
     * [1. Clone the repo](#1-clone-the-repo)
@@ -38,6 +43,59 @@ The Aerial Analytics Platform is designed to process and analyze RGB aerial imag
   * [Copyright & License](#copyright--license)
 <!-- TOC -->
 <!-- prettier-ignore-end -->
+
+## Screenshots
+
+Screenshots use six photographs of Aukerman Park, Ohio, from the public OpenDroneMap [`odm_data_aukerman`](https://github.com/OpenDroneMap/odm_data_aukerman) dataset. Map data © OpenStreetMap contributors.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/screenshots/projects-sessions.webp" alt="Flight Sessions page with project summary tiles">
+      <p><b>Projects and flight sessions</b> (Module 1). Import drone photos into projects and sessions; metadata, GPS and blur scores are read on import.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/screenshots/plugin-manager.webp" alt="Plugin Manager listing the installed analysis plugins">
+      <p><b>Plugin Manager</b> (Module 2). Health-check, enable, configure and run the analysis plugins.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/screenshots/aoi-analysis.webp" alt="Analysis menu for an area of interest with the target image and available plugins">
+      <p><b>Area-of-interest analysis</b> (Module 3). Draw an area on the map and run any plugin on the photo or orthomosaic that covers it best.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/screenshots/plot-analytics.webp" alt="Plots tab with three plots and the comparison panel">
+      <p><b>Plot analytics</b> (Module 9). Turn areas into plots, collect indicators from every plugin, and rank the plots.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/screenshots/vegetation-condition.webp" alt="A photo with its condition-class map and yellowing and browning masks">
+      <p><b>Vegetation condition</b> (Module 6). Vigour and stress classes, yellowing and browning, from RGB colour alone.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/screenshots/tree-detection.webp" alt="Drone photo with a box drawn around each detected tree crown">
+      <p><b>Tree detection and counting</b> (Module 7). DeepForest finds individual crowns and reports the count and density.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/screenshots/temporal-change.webp" alt="Map of vegetation gain and loss areas between two flight sessions">
+      <p><b>Temporal change</b> (Module 10). Compare two flights and outline where vegetation was gained or lost.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/screenshots/dashboard.webp" alt="Analytics summary with session, image, plot and plugin counts and a plot comparison chart">
+      <p><b>Dashboard</b> (Module 11). Project totals, plot comparison, charts and a searchable result explorer.</p>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/images/screenshots/html-report.webp" alt="Export preview of the printable HTML report" width="600">
+      <p><b>Exports and reports</b> (Module 11). CSV, GeoJSON, JSON, or a print-ready HTML report.</p>
+    </td>
+  </tr>
+</table>
 
 ## Tech Stack
 
