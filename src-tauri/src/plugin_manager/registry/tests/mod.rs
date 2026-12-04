@@ -6,4 +6,5 @@ mod healthcheck_state_tests;
 mod healthcheck_tests;
 mod index_tests;
 mod section_validation_tests;
+mod shipped_manifest_tests;
 mod yaml_validation_tests;

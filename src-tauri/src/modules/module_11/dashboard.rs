@@ -33,8 +33,8 @@ pub fn build_project_dashboard(
         images: repository.count_images(project_id)?,
         geotagged_images: repository.count_geotagged_images(project_id)?,
         plots,
-        plugin_results: repository.count_plugin_results(project_id)?
-            + repository.count_plot_plugin_runs(project_id)?,
+        image_plugin_results: repository.count_plugin_results(project_id)?,
+        plot_plugin_runs: repository.count_plot_plugin_runs(project_id)?,
         plot_area_m2,
     };
     let plugins = merge_plugin_usage(
@@ -177,13 +177,17 @@ mod tests {
         assert!(dashboard.plot_area_ha > 0.0);
         // 1 image plugin run + 1 plot plugin run = 2 total plugin runs.
         assert_eq!(dashboard.plugin_results, 2);
+        assert_eq!(dashboard.image_plugin_results, 1);
+        assert_eq!(dashboard.plot_plugin_runs, 1);
         // Only the numeric indicator aggregates; text values are skipped.
         assert_eq!(dashboard.indicator_aggregates.len(), 1);
         let coverage = &dashboard.indicator_aggregates[0];
         assert_eq!(coverage.indicator, "coverage_percentage");
         assert!((coverage.mean - 40.0).abs() < 1e-9);
         assert_eq!(dashboard.plugins.len(), 1);
-        assert_eq!(dashboard.plugins[0].images, 2);
+        // One image and one plot, counted apart (not "2 images").
+        assert_eq!(dashboard.plugins[0].images, 1);
+        assert_eq!(dashboard.plugins[0].plots, 1);
         assert_eq!(dashboard.session_stats.len(), 1);
         assert_eq!(dashboard.session_stats[0].images, 1);
         assert_eq!(dashboard.session_stats[0].geotagged_images, 1);

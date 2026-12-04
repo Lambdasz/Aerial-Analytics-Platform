@@ -6,10 +6,9 @@ metadata:
   version: 1.0.0
   author: PBL Team 2026
   license: MIT
-  description: "Assesses visible vegetation condition from RGB aerial imagery: VARI
-    green intensity, canopy colour statistics, vigorous/moderate/severe condition
-    classes, yellowing (chlorosis) and browning (necrosis) percentages, plus zonation
-    and per-plot comparison."
+  description: "Assesses visible vegetation condition from RGB aerial imagery: VARI green intensity,
+    canopy colour statistics, vigorous/moderate/severe condition classes, yellowing (chlorosis)
+    and browning (necrosis) percentages, plus zonation and per-plot comparison."
   category: vegetation
   tags:
     - rgb
@@ -19,6 +18,7 @@ metadata:
     - chlorosis
     - necrosis
     - rust
+    - functional
   min_core_version: 0.1.0
 runtime:
   type: binary
@@ -37,16 +37,36 @@ parameters:
     type: select
     options:
       - auto
+      - module4
       - file
     default: auto
-    description: "'auto' isolates canopy from the image with ExG thresholding; 'file'
-      reads the mask_path produced by the Module 4 plugin."
+    description:
+      "'auto' isolates canopy from the image with chromatic ExG thresholding; 'module4' invokes
+      rgb-vegetation-detection (ExG/ExR/VARI); 'file' reads the mask_path binary mask PNG."
+  - name: module4_method
+    label: Module 4 Index Method
+    type: select
+    options:
+      - ExG
+      - ExR
+      - VARI
+    default: ExG
+    description: "Vegetation index passed to Module 4 (rgb-vegetation-detection) when mask_source is 'module4'."
+  - name: module4_threshold
+    label: Module 4 Index Threshold
+    type: number
+    default: 0.1
+    min: 0.0
+    max: 1.0
+    step: 0.01
+    description: "Threshold passed to rgb_vegetation::apply_threshold when mask_source is 'module4'."
   - name: mask_path
     label: Canopy Mask File
     type: string
     default: ""
-    description: Absolute path to a vegetation mask PNG (white = canopy). Required when
-      mask_source is 'file'; must match the image dimensions.
+    description:
+      "Absolute path to a vegetation mask PNG (white = canopy). Required when mask_source is
+      'file'; must match the image dimensions."
   - name: exg_threshold
     label: ExG Canopy Threshold
     type: number
@@ -62,7 +82,9 @@ parameters:
     min: 0.0
     max: 1.0
     step: 0.01
-    description: Luminance below this is treated as shadow, not canopy (auto mask only).
+    description:
+      "Luminance below this is treated as shadow, not canopy (auto mask only). Must be below
+      Maximum Brightness."
   - name: max_brightness
     label: Maximum Brightness
     type: number
@@ -70,8 +92,9 @@ parameters:
     min: 0.0
     max: 1.0
     step: 0.01
-    description: Luminance above this is treated as glare or cloud, not canopy (auto
-      mask only).
+    description:
+      "Luminance above this is treated as glare or cloud, not canopy (auto mask only). Must be
+      above Minimum Brightness."
   - name: threshold_vigorous
     label: Vigorous VARI Threshold
     type: number
@@ -87,8 +110,9 @@ parameters:
     min: -1.0
     max: 1.0
     step: 0.01
-    description: Canopy pixels at or above this (but below vigorous) are moderate stress;
-      lower values are severe stress.
+    description:
+      "Canopy pixels at or above this (but below vigorous) are moderate stress; lower values are
+      severe stress. Must not exceed the Vigorous VARI Threshold."
   - name: yellowing_hue_min
     label: Yellowing Hue Min
     type: number
@@ -96,7 +120,9 @@ parameters:
     min: 0.0
     max: 360.0
     step: 1.0
-    description: Lower bound of the HSL hue window that marks chlorosis.
+    description:
+      "Lower bound of the HSL hue window that marks chlorosis. Must not exceed Yellowing Hue
+      Max."
   - name: yellowing_hue_max
     label: Yellowing Hue Max
     type: number
@@ -104,7 +130,7 @@ parameters:
     min: 0.0
     max: 360.0
     step: 1.0
-    description: Upper bound of the chlorosis hue window.
+    description: Upper bound of the chlorosis hue window. Must be at least Yellowing Hue Min.
   - name: yellowing_sat_min
     label: Yellowing Saturation Min
     type: number
@@ -136,13 +162,12 @@ parameters:
     min: 1
     max: 32
     step: 1
-    description: Zonation divides the image into grid_size × grid_size cells and reports
-      condition per cell.
+    description: Zonation divides the image into grid_size × grid_size cells and reports condition per cell.
   - name: plots
     label: Plots (JSON)
     type: string
     default: ""
-    description: Optional JSON array for per-plot condition, e.g. [{"plot_id":"A","polygon":[[lon,lat],...]}].
+    description: 'Optional JSON array for per-plot condition, e.g. [{"plot_id":"A","polygon":[[lon,lat],...]}].'
 inputs:
   granularity: single_image
   supported_mime_types:
@@ -179,8 +204,7 @@ outputs:
       label: Mean VARI
       type: float
       unit: ""
-      description: Average Visible Atmospherically Resistant Index over canopy pixels
-        (canopy vigour).
+      description: Average Visible Atmospherically Resistant Index over canopy pixels (canopy vigour).
     - key: mean_r
       label: Mean Red
       type: float
@@ -225,8 +249,7 @@ outputs:
       label: Vigorous Canopy
       type: float
       unit: "%"
-      description: Share of canopy pixels in the vigorous class (VARI at or above the
-        vigorous threshold).
+      description: Share of canopy pixels in the vigorous class (VARI at or above the vigorous threshold).
     - key: moderate_stress_pct
       label: Moderate Stress Canopy
       type: float
@@ -241,20 +264,17 @@ outputs:
       label: Dominant Condition
       type: string
       unit: ""
-      description: "Condition class holding the largest share of canopy: vigorous, moderate_stress,
-        severe_stress or none."
+      description: "Condition class holding the largest share of canopy: vigorous, moderate_stress, severe_stress or none."
     - key: yellowing_pct
       label: Yellowing (Chlorosis)
       type: float
       unit: "%"
-      description: Share of canopy pixels inside the chlorosis hue window with sufficient
-        saturation.
+      description: Share of canopy pixels inside the chlorosis hue window with sufficient saturation.
     - key: browning_pct
       label: Browning (Necrosis)
       type: float
       unit: "%"
-      description: Share of canopy pixels with high RBVI and red dominance (necrotic/dry
-        foliage).
+      description: Share of canopy pixels with high RBVI and red dominance (necrotic/dry foliage).
     - key: grid_cells
       label: Zonation Cells
       type: integer
@@ -313,7 +333,7 @@ outputs:
       coordinate_system: crs
       optional: true
       layer_hint:
-        layer_type: vector_overlay
+        layer_type: polygon_boundary
         default_opacity: 0.5
         color_palette: RdYlGn
     - key: plot_condition
@@ -323,7 +343,7 @@ outputs:
       coordinate_system: crs
       optional: true
       layer_hint:
-        layer_type: vector_overlay
+        layer_type: polygon_boundary
         default_opacity: 0.6
         color_palette: RdYlGn
 examples:
@@ -346,6 +366,8 @@ examples:
         timestamp: "2018-09-17T12:44:21"
     parameters:
       mask_source: auto
+      module4_method: ExG
+      module4_threshold: 0.1
       mask_path: ""
       exg_threshold: 0.04
       min_brightness: 0.08

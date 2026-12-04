@@ -3,17 +3,18 @@ manifest_version: 1
 
 metadata:
   id: "tree-canopy-density"
-  name: "Tree Canopy Density (Rust)"
+  name: "Tree Canopy Density (Demo)"
   version: "1.0.0"
   author: "PBL Team 2026"
   license: "MIT"
-  description: "High-performance tree canopy coverage and density analysis compiled to native machine code."
+  description: "Demo binary plugin: returns fixed sample metrics and placeholder artifacts for any input, to exercise the plugin pipeline. Not a real analysis; disabled by default."
   category: "tree_detection"
   tags:
     - canopy
     - vegetation
     - rust
     - native
+    - demo
   min_core_version: "0.1.0"
 
 runtime:

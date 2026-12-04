@@ -227,6 +227,12 @@
 //!   pre-flight projection.
 //! - `modules::module_01::dng_preview` — the JPEG a DNG already stores
 //!   (`read_dng_preview`), so a browser can display a DNG with no raw decoder.
+//! - `modules::module_01::jpeg_integrity` — checks that a JPEG holds a
+//!   complete picture (marker walk, a block count of every scan, and for
+//!   progressive JPEGs a check that every coefficient arrived at full
+//!   precision, so data cut short and given a new end marker fails); import
+//!   passes it the bytes it already read for hashing and rejects failures as
+//!   `DamagedImage`.
 //! - `modules::module_01::image_importer` — RGB import planning (`import_images`):
 //!   per-file classification, filesystem-aware name-conflict detection
 //!   (report or auto-suffix), project-scope duplicate detection, and
@@ -346,10 +352,11 @@
 //!
 //! - [`plugin_manager`] — module overview, architecture, purity boundary, and error isolation.
 //! - [`plugin_manager::models`] — pure domain models, DTOs, and `plugin.schema.yaml`-conforming types.
-//! - [`plugin_manager::registry`] — discovery I/O (`plugin.yaml`), registry indexing, compatibility queries, and health checks.
+//! - [`plugin_manager::registry`] — discovery I/O (`plugin.yaml`; plugins tagged `demo` start disabled), registry indexing, compatibility queries, and health checks.
 //! - [`plugin_manager::lifecycle`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
-//! - [`plugin_manager::executor`] — async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
+//! - [`plugin_manager::executor`] — request validation against `plugin.yaml` (parameter types/ranges/options and MIME type, before any process starts), async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
+//! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale ones no stored result references.
 //! - `commands::plugins` — thin Tauri IPC command wrappers for Module 2.
 //!
 //! ### Tauri Commands
@@ -485,12 +492,12 @@
 //!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Rust binary plugin (`plugins/vegetation_condition_analysis/`) |
+//! | Architecture | Pure Functional MVC Rust binary plugin (`plugins/vegetation_condition_analysis/`) |
 //! | Interface | `plugin.yaml` |
-//! | Entrypoint | `bin/main` built from `src/main.rs` |
+//! | Entrypoint | `bin/main` built from `src/main.rs` (plus optional `src/bin/experiment.rs`) |
 //! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, YAML result and GeoJSON/PNG artefacts on disk |
+//! | Progress | `PROGRESS:` JSON/YAML stream + completion line on stdout; YAML result and GeoJSON/PNG artefacts on disk |
 //!
 //! Entrypoint:
 //!
@@ -498,10 +505,12 @@
 //! fn main() -> ExitCode { /* --healthcheck | --input / --output */ }
 //! ```
 //!
-//! **Status**: Implemented (`vegetation-condition-analysis`), ported from the
-//! Module 6 research implementation: canopy isolation, VARI, colour statistics,
-//! condition classes, yellowing/necrosis masks (tinted RGBA), zonation and plot
-//! summaries, unit tests.
+//! **Status**: Implemented (`vegetation-condition-analysis`) with a 100% non-mutable
+//! MVC architecture (`models`, `utils`, `domain`, `views`, `controllers`, external
+//! `tests/`) and fixed arity (`<= 2` parameters): integrates directly with Module 4
+//! (`rgb-vegetation-detection`) across `mask_source` modes (`auto`, `module4`, `file`),
+//! computing VARI greenness, RGB/HSL colour statistics, 3-tier condition classes,
+//! yellowing/browning tinted RGBA masks, grid zonation, and ranked plot summaries.
 //!
 //! ---
 //!
@@ -532,8 +541,9 @@
 //! all eight features in Rust, `deepforest` (pre-trained RetinaNet, optional
 //! fine-tuned checkpoint) and `stub` detectors, PNG overlay, unit and CLI tests.
 //! The bridge needs the plugin's Python packages (`requirements.txt`); without
-//! them only `stub` runs. Reference `mock_rust` binary (`tree-canopy-density`)
-//! lives at `plugins/mock_rust/`.
+//! them only `stub` runs, and `--healthcheck` reports `unhealthy`. The
+//! `mock_rust` demo binary (`tree-canopy-density`, fixed sample values) lives
+//! at `plugins/mock_rust/` and is discovered disabled.
 //!
 //! ---
 //!
@@ -566,7 +576,8 @@
 //! resolution, per-class statistics, boundary vectors, per-plot analysis).
 //! Model weights are not trained yet: the binary needs `.onnx` weights at
 //! `weights_path` and a build with `--features onnx`, otherwise it writes a
-//! structured failure. `main.py`, `train.py` and `export_onnx.py` are the
+//! structured failure and `--healthcheck` reports `unhealthy` with the
+//! reason. `main.py`, `train.py` and `export_onnx.py` are the
 //! earlier Python implementation and the training/ONNX-export tooling.
 //!
 //! ---
@@ -633,8 +644,13 @@
 //!   change regions and GeoJSON ([`modules::module_10::spatial_change::build_report`]).
 //! - `modules::module_10::comparisons` — `temporal_comparison` history table.
 //! - `modules::module_10::visualization` — 10.8 summary lines and payload.
+//! - `modules::module_10::aggregator` — pure adapters extracting stored
+//!   Module 2 / Module 5.1 / Module 7 / Module 8.1 / Module 9 plugin and plot
+//!   metrics without recomputing upstream detections.
+//! - `commands::temporal` — thin `#[tauri::command]` handlers dispatching
+//!   heavy image work onto blocking worker threads.
 //! - `plugin_manager::result_store` — `plugin_image_result` table written when a
-//!   run is published, read here for coverage and masks.
+//!   run is published, read here for coverage, land-cover, tree counts, and masks.
 //!
 //! ### Tauri Commands
 //!
@@ -642,18 +658,18 @@
 //! |---------|-------------|
 //! | `get_observation_periods` | Group a session's images per acquisition date (10.1) |
 //! | `get_vegetation_change` | Compare the two latest periods of one session (10.2 + 10.3) |
-//! | `compare_sessions` | Compare two sessions of a project, store the result (10.2 + 10.3) |
-//! | `detect_change_areas` | Spatial gain/loss regions between two sessions, published as a layer (10.7) |
-//! | `get_change_summary` | Stored comparisons for a project (dashboard input) |
+//! | `compare_sessions` | Full cross-session comparison (10.1–10.8), integrating stored plugin/plot metrics and persisting history |
+//! | `compare_project_timeline` | Sequential comparison across all active dated sessions of a project |
+//! | `detect_change_areas` | Spatial gain/loss regions between two sessions, published as a Map Explorer layer (10.7 → 3.4) |
+//! | `get_change_summary` | Stored comparisons for a project (Module 11 dashboard input) |
 //! | `export_comparison_json` | Write a stored comparison to `map_storage/exports/` |
-//! | `get_land_cover_changes` / `get_tree_count_changes` | Per-location comparisons supplied by Modules 3/4/7 |
+//! | `get_land_cover_changes` / `get_tree_count_changes` | Per-location comparisons supplied by Modules 3/4/7/8 |
 //! | `get_change_magnitudes` / `get_significant_change_areas` | Magnitude and thresholded areas per location (10.6 / 10.7) |
 //!
-//! **Status**: 10.1-10.3 and 10.7 implemented; 10.4/10.5 exist as pure
-//! per-location functions awaiting producers (tree detection needs the
-//! DeepForest bridge installed, land-cover needs trained weights). Spatial detection
-//! uses nearest-neighbour alignment and axis-aligned boxes, documented as a
-//! limitation — it needs two dates with GPS and altitude to produce output.
+//! **Status**: Implemented end-to-end in Rust. Consumes real stored outputs
+//! from Modules 1.4, 2, 5.1, 7, 8.1, and 9, publishes spatial change layers to
+//! Module 3.4, and persists comparison records plus `TemporalChangeResult`
+//! payloads for Module 11.5.
 //!
 //! ---
 //!
@@ -664,7 +680,10 @@
 //!
 //! - `modules::module_11::dashboard` — project dashboard aggregates (sessions,
 //!   images, plots and area, indicator aggregates, plugin usage, latest
-//!   comparison) and flattened plugin result rows for the explorer
+//!   comparison) and flattened plugin result rows for the explorer. Image
+//!   runs and plot runs are always counted apart (`imagePluginResults` /
+//!   `plotPluginRuns`, per-plugin `images` / `plots`); `pluginResults` is
+//!   their sum
 //!   ([`modules::module_11::dashboard::build_project_dashboard`]).
 //! - `modules::module_11::exports` — plugin-result CSV (grouped by execution),
 //!   plots GeoJSON and a JSON dashboard snapshot, written to the Save As path
@@ -957,6 +976,9 @@ pub fn run() {
                 .app_data_dir()
                 .map_err(|err| format!("cannot resolve the app-data directory: {err}"))?;
             modules::module_03::storage_utils::init_storage_root(app_data.join("map_storage"));
+            // Plugin runs are written here, not to the OS temp folder, so the
+            // artifact paths stored with published results survive a reboot.
+            plugin_manager::executor::init_job_root(app_data.join("plugin_runs"));
 
             // Penguncian single instance aplikasi pada <app-data-dir>/map_storage/.app.lock
             let is_primary_instance = match map_controller::ortho_source::instance_lock::acquire_global_instance_lock() {
@@ -1047,6 +1069,21 @@ pub fn run() {
                 }
             }
             let library_root = Arc::new(library_root);
+            // Stale, unreferenced plugin run folders (including those written
+            // to the OS temp folder before runs moved to app data) are removed
+            // off the startup path.
+            let runs_db = Arc::clone(&db);
+            let run_roots = vec![app_data.join("plugin_runs"), std::env::temp_dir()];
+            std::thread::spawn(move || {
+                let removed = plugin_manager::executor::sweep_stale_job_dirs(
+                    &runs_db,
+                    &run_roots,
+                    plugin_manager::executor::JOB_RETENTION,
+                );
+                if removed > 0 {
+                    eprintln!("info: removed {removed} stale plugin run folder(s)");
+                }
+            });
             let sweep_db = Arc::clone(&db);
             let sweep_root = Arc::clone(&library_root);
 
@@ -1208,16 +1245,17 @@ pub fn run() {
             commands::project::delete_project,
             commands::project::count_images_by_project,
             // Temporal change analysis (Module 10)
-            modules::module_10::commands::get_observation_periods,
-            modules::module_10::commands::get_vegetation_change,
-            modules::module_10::commands::get_land_cover_changes,
-            modules::module_10::commands::get_tree_count_changes,
-            modules::module_10::commands::get_change_magnitudes,
-            modules::module_10::commands::get_significant_change_areas,
-            modules::module_10::commands::compare_sessions,
-            modules::module_10::commands::get_change_summary,
-            modules::module_10::commands::export_comparison_json,
-            modules::module_10::commands::detect_change_areas,
+            commands::temporal::get_observation_periods,
+            commands::temporal::get_vegetation_change,
+            commands::temporal::get_land_cover_changes,
+            commands::temporal::get_tree_count_changes,
+            commands::temporal::get_change_magnitudes,
+            commands::temporal::get_significant_change_areas,
+            commands::temporal::compare_sessions,
+            commands::temporal::compare_project_timeline,
+            commands::temporal::get_change_summary,
+            commands::temporal::export_comparison_json,
+            commands::temporal::detect_change_areas,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

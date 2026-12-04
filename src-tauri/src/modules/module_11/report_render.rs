@@ -216,6 +216,7 @@ pub fn render_plugin_usage_row(plugin: &PluginUsage) -> String {
     render_table_row(&[
         plugin.plugin_id.clone(),
         plugin.images.to_string(),
+        plugin.plots.to_string(),
         plugin
             .last_run_at
             .clone()
@@ -316,7 +317,7 @@ pub fn render_report_html(
          <div class=\"card\">Sesi<b>{sessions}</b></div>\
          <div class=\"card\">Citra<b>{images}</b><span class=\"muted\">{geotagged} berkoordinat GPS</span></div>\
          <div class=\"card\">Plot<b>{plots}</b><span class=\"muted\">{area:.2} ha</span></div>\
-         <div class=\"card\">Hasil plugin<b>{plugin_results}</b></div>\
+         <div class=\"card\">Hasil plugin<b>{plugin_results}</b><span class=\"muted\">{image_plugin_results} citra · {plot_plugin_runs} plot</span></div>\
          <div class=\"card\">Perbandingan terakhir<b>{latest}</b></div>\
          </div>\
          <h2>Peta batas plot</h2>{plot_map}\
@@ -327,7 +328,7 @@ pub fn render_report_html(
          <table><thead><tr><th>Plot</th><th>Plugin</th><th>Indikator</th><th>Nilai</th><th>Tercatat</th></tr></thead>\
          <tbody>{indicator_rows}</tbody></table>\
          <h2>Penggunaan plugin</h2>\
-         <table><thead><tr><th>Plugin</th><th>Eksekusi</th><th>Terakhir dijalankan</th></tr></thead>\
+         <table><thead><tr><th>Plugin</th><th>Citra</th><th>Plot</th><th>Terakhir dijalankan</th></tr></thead>\
          <tbody>{plugin_rows}</tbody></table>\
          <h2>Perbandingan temporal</h2>\
          <table><thead><tr><th>Periode</th><th>Interval</th><th>Tutupan</th><th>Delta</th><th>Tingkat</th><th>Metrik</th></tr></thead>\
@@ -347,6 +348,8 @@ pub fn render_report_html(
         plots = dashboard.plots,
         area = dashboard.plot_area_ha,
         plugin_results = dashboard.plugin_results,
+        image_plugin_results = dashboard.image_plugin_results,
+        plot_plugin_runs = dashboard.plot_plugin_runs,
         latest = latest_comparison_summary(dashboard.latest_comparison.as_ref()),
         plot_map = render_plots_map_svg(plots),
         chart = render_bar_chart(&aggregates),

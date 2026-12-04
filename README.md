@@ -120,8 +120,9 @@ The desktop app stores everything in the OS app-data directory, not in the repos
 | SQLite database                         | `<app-data-dir>/aerial.db`    | `AAP_DB_PATH`      |
 | Imported images (copied from originals) | `<app-data-dir>/library/`     | `AAP_LIBRARY_ROOT` |
 | Map Explorer files (orthos, photos)     | `<app-data-dir>/map_storage/` | `AAP_STORAGE_DIR`  |
+| Plugin run outputs (masks, overlays)    | `<app-data-dir>/plugin_runs/` | none               |
 
-Dashboard exports go to the path picked in the Save As dialog, or to your Downloads folder.
+Dashboard exports go to the path picked in the Save As dialog, or to your Downloads folder. Plugin run folders that no saved result uses are removed after 7 days.
 
 ## Dealing with Dependencies
 
@@ -308,6 +309,7 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │       │   ├── project.rs        # Project CRUD
 │       │   ├── publish.rs        # Publish plugin runs to the map
 │       │   ├── plots.rs          # Plot CRUD, indicators, plot layer
+│       │   ├── temporal.rs       # Module 10 temporal change analysis commands
 │       │   ├── dashboard.rs      # Module 11 dashboard + exports
 │       │   ├── plugins.rs        # Module 2 plugin jobs, registry and lifecycle
 │       │   ├── background_tasks.rs # List/cancel/retry background tasks

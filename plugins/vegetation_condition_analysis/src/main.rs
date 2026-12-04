@@ -1,40 +1,40 @@
-//! Module 6 - RGB Vegetation Condition Analysis Plugin
+#![deny(clippy::too_many_arguments)]
+#![deny(clippy::correctness)]
+#![deny(missing_docs)]
+#![warn(clippy::perf)]
+
+//! Entrypoint CLI resmi plugin Module 6 pada kontrak orchestrator Module 2 (*YAML Payload/Result*).
 //!
-//! Usage:
-//!     main --healthcheck
-//!     main --input payload.yaml --output result.yaml
+//! Mendukung mode:
+//! - `main --healthcheck` — memverifikasi ketersediaan manifest YAML dan dependensi Rust.
+//! - `main --input <payload.yaml> --output <result.yaml>` — menjalankan analisis lengkap.
 
 use std::process::ExitCode;
 
-use vegetation_condition::{healthcheck_info, run_analysis};
+use vegetation_condition::controllers::{
+    healthcheck_info, parse_main_cli, run_analysis, MainCliAction,
+};
 
 const HELP: &str = "\
-Module 6 - RGB Vegetation Condition Analysis Plugin
+Module 6 - RGB Vegetation Condition Analysis Plugin (Pure Functional MVC Rust)
 
 Usage:
-    main --healthcheck                          Verify the plugin can run
+    main --healthcheck                          Verify plugin readiness and dependencies
     main --input <payload.yaml> --output <result.yaml>
-                                                Plugin mode";
+                                                Run condition analysis from YAML payload";
 
-/// Value following a flag in the argument list.
-fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
-    args.iter()
-        .position(|a| a == flag)
-        .and_then(|i| args.get(i + 1))
-        .map(String::as_str)
-}
-
+/// Titik masuk eksekusi biner plugin `main`.
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-
-    if args.iter().any(|a| a == "--healthcheck") {
-        println!("{}", healthcheck_info());
-        return ExitCode::SUCCESS;
-    }
-
-    match (flag_value(&args, "--input"), flag_value(&args, "--output")) {
-        (Some(input), Some(output)) => ExitCode::from(run_analysis(input, output) as u8),
-        _ => {
+    match parse_main_cli(&args) {
+        MainCliAction::Healthcheck => {
+            println!("{}", healthcheck_info());
+            ExitCode::SUCCESS
+        }
+        MainCliAction::Execute { input, output } => {
+            ExitCode::from(run_analysis(&input, &output) as u8)
+        }
+        MainCliAction::Help => {
             println!("{HELP}");
             ExitCode::FAILURE
         }

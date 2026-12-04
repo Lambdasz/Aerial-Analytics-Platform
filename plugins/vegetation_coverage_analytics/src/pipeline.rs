@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use crate::contract_check::{check_image_integrity, validate_parameters, MANIFEST_YAML};
 use crate::coverage::{area_metrics, calculate_coverage, classify_coverage};
 use crate::geo::{aoi_ring, number_param, parse_bounds_override, resolve_bounds, resolve_gsd};
 use crate::indices::{default_threshold, mask_from_rgb};
@@ -28,7 +29,9 @@ pub fn load_image(image_path: &str) -> Result<RgbArray> {
             "Image file not found: {image_path}"
         )));
     }
-    let img = image::open(image_path).map_err(|e| PluginError::Io(e.to_string()))?;
+    let bytes = fs::read(image_path).map_err(|e| PluginError::Io(e.to_string()))?;
+    check_image_integrity(&bytes).map_err(PluginError::Value)?;
+    let img = image::load_from_memory(&bytes).map_err(|e| PluginError::Io(e.to_string()))?;
     rgb_from_dynamic(img)
 }
 
@@ -224,6 +227,7 @@ pub fn analyze(payload: &Value, output_path: &Path, start: Instant) -> Result<Va
     let exec_id = payload["execution_id"].as_str().unwrap_or("exec_unknown");
     let output_dir = resolve_output_dir(payload, output_path)?;
     let parameters = &payload["parameters"];
+    validate_parameters(MANIFEST_YAML, parameters).map_err(PluginError::Value)?;
     let metadata = &payload["target"]["metadata"];
     let mut warnings: Vec<String> = Vec::new();
 

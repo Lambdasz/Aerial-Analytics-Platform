@@ -11,12 +11,13 @@ is confined to the file-reading and artifact-writing edges.
 
 ## Files
 
-| File          | Purpose                                                                                                                                                 |
-| :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `plugin.yaml` | Unified contract: plugin identity, binary runtime (`bin/main`), timeout, parameters, input rules, metrics/artifacts, and sample payload/result fixtures |
-| `Cargo.toml`  | Rust package (binary `main`)                                                                                                                            |
-| `src/lib.rs`  | Pure pipeline (index, threshold, coverage, zonation, plots, GeoJSON) plus I/O edges                                                                     |
-| `src/main.rs` | Entrypoint (`--healthcheck`, `--input`/`--output`)                                                                                                      |
+| File                    | Purpose                                                                                                                                                                         |
+| :---------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `plugin.yaml`           | Unified contract: plugin identity, binary runtime (`bin/main`), timeout, parameters, input rules, metrics/artifacts, and sample payload/result fixtures                         |
+| `Cargo.toml`            | Rust package (binary `main`)                                                                                                                                                    |
+| `src/lib.rs`            | Pure pipeline (index, threshold, coverage, zonation, plots, GeoJSON) plus I/O edges                                                                                             |
+| `src/contract_check.rs` | Pure input checks shared by the RGB plugins (identical copy in each): payload parameters against the embedded `plugin.yaml`, and rejection of JPEGs whose picture is incomplete |
+| `src/main.rs`           | Entrypoint (`--healthcheck`, `--input`/`--output`)                                                                                                                              |
 
 ## Building the Binary
 
@@ -56,3 +57,15 @@ Copy-Item plugins\vegetation_coverage_analytics\target\release\main.exe plugins\
 ```bash
 cargo test --manifest-path plugins/vegetation_coverage_analytics/Cargo.toml
 ```
+
+## Documentation (Rustdoc)
+
+Generate and open the Module 5 crate documentation locally:
+
+```bash
+cargo doc --manifest-path plugins/vegetation_coverage_analytics/Cargo.toml --no-deps --document-private-items --open
+```
+
+- `--no-deps` skips external dependency crates for faster builds.
+- `--document-private-items` includes private helpers, structs, and internal details alongside the public API.
+- Output is written to `plugins/vegetation_coverage_analytics/target/doc/vegetation_coverage/index.html`.

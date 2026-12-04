@@ -2,7 +2,7 @@
 //! codes. Everything it computes it gets from the pure modules.
 
 use std::fs;
-use std::io::Write;
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -14,6 +14,7 @@ use crate::analysis::analyze;
 use crate::bridge;
 use crate::detection::{detect_trees, DetectorSettings};
 use crate::error::{PluginError, Result};
+use crate::imaging::check_jpeg_integrity;
 use crate::location::image_bounds;
 use crate::model::Detector;
 use crate::output::{execution_result, failure_result, Artifact};
@@ -125,8 +126,10 @@ fn read_photo(path: &Path) -> Result<RgbImage> {
     if !path.is_file() {
         return Err(io_error(path, "image not found"));
     }
-    let mut decoder = ImageReader::open(path)
-        .and_then(ImageReader::with_guessed_format)
+    let bytes = fs::read(path).map_err(|e| io_error(path, e))?;
+    check_jpeg_integrity(&bytes).map_err(|e| io_error(path, e))?;
+    let mut decoder = ImageReader::new(Cursor::new(&bytes))
+        .with_guessed_format()
         .map_err(|e| io_error(path, e))?
         .into_decoder()
         .map_err(|e| io_error(path, format!("cannot read image: {e}")))?;
@@ -289,27 +292,32 @@ pub fn run(root: &Path, input: &Path, output: &Path) -> ExitCode {
     }
 }
 
-/// `--healthcheck`: healthy when the plugin's own files are usable. DeepForest
-/// readiness is reported, not required, since the `stub` detector runs without it.
+/// `--healthcheck`: probes the plugin files and the DeepForest bridge (I/O),
+/// then reports the pure [`health_verdict`]. The process fails only when the
+/// plugin's own files are broken; a missing DeepForest is reported as
+/// `unhealthy` on stdout, because the default `deepforest` detector cannot run.
 pub fn healthcheck(root: &Path) -> ExitCode {
     let manifest = read_text(&root.join("plugin.yaml"));
     let config = read_text(&root.join("config.yaml")).and_then(|text| parse_overlay_style(&text));
     let (plugin_id, version) = manifest_metadata(manifest.as_deref().unwrap_or_default());
-    let problems: Vec<String> = [manifest.err(), config.err()]
+    let file_problems: Vec<String> = [manifest.err(), config.err()]
         .into_iter()
         .flatten()
         .map(|e| e.to_string())
         .collect();
+    let python_bridge = bridge::probe(root);
+    let deepforest_ready = python_bridge["deepforest_ready"].as_bool().unwrap_or(false);
+    let (status, error) = health_verdict(&file_problems, deepforest_ready);
     let report = json!({
-        "status": if problems.is_empty() { "healthy" } else { "unhealthy" },
+        "status": status,
         "plugin_id": plugin_id,
         "version": version,
         "runtime": "rust",
-        "python_bridge": bridge::probe(root),
-        "error": (!problems.is_empty()).then(|| problems.join("; ")),
+        "python_bridge": python_bridge,
+        "error": error,
     });
     let text = serde_yaml::to_string(&report).unwrap_or_else(|_| report.to_string());
-    if problems.is_empty() {
+    if file_problems.is_empty() {
         print!("{text}");
         ExitCode::SUCCESS
     } else {
@@ -318,9 +326,44 @@ pub fn healthcheck(root: &Path) -> ExitCode {
     }
 }
 
+/// Health verdict from what the probe found. Pure.
+///
+/// Healthy only when the plugin's files are usable and DeepForest can run,
+/// since `deepforest` is the default detector; the `stub` detector alone is a
+/// pipeline check, not a working plugin.
+pub fn health_verdict(
+    file_problems: &[String],
+    deepforest_ready: bool,
+) -> (&'static str, Option<String>) {
+    let mut problems = file_problems.to_vec();
+    if !deepforest_ready {
+        problems.push(
+            "DeepForest is not installed, so the default 'deepforest' detector cannot run \
+             (only 'stub' works); run pip install -r requirements.txt"
+                .to_string(),
+        );
+    }
+    if problems.is_empty() {
+        ("healthy", None)
+    } else {
+        ("unhealthy", Some(problems.join("; ")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn health_requires_files_and_deepforest() {
+        assert_eq!(health_verdict(&[], true), ("healthy", None));
+        let (status, error) = health_verdict(&[], false);
+        assert_eq!(status, "unhealthy");
+        assert!(error.unwrap().contains("DeepForest is not installed"));
+        let (status, error) = health_verdict(&["bad config".to_string()], true);
+        assert_eq!(status, "unhealthy");
+        assert_eq!(error.as_deref(), Some("bad config"));
+    }
 
     #[test]
     fn timestamps_follow_the_gregorian_calendar() {
@@ -432,7 +475,8 @@ mod tests {
             "target": {
                 "image_path": dir.path().join("nope.jpg").to_string_lossy(),
                 "metadata": {"resolution": [10, 10], "gps": {"lat": 0, "lon": 0}}
-            }
+            },
+            "parameters": {}
         });
         let (input, output) = (
             dir.path().join("payload.yaml"),
@@ -443,6 +487,41 @@ mod tests {
         assert_eq!(run(root(), &input, &output), ExitCode::FAILURE);
         let error = read_yaml(&output)["error"].as_str().unwrap().to_string();
         assert!(error.contains("image not found"), "{error}");
+    }
+
+    #[test]
+    fn truncated_jpeg_is_rejected_before_detection() {
+        let dir = tempfile::tempdir().unwrap();
+        let img = RgbImage::from_fn(64, 48, |x, y| {
+            image::Rgb([(x * 5) as u8, 140, (y * 3) as u8])
+        });
+        let mut bytes = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90)
+            .encode_image(&img)
+            .unwrap();
+        let image_path = dir.path().join("truncated.jpg");
+        fs::write(&image_path, &bytes[..bytes.len() / 2]).unwrap();
+
+        let payload = json!({
+            "execution_id": "exec_trunc",
+            "output_dir": dir.path().join("runs").to_string_lossy(),
+            "target": {
+                "image_path": image_path.to_string_lossy(),
+                "metadata": {"resolution": [64, 48], "gps": {"lat": -1.2445, "lon": 116.8535}, "gsd_m": 0.05}
+            },
+            "parameters": {"detector": "stub"}
+        });
+        let (input, output) = (
+            dir.path().join("payload.yaml"),
+            dir.path().join("result.yaml"),
+        );
+        write_document(&input, &payload).unwrap();
+
+        assert_eq!(run(root(), &input, &output), ExitCode::FAILURE);
+        let result = read_yaml(&output);
+        assert_eq!(result["status"], "failure");
+        let error = result["error"].as_str().unwrap();
+        assert!(error.contains("end-of-image"), "{error}");
     }
 
     #[test]
