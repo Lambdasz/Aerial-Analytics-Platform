@@ -1,0 +1,28 @@
+[
+  {
+    "shape": "Feature Stack",
+    "theme": "vantage",
+    "axes": "dark/grotesk-sans/chromatic-lime",
+    "hero": "Settled",
+    "nav": "floating pill",
+    "footer": "letter close",
+    "imagery": "product captures 8",
+    "photos": [],
+    "entry": "Settled hero with Map Explorer capture",
+    "fingerprint": "Hanging|Two-column asymmetric|Hairline|Solid|Tightly cropped to the grid|None",
+    "sections": [
+      "Hero",
+      "Sticky diptych",
+      "Interactive point cloud band",
+      "Switcher gallery",
+      "Split YAML contract",
+      "Split build table",
+      "Colophon"
+    ],
+    "signature": "terrain point-cloud sweep and corner ticks",
+    "waived": [],
+    "prompt": "Aerial Analytics Platform GitHub Pages site",
+    "date": "2026-12-04",
+    "mode": "build"
+  }
+]
