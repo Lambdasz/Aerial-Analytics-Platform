@@ -18,13 +18,11 @@ The Aerial Analytics Platform is designed to process and analyze RGB aerial imag
 
 
 <p align="center">
-  <a href="https://github.com/user-attachments/assets/baf0a3df-1cc9-4f52-b098-b9c725db0450">
     <img
       src="docs/thumbnail.webp"
       alt="Watch Aerial Analytics Platform Trailer"
-      width="900"
+      width="100%"
     >
-  </a>
 </p>
 
 
