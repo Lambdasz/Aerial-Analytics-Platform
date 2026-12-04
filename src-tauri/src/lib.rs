@@ -352,10 +352,11 @@
 //!
 //! - [`plugin_manager`] — module overview, architecture, purity boundary, and error isolation.
 //! - [`plugin_manager::models`] — pure domain models, DTOs, and `plugin.schema.yaml`-conforming types.
-//! - [`plugin_manager::registry`] — discovery I/O (`plugin.yaml`), registry indexing, compatibility queries, and health checks.
+//! - [`plugin_manager::registry`] — discovery I/O (`plugin.yaml`; plugins tagged `demo` start disabled), registry indexing, compatibility queries, and health checks.
 //! - [`plugin_manager::lifecycle`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
 //! - [`plugin_manager::executor`] — request validation against `plugin.yaml` (parameter types/ranges/options and MIME type, before any process starts), async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
+//! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale ones no stored result references.
 //! - `commands::plugins` — thin Tauri IPC command wrappers for Module 2.
 //!
 //! ### Tauri Commands
@@ -540,8 +541,9 @@
 //! all eight features in Rust, `deepforest` (pre-trained RetinaNet, optional
 //! fine-tuned checkpoint) and `stub` detectors, PNG overlay, unit and CLI tests.
 //! The bridge needs the plugin's Python packages (`requirements.txt`); without
-//! them only `stub` runs. Reference `mock_rust` binary (`tree-canopy-density`)
-//! lives at `plugins/mock_rust/`.
+//! them only `stub` runs, and `--healthcheck` reports `unhealthy`. The
+//! `mock_rust` demo binary (`tree-canopy-density`, fixed sample values) lives
+//! at `plugins/mock_rust/` and is discovered disabled.
 //!
 //! ---
 //!
@@ -574,7 +576,8 @@
 //! resolution, per-class statistics, boundary vectors, per-plot analysis).
 //! Model weights are not trained yet: the binary needs `.onnx` weights at
 //! `weights_path` and a build with `--features onnx`, otherwise it writes a
-//! structured failure. `main.py`, `train.py` and `export_onnx.py` are the
+//! structured failure and `--healthcheck` reports `unhealthy` with the
+//! reason. `main.py`, `train.py` and `export_onnx.py` are the
 //! earlier Python implementation and the training/ONNX-export tooling.
 //!
 //! ---
@@ -965,6 +968,9 @@ pub fn run() {
                 .app_data_dir()
                 .map_err(|err| format!("cannot resolve the app-data directory: {err}"))?;
             modules::module_03::storage_utils::init_storage_root(app_data.join("map_storage"));
+            // Plugin runs are written here, not to the OS temp folder, so the
+            // artifact paths stored with published results survive a reboot.
+            plugin_manager::executor::init_job_root(app_data.join("plugin_runs"));
 
             // Penguncian single instance aplikasi pada <app-data-dir>/map_storage/.app.lock
             let is_primary_instance = match map_controller::ortho_source::instance_lock::acquire_global_instance_lock() {
@@ -1055,6 +1061,21 @@ pub fn run() {
                 }
             }
             let library_root = Arc::new(library_root);
+            // Stale, unreferenced plugin run folders (including those written
+            // to the OS temp folder before runs moved to app data) are removed
+            // off the startup path.
+            let runs_db = Arc::clone(&db);
+            let run_roots = vec![app_data.join("plugin_runs"), std::env::temp_dir()];
+            std::thread::spawn(move || {
+                let removed = plugin_manager::executor::sweep_stale_job_dirs(
+                    &runs_db,
+                    &run_roots,
+                    plugin_manager::executor::JOB_RETENTION,
+                );
+                if removed > 0 {
+                    eprintln!("info: removed {removed} stale plugin run folder(s)");
+                }
+            });
             let sweep_db = Arc::clone(&db);
             let sweep_root = Arc::clone(&library_root);
 

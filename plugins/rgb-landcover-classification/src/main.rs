@@ -1,12 +1,13 @@
 //! Imperative Shell for Module 8 (CLI, YAML/JSON I/O, image loading, PROGRESS emission).
 
 use rgb_landcover_classification::geo::{rasterize_geometry_mask, resolve_wgs84_georeference};
+use rgb_landcover_classification::health::{health_report, HealthProbe};
 use rgb_landcover_classification::inference::run_tiled_onnx_inference;
 use rgb_landcover_classification::params::validate_parameters;
 use rgb_landcover_classification::pipeline::run_functional_core;
 use rgb_landcover_classification::plots::{analyze_plots, build_grid_plots, parse_plots};
 use rgb_landcover_classification::scale::{resolve_gsd, ScaleMetadata};
-use rgb_landcover_classification::types::{ArtifactRef, PluginError, PluginResult, PreprocessingSpec};
+use rgb_landcover_classification::types::{ArtifactRef, Backbone, PluginError, PluginResult, PreprocessingSpec};
 use rgb_landcover_classification::vector::{build_boundary_geojson, georeference_boundary};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -55,21 +56,25 @@ fn write_failure(path: &Path, execution_id: &str, message: &str) -> ExitCode {
     ExitCode::from(1)
 }
 
+/// Probes the runtime (I/O) and prints the pure [`health_report`].
 fn handle_healthcheck() -> ExitCode {
-    let onnx_compiled = cfg!(feature = "onnx");
-    let info = json!({
-        "status": "healthy",
-        "plugin_id": "rgb-landcover-classification",
-        "version": "1.0.0",
-        "details": {
-            "runtime": "rust-functional-core",
-            "model_family": "DeepLabV3+",
-            "supported_backbones": ["resnet101", "xception"],
-            "onnx_runtime_enabled": onnx_compiled,
-        },
-        "error": Value::Null,
-    });
-    println!("{info}");
+    let weights = PathBuf::from(Backbone::Resnet101.default_onnx_path());
+    let resolved = if weights.is_absolute() {
+        weights
+    } else {
+        env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().and_then(|bin| bin.parent()).map(|root| root.join(&weights)))
+            .unwrap_or(weights)
+    };
+    let probe = HealthProbe {
+        onnx_compiled: cfg!(feature = "onnx"),
+        weights_found: resolved.is_file(),
+        weights_path: resolved.display().to_string(),
+    };
+    // Exit 0 either way: the report itself carries the status, and the core
+    // reads `status`/`error` from stdout.
+    println!("{}", health_report("rgb-landcover-classification", "1.0.0", &probe));
     ExitCode::SUCCESS
 }
 

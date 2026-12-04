@@ -2,6 +2,8 @@
 
 This directory contains the canonical starter template for analytical plugins in the **Aerial Analytics Platform**.
 
+The template returns sample metrics, so its `plugin.yaml` carries the `demo` tag and the app discovers it **disabled**. Remove that tag from your own plugin's `metadata.tags`, or it will start disabled too.
+
 Each plugin declares its identity, runtime configuration, UI parameters, input requirements, output specification, and optional example fixtures in a single unified **`plugin.yaml`** contract:
 
 ```text

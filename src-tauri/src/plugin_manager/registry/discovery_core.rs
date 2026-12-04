@@ -14,6 +14,24 @@ use super::super::models::{
 };
 use super::manifest_validator::parse_and_validate_plugin_yaml;
 
+/// Tag that marks a plugin as a demo or starter: it returns sample values,
+/// not real analysis, so it is discovered disabled.
+pub(crate) const DEMO_TAG: &str = "demo";
+
+/// Whether a newly discovered plugin starts enabled: every plugin except one
+/// tagged [`DEMO_TAG`] in `metadata.tags`. A saved `plugin_state.yaml` entry
+/// still overrides this, so a user can enable a demo plugin deliberately.
+///
+/// # Purity
+/// Pure predicate over the manifest.
+pub(crate) fn default_enabled(manifest: &PluginManifest) -> bool {
+    !manifest
+        .metadata
+        .tags
+        .iter()
+        .any(|tag| tag.trim().eq_ignore_ascii_case(DEMO_TAG))
+}
+
 /// Assembles a `PluginBundle` from validated components.
 ///
 /// # Purity
@@ -26,6 +44,7 @@ pub(super) fn assemble_plugin_bundle(
     parameters_raw: serde_json::Value,
     outputs_raw: serde_json::Value,
 ) -> PluginBundle {
+    let enabled = default_enabled(&manifest);
     PluginBundle {
         install_path,
         manifest,
@@ -33,7 +52,7 @@ pub(super) fn assemble_plugin_bundle(
         inputs_raw,
         parameters_raw,
         outputs_raw,
-        enabled: true,
+        enabled,
         source: "builtin".to_string(),
         health_status: "unknown".to_string(),
         custom_parameters: serde_json::json!({}),
