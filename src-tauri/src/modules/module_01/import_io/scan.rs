@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::super::image_importer::{classify_file, dest_basename, extension_of};
 use super::super::jpeg_integrity::check_jpeg;
+use super::COPY_BUFFER_BYTES;
 use crate::models::image::{
     ContentHash, ImportCandidate, ImportError, ImportWarning, RejectedFile,
 };
@@ -233,18 +234,29 @@ pub(super) fn hash_file(path: &Path) -> Result<ImportCandidate, RejectedFile> {
         return Err(fail(reason));
     }
 
-    // One read feeds both the hash and, for a JPEG, the completeness check,
-    // so a damaged file is rejected without reading it twice.
-    let mut data = probe.header.clone();
-    file.read_to_end(&mut data).map_err(io_fail)?;
     let mut hasher = Sha256::new();
-    hasher.update(&data);
-    if data.starts_with(&[0xFF, 0xD8]) {
+    if probe.header.starts_with(&[0xFF, 0xD8]) {
+        // A JPEG is read whole once: the same bytes feed the hash and the
+        // completeness check, which needs the full picture data.
+        let mut data = probe.header.clone();
+        file.read_to_end(&mut data).map_err(io_fail)?;
+        hasher.update(&data);
         if let Err(reason) = check_jpeg(&data) {
             return Err(fail(ImportError::DamagedImage {
                 path: source_path.clone(),
                 reason,
             }));
+        }
+    } else {
+        // Anything else (DNG raws run to 100 MB) is hashed in chunks.
+        hasher.update(&probe.header);
+        let mut buffer = vec![0u8; COPY_BUFFER_BYTES];
+        loop {
+            let read = file.read(&mut buffer).map_err(io_fail)?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
         }
     }
 
