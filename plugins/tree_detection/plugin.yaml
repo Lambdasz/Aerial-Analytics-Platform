@@ -133,6 +133,18 @@ outputs:
       label: Tree Density Unit
       type: string
       description: Either per_ha or per_m2.
+    - key: execution_status
+      label: Execution Status
+      type: string
+      description: Execution outcome mirrored in metrics for downstream filtering (success or warning).
+    - key: model_name
+      label: Detection Model Used
+      type: string
+      description: Detector backend that produced the result (deepforest or stub).
+    - key: confidence_threshold
+      label: Confidence Threshold Used
+      type: float
+      description: Confidence threshold applied to filter detections (0.0-1.0).
   artifacts:
     - key: detection_overlay
       label: Detection Visualization Overlay
@@ -211,6 +223,9 @@ examples:
       analysis_area_m2: 83470.2
       tree_density: 5.03
       tree_density_unit: per_ha
+      execution_status: success
+      model_name: deepforest
+      confidence_threshold: 0.20
     artifacts:
       detection_overlay:
         file_path: /absolute/path/to/project/runs/exec_20260921_m7_001/exec_20260921_m7_001_detection_overlay.png

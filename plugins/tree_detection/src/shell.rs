@@ -2,7 +2,7 @@
 //! codes. Everything it computes it gets from the pure modules.
 
 use std::fs;
-use std::io::Write;
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -14,6 +14,7 @@ use crate::analysis::analyze;
 use crate::bridge;
 use crate::detection::{detect_trees, DetectorSettings};
 use crate::error::{PluginError, Result};
+use crate::imaging::check_jpeg_integrity;
 use crate::location::image_bounds;
 use crate::model::Detector;
 use crate::output::{execution_result, failure_result, Artifact};
@@ -125,8 +126,10 @@ fn read_photo(path: &Path) -> Result<RgbImage> {
     if !path.is_file() {
         return Err(io_error(path, "image not found"));
     }
-    let mut decoder = ImageReader::open(path)
-        .and_then(ImageReader::with_guessed_format)
+    let bytes = fs::read(path).map_err(|e| io_error(path, e))?;
+    check_jpeg_integrity(&bytes).map_err(|e| io_error(path, e))?;
+    let mut decoder = ImageReader::new(Cursor::new(&bytes))
+        .with_guessed_format()
         .map_err(|e| io_error(path, e))?
         .into_decoder()
         .map_err(|e| io_error(path, format!("cannot read image: {e}")))?;
@@ -432,7 +435,8 @@ mod tests {
             "target": {
                 "image_path": dir.path().join("nope.jpg").to_string_lossy(),
                 "metadata": {"resolution": [10, 10], "gps": {"lat": 0, "lon": 0}}
-            }
+            },
+            "parameters": {}
         });
         let (input, output) = (
             dir.path().join("payload.yaml"),
@@ -443,6 +447,41 @@ mod tests {
         assert_eq!(run(root(), &input, &output), ExitCode::FAILURE);
         let error = read_yaml(&output)["error"].as_str().unwrap().to_string();
         assert!(error.contains("image not found"), "{error}");
+    }
+
+    #[test]
+    fn truncated_jpeg_is_rejected_before_detection() {
+        let dir = tempfile::tempdir().unwrap();
+        let img = RgbImage::from_fn(64, 48, |x, y| {
+            image::Rgb([(x * 5) as u8, 140, (y * 3) as u8])
+        });
+        let mut bytes = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90)
+            .encode_image(&img)
+            .unwrap();
+        let image_path = dir.path().join("truncated.jpg");
+        fs::write(&image_path, &bytes[..bytes.len() / 2]).unwrap();
+
+        let payload = json!({
+            "execution_id": "exec_trunc",
+            "output_dir": dir.path().join("runs").to_string_lossy(),
+            "target": {
+                "image_path": image_path.to_string_lossy(),
+                "metadata": {"resolution": [64, 48], "gps": {"lat": -1.2445, "lon": 116.8535}, "gsd_m": 0.05}
+            },
+            "parameters": {"detector": "stub"}
+        });
+        let (input, output) = (
+            dir.path().join("payload.yaml"),
+            dir.path().join("result.yaml"),
+        );
+        write_document(&input, &payload).unwrap();
+
+        assert_eq!(run(root(), &input, &output), ExitCode::FAILURE);
+        let result = read_yaml(&output);
+        assert_eq!(result["status"], "failure");
+        let error = result["error"].as_str().unwrap();
+        assert!(error.contains("end-of-image"), "{error}");
     }
 
     #[test]
