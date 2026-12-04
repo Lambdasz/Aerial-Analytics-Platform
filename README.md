@@ -2,19 +2,19 @@
 
 The Aerial Analytics Platform is designed to process and analyze RGB aerial imagery captured using standard drones. The platform uses a plugin-based architecture so that analytical capabilities can be added independently without modifying the core system.
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Rust](https://img.shields.io/badge/Rust-2021-CE422B?logo=rust&logoColor=white)](https://rust-lang.org/)
-[![rusqlite](https://img.shields.io/badge/rusqlite-0.32-003B57?logo=sqlite&logoColor=white)](https://github.com/rusqlite/rusqlite)
-[![Blueprint](https://img.shields.io/badge/Blueprint.js-6-2d72d2?style=flat&logo=blueprint&logoColor=white)](https://blueprintjs.com/)
-[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)](https://react.dev/)
-[![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
-[![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://v2.tauri.app/)
-[![ESLint](https://img.shields.io/badge/ESLint-9-4B3BDB?logo=eslint&logoColor=white)](https://eslint.org/)
-[![Prettier](https://img.shields.io/badge/Prettier-3-F7B93E?logo=prettier&logoColor=white)](https://prettier.io/)
-[![commitlint](https://img.shields.io/badge/commitlint-20-a8b1ff?style=flat&logo=commitlint&logoColor=white)](https://commitlint.js.org/)
-[![Husky](https://img.shields.io/badge/Husky-9-000?logo=husky&logoColor=white)](https://typicode.github.io/husky/)
-[![Node](https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE.md)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6-D2691E?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Rust](https://img.shields.io/badge/Rust-2021-8B0000?style=for-the-badge&logo=rust&logoColor=white)](https://rust-lang.org/)
+[![rusqlite](https://img.shields.io/badge/rusqlite-0.32-D2691E?style=for-the-badge&logo=sqlite&logoColor=white)](https://github.com/rusqlite/rusqlite)
+[![Blueprint](https://img.shields.io/badge/Blueprint.js-6-8B0000?style=for-the-badge&logo=blueprint&logoColor=white)](https://blueprintjs.com/)
+[![React](https://img.shields.io/badge/React-19-D2691E?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
+[![Vite](https://img.shields.io/badge/Vite-8-8B0000?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
+[![Tauri](https://img.shields.io/badge/Tauri-2-D2691E?style=for-the-badge&logo=tauri&logoColor=white)](https://v2.tauri.app/)
+[![ESLint](https://img.shields.io/badge/ESLint-9-8B0000?style=for-the-badge&logo=eslint&logoColor=white)](https://eslint.org/)
+[![Prettier](https://img.shields.io/badge/Prettier-3-D2691E?style=for-the-badge&logo=prettier&logoColor=white)](https://prettier.io/)
+[![commitlint](https://img.shields.io/badge/commitlint-20-8B0000?style=for-the-badge&logo=commitlint&logoColor=white)](https://commitlint.js.org/)
+[![Husky](https://img.shields.io/badge/Husky-9-D2691E?style=for-the-badge&logo=husky&logoColor=white)](https://typicode.github.io/husky/)
+[![Node](https://img.shields.io/badge/Node.js-%3E%3D24-8B0000?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org)
+[![License: MIT](https://img.shields.io/badge/License-MIT-D2691E?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE.md)
 
 <p align="center">
   <img src="docs/images/screenshots/map-explorer.webp" alt="Map Explorer showing drone photos, a vegetation mask, a coverage grid and an area of interest over OpenStreetMap" width="900">
