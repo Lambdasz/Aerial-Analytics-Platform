@@ -5,16 +5,34 @@ Plugin for the Aerial Analytics Platform, written in Rust in a functional style
 It follows the Module 2 plugin contract (`plugins/template`, `plugins/mock_rust`) and
 supports the ExG / ExR / VARI vegetation indices.
 
-## Files
+## Struktur dan alur analisis
 
-| File                    | Purpose                                                                                                                                                                               |
-| :---------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `plugin.yaml`           | Unified contract: plugin identity, binary runtime (`bin/main`), timeout, parameters (`method`, `threshold_value`), input rules, metrics/artifacts, and sample payload/result fixtures |
-| `Cargo.toml`            | Rust package (binaries `main` and `experiment`)                                                                                                                                       |
-| `src/lib.rs`            | Core pipeline (index, threshold, stats, overlay, bounds, orchestrator)                                                                                                                |
-| `src/contract_check.rs` | Pure input checks shared by the RGB plugins (identical copy in each): payload parameters against the embedded `plugin.yaml`, and rejection of JPEGs whose picture is incomplete       |
-| `src/main.rs`           | Entrypoint (`--healthcheck`, `--input`/`--output`)                                                                                                                                    |
-| `src/bin/experiment.rs` | Mask experiment tool (outside the plugin contract)                                                                                                                                    |
+| File                                                              | Tanggung jawab                                                                                                                                                                                                              |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `manifest.json`, `inputs.json`, `parameters.json`, `outputs.json` | Kontrak plugin dengan Module 2.                                                                                                                                                                                             |
+| `src/main.rs` dan `src/cli.rs`                                    | Baca flag CLI dan teruskan `--input` serta `--output` ke controller.                                                                                                                                                        |
+| `src/controller.rs`                                               | Baca payload, panggil perhitungan dan I/O, lalu tulis JSON hasil.                                                                                                                                                           |
+| `src/payload.rs`                                                  | Baca parameter dan metadata dari JSON. Urutan batas peta adalah `image_bounds`, AOI, lalu GPS dan GSD.                                                                                                                      |
+| `src/domain/analysis.rs`                                          | Hitung indeks ExG, ExR, atau VARI, threshold menjadi mask, hitung statistik, dan bentuk overlay.                                                                                                                            |
+| `src/domain/geometry.rs`                                          | Hitung batas polygon atau batas foto dari GPS dan GSD.                                                                                                                                                                      |
+| `src/io/image_io.rs`                                              | Buka JPEG, PNG, atau TIFF dan simpan mask serta overlay sebagai PNG.                                                                                                                                                        |
+| `src/contract_check.rs`                                           | Pemeriksaan input murni yang disalin identik ke tiap plugin RGB: parameter payload terhadap `plugin.yaml` yang di-embed, dan penolakan JPEG yang gambarnya tidak lengkap. Dipanggil oleh `payload.rs` dan `io/image_io.rs`. |
+| `src/domain/models.rs` dan `src/lib.rs`                           | Definisikan tipe citra, statistik, dan error, lalu ekspor fungsi yang dipakai kedua biner.                                                                                                                                  |
+| `src/io/health.rs`                                                | Baca identitas plugin dan buat respons `--healthcheck`.                                                                                                                                                                     |
+| `src/bin/experiment.rs`                                           | Uji mask dari satu folder gambar dengan `detect_vegetation` yang juga dipakai controller.                                                                                                                                   |
+| `execution_payload.json`, `execution_result.json`                 | Contoh input dan output kontrak.                                                                                                                                                                                            |
+
+```text
+main(--input, --output) → run_analysis → AnalysisRequest → load_image
+  → detect_vegetation → count_green_pixels / analyze_green_pixels
+  → generate_mask_artifact / visualize_detection / save_rgb_artifact
+  → bounds → result.json
+```
+
+- **Input dan output.** `run_analysis` menerima path payload dan hasil. `detect_vegetation` menerima `&RgbArray`, nama metode, dan threshold, lalu mengembalikan `Result<Vec<u8>>`. Mask berisi `0/1` selama analisis dan ditulis sebagai PNG `0/255`. Metrik `green_coverage` adalah jumlah piksel vegetasi. Statistik hijau dihitung dari seluruh citra.
+- **Borrowing dan lifetime.** `AnalysisRequest<'a>` meminjam data dari `serde_json::Value` milik controller. Rust memastikan request dipakai selama JSON itu masih hidup. Analisis membaca citra dan mask melalui `&RgbArray` dan `&[u8]`. Saat eksperimen membaca PNG mask, `into_raw()` memindahkan buffer milik gambar tanpa menyalinnya.
+- **Pure function, efek samping, dan derive.** Perhitungan memakai `map`, `fold`, dan `collect` tanpa state bersama yang berubah. I/O file ada di controller, `image_io`, dan pembacaan manifest. `#[derive]` ditempatkan pada tipe yang membutuhkannya. `Copy` dipakai pada enum metode agar worker dapat memakai nilai kecil itu langsung.
+- **Rayon.** Indeks, threshold, mask, overlay, hitungan piksel, dan statistik kanal hijau memakai iterator paralel. Statistik dihitung per blok dan digabung menurut urutan citra agar hasil konsisten saat jumlah thread berubah.
 
 ## Building the Binary
 
