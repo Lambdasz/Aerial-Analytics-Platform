@@ -57,3 +57,15 @@ Copy-Item plugins\vegetation_coverage_analytics\target\release\main.exe plugins\
 ```bash
 cargo test --manifest-path plugins/vegetation_coverage_analytics/Cargo.toml
 ```
+
+## Documentation (Rustdoc)
+
+Generate and open the Module 5 crate documentation locally:
+
+```bash
+cargo doc --manifest-path plugins/vegetation_coverage_analytics/Cargo.toml --no-deps --document-private-items --open
+```
+
+- `--no-deps` skips external dependency crates for faster builds.
+- `--document-private-items` includes private helpers, structs, and internal details alongside the public API.
+- Output is written to `plugins/vegetation_coverage_analytics/target/doc/vegetation_coverage/index.html`.
