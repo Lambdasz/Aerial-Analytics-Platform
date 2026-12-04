@@ -54,8 +54,8 @@ Copy-Item plugins\rgb-vegetation-detection\target\release\main.exe plugins\rgb-v
 ## Public functions (Module 2 interface)
 
 1. `./plugins/rgb-vegetation-detection/bin/main --healthcheck` prints a healthy/unhealthy JSON and exits 0/1.
-2. `./plugins/rgb-vegetation-detection/bin/main --input <payload.json> --output <result.json>` runs the analysis,
-   prints a completion line to stdout, and writes the result file. On error it writes `status: "failure"` and exits 1.
+2. `./plugins/rgb-vegetation-detection/bin/main --input <payload.yaml> --output <result.yaml>` runs the analysis,
+   prints a completion line to stdout, and writes the YAML result file. On error it writes `status: "failure"` and exits 1.
 
 ## Test locally
 
@@ -67,13 +67,6 @@ cargo test --manifest-path plugins/rgb-vegetation-detection/Cargo.toml
 ./plugins/rgb-vegetation-detection/bin/main --healthcheck
 
 ./plugins/rgb-vegetation-detection/bin/main \
-  --input plugins/rgb-vegetation-detection/execution_payload.json \
-  --output /tmp/test_result.json
-
-check-jsonschema --schemafile schemas/plugin.schema.json plugins/rgb-vegetation-detection/manifest.json
-check-jsonschema --schemafile schemas/parameters.schema.json plugins/rgb-vegetation-detection/parameters.json
-check-jsonschema --schemafile schemas/inputs.schema.json plugins/rgb-vegetation-detection/inputs.json
-check-jsonschema --schemafile schemas/outputs.schema.json plugins/rgb-vegetation-detection/outputs.json
-check-jsonschema --schemafile schemas/execution_payload.schema.json plugins/rgb-vegetation-detection/execution_payload.json
-check-jsonschema --schemafile schemas/execution_result.schema.json plugins/rgb-vegetation-detection/execution_result.json
+  --input /tmp/payload.yaml \
+  --output /tmp/test_result.yaml
 ```

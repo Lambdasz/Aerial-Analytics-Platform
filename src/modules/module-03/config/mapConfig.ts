@@ -38,6 +38,12 @@ export const MAX_DISPLAY_FILE_SIZE_BYTES = 10 * 1024 * 1024;
  */
 export const MIN_ORTHO_ZOOM = 16;
 
+/**
+ * Level zoom minimum untuk memuat dan menampilkan overlay foto penerbangan drone (zoom >= 16).
+ * Pada zoom 15z ke bawah (zoom < 16), foto disembunyikan dan thumbnail tidak dimuat ke peta.
+ */
+export const MIN_FLIGHT_PHOTO_ZOOM = MIN_ORTHO_ZOOM;
+
 export const DEFAULT_MAP_VIEW = {
   center: [-1.22147, 116.859588] as [number, number],
   zoom: 16,

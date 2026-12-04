@@ -4,20 +4,22 @@ import * as L from "leaflet";
 import type { DroneImageMetadata } from "../types/marker";
 
 /**
- * Fits the map to the given session photo markers, once per non-empty array.
- * Removes the "find my imagery somewhere on the globe" friction: the default
- * view is a hardcoded sample location, unrelated to the user's project.
+ * Fits the map to the given session photo markers, once per non-empty scope
+ * (`resetKey`, e.g. `projectId:sessionId`). Switching projects/sessions resets
+ * the guard so the map automatically follows the newly selected imagery.
  * Silent no-op while markers are empty (no project / session / GPS data).
  */
 export const AutoCenterOnImages: React.FC<{
   markers: ReadonlyArray<DroneImageMetadata>;
-}> = ({ markers }) => {
+  resetKey?: string | null;
+}> = ({ markers, resetKey }) => {
   const map = useMap();
-  const didCenter = useRef(false);
+  const lastCenteredKey = useRef<string | null>(null);
 
   useEffect(() => {
-    if (didCenter.current || markers.length === 0) return;
-    didCenter.current = true;
+    const targetKey = resetKey ?? "__default__";
+    if (markers.length === 0 || lastCenteredKey.current === targetKey) return;
+    lastCenteredKey.current = targetKey;
     const points = markers.map((m) => [m.latitude, m.longitude] as [number, number]);
     map.fitBounds(L.latLngBounds(points), {
       padding: [60, 60],
@@ -25,7 +27,7 @@ export const AutoCenterOnImages: React.FC<{
       animate: true,
       duration: 1.2,
     });
-  }, [markers, map]);
+  }, [markers, map, resetKey]);
 
   return null;
 };

@@ -56,9 +56,6 @@ export interface PluginManifest {
   manifest_version: number;
   metadata: PluginMetadata;
   runtime: PluginRuntime;
-  parameters: string;
-  inputs: string;
-  outputs: string;
   execution?: {
     timeout_seconds?: number;
     provides_output_dir_arg?: boolean;
@@ -68,7 +65,11 @@ export interface PluginManifest {
 
 export interface PluginDetailsDto {
   manifest: PluginManifest;
-  parameters: ParametersSchema | { parameters?: ParameterDefinition[] } | Record<string, unknown>;
+  parameters:
+    | ParameterDefinition[]
+    | ParametersSchema
+    | { parameters?: ParameterDefinition[] }
+    | Record<string, unknown>;
   inputs: Record<string, unknown>;
   outputs: Record<string, unknown>;
   install_path: string;
@@ -90,6 +91,7 @@ export interface TargetDescriptorDto {
   has_gps: boolean;
   has_altitude: boolean;
   has_aoi: boolean;
+  has_resolution?: boolean;
 }
 
 export interface StartJobRequestDto {
@@ -99,6 +101,7 @@ export interface StartJobRequestDto {
   mime_type: string;
   aoi?: unknown;
   parameters: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
 }
 
 export interface JobHandleDto {

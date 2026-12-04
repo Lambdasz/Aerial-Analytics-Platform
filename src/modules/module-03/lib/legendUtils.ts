@@ -1,4 +1,18 @@
 import type { LayerPayload } from "../types/map";
+import { extractLayerClassSwatches, type FeatureClassSwatch } from "./featureStyle";
+
+export { extractLayerClassSwatches, type FeatureClassSwatch };
+
+/**
+ * Menentukan warna utama kotak legenda untuk satu layer hasil spasial.
+ * Pure function.
+ */
+export function resolveLayerLegendColor(layer: LayerPayload): string {
+  if ("color" in layer.display_preference && layer.display_preference.color) {
+    return layer.display_preference.color;
+  }
+  return "#cccccc";
+}
 
 /**
  * Mengelompokkan layer hasil spasial berdasarkan sektor nama (format: "Nama - Sektor").

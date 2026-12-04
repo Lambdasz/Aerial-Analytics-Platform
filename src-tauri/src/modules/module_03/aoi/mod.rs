@@ -11,6 +11,7 @@ pub mod aoi_builder_logic;
 pub mod aoi_entity_struct;
 pub mod aoi_ipc_cmd;
 pub mod aoi_ipc_struct;
+pub mod aoi_orm_struct;
 pub mod aoi_storage_io;
 
 pub use aoi_builder_logic::create_aoi;

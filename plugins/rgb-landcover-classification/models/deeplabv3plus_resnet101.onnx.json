@@ -1,0 +1,14 @@
+{
+  "model_family": "DeepLabV3+",
+  "backbone": "resnet101",
+  "num_classes": 5,
+  "input_name": "rgb_nchw",
+  "output_name": "logits_nchw",
+  "input_size": 512,
+  "opset_version": 17,
+  "preprocessing": {
+    "scale": 255.0,
+    "mean": [0.485, 0.456, 0.406],
+    "std": [0.229, 0.224, 0.225]
+  }
+}

@@ -1,117 +1,106 @@
-//! Layanan persistensi SQLite untuk entitas Area of Interest (AOI).
+//! Layanan persistensi SQLite berbasis Diesel ORM untuk entitas Area of Interest (AOI).
 
-use rusqlite::{params, Connection};
+use diesel::prelude::*;
+use diesel::sqlite::SqliteConnection;
 
-use super::types::{AoiFeature, AoiGeometry, AoiProperties, Polygon};
+use super::aoi_orm_struct::AoiRow;
+use super::types::AoiFeature;
 use crate::modules::module_03::error::MapControllerError;
+use crate::modules::module_03::ipc_handler;
+use crate::modules::module_03::orm_schema::aoi;
 
-/// Menyimpan atau memperbarui entitas AOI ke dalam database SQLite.
-pub fn save_aoi(conn: &Connection, aoi: AoiFeature) -> Result<AoiFeature, MapControllerError> {
-    crate::modules::module_03::geometry::validate_polygon(&aoi.geometry.coordinates)?;
+/// Menyimpan atau memperbarui entitas AOI ke dalam database SQLite via Diesel ORM.
+pub fn save_aoi(
+    conn: &mut SqliteConnection,
+    feature: &AoiFeature,
+) -> Result<(), MapControllerError> {
+    crate::modules::module_03::geometry::validate_polygon(&feature.geometry.coordinates)?;
+    let calculated_area_sq_m =
+        crate::modules::module_03::geometry::calculate_area(&feature.geometry.coordinates);
+    let perimeter_m =
+        crate::modules::module_03::geometry::calculate_perimeter(&feature.geometry.coordinates);
 
-    let geom_str = serde_json::to_string(&aoi.geometry.coordinates)
+    let geom_str = ipc_handler::serialize_json(&feature.geometry.coordinates)
         .map_err(|e| MapControllerError::InvalidGeometry(e.to_string()))?;
     let now = chrono::Utc::now().to_rfc3339();
 
-    conn.execute(
-        "INSERT INTO aoi (
-            id, project_id, session_id, name, aoi_type,
-            calculated_area_sq_m, perimeter_m, geometry, created_at, updated_at
-        ) VALUES (?1, NULL, NULL, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-        ON CONFLICT(id) DO UPDATE SET
-            name = excluded.name,
-            aoi_type = excluded.aoi_type,
-            calculated_area_sq_m = excluded.calculated_area_sq_m,
-            perimeter_m = excluded.perimeter_m,
-            geometry = excluded.geometry,
-            updated_at = excluded.updated_at",
-        params![
-            aoi.properties.aoi_id,
-            aoi.properties.name,
-            aoi.properties.aoi_type,
-            aoi.properties.calculated_area_sq_m,
-            aoi.properties.perimeter_m,
-            geom_str,
-            aoi.properties.created_at,
-            now,
-        ],
-    )
-    .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+    let existing_scope: Option<(Option<String>, Option<String>)> = aoi::table
+        .filter(aoi::id.eq(&feature.properties.aoi_id))
+        .select((aoi::project_id, aoi::session_id))
+        .first(conn)
+        .optional()?;
 
-    Ok(aoi)
+    let (prev_project, prev_session) = existing_scope.unwrap_or((None, None));
+    let merged_project_id = feature.properties.project_id.clone().or(prev_project);
+    let merged_session_id = feature.properties.session_id.clone().or(prev_session);
+
+    let row = AoiRow {
+        id: feature.properties.aoi_id.clone(),
+        project_id: merged_project_id.clone(),
+        session_id: merged_session_id.clone(),
+        name: feature.properties.name.clone(),
+        aoi_type: feature.properties.aoi_type.clone(),
+        calculated_area_sq_m,
+        perimeter_m,
+        geometry: geom_str.clone(),
+        created_at: feature.properties.created_at.clone(),
+        updated_at: now.clone(),
+    };
+
+    diesel::insert_into(aoi::table)
+        .values(&row)
+        .on_conflict(aoi::id)
+        .do_update()
+        .set((
+            aoi::project_id.eq(merged_project_id),
+            aoi::session_id.eq(merged_session_id),
+            aoi::name.eq(&feature.properties.name),
+            aoi::aoi_type.eq(&feature.properties.aoi_type),
+            aoi::calculated_area_sq_m.eq(calculated_area_sq_m),
+            aoi::perimeter_m.eq(perimeter_m),
+            aoi::geometry.eq(&geom_str),
+            aoi::updated_at.eq(&now),
+        ))
+        .execute(conn)?;
+
+    Ok(())
 }
 
 /// Mengambil seluruh data AOI yang tersimpan di SQLite, terurut berdasarkan waktu pembuatan terbaru.
-pub fn get_saved_aois(conn: &Connection) -> Result<Vec<AoiFeature>, MapControllerError> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, name, aoi_type, calculated_area_sq_m, perimeter_m, geometry, created_at
-             FROM aoi ORDER BY created_at DESC",
-        )
-        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+pub fn get_saved_aois(conn: &mut SqliteConnection) -> Result<Vec<AoiFeature>, MapControllerError> {
+    let rows: Vec<AoiRow> = aoi::table
+        .order(aoi::created_at.desc())
+        .select(AoiRow::as_select())
+        .load(conn)?;
 
-    let rows = stmt
-        .query_map([], |row| {
-            let aoi_id: String = row.get(0)?;
-            let name: String = row.get(1)?;
-            let aoi_type: Option<String> = row.get(2)?;
-            let calculated_area_sq_m: f64 = row.get(3)?;
-            let perimeter_m: f64 = row.get(4)?;
-            let geom_str: String = row.get(5)?;
-            let created_at: String = row.get(6)?;
-
-            let coordinates: Polygon = serde_json::from_str(&geom_str).unwrap_or_else(|_| vec![]);
-
-            Ok(AoiFeature {
-                r#type: "Feature".to_string(),
-                properties: AoiProperties {
-                    aoi_id,
-                    name,
-                    aoi_type,
-                    calculated_area_sq_m,
-                    perimeter_m,
-                    created_at,
-                },
-                geometry: AoiGeometry {
-                    r#type: "Polygon".to_string(),
-                    coordinates,
-                },
-            })
-        })
-        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
-
-    let aois = rows.flatten().collect();
-    Ok(aois)
+    Ok(rows.into_iter().map(AoiRow::into_feature).collect())
 }
 
 /// Menghapus AOI berdasarkan ID dari tabel SQLite `aoi`.
-pub fn delete_saved_aoi(conn: &Connection, aoi_id: &str) -> Result<bool, MapControllerError> {
-    let changes = conn
-        .execute("DELETE FROM aoi WHERE id = ?1", params![aoi_id])
-        .map_err(|e| MapControllerError::StorageError(e.to_string()))?;
+pub fn delete_saved_aoi(
+    conn: &mut SqliteConnection,
+    aoi_id: &str,
+) -> Result<bool, MapControllerError> {
+    let changes = diesel::delete(aoi::table.filter(aoi::id.eq(aoi_id))).execute(conn)?;
     Ok(changes > 0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::module_03::schema::migrate_map_schema;
-
-    fn memory_db() -> Connection {
-        let conn = Connection::open_in_memory().expect("in-memory db");
-        crate::modules::module_01::init_schema(&conn).expect("init module 01 schema");
-        migrate_map_schema(&conn).expect("schema migration");
-        conn
-    }
+    use crate::modules::module_03::aoi::types::{AoiGeometry, AoiProperties};
+    use crate::modules::module_03::db_io::open_in_memory_orm_db;
 
     #[test]
     fn test_aoi_sqlite_crud() {
-        let conn = memory_db();
+        let mut conn = open_in_memory_orm_db();
 
         let aoi = AoiFeature {
             r#type: "Feature".to_string(),
             properties: AoiProperties {
                 aoi_id: "aoi_test_1".to_string(),
+                project_id: None,
+                session_id: None,
                 name: "Kebun Sawit A".to_string(),
                 aoi_type: Some("Kelapa Sawit".to_string()),
                 calculated_area_sq_m: 1000.0,
@@ -129,22 +118,17 @@ mod tests {
             },
         };
 
-        // 1. Save
-        let saved = save_aoi(&conn, aoi.clone()).expect("save aoi");
-        assert_eq!(saved.properties.aoi_id, "aoi_test_1");
+        save_aoi(&mut conn, &aoi).expect("save aoi");
 
-        // 2. Read
-        let aois = get_saved_aois(&conn).expect("get aois");
+        let aois = get_saved_aois(&mut conn).expect("get aois");
         assert_eq!(aois.len(), 1);
         assert_eq!(aois[0].properties.name, "Kebun Sawit A");
         assert_eq!(aois[0].geometry.coordinates.len(), 1);
 
-        // 3. Delete
-        let deleted = delete_saved_aoi(&conn, "aoi_test_1").expect("delete aoi");
+        let deleted = delete_saved_aoi(&mut conn, "aoi_test_1").expect("delete aoi");
         assert!(deleted);
 
-        // 4. Read after delete
-        let aois_after = get_saved_aois(&conn).expect("get aois after delete");
+        let aois_after = get_saved_aois(&mut conn).expect("get aois after delete");
         assert!(aois_after.is_empty());
     }
 }

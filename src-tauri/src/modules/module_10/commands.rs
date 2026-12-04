@@ -541,7 +541,7 @@ pub fn detect_change_areas(
     use crate::modules::module_03::sp_result::types::{
         FieldDef, LayerDisplayMode, LayerPayload, SpatialGeometry, SpatialProperties, SpatialResult,
     };
-    use crate::modules::module_03::state::get_global_state;
+    let _ = &state;
     use tauri::Emitter;
 
     crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
@@ -691,7 +691,10 @@ pub fn detect_change_areas(
             concurrency_token: None,
             extra: serde_json::Map::new(),
         };
-        if let Ok(saved) = get_global_state().save_spatial_result(payload) {
+        if let Ok(saved) = crate::modules::module_03::db_io::with_db_connection(&state, |conn| {
+            crate::modules::module_03::sp_result::sqlite_store::save_spatial_result(conn, &payload)
+                .map(|()| payload)
+        }) {
             let _ = app.emit("spatial_result:saved", &saved);
         }
     }

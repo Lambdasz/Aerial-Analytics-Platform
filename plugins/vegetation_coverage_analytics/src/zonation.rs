@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 
-use crate::coverage::classify_coverage;
+use crate::coverage::{classification_style, classify_coverage};
 use crate::types::{BinaryMask, Coverage, GridCell, PluginError, Result};
 
 /// Splits the mask into `grid_size` × `grid_size` cells and counts coverage in each.
@@ -97,6 +97,7 @@ pub fn zonation_geojson(
                 medium_threshold,
             )
             .unwrap_or_else(|_| "unknown".into());
+            let style = classification_style(&class);
             json!({
                 "type": "Feature",
                 "geometry": {
@@ -111,6 +112,9 @@ pub fn zonation_geojson(
                     "vegetation_pixels": cell.coverage.vegetation_pixels,
                     "coverage_percentage": round6(cell.coverage.coverage_percentage),
                     "classification": class,
+                    "fill": style.fill,
+                    "fill_opacity": style.fill_opacity,
+                    "stroke": style.stroke,
                 }
             })
         })
@@ -168,5 +172,10 @@ mod tests {
         assert_eq!(features.len(), 4);
         assert_eq!(features[0]["geometry"]["type"], "Polygon");
         assert_eq!(features[0]["properties"]["coverage_percentage"], 100.0);
+
+        assert_eq!(features[0]["properties"]["classification"], "high");
+        assert_eq!(features[0]["properties"]["fill"], "#10b981");
+        assert_eq!(features[0]["properties"]["fill_opacity"], 0.4);
+        assert_eq!(features[0]["properties"]["stroke"], "#059669");
     }
 }

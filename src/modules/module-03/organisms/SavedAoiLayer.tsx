@@ -4,13 +4,36 @@ import * as L from "leaflet";
 import { getSavedAois } from "../services/api";
 import { buildAoiPopupHtml } from "../lib/popupHtml";
 import { estimatePolygonArea, isPointInPolygon } from "../lib/geoJson";
+import { findImageryForAoi, type AoiMatchedImagery } from "../lib/aoiImageryMatcher";
 import { useMapZoom } from "../hooks/useMapZoom";
 import { MIN_POLYGON_FEATURE_ZOOM } from "../config/mapConfig";
 import type { AoiFeature } from "../types/aoi";
+import type { DroneImageMetadata } from "../types/marker";
+import type { StoredImageMetadata } from "../types/storage";
+
+export interface AoiContextMenuRequest {
+  aoi: AoiFeature;
+  matchedImagery: AoiMatchedImagery[];
+  clientX: number;
+  clientY: number;
+  latlng: [number, number];
+}
 
 export interface SavedAoiLayerProps {
   onAoisLoaded?: (aois: AoiFeature[]) => void;
   minZoom?: number;
+  /** Foto sesi aktif dari MapExplorer untuk pencocokan spasial saat klik kanan AOI. */
+  markers?: ReadonlyArray<DroneImageMetadata>;
+  /** Foto sesi yang sedang disembunyikan per-item di panel Layers. */
+  hiddenPhotoIds?: ReadonlySet<string>;
+  /** Daftar citra orthomosaic aktif di MapExplorer. */
+  orthoImages?: ReadonlyArray<StoredImageMetadata>;
+  /** True saat alat ukur spasial aktif agar klik kanan tidak bentrok. */
+  isInteractionBlocked?: boolean;
+  /** Callback saat pengguna klik kanan pada poligon AOI. */
+  onAoiContextMenu?: (request: AoiContextMenuRequest) => void;
+  /** Callback untuk menutup context menu saat peta digeser/zoom/diklik. */
+  onDismissContextMenu?: () => void;
 }
 
 const getAoiArea = (aoi: AoiFeature): number => {
@@ -36,6 +59,12 @@ const getAoiArea = (aoi: AoiFeature): number => {
 export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
   onAoisLoaded,
   minZoom = MIN_POLYGON_FEATURE_ZOOM,
+  markers = [],
+  hiddenPhotoIds,
+  orthoImages = [],
+  isInteractionBlocked = false,
+  onAoiContextMenu,
+  onDismissContextMenu,
 }) => {
   const map = useMap();
   const currentZoom = useMapZoom();
@@ -43,6 +72,22 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const aoisMapRef = useRef<Map<string, AoiFeature>>(new Map());
   const polygonLayersRef = useRef<Map<string, L.Polygon>>(new Map());
+
+  const markersRef = useRef(markers);
+  const hiddenPhotoIdsRef = useRef(hiddenPhotoIds);
+  const orthoImagesRef = useRef(orthoImages);
+  const isInteractionBlockedRef = useRef(isInteractionBlocked);
+  const onAoiContextMenuRef = useRef(onAoiContextMenu);
+  const onDismissContextMenuRef = useRef(onDismissContextMenu);
+
+  useEffect(() => {
+    markersRef.current = markers;
+    hiddenPhotoIdsRef.current = hiddenPhotoIds;
+    orthoImagesRef.current = orthoImages;
+    isInteractionBlockedRef.current = isInteractionBlocked;
+    onAoiContextMenuRef.current = onAoiContextMenu;
+    onDismissContextMenuRef.current = onDismissContextMenu;
+  });
 
   // Sinkronisasi visibilitas layer group AOI saat level zoom berubah
   useEffect(() => {
@@ -79,6 +124,7 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
     if (!map.getPane("aoiPane")) {
       const pane = map.createPane("aoiPane");
       pane.style.zIndex = "350"; // Di bawah default overlayPane (zIndex: 400)
+      pane.classList.add("aap-aoi-click-layer");
     }
 
     const group = L.layerGroup();
@@ -143,8 +189,51 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
           className: "aoi-custom-popup",
         });
 
+        polygon.on("contextmenu", (ev: L.LeafletMouseEvent) => {
+          triggerContextMenuForAoi(aoi, ev);
+        });
+
         polygon.addTo(group);
         polygonLayers.set(aoi.properties.aoi_id, polygon);
+      });
+    };
+
+    const isContextMenuBlocked = (originalEvent: MouseEvent): boolean => {
+      if (isInteractionBlockedRef.current || editingAoiId !== null) return true;
+      const container = map.getContainer();
+      if (
+        container.classList.contains("map-drawing-passthrough") ||
+        container.classList.contains("map-measuring-passthrough")
+      ) {
+        return true;
+      }
+      const target = originalEvent.target as HTMLElement | null;
+      if (target?.closest(".leaflet-popup, .aoi-context-menu")) {
+        return true;
+      }
+      return false;
+    };
+
+    const triggerContextMenuForAoi = (aoi: AoiFeature, e: L.LeafletMouseEvent) => {
+      if (!onAoiContextMenuRef.current) return;
+      if (isContextMenuBlocked(e.originalEvent)) return;
+
+      L.DomEvent.preventDefault(e.originalEvent);
+      L.DomEvent.stopPropagation(e.originalEvent);
+      map.closePopup();
+
+      const matchedImagery = findImageryForAoi(
+        aoi,
+        markersRef.current,
+        hiddenPhotoIdsRef.current,
+        orthoImagesRef.current,
+      );
+      onAoiContextMenuRef.current({
+        aoi,
+        matchedImagery,
+        clientX: e.originalEvent.clientX,
+        clientY: e.originalEvent.clientY,
+        latlng: [e.latlng.lat, e.latlng.lng],
       });
     };
 
@@ -217,7 +306,37 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
       }
     };
 
+    const handleMapContextMenu = (e: L.LeafletMouseEvent) => {
+      if (!onAoiContextMenuRef.current) return;
+      if (isContextMenuBlocked(e.originalEvent)) return;
+      if (map.getZoom() < minZoom) {
+        onDismissContextMenuRef.current?.();
+        return;
+      }
+
+      const clickPoint: [number, number] = [e.latlng.lng, e.latlng.lat];
+      const aois = Array.from(aoisMap.values()).sort((a, b) => getAoiArea(a) - getAoiArea(b));
+
+      for (const aoi of aois) {
+        if (editingAoiId && aoi.properties.aoi_id === editingAoiId) continue;
+        if (isPointInPolygon(clickPoint, aoi.geometry.coordinates)) {
+          triggerContextMenuForAoi(aoi, e);
+          return;
+        }
+      }
+
+      onDismissContextMenuRef.current?.();
+    };
+
+    const handleDismissContext = () => {
+      onDismissContextMenuRef.current?.();
+    };
+
     map.on("click", handleMapClick);
+    map.on("click", handleDismissContext);
+    map.on("contextmenu", handleMapContextMenu);
+    map.on("movestart", handleDismissContext);
+    map.on("zoomstart", handleDismissContext);
 
     // Event listener saat ada AOI baru yang berhasil disimpan
     const handleAoiSaved = (event: Event) => {
@@ -263,6 +382,10 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
     return () => {
       cancelled = true;
       map.off("click", handleMapClick);
+      map.off("click", handleDismissContext);
+      map.off("contextmenu", handleMapContextMenu);
+      map.off("movestart", handleDismissContext);
+      map.off("zoomstart", handleDismissContext);
       window.removeEventListener("aoi:saved", handleAoiSaved);
       window.removeEventListener("aoi:deleted", handleAoiDeleted);
       window.removeEventListener("aoi:editing-started", handleEditingStarted);

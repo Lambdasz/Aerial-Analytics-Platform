@@ -1,26 +1,27 @@
 # RGB Vegetation Condition Analysis (Module 6)
 
-Plugin for the Aerial Analytics Platform. Assesses visible vegetation condition
-from standard RGB drone imagery — no NIR or multispectral sensor needed — and
-returns machine-readable masks, statistics and map layers.
+Pure Functional Rust plugin (`vegetation-condition-analysis`) for the **Aerial Analytics
+Platform**. Evaluates visible vegetation condition from standard drone RGB imagery (no NIR/multispectral sensor required), directly integrated with **Module 4 (`rgb-vegetation-detection` / `rgb_vegetation`)** and compliant with the unified **`plugin.yaml`** contract of Module 2.
 
-Ported from the Module 6 research implementation (`Module-6-Experiment`,
-`module6/` package) to Rust, keeping its pure-functional structure: every
-calculation is a pure function, all I/O lives at the edges.
+## Architecture (MVC + Domain + Utils, Functional Core / Imperative Shell)
+
+- `src/models/` — Immutable constants, `PluginError` (`thiserror`), domain value objects (`NormalizedRgb`, `BinaryMask`, `ConditionClass`), spatial types, and zero-derive borrow-context wrappers + pure `.fold()` accumulators (`VariAccumulator`, `SpectralMean/VarianceAccumulator`, `ConditionAccumulator`, `PlotAccumulator`).
+- `src/utils/` — Shared pure math (`round6`, `safe_percentage`, `sortable_f64_key`), `RGB <-> HSL` / spectral pixel formulas (`VARI`, `RBVI`, `ExG`), and YAML/JSON parameter parsers.
+- `src/domain/` — Pure functional algorithms (M6.0–M6.7): Module 4 `rgb_vegetation` adapter (`auto`, `module4`, `file`), continuous VARI grid, RGB/HSL canopy statistics, 3-tier classification, chlorosis/yellowing, necrosis/browning, GSD/bounds georeferencing via Module 4 + functional ray-casting, zonation grid, plot ranking, and end-to-end `analyze_vegetation_scene`.
+- `src/views/` — Pure presentation projections without disk I/O: YAML `result` & `PROGRESS:` formatters, GeoJSON `FeatureCollection` builders, RGBA mask/map projectors, and 2×3 comparative PNG renderer.
+- `src/controllers/` — CLI argument parsing (`cli_controller`), Module 2 YAML execution + stdout progress streaming (`plugin_controller`), and thin filesystem I/O boundary (`io_adapter`).
+- `tests/` — Dedicated unit & YAML contract integration tests outside `src/` (`0 mut`, arity `<= 2`).
 
 ## Files
 
-| File                     | Purpose                                                                                    |
-| :----------------------- | :----------------------------------------------------------------------------------------- |
-| `manifest.json`          | Plugin identity, binary runtime (`bin/main`), timeout                                      |
-| `parameters.json`        | Thresholds (`exg_threshold`, VARI classes, yellowing hue, browning RBVI), grid, plots      |
-| `inputs.json`            | Input requirements (single image, JPEG/PNG/TIFF, optional AOI)                             |
-| `outputs.json`           | Metrics (VARI, colour stats, class shares, yellowing/browning) and artifacts               |
-| `execution_payload.json` | Sample payload delivered by Module 2                                                       |
-| `execution_result.json`  | Sample result written by the plugin                                                        |
-| `Cargo.toml`             | Rust package (binary `main`)                                                               |
-| `src/lib.rs`             | Pure pipeline (canopy mask, VARI, HSL stats, classes, chlorosis/necrosis, zonation, plots) |
-| `src/main.rs`            | Entrypoint (`--healthcheck`, `--input`/`--output`)                                         |
+| Path           | Purpose                                                                                                                                   |
+| :------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugin.yaml`  | Unified Module 2 contract: identity, runtime (`bin/main`), `--healthcheck`, parameters (`auto`/`module4`/`file`), 22 metrics, 5 artifacts |
+| `Cargo.toml`   | Rust crate linking `../rgb-vegetation-detection`, `image`, `serde`, `serde_yaml`, `serde_json`, `thiserror`                               |
+| `clippy.toml`  | Enforces fixed parameter arity (`too-many-arguments-threshold = 2`)                                                                       |
+| `rustfmt.toml` | Rust formatting rules (`edition = "2021"`, `max_width = 100`)                                                                             |
+| `src/`         | MVC Pure Functional library + binaries (`main`, `experiment`)                                                                             |
+| `tests/`       | Standalone unit and YAML contract integration test suite                                                                                  |
 
 ## Building the Binary
 
@@ -36,29 +37,25 @@ cp plugins/vegetation_condition_analysis/target/release/main plugins/vegetation_
 
 ```powershell
 cargo build --release --manifest-path plugins\vegetation_condition_analysis\Cargo.toml
-if (!(Test-Path plugins\vegetation_condition_analysis\bin)) { New-Item -ItemType Directory plugins\vegetation_condition_analysis\bin }
-Copy-Item plugins\vegetation_condition_analysis\target\release\main.exe plugins\vegetation_condition_analysis\bin\
+New-Item -ItemType Directory -Force -Path plugins\vegetation_condition_analysis\bin | Out-Null
+Copy-Item plugins\vegetation_condition_analysis\target\release\main.exe plugins\vegetation_condition_analysis\bin\main.exe -Force
 ```
 
-## Public functions (Module 2 interface)
+## CLI Usage
 
-1. `./plugins/vegetation_condition_analysis/bin/main --healthcheck` prints a healthy JSON and exits 0.
-2. `./plugins/vegetation_condition_analysis/bin/main --input <payload.json> --output <result.json>` runs the analysis and writes the result file. On error it writes `status: "failure"` and exits 1.
+```powershell
+# Module 2 healthcheck & execution mode (YAML payload -> YAML result)
+.\plugins\vegetation_condition_analysis\bin\main.exe --healthcheck
+.\plugins\vegetation_condition_analysis\bin\main.exe --input payload.yaml --output result.yaml
 
-## Pipeline (mirrors the research modules M6.0–M6.5)
+# Optional batch experiment runner (2x3 panels, RGBA masks, & summary CSV)
+cargo run --release --manifest-path plugins/vegetation_condition_analysis/Cargo.toml --bin experiment -- --images ..\Module-6-Experiment\assets --out "$env:TEMP\m6_out"
+```
 
-1. **Canopy isolation (M6.0 adapter)** — normalized chromatic coordinates, `ExG = 2g − r − b`, plus green dominance (`G > R`) and brightness bounds (`0.08 < L < 0.95`), with `mask_source = "file"` able to take the Module 4 mask instead.
-2. **Green intensity (M6.1)** — `VARI = (G − R) / (G + R − B + ε)`, clamped to [−1, 1], zero outside the canopy.
-3. **Colour characteristics (M6.2)** — RGB means/standard deviations and HSL hue/saturation means over canopy pixels only.
-4. **Condition classes (M6.3)** — VARI ≥ `threshold_vigorous` → vigorous; ≥ `threshold_moderate` → moderate stress; otherwise severe stress. Shares and dominant class reported.
-5. **Chlorosis (M6.4)** — canopy pixels with hue inside `[yellowing_hue_min, yellowing_hue_max]` and saturation above `yellowing_sat_min`.
-6. **Necrosis (M6.5)** — canopy pixels with `RBVI = (R − B) / (R + B) > browning_min_rbvi` and `R > browning_r_g_ratio · G`.
-7. **Zonation and plots** — `grid_size × grid_size` cells with per-cell condition shares, and optional per-plot summaries (`plots` parameter) ranked by mean VARI.
+## Verification & Tests
 
-Artifacts: `condition_map` (class palette PNG), `yellowing_mask`, `browning_mask`, `condition_zonation` (GeoJSON), `plot_condition` (GeoJSON). Raster artifacts carry WGS84 bounds derived from GPS + altitude (assumed 60° HFOV) or the AOI, so the platform can publish them as map overlays.
-
-## Tests
-
-```bash
+```powershell
+cargo fmt --manifest-path plugins/vegetation_condition_analysis/Cargo.toml --check
+cargo clippy --manifest-path plugins/vegetation_condition_analysis/Cargo.toml --all-targets -- -D warnings -D clippy::too_many_arguments
 cargo test --manifest-path plugins/vegetation_condition_analysis/Cargo.toml
 ```

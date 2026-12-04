@@ -2,7 +2,7 @@
 //!
 //! Cara pakai:
 //!     main --healthcheck
-//!     main --input payload.json --output hasil.json
+//!     main --input payload.yaml --output hasil.yaml
 
 use std::process::ExitCode;
 
@@ -14,7 +14,7 @@ Module 4 - RGB Vegetation Detection Plugin
 
 Usage:
     main --healthcheck                          Cek plugin siap jalan
-    main --input <payload.json> --output <result.json>
+    main --input <payload.yaml> --output <result.yaml>
                                                 Mode plugin";
 
 fn main() -> ExitCode {

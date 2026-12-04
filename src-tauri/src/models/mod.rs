@@ -9,5 +9,4 @@ pub mod session;
 
 pub use image::ImageFormat;
 pub use image::ImageMetadata;
-#[allow(unused_imports)]
 pub use session::{Image, Project, Session, SessionStatus};

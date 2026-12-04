@@ -114,12 +114,20 @@ export async function createAoi(args: {
 }
 
 /**
- * Persists an AOI GeoJSON Feature to the backend `/storage/aois/{aoi_id}.json`.
+ * Persists or updates an AOI in SQLite using the flat relational SaveAoiRequest DTO.
  */
 export async function saveAoi(aoi: AoiFeature): Promise<AoiFeature> {
+  const request = {
+    aoiId: aoi.properties.aoi_id,
+    projectId: aoi.properties.project_id,
+    sessionId: aoi.properties.session_id,
+    name: aoi.properties.name,
+    aoiType: aoi.properties.aoi_type ?? undefined,
+    polygon: aoi.geometry.coordinates,
+    createdAt: aoi.properties.created_at,
+  };
   const res = await invokeMap<AoiFeature | { aoi: AoiFeature }>("save_aoi", {
-    request: { aoi },
-    aoi,
+    request,
   });
   return res && "aoi" in res ? res.aoi : res;
 }
@@ -252,15 +260,80 @@ export async function deleteAnnotation(annotationId: string): Promise<boolean> {
   return res?.success ?? false;
 }
 
+export interface GetProjectPhotosOptions {
+  projectId?: string | null;
+  sessionId?: string | null;
+  latestPopulatedSessionOnly?: boolean;
+}
+
+interface RawPhotoMetadata {
+  id?: string;
+  session_id?: string | null;
+  image_id?: string | null;
+  file_name: string;
+  latitude: number;
+  longitude: number;
+  altitude_agl?: number | null;
+  heading_deg?: number | null;
+  thumbnail_path?: string | null;
+  thumbnail_url?: string | null;
+  file_path?: string | null;
+  file_size?: number | null;
+  width?: number | null;
+  height?: number | null;
+}
+
+function normalizePhotoMetadata(row: RawPhotoMetadata): DroneImageMetadata {
+  const imageId = row.image_id || row.id || row.file_name;
+  const resolvedPath = row.file_path || row.thumbnail_path || undefined;
+  return {
+    image_id: imageId,
+    session_id: row.session_id ?? null,
+    file_name: row.file_name,
+    latitude: row.latitude,
+    longitude: row.longitude,
+    altitude_agl: typeof row.altitude_agl === "number" ? row.altitude_agl : 0,
+    heading_deg: typeof row.heading_deg === "number" ? row.heading_deg : 0,
+    thumbnail_url: row.thumbnail_url ?? "",
+    file_path: resolvedPath,
+    file_size: row.file_size ?? null,
+    width: row.width ?? null,
+    height: row.height ?? null,
+  };
+}
+
 /**
- * Mengambil marker foto drone dari storage (delegasi ke get_photos).
+ * Mengambil marker foto drone dari SQLite (sumber `image` Modul 1 + tabel `photo` Modul 3)
+ * melalui command terpusat `get_photos`.
  */
-export async function getProjectImageMarkers(): Promise<DroneImageMetadata[]> {
-  const res = await invokeMap<
-    DroneImageMetadata[] | { photos: DroneImageMetadata[]; total: number }
-  >("get_photos").catch(() => []);
-  if (Array.isArray(res)) return res;
-  return (res as { photos?: DroneImageMetadata[] })?.photos ?? [];
+export async function getProjectImageMarkers(
+  options?: GetProjectPhotosOptions,
+): Promise<DroneImageMetadata[]> {
+  const args: Record<string, unknown> = {};
+  if (options?.projectId) {
+    args.projectId = options.projectId;
+  }
+  if (options?.sessionId) {
+    args.sessionId = options.sessionId;
+  }
+  if (options?.latestPopulatedSessionOnly !== undefined) {
+    args.latestPopulatedSessionOnly = options.latestPopulatedSessionOnly;
+  }
+
+  const res = await invokeMap<RawPhotoMetadata[] | { photos: RawPhotoMetadata[]; total: number }>(
+    "get_photos",
+    Object.keys(args).length > 0 ? args : undefined,
+  ).catch(() => []);
+  const rows = Array.isArray(res) ? res : ((res as { photos?: RawPhotoMetadata[] })?.photos ?? []);
+  return rows.map(normalizePhotoMetadata);
+}
+
+/**
+ * Mengimpor foto drone dari path lokal, mengekstrak EXIF GPS, dan menyimpannya ke SQLite.
+ */
+export async function importPhoto(sourcePath: string): Promise<DroneImageMetadata> {
+  const raw = await invokeMap<RawPhotoMetadata>("import_photo", { sourcePath });
+  return normalizePhotoMetadata(raw);
 }
 
 export interface InstanceStatus {
@@ -492,4 +565,58 @@ export function checkSpatialResultManualEdits(layerId: string): Promise<ManualEd
  */
 export function getStorageRootPath(): Promise<string> {
   return invokeMap<string>("get_storage_root_path");
+}
+
+export interface AoiOrthoClipResult {
+  clippedImagePath: string;
+  mimeType: string;
+  /** WGS84 `[min_lon, min_lat, max_lon, max_lat]` of the cropped PNG. */
+  bounds: [number, number, number, number];
+  width: number;
+  height: number;
+  gsdM: number;
+  centerLat: number;
+  centerLon: number;
+  wasDownscaled: boolean;
+}
+
+/**
+ * Memotong sub-citra PNG dari orthomosaic sesuai poligon AOI untuk eksekusi plugin single-image.
+ */
+export function prepareAoiOrthoClip(params: {
+  orthoId: string;
+  aoiId: string;
+  polygonCoords: [number, number][];
+}): Promise<AoiOrthoClipResult> {
+  return invokeMap<AoiOrthoClipResult>("prepare_aoi_ortho_clip", {
+    orthoId: params.orthoId,
+    aoiId: params.aoiId,
+    polygonCoords: params.polygonCoords,
+  });
+}
+
+export interface PublishPluginRunParams {
+  result: unknown;
+  layerName?: string | null;
+  imageId?: string | null;
+  sessionId?: string | null;
+  pluginId?: string | null;
+  aoiId?: string | null;
+  aoiName?: string | null;
+}
+
+/**
+ * Mempublikasikan hasil eksekusi plugin ke storage hasil spasial Modul 03 dan menyiarkan
+ * event `spatial_result:saved` agar layer langsung dirender di Map Explorer.
+ */
+export function publishPluginRun(params: PublishPluginRunParams): Promise<LayerPayload[]> {
+  return invokeMap<LayerPayload[]>("publish_plugin_run", {
+    result: params.result,
+    layerName: params.layerName ?? null,
+    imageId: params.imageId ?? null,
+    sessionId: params.sessionId ?? null,
+    pluginId: params.pluginId ?? null,
+    aoiId: params.aoiId ?? null,
+    aoiName: params.aoiName ?? null,
+  });
 }

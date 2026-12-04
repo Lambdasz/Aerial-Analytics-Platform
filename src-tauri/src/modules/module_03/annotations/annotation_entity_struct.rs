@@ -23,6 +23,12 @@ pub struct AnnotationFeature {
     pub created_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_id: Option<String>,
+    /// Luas geodesik hasil perhitungan otoritatif backend (m²), terisi untuk geometri Polygon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calculated_area_sq_m: Option<f64>,
+    /// Panjang atau keliling geodesik hasil perhitungan backend (m), terisi untuk LineString/Polygon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calculated_length_m: Option<f64>,
 }
 
 impl AnnotationFeature {

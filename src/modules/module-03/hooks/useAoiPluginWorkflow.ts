@@ -1,0 +1,226 @@
+import { useCallback, useState } from "react";
+import * as L from "leaflet";
+import { formatErrorMessage } from "../../../component_plugin_manager/pluginCommands";
+import type { PluginExecutionTarget } from "../../../component_plugin_manager/PluginExecutionModal";
+import type { PluginSummary, StandardJobResult } from "../../../types/plugin";
+import { findImageryForAoi, type AoiMatchedImagery } from "../lib/aoiImageryMatcher";
+import { showToast } from "../lib/toaster";
+import type { AoiContextMenuRequest } from "../organisms/SavedAoiLayer";
+import { prepareAoiOrthoClip, publishPluginRun } from "../services/api";
+import type { AoiFeature } from "../types/aoi";
+import type { DroneImageMetadata } from "../types/marker";
+import type { StoredImageMetadata } from "../types/storage";
+
+export interface AoiPluginExecutionSession {
+  aoi: AoiFeature;
+  imagery: AoiMatchedImagery;
+  plugin: PluginSummary;
+  target: PluginExecutionTarget;
+}
+
+export interface UseAoiPluginWorkflowParams {
+  map: L.Map | null;
+  markers: ReadonlyArray<DroneImageMetadata>;
+  hiddenPhotoIds?: ReadonlySet<string>;
+  orthoImages: ReadonlyArray<StoredImageMetadata>;
+}
+
+/**
+ * Orkestrator workflow klik kanan AOI -> pilihan plugin -> persiapan target (foto sesi / clip ortho)
+ * -> eksekusi via PluginExecutionModal -> publikasi otomatis layer hasil ke peta Modul 03.
+ */
+export function useAoiPluginWorkflow({
+  map,
+  markers,
+  hiddenPhotoIds,
+  orthoImages,
+}: UseAoiPluginWorkflowParams) {
+  const [contextMenuRequest, setContextMenuRequest] = useState<AoiContextMenuRequest | null>(null);
+  const [isPreparingClip, setIsPreparingClip] = useState(false);
+  const [executionSession, setExecutionSession] = useState<AoiPluginExecutionSession | null>(null);
+
+  const handleOpenContextMenu = useCallback((request: AoiContextMenuRequest) => {
+    setContextMenuRequest(request);
+  }, []);
+
+  const handleDismissContextMenu = useCallback(() => {
+    setContextMenuRequest(null);
+  }, []);
+
+  /** Memicu popup konteks yang sama dari tombol "Analisis" pada kartu AOI di sidebar. */
+  const handleAnalyzeAoiFromCard = useCallback(
+    (aoi: AoiFeature, anchorRect?: DOMRect) => {
+      const matchedImagery = findImageryForAoi(aoi, markers, hiddenPhotoIds, orthoImages);
+      const outerRing = aoi.geometry.coordinates[0] ?? [];
+      const firstCoord = outerRing[0] ?? [0, 0];
+      const clientX = anchorRect ? anchorRect.right + 8 : 400;
+      const clientY = anchorRect ? anchorRect.top : 140;
+
+      setContextMenuRequest({
+        aoi,
+        matchedImagery,
+        clientX,
+        clientY,
+        latlng: [firstCoord[1], firstCoord[0]],
+      });
+    },
+    [hiddenPhotoIds, markers, orthoImages],
+  );
+
+  const handleSelectPlugin = useCallback(
+    async (aoi: AoiFeature, imagery: AoiMatchedImagery, plugin: PluginSummary) => {
+      setContextMenuRequest(null);
+
+      const aoiPayload = {
+        type: "geojson_polygon",
+        geometry: aoi.geometry,
+      };
+
+      if (imagery.kind === "orthomosaic") {
+        const outerRing = aoi.geometry.coordinates[0];
+        if (!outerRing || outerRing.length < 3) {
+          void showToast("Geometri AOI tidak valid untuk pemotongan orthomosaic.", "danger");
+          return;
+        }
+
+        setIsPreparingClip(true);
+        try {
+          const clip = await prepareAoiOrthoClip({
+            orthoId: imagery.id,
+            aoiId: aoi.properties.aoi_id,
+            polygonCoords: outerRing,
+          });
+
+          const target: PluginExecutionTarget = {
+            imagePath: clip.clippedImagePath,
+            mimeType: clip.mimeType,
+            aoi: aoiPayload,
+            extraParameters: {
+              image_bounds: clip.bounds,
+            },
+            metadata: {
+              resolution: [clip.width, clip.height],
+              gps: {
+                lat: clip.centerLat,
+                lon: clip.centerLon,
+              },
+              gsd_m: clip.gsdM > 0 ? clip.gsdM : undefined,
+              georeference: {
+                crs: "EPSG:4326",
+                bounds: clip.bounds,
+              },
+            },
+            contextSummary: {
+              aoiName: aoi.properties.name || aoi.properties.aoi_id,
+              imageName: imagery.label,
+              sourceType: "orthomosaic",
+            },
+          };
+
+          setExecutionSession({ aoi, imagery, plugin, target });
+        } catch (err) {
+          void showToast(
+            `Gagal menyiapkan potongan orthomosaic: ${formatErrorMessage(err)}`,
+            "danger",
+          );
+        } finally {
+          setIsPreparingClip(false);
+        }
+        return;
+      }
+
+      // Sumber = Foto Sesi (Modul 01)
+      const imagePath = imagery.marker.file_path;
+      if (!imagePath) {
+        void showToast("Foto sesi tidak memiliki path berkas yang valid di library.", "danger");
+        return;
+      }
+
+      const target: PluginExecutionTarget = {
+        imagePath,
+        imageId: imagery.marker.image_id,
+        sessionId: imagery.marker.session_id ?? undefined,
+        mimeType: imagery.mimeType,
+        aoi: aoiPayload,
+        extraParameters: imagery.bounds ? { image_bounds: imagery.bounds } : undefined,
+        contextSummary: {
+          aoiName: aoi.properties.name || aoi.properties.aoi_id,
+          imageName: imagery.label,
+          sourceType: "session_photo",
+        },
+      };
+
+      setExecutionSession({ aoi, imagery, plugin, target });
+    },
+    [],
+  );
+
+  const handleExecutionClose = useCallback(() => {
+    setExecutionSession(null);
+  }, []);
+
+  const handleExecutionSuccess = useCallback(
+    async (result: StandardJobResult) => {
+      const current = executionSession;
+      if (!current) return;
+
+      const { aoi, plugin, target } = current;
+      const aoiLabel = aoi.properties.name || aoi.properties.aoi_id;
+
+      try {
+        const savedLayers = await publishPluginRun({
+          result,
+          layerName: `${plugin.name} · ${aoiLabel}`,
+          imageId: target.imageId ?? null,
+          sessionId: target.sessionId ?? null,
+          pluginId: plugin.id,
+          aoiId: aoi.properties.aoi_id,
+          aoiName: aoiLabel,
+        });
+
+        const msg =
+          savedLayers.length === 1
+            ? `Analisis "${plugin.name}" selesai. Layer "${savedLayers[0].layer_name}" ditambahkan ke peta.`
+            : `Analisis "${plugin.name}" selesai. ${savedLayers.length} layer hasil ditambahkan ke peta.`;
+        void showToast(msg, "success");
+      } catch (err) {
+        void showToast(
+          `Plugin "${plugin.name}" selesai, namun tidak dapat dipublikasikan ke peta: ${formatErrorMessage(
+            err,
+          )}`,
+          "warning",
+        );
+      }
+    },
+    [executionSession],
+  );
+
+  const handleFocusAoi = useCallback(
+    (aoi: AoiFeature) => {
+      if (!map) return;
+      const outerRing = aoi.geometry.coordinates[0];
+      if (!outerRing || outerRing.length < 3) return;
+      const latLngs = outerRing.map(([lng, lat]) => [lat, lng] as [number, number]);
+      map.fitBounds(L.latLngBounds(latLngs), { padding: [48, 48], maxZoom: 19 });
+    },
+    [map],
+  );
+
+  const handleOpenAoiTab = useCallback(() => {
+    window.dispatchEvent(new CustomEvent("open-aoi-tab"));
+  }, []);
+
+  return {
+    contextMenuRequest,
+    isPreparingClip,
+    executionSession,
+    handleOpenContextMenu,
+    handleDismissContextMenu,
+    handleAnalyzeAoiFromCard,
+    handleSelectPlugin,
+    handleExecutionClose,
+    handleExecutionSuccess,
+    handleFocusAoi,
+    handleOpenAoiTab,
+  };
+}

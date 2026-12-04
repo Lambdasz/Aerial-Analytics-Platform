@@ -1,5 +1,8 @@
 //! Berkas ini berisi logika fungsional murni manipulasi state layer peta (zero I/O).
 //!
+//! Catatan fungsi bawaan Rust: penyusunan ulang tumpukan layer memakai `std::iter::once`,
+//! `chain`, `take`, `skip`, `filter`, `enumerate`, dan `cloned` secara immutable.
+//!
 //! Komponen dan fungsi yang didefinisikan dalam berkas ini:
 //! - `toggle_layer_visibility`: Mengubah status keterlihatan (visible/hidden) sebuah layer secara immutable.
 //! - `set_layer_opacity`: Mengubah nilai transparansi layer (0.0 - 1.0) dengan validasi batas.
@@ -38,12 +41,24 @@ pub fn reorder_layer_stack(
         return Err(LayerError::InvalidIndex);
     }
 
-    let mut working = layers;
-    let layer = working.remove(from_index);
-    working.insert(to_index, layer);
+    let moved_layer = &layers[from_index];
+    let before = layers
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i != from_index)
+        .take(to_index)
+        .map(|(_, l)| l);
+    let after = layers
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i != from_index)
+        .skip(to_index)
+        .map(|(_, l)| l);
 
-    let reordered = working
-        .into_iter()
+    let reordered = before
+        .chain(std::iter::once(moved_layer))
+        .chain(after)
+        .cloned()
         .enumerate()
         .map(|(index, l)| LayerState {
             z_index: index,

@@ -74,8 +74,24 @@ function skippedSuffix(task: TaskSnapshot): string {
 
 /** The one-line status under a task's title. `now` is the current time in ms. */
 export function metaText(task: TaskSnapshot, now: number): string {
-  const scored = Math.max(0, task.done - task.unscorable);
   const took = formatDuration(elapsedMs(task, now));
+  if (task.kind === "dashboard_export") {
+    switch (task.state) {
+      case "queued":
+        return "Menunggu giliran";
+      case "running":
+        return `Menyimpan berkas… · ${took}`;
+      case "done":
+        return `Berhasil disimpan · selesai ${formatClock(task.finishedAt)}`;
+      case "warn":
+        return `Selesai dengan peringatan · ${formatClock(task.finishedAt)}`;
+      case "cancelled":
+        return `Ekspor dibatalkan setelah ${took}`;
+      case "failed":
+        return `Ekspor gagal · ${task.error ?? "kesalahan tidak diketahui"}`;
+    }
+  }
+  const scored = Math.max(0, task.done - task.unscorable);
   const skipped = skippedSuffix(task);
   // A skip-only pass (standalone DNGs only, nothing queued to score) has no
   // scoring work at all, so it gets its own wording rather than "0 dari 0".
@@ -104,6 +120,31 @@ const SKIPPED_REASON =
 
 /** The "Pekerjaan saat ini" strip shown when a task card is expanded. */
 export function currentWork(task: TaskSnapshot): { title: string; sub: string } {
+  if (task.kind === "dashboard_export") {
+    switch (task.state) {
+      case "queued":
+        return { title: "Menunggu giliran", sub: "Ekspor akan segera dimulai." };
+      case "running":
+        return {
+          title: "Menulis berkas ekspor…",
+          sub: task.current ?? "Menyiapkan data ekspor.",
+        };
+      case "done":
+        return {
+          title: "Ekspor selesai",
+          sub: task.current ? `Tersimpan di: ${task.current}` : "Berkas berhasil disimpan.",
+        };
+      case "warn":
+        return {
+          title: "Selesai dengan peringatan",
+          sub: task.current ?? "Berkas disimpan dengan peringatan.",
+        };
+      case "cancelled":
+        return { title: "Dibatalkan", sub: "Ekspor dibatalkan oleh pengguna." };
+      case "failed":
+        return { title: "Ekspor gagal", sub: task.error ?? "Gagal menulis berkas ekspor." };
+    }
+  }
   const skipped = skippedOf(task);
   const skippedNote = skipped > 0 ? `${skipped} ${SKIPPED_REASON}` : "";
   const withSkipped = (sub: string) => (skippedNote ? `${sub} ${skippedNote}` : sub);
@@ -155,7 +196,9 @@ export function summarize(tasks: TaskSnapshot[]): BarSummary {
   const primary = live.find((task) => task.state === "running") ?? live[0] ?? null;
   return {
     text: primary
-      ? `Menilai ketajaman · ${primary.done}/${primary.total}`
+      ? primary.kind === "blur_scoring"
+        ? `Menilai ketajaman · ${primary.done}/${primary.total}`
+        : primary.title
       : tasks.length === 0
         ? "Tidak ada tugas latar belakang"
         : "Semua tugas selesai",

@@ -8,14 +8,8 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
+pub use super::jpeg_decoder_struct::JpegIdctDecoded;
 use crate::modules::module_03::error::OrthoImportError;
-
-/// Hasil dekompresi JPEG pada domain DCT berskala.
-pub struct JpegIdctDecoded {
-    pub width: u32,
-    pub height: u32,
-    pub pixels: Vec<u8>,
-}
 
 /// Mendecode berkas JPEG dengan IDCT scaling faktor 1/2, 1/4, atau 1/8
 /// berdasarkan rasio terhadap `max_target_dim`.

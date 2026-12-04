@@ -1,0 +1,244 @@
+$schema: https://aerial-analytics.local/schemas/plugin.v1.yaml
+manifest_version: 1
+metadata:
+  id: tree-detection-counting
+  name: Tree Detection & Counting
+  version: 1.1.0
+  author: PBL Team 2026 - Module 7
+  license: MIT
+  description: >-
+    Detects individual tree crowns in RGB aerial imagery using DeepForest,
+    filters them by confidence, maps them to WGS84 coordinates, renders an
+    annotated PNG overlay, and reports tree counts and density. Rust binary;
+    DeepForest inference runs through a Python bridge.
+  category: tree_detection
+  tags:
+    - rgb
+    - tree
+    - crown
+    - counting
+    - density
+    - deepforest
+    - rust
+  min_core_version: 0.1.0
+runtime:
+  type: binary
+  entrypoint: bin/main
+  dependencies_file: requirements.txt
+  healthcheck_flag: --healthcheck
+execution:
+  timeout_seconds: 300
+  concurrency: sequential
+  gpu:
+    support: optional
+    driver: cuda
+parameters:
+  - name: confidence_threshold
+    label: Confidence Threshold
+    type: number
+    default: 0.20
+    min: 0.0
+    max: 1.0
+    step: 0.05
+    description: Detections with confidence below this value are discarded (Confidence Filtering).
+  - name: density_unit
+    label: Density Unit
+    type: select
+    options:
+      - per_ha
+      - per_m2
+    default: per_ha
+    description: Unit used for the tree density metric.
+  - name: detector
+    label: Detection Model
+    type: select
+    options:
+      - deepforest
+      - stub
+    default: deepforest
+    description: >-
+      Detection backend. 'deepforest' is the pre-trained RetinaNet tree-crown
+      detector (accepts an optional fine-tuned checkpoint via model_path).
+      'stub' returns no detections for offline pipeline checks.
+  - name: model_path
+    label: Model Checkpoint
+    type: string
+    default: ""
+    description: >-
+      Optional absolute path to a fine-tuned DeepForest checkpoint (.pt) from
+      training/train_deepforest.py. Leave empty to use the released pre-trained weights.
+  - name: iou_threshold
+    label: Duplicate Overlap (IoU)
+    type: number
+    default: 0.35
+    min: 0.0
+    max: 1.0
+    step: 0.05
+    description: Overlapping boxes above this IoU are treated as the same tree (de-duplication across tiles).
+  - name: gsd_cm
+    label: Ground Sampling Distance (cm/px)
+    type: number
+    default: 2.0
+    min: 0.1
+    max: 100.0
+    step: 0.1
+    description: >-
+      Used only when image metadata has no gsd_m value. DeepForest rescales the
+      photo by gsd_cm / 10 to match its 10 cm/px training resolution.
+inputs:
+  granularity: single_image
+  supported_mime_types:
+    - image/jpeg
+    - image/png
+    - image/tiff
+  requires_metadata:
+    - resolution
+    - gps
+  optional_metadata:
+    - altitude
+    - timestamp
+  supports_aoi: true
+  aoi_format: geojson_polygon
+outputs:
+  metrics:
+    - key: tree_count
+      label: Tree Count
+      type: integer
+      unit: items
+      description: Trees kept after confidence filtering (inside the AOI when one is given).
+    - key: avg_confidence
+      label: Average Confidence
+      type: float
+      description: Mean confidence of the counted detections (0.0-1.0).
+    - key: removed_low_confidence
+      label: Removed (Low Confidence)
+      type: integer
+      unit: items
+      description: Detections discarded by the confidence threshold.
+    - key: trees_outside_aoi
+      label: Trees Outside AOI
+      type: integer
+      unit: items
+      description: Detections outside the AOI polygon. 0 when no AOI is given.
+    - key: analysis_area_m2
+      label: Analysis Area
+      type: float
+      unit: m²
+      description: AOI area, or the image ground footprint when no AOI is given.
+    - key: tree_density
+      label: Tree Density
+      type: float
+      description: tree_count divided by analysis_area_m2, in the unit given by tree_density_unit.
+    - key: tree_density_unit
+      label: Tree Density Unit
+      type: string
+      description: Either per_ha or per_m2.
+    - key: execution_status
+      label: Execution Status
+      type: string
+      description: Execution outcome mirrored in metrics for downstream filtering (success or warning).
+    - key: model_name
+      label: Detection Model Used
+      type: string
+      description: Detector backend that produced the result (deepforest or stub).
+    - key: confidence_threshold
+      label: Confidence Threshold Used
+      type: float
+      description: Confidence threshold applied to filter detections (0.0-1.0).
+  artifacts:
+    - key: detection_overlay
+      label: Detection Visualization Overlay
+      type: raster
+      format: image/png
+      coordinate_system: crs
+      optional: false
+      layer_hint:
+        layer_type: raster_overlay
+        default_opacity: 0.85
+    - key: tree_points
+      label: Detected Trees
+      type: vector
+      format: application/geo+json
+      coordinate_system: crs
+      optional: false
+      layer_hint:
+        layer_type: point_marker
+        stroke_color: "#1a7f37"
+    - key: plugin_output
+      label: Full Detection Result
+      type: document
+      format: application/json
+      optional: false
+examples:
+  payload:
+    execution_id: exec_20260921_m7_001
+    session_id: session_20260921_01
+    output_dir: /absolute/path/to/project/runs/exec_20260921_m7_001
+    target:
+      granularity: single_image
+      image_path: /absolute/path/to/session_01/DJI_0042.JPG
+      mime_type: image/jpeg
+      metadata:
+        image_id: DJI_0042
+        resolution:
+          - 4000
+          - 3000
+        gps:
+          lat: -1.2445
+          lon: 116.8535
+        altitude: 100.0
+        timestamp: "2026-09-21T09:15:00Z"
+        gsd_m: 0.027
+        rotation_deg: 0.0
+    aoi:
+      type: geojson_polygon
+      geometry:
+        type: Polygon
+        coordinates:
+          - - - 116.8523
+              - -1.2435
+            - - 116.855
+              - -1.2435
+            - - 116.855
+              - -1.246
+            - - 116.8523
+              - -1.246
+            - - 116.8523
+              - -1.2435
+    parameters:
+      confidence_threshold: 0.20
+      density_unit: per_ha
+      detector: deepforest
+      iou_threshold: 0.35
+      gsd_cm: 2.0
+  result:
+    execution_id: exec_20260921_m7_001
+    status: success
+    execution_time_ms: 2310
+    metrics:
+      tree_count: 42
+      avg_confidence: 0.81
+      removed_low_confidence: 7
+      trees_outside_aoi: 5
+      analysis_area_m2: 83470.2
+      tree_density: 5.03
+      tree_density_unit: per_ha
+      execution_status: success
+      model_name: deepforest
+      confidence_threshold: 0.20
+    artifacts:
+      detection_overlay:
+        file_path: /absolute/path/to/project/runs/exec_20260921_m7_001/exec_20260921_m7_001_detection_overlay.png
+        format: image/png
+        bounds:
+          - 116.8529
+          - -1.2449
+          - 116.8541
+          - -1.2441
+      tree_points:
+        file_path: /absolute/path/to/project/runs/exec_20260921_m7_001/exec_20260921_m7_001_tree_points.geojson
+        format: application/geo+json
+      plugin_output:
+        file_path: /absolute/path/to/project/runs/exec_20260921_m7_001/exec_20260921_m7_001_plugin_output.json
+        format: application/json
+    error: null

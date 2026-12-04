@@ -21,6 +21,16 @@ export interface PluginExecutionTarget {
   mimeType: string;
   sessionId?: string;
   aoi?: unknown;
+  /** Optional georeference / EXIF metadata (e.g., for clipped orthomosaic targets). */
+  metadata?: Record<string, unknown>;
+  /** Contextual parameters injected after form validation (e.g., `image_bounds`). */
+  extraParameters?: Record<string, unknown>;
+  /** Optional UI context shown above the parameter form (e.g., when launched from an AOI). */
+  contextSummary?: {
+    aoiName: string;
+    imageName: string;
+    sourceType: "session_photo" | "orthomosaic";
+  };
 }
 
 export interface PluginExecutionModalProps {
@@ -93,14 +103,24 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
           if (Array.isArray((rawParams as { parameters?: ParameterDefinition[] }).parameters)) {
             defs = (rawParams as { parameters: ParameterDefinition[] }).parameters;
           } else if (Array.isArray(rawParams)) {
-            defs = rawParams as ParameterDefinition[];
+            defs = rawParams;
           }
         }
 
         setParamsDef(defs);
         const initial: Record<string, unknown> = {};
         for (const d of defs) {
-          initial[d.name] = details.custom_parameters?.[d.name] ?? d.default;
+          let resolved = details.custom_parameters?.[d.name] ?? d.default;
+          const isBlank =
+            resolved === undefined ||
+            resolved === null ||
+            (typeof resolved === "string" && resolved.trim() === "");
+          if (isBlank && target.extraParameters && d.name in target.extraParameters) {
+            const injected = target.extraParameters[d.name];
+            resolved =
+              d.type === "string" && Array.isArray(injected) ? injected.join(",") : injected;
+          }
+          initial[d.name] = resolved;
         }
         setParamValues(initial);
       } catch (err) {
@@ -116,7 +136,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, pluginId]);
+  }, [isOpen, pluginId, target.extraParameters]);
 
   // 2. Listen for live progress and completion events from Tauri supervisor
   useEffect(() => {
@@ -276,13 +296,33 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
     setExecutionError(null);
 
     try {
+      const mergedParameters: Record<string, unknown> = {
+        ...(target.extraParameters ?? {}),
+        ...validation.data,
+      };
+      // If a schema field (e.g. Module 8 `image_bounds`) was left empty in the form,
+      // keep the contextual value from `extraParameters` instead of overwriting it with "".
+      if (target.extraParameters) {
+        for (const [key, extraVal] of Object.entries(target.extraParameters)) {
+          const formVal = validation.data[key];
+          if (
+            formVal === undefined ||
+            formVal === null ||
+            (typeof formVal === "string" && formVal.trim() === "")
+          ) {
+            mergedParameters[key] = extraVal;
+          }
+        }
+      }
+
       const handle = await startPluginJob({
         plugin_id: pluginId,
         session_id: target.sessionId,
         target_image_path: target.imagePath,
         mime_type: target.mimeType,
         aoi: target.aoi,
-        parameters: validation.data,
+        parameters: mergedParameters,
+        metadata: target.metadata,
       });
 
       activeJobIdRef.current = handle.job_id;
@@ -362,6 +402,24 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
       style={{ width: 560 }}
     >
       <div className="bp6-dialog-body" style={{ minHeight: 180 }}>
+        {target.contextSummary && (
+          <Callout
+            intent={Intent.PRIMARY}
+            icon="polygon-filter"
+            style={{ marginBottom: 14, borderRadius: 8, fontSize: 12 }}
+          >
+            <div>
+              <strong>AOI:</strong> {target.contextSummary.aoiName}
+            </div>
+            <div style={{ marginTop: 2, opacity: 0.9 }}>
+              <strong>
+                {target.contextSummary.sourceType === "orthomosaic" ? "Orthomosaic:" : "Foto Sesi:"}
+              </strong>{" "}
+              {target.contextSummary.imageName}
+            </div>
+          </Callout>
+        )}
+
         {saveSuccessNotice && (
           <Callout intent={Intent.SUCCESS} style={{ marginBottom: 16 }}>
             {saveSuccessNotice}

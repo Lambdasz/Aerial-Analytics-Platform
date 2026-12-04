@@ -1,5 +1,11 @@
 //! Berkas ini berisi logika matematika murni konversi dan reproyeksi koordinat geospasial (WGS84, EPSG:3857, UTM 1-60).
 //!
+//! Catatan fungsi bawaan Rust: berkas ini memanfaatkan konstanta `std::f64::consts::{FRAC_PI_2, FRAC_PI_4}`,
+//! konstanta ekstrem `f64::{INFINITY, NEG_INFINITY}`, method matematika `core::f64` (`to_radians`,
+//! `to_degrees`, `sin`, `cos`, `tan`, `atan`, `exp`, `ln`, `sqrt`, `powi`, `powf`, `min`, `max`,
+//! `is_nan`, `is_infinite`), serta `Iterator::try_fold` bawaan pustaka standar Rust (stabil sejak
+//! Rust 1.7.0 untuk konversi sudut), bukan fungsi buatan sendiri.
+//!
 //! Komponen dan fungsi yang didefinisikan dalam berkas ini:
 //! - `wgs84_to_epsg3857`: Mengonversi koordinat derajat WGS84 ke Web Mercator EPSG:3857 (meter).
 //! - `epsg3857_to_wgs84`: Mengonversi koordinat Web Mercator meter ke WGS84 derajat desimal.
@@ -8,7 +14,7 @@
 //! - `project_to_wgs84`: Router reproyeksi dari berbagai kode EPSG ke WGS84.
 //! - `compute_wgs84_envelope_from_corners`: Menghitung batas kotak (envelope) WGS84 dari titik-titik sudut raster.
 
-use std::f64::consts::PI;
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use crate::modules::module_03::error::OrthoImportError;
 
@@ -29,7 +35,7 @@ pub fn wgs84_to_epsg3857(lat: f64, lon: f64) -> Result<(f64, f64), OrthoImportEr
 
     let x = lon.to_radians() * WGS84_A;
     let lat_rad = lat.to_radians();
-    let y = WGS84_A * (PI / 4.0 + lat_rad / 2.0).tan().ln();
+    let y = WGS84_A * (FRAC_PI_4 + lat_rad / 2.0).tan().ln();
 
     Ok((x, y))
 }
@@ -47,7 +53,7 @@ pub fn epsg3857_to_wgs84(x: f64, y: f64) -> Result<(f64, f64), OrthoImportError>
 
     let lon = (x / WGS84_A).to_degrees();
     // Rumus invers spherical Mercator: lat = (2 * atan(exp(y / a)) - pi / 2)
-    let lat = (2.0 * (y / WGS84_A).exp().atan() - (PI / 2.0)).to_degrees();
+    let lat = (2.0 * (y / WGS84_A).exp().atan() - FRAC_PI_2).to_degrees();
 
     if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
@@ -113,16 +119,17 @@ pub fn wgs84_to_utm(
             + (5.0 - 18.0 * t + t * t + 72.0 * c - 58.0 * e_prime_sq) * a5 / 120.0)
         + 500000.0;
 
-    let mut y = k0
+    let y_north = k0
         * (m + n
             * tan_phi
             * (a2 / 2.0
                 + (5.0 - t + 9.0 * c + 4.0 * c * c) * a4 / 24.0
                 + (61.0 - 58.0 * t + t * t + 600.0 * c - 330.0 * e_prime_sq) * a6 / 720.0));
-
-    if is_south {
-        y += 10000000.0;
-    }
+    let y = if is_south {
+        y_north + 10000000.0
+    } else {
+        y_north
+    };
 
     Ok((x, y))
 }
@@ -278,26 +285,23 @@ pub fn compute_wgs84_envelope_from_corners(
         ));
     }
 
-    let mut min_lat = f64::INFINITY;
-    let mut max_lat = f64::NEG_INFINITY;
-    let mut min_lon = f64::INFINITY;
-    let mut max_lon = f64::NEG_INFINITY;
-
-    for &(x, y) in corners {
-        let (lat, lon) = project_to_wgs84(x, y, epsg_code)?;
-        if lat < min_lat {
-            min_lat = lat;
-        }
-        if lat > max_lat {
-            max_lat = lat;
-        }
-        if lon < min_lon {
-            min_lon = lon;
-        }
-        if lon > max_lon {
-            max_lon = lon;
-        }
-    }
+    let (min_lat, max_lat, min_lon, max_lon) = corners.iter().try_fold(
+        (
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ),
+        |(acc_min_lat, acc_max_lat, acc_min_lon, acc_max_lon), &(x, y)| {
+            let (lat, lon) = project_to_wgs84(x, y, epsg_code)?;
+            Ok::<_, OrthoImportError>((
+                acc_min_lat.min(lat),
+                acc_max_lat.max(lat),
+                acc_min_lon.min(lon),
+                acc_max_lon.max(lon),
+            ))
+        },
+    )?;
 
     if min_lat >= max_lat || min_lon >= max_lon {
         return Err(OrthoImportError::KoordinatTidakValid(format!(

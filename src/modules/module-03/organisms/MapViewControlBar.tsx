@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { useMap } from "react-leaflet";
 import { Button, Tooltip } from "@blueprintjs/core";
 import * as L from "leaflet";
@@ -6,9 +6,27 @@ import { DEFAULT_MAP_VIEW } from "../config/mapConfig";
 import { useMapZoom } from "../hooks/useMapZoom";
 import "../styles/MapViewControlBar.css";
 
-export const MapViewControlBar: React.FC = () => {
+export interface MapViewControlBarProps {
+  /** Status aktif alat ukur spasial (Jarak / Luas & Keliling). */
+  isMeasuring?: boolean;
+  /** Callback toggle alat ukur spasial. */
+  onToggleMeasure?: () => void;
+}
+
+export const MapViewControlBar: React.FC<MapViewControlBarProps> = ({
+  isMeasuring = false,
+  onToggleMeasure,
+}) => {
   const map = useMap();
   const zoom = useMapZoom();
+  const barRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    L.DomEvent.disableClickPropagation(el);
+    L.DomEvent.disableScrollPropagation(el);
+  }, []);
 
   const handleZoomIn = () => map.zoomIn();
   const handleZoomOut = () => map.zoomOut();
@@ -72,7 +90,7 @@ export const MapViewControlBar: React.FC = () => {
   };
 
   return (
-    <div className="map-view-control-bar">
+    <div ref={barRef} className="map-view-control-bar">
       {/* Zoom Controllers */}
       <div className="control-capsule">
         <Tooltip content="Zoom In" placement="left">
@@ -90,8 +108,25 @@ export const MapViewControlBar: React.FC = () => {
         </Tooltip>
       </div>
 
-      {/* Navigation Controllers */}
+      {/* Navigation & Measurement Controllers */}
       <div className="control-capsule">
+        {onToggleMeasure && (
+          <>
+            <Tooltip
+              content={isMeasuring ? "Tutup Alat Ukur Spasial" : "Ukur Jarak / Luas & Keliling"}
+              placement="left"
+            >
+              <Button
+                icon="path"
+                minimal
+                className={isMeasuring ? "measure-toggle-active" : undefined}
+                onClick={onToggleMeasure}
+              />
+            </Tooltip>
+            <div className="control-divider" />
+          </>
+        )}
+
         <Tooltip content="Bidik Keseluruhan Proyek" placement="left">
           <Button icon="zoom-to-fit" minimal onClick={handleFitBounds} />
         </Tooltip>

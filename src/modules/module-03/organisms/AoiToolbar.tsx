@@ -6,9 +6,11 @@ import { useAoiModalWorkflow } from "../hooks/useAoiModalWorkflow";
 import { AoiInteractiveBanner } from "../molecules/aoi/AoiInteractiveBanner";
 import { AoiListSection } from "./AoiListSection";
 import { AoiModal } from "./dialogs/AoiModal";
+import type { AoiFeature } from "../types/aoi";
 
 export interface AoiToolbarProps {
   map: L.Map | null;
+  onAnalyzeAoi?: (aoi: AoiFeature, anchorRect?: DOMRect) => void;
 }
 
 /**
@@ -16,7 +18,7 @@ export interface AoiToolbarProps {
  * Mendelegasikan logika form modal ke useAoiModalWorkflow, banner interaktif ke
  * AoiInteractiveBanner, dan rendering daftar kartu ke AoiListSection.
  */
-export const AoiToolbar: React.FC<AoiToolbarProps> = ({ map }) => {
+export const AoiToolbar: React.FC<AoiToolbarProps> = ({ map, onAnalyzeAoi }) => {
   const { savedAois, isLoadingAois } = useSavedAois();
   const {
     isDrawing,
@@ -90,6 +92,7 @@ export const AoiToolbar: React.FC<AoiToolbarProps> = ({ map }) => {
         onFocusAoi={handleFocusAoi}
         onEditAoi={handleStartEdit}
         onDeleteAoi={(item) => void handleDeleteAoi(item)}
+        onAnalyzeAoi={onAnalyzeAoi}
       />
 
       {/* Modal Dialog Buat & Edit AOI */}

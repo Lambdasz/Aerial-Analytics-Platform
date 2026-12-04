@@ -4,7 +4,6 @@ import {
   LuFlaskConical,
   LuHistory,
   LuImages,
-  LuLandPlot,
   LuLayoutDashboard,
   LuMap,
   LuPlug2,
@@ -13,7 +12,6 @@ import {
 import { Module01Page } from "../modules/module-01/Module01Page";
 import { Module02Page } from "../modules/module-02/Module02Page";
 import { Module03Page } from "../modules/module-03";
-import { Module09Page } from "../modules/module-09/Module09Page";
 import { Module10Page } from "../modules/module-10/Module10Page";
 import { Module11Page } from "../modules/module-11/Module11Page";
 import { Example } from "./example";
@@ -51,14 +49,6 @@ export const MODULES: readonly ModuleEntry[] = [
     label: "Map Explorer",
     icon: LuMap,
     Page: Module03Page,
-  },
-  {
-    id: "module-09",
-    moduleNumber: 9,
-    slug: "area-plot-analytics",
-    label: "Area & Plot Analytics",
-    icon: LuLandPlot,
-    Page: Module09Page,
   },
   {
     id: "module-10",

@@ -245,8 +245,10 @@
 //!   still link even when imported in two separate, later operations — the
 //!   same one-JPEG-one-DNG-per-stem ambiguity guard applies across batches
 //!   as within one.
-//! - `modules::module_01::flight_session` — flight session CRUD and the SQLite
-//!   `session`/`image` schema, including the crash-safe `image` table migration.
+//! - `modules::module_01::orm` — typed SQLite queries for routine project,
+//!   session, and image commands.
+//! - `modules::module_01::flight_session` — import and session transactions
+//!   and the SQLite schema, including the crash-safe image table migration.
 //! - `modules::module_01::blur_detection` — Laplacian-variance sharpness
 //!   scoring (`compute_blur_score`) on a grayscale buffer downscaled to a
 //!   1280px long edge when the source is larger — never upscaled, since that
@@ -288,6 +290,7 @@
 //! - `commands::image_preview` — serves a `.jpg`/`.jpeg`/`.dng` as a
 //!   base64-encoded JPEG preview over IPC.
 //! - `commands::background_tasks` — list, cancel and clear background tasks.
+//!   It also supports retrying durable blur finalization.
 //!
 //! ### Tauri Commands
 //!
@@ -304,7 +307,7 @@
 //! | `update_session_name` | Rename a session |
 //! | `update_session_status` | Update a session's status |
 //! | `assign_image_to_session` | Associate an image with a session |
-//! | `recalculate_session_date_range` | Recompute a session's date range from its images |
+//! | `recalculate_session_date_range` | Recompute optional capture dates from assigned images |
 //! | `delete_session` | Delete a session |
 //! | `delete_image` | Delete one image and move its library copy to the trash (requires `confirm`) |
 //! | `move_image_to_session` | Move one image (row and file) into another session of the same project |
@@ -312,6 +315,7 @@
 //! | `get_image_metadata` | Read EXIF and XMP from a stored image's file (exposure and DJI tags the row does not keep) |
 //! | `list_background_tasks` | List background tasks (blur scoring), live ones first |
 //! | `cancel_background_task` | Ask a running task to stop; unfinished images stay queued for the next launch |
+//! | `retry_blur_task` | Retry queued scoring or durable blur finalization for a session |
 //! | `clear_finished_background_tasks` | Forget finished tasks and return their ids |
 //!
 //! **Status**: Flight session commands, metadata extraction (JPEG and DNG),
@@ -322,25 +326,15 @@
 //! moved or deleted. `get_analysis_input` resolves the row a plugin may
 //! analyse; a DNG with no same-stem JPEG is imported but reported as not
 //! analysis-ready, because Module 1 does not decode raw pixels.
-//! `read_dng` is the crate's entry point for reading a DNG and
-//! `read_dng_preview` for reading its stored JPEG preview, so no module has
-//! to reach into Module 1's TIFF parser; no other module calls them yet.
-//! The `preview_image` command serves those previews over IPC.
-//! Blur detection (M1-29) is also implemented: every imported JPEG gets a
-//! `blur_score`/`is_blurry` pair persisted alongside it. Scoring is deferred
-//! so it never blocks the import: `import_images` returns once the files are
-//! copied and recorded, then a background task scores the queued JPEGs in
-//! parallel and reports progress through the `background-task-updated` event
-//! (watched in the app's status bar). Until an image is scored its
-//! `blur_score` is `None`. The task can be cancelled; images it did not reach
-//! stay queued and are scored on the next launch. A standalone DNG (no
-//! same-stem JPEG) is never scored — no raw decoder exists in this
-//! codebase — and the `TaskSnapshot.skipped` count the UI shows for such a
-//! session reports that as a deliberate skip rather than hiding it. Known,
-//! deliberate limitations: no sensor-noise pre-filtering is applied; the
-//! queue is per session and sessions are scored one after another.
-//! Surfacing quality flags in the UI (M1-32) is a separate, not-yet-
-//! implemented task.
+//! `read_dng` extracts metadata and `read_dng_preview` reads the embedded
+//! JPEG served by `preview_image`. The import report identifies skipped folders
+//! and damaged metadata. Capture ranges use dated images and are absent when a
+//! session has no known capture time.
+//!
+//! A background task scores imported JPEGs, mirrors scores to paired DNGs,
+//! and updates session-relative blur flags. Progress arrives through
+//! `background-task-updated`. Standalone DNGs count as skipped. A cancelled
+//! or failed pass retains unfinished work for the next launch or an explicit retry.
 //!
 //! ---
 //!
@@ -351,10 +345,12 @@
 //! core platform.
 //!
 //! - [`plugin_manager`] — module overview, architecture, purity boundary, and error isolation.
-//! - [`plugin_manager::registry`] / [`plugin_manager::registry_core`] — discovery I/O and pure manifest/compatibility index.
-//! - [`plugin_manager::lifecycle`] / [`plugin_manager::lifecycle_core`] — ZIP installation, state persistence, and pure planners.
-//! - [`plugin_manager::executor`] / [`plugin_manager::executor_core`] — async subprocess supervision, progress throttling, and payload/result parsing.
+//! - [`plugin_manager::models`] — pure domain models, DTOs, and `plugin.schema.yaml`-conforming types.
+//! - [`plugin_manager::registry`] — discovery I/O (`plugin.yaml`), registry indexing, compatibility queries, and health checks.
+//! - [`plugin_manager::lifecycle`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
+//! - [`plugin_manager::executor`] — async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
+//! - `commands::plugins` — thin Tauri IPC command wrappers for Module 2.
 //!
 //! ### Tauri Commands
 //!
@@ -362,11 +358,11 @@
 //! |---------|-------------|
 //! | `install_plugin` | Safe extraction and installation of plugin from `.zip` archive |
 //! | `remove_plugin` | Permanent uninstallation of user-installed plugin and state cleanup |
-//! | `set_plugin_status` | Toggle plugin enabled/disabled status and flush to `plugin_state.json` |
+//! | `set_plugin_status` | Toggle plugin enabled/disabled status and flush to `plugin_state.yaml` |
 //! | `update_plugin_config` | Update and persist user custom parameters overrides |
 //! | `get_installed_plugins` | Return summary list of all registered plugins |
 //! | `reload_plugins` | Rescan plugins directory from disk and rebuild in-memory registry |
-//! | `get_plugin_details` | Retrieve full contract schemas for a specific plugin |
+//! | `get_plugin_details` | Retrieve full unified `plugin.yaml` contract schemas for a specific plugin |
 //! | `query_compatible_plugins` | Filter enabled plugins compatible with target imagery or AOI |
 //! | `check_plugin_health` | Execute fast pre-flight dependency healthcheck |
 //! | `start_plugin_job` | Launch an async plugin subprocess |
@@ -403,12 +399,17 @@
 //! | `create_annotation_cmd` / `get_saved_annotations` / `update_annotation_cmd` / `delete_annotation_cmd` | Annotation CRUD |
 //! | `save_spatial_result` / `get_saved_spatial_results` / `delete_saved_spatial_result` | Spatial result integration |
 //! | `list_ortho_images` / `import_ortho_image` / `start_import_ortho_job` / `delete_ortho_image` | Ortho image management |
+//! | `prepare_aoi_ortho_clip` | AOI-scoped orthomosaic single-image clipping for plugin execution |
 //! | `get_photos` / `import_photo` | Geotagged photo markers |
 //! | `get_storage_root_path` | Storage root resolution |
 //!
 //! **Status**: Fully implemented. AOI, annotations, geometry, layers, ortho
-//! images, photos, and spatial results are complete with disk-backed
-//! persistence under `map_storage/`.
+//! images, photos, and spatial results persist in SQLite through Diesel
+//! (`modules::module_03::db_io`, `modules::module_03::orm_schema`); raster and
+//! photo files live under `<app-data-dir>/map_storage/` (override:
+//! `AAP_STORAGE_DIR`). The AOI context menu can clip an orthomosaic to an AOI
+//! (`prepare_aoi_ortho_clip`, in `commands::aoi_analysis`) and run a plugin on
+//! the clip.
 //!
 //! ---
 //!
@@ -424,11 +425,11 @@
 //! | Item | Value |
 //! |------|-------|
 //! | Architecture | Rust binary plugin (`plugins/rgb-vegetation-detection/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
+//! | Interface | `plugin.yaml` |
 //! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` or `--input <payload.json> --output <result.json>` |
+//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, result file on disk |
+//! | Progress | completion line on stdout, result YAML file on disk |
 //!
 //! Entrypoint:
 //!
@@ -437,7 +438,7 @@
 //! ```
 //!
 //! **Status**: Implemented (`rgb-vegetation-detection`). ExG/ExR/VARI with
-//! configurable threshold, mask + overlay artefacts, 7 unit tests. The build
+//! configurable threshold, mask + overlay artefacts, unit tests. The build
 //! step copying `target/release/main` to `bin/` is documented in the plugin
 //! README.
 //!
@@ -454,11 +455,11 @@
 //! | Item | Value |
 //! |------|-------|
 //! | Architecture | Rust binary plugin (`plugins/vegetation_coverage_analytics/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
+//! | Interface | `plugin.yaml` |
 //! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` or `--input <payload.json> --output <result.json>` |
+//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, artefacts on disk |
+//! | Progress | completion line on stdout, YAML result and GeoJSON/PNG artefacts on disk |
 //!
 //! Entrypoint:
 //!
@@ -469,7 +470,7 @@
 //! **Status**: Implemented (`vegetation-coverage-analytics`): modular functional
 //! architecture (`types`, `indices`, `coverage`, `geo`, `zonation`, `plots`, `pipeline`),
 //! mask source `auto` (ExG/ExR/VARI, default) or `file` (Module 4 mask), zonation GeoJSON, plot
-//! comparison, 24 unit tests. Artefacts carry WGS 84 bounds for the map.
+//! comparison, unit tests. Artefacts carry WGS 84 bounds for the map.
 //!
 //! ---
 //!
@@ -484,12 +485,12 @@
 //!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Rust binary plugin (`plugins/vegetation_condition_analysis/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
-//! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` or `--input <payload.json> --output <result.json>` |
+//! | Architecture | Pure Functional MVC Rust binary plugin (`plugins/vegetation_condition_analysis/`) |
+//! | Interface | `plugin.yaml` |
+//! | Entrypoint | `bin/main` built from `src/main.rs` (plus optional `src/bin/experiment.rs`) |
+//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, artefacts on disk |
+//! | Progress | `PROGRESS:` JSON/YAML stream + completion line on stdout; YAML result and GeoJSON/PNG artefacts on disk |
 //!
 //! Entrypoint:
 //!
@@ -497,10 +498,12 @@
 //! fn main() -> ExitCode { /* --healthcheck | --input / --output */ }
 //! ```
 //!
-//! **Status**: Implemented (`vegetation-condition-analysis`), ported from the
-//! Module 6 research implementation: canopy isolation, VARI, colour statistics,
-//! condition classes, yellowing/necrosis masks (tinted RGBA), zonation and plot
-//! summaries, 14 unit tests.
+//! **Status**: Implemented (`vegetation-condition-analysis`) with a 100% non-mutable
+//! MVC architecture (`models`, `utils`, `domain`, `views`, `controllers`, external
+//! `tests/`) and fixed arity (`<= 2` parameters): integrates directly with Module 4
+//! (`rgb-vegetation-detection`) across `mask_source` modes (`auto`, `module4`, `file`),
+//! computing VARI greenness, RGB/HSL colour statistics, 3-tier condition classes,
+//! yellowing/browning tinted RGBA masks, grid zonation, and ranked plot summaries.
 //!
 //! ---
 //!
@@ -512,30 +515,27 @@
 //!
 //! ### Plugin Contract
 //!
-//! Uses the Module 2 plugin template architecture (`plugins/template/`) —
-//! identical contract, runtime type is `binary` instead of `python`.
-//!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Module 2 plugin template (`plugins/template/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
-//! | Entrypoint | `plugins/mock_rust/src/main.rs` — `fn main()` (Rust binary) |
-//! | CLI | `--healthcheck` \| `--input <payload.json> --output <result.json>` |
-//! | Execution | isolated subprocess via Module 2 supervisor: `payload.json` in → `result.json` out |
+//! | Architecture | Rust binary plugin (`plugins/tree_detection/`); DeepForest inference via a Python bridge |
+//! | Interface | `plugin.yaml` |
+//! | Entrypoint | `bin/main` built from `src/main.rs` |
+//! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` |
+//! | Execution | isolated subprocess via the Module 2 supervisor; the binary starts `bridge/deepforest_bridge.py` as its own child for model inference only |
 //! | Progress | stdout `PROGRESS: {json}` lines parsed by Module 2 |
-//! | Runtime | `binary` (`manifest.json` → `runtime.entrypoint = "bin/mock_rust"`) |
 //!
-//! Entrypoint (`src/main.rs`, Rust binary):
+//! Entrypoint:
 //!
 //! ```rust,ignore
-//! fn main() {
-//!     // --healthcheck
-//!     // --input <payload.json> --output <result.json>
-//! }
+//! fn main() -> ExitCode { /* --healthcheck | --input / --output */ }
 //! ```
 //!
-//! **Status**: Mock Rust plugin at `plugins/mock_rust/` (tree-canopy-density).
-//! No real CV model integrated.
+//! **Status**: Implemented (`tree-detection-counting`) at `plugins/tree_detection/`:
+//! all eight features in Rust, `deepforest` (pre-trained RetinaNet, optional
+//! fine-tuned checkpoint) and `stub` detectors, PNG overlay, unit and CLI tests.
+//! The bridge needs the plugin's Python packages (`requirements.txt`); without
+//! them only `stub` runs. Reference `mock_rust` binary (`tree-canopy-density`)
+//! lives at `plugins/mock_rust/`.
 //!
 //! ---
 //!
@@ -547,60 +547,75 @@
 //!
 //! ### Plugin Contract
 //!
-//! Uses the Module 2 plugin template architecture (`plugins/template/`).
-//! No Rust backend code — the platform side is entirely Module 2.
+//! No platform-side Rust code — the core app reaches it only through Module 2.
 //!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Module 2 plugin template (`plugins/template/`) |
-//! | Interface | `manifest.json`, `parameters.json`, `inputs.json`, `outputs.json` |
-//! | Entrypoint | `plugins/rgb-landcover-classification/main.py` — `def main() -> None` (Python) |
-//! | CLI | `--healthcheck` \| `--input <payload.json> --output <result.json>` |
-//! | Execution | isolated subprocess via Module 2 supervisor: `payload.json` in → `result.json` out |
-//! | Progress | stdout `PROGRESS: {json}` lines parsed by Module 2 |
+//! | Architecture | Rust binary plugin (`plugins/rgb-landcover-classification/`): functional core in `src/lib.rs`, imperative shell in `src/main.rs`; DeepLabV3+ inference through ONNX Runtime (`ort`) behind the optional `onnx` cargo feature |
+//! | Interface | `plugin.yaml` |
+//! | Entrypoint | `bin/rgb-landcover-classification` built from `src/main.rs` |
+//! | CLI | `--healthcheck` \| `--validate-parameters <yaml>` \| `--input <payload.yaml> --output <result.yaml>` |
+//! | Execution | isolated subprocess via the Module 2 supervisor: `payload.yaml` in → `result.yaml` out |
+//! | Progress | stdout `PROGRESS:{json}` lines parsed by Module 2 |
 //!
-//! Entrypoint (`main.py`, Python):
+//! Entrypoint:
 //!
-//! ```python
-//! def main() -> None:
-//!     # --healthcheck
-//!     # --input <payload.json> --output <result.json>
+//! ```rust,ignore
+//! fn main() -> ExitCode { /* --healthcheck | --validate-parameters | --input / --output */ }
 //! ```
 //!
-//! **Status**: Python plugin at `plugins/rgb-landcover-classification/` with
-//! Random Forest classifier. Model weights not yet trained.
+//! **Status**: Implemented in Rust (tiled inference, AOI masking, GSD
+//! resolution, per-class statistics, boundary vectors, per-plot analysis).
+//! Model weights are not trained yet: the binary needs `.onnx` weights at
+//! `weights_path` and a build with `--features onnx`, otherwise it writes a
+//! structured failure. `main.py`, `train.py` and `export_onnx.py` are the
+//! earlier Python implementation and the training/ONNX-export tooling.
 //!
 //! ---
 //!
 //! ## Module 9 — Area & Plot Analytics
 //!
 //! Stores named plot boundaries and summarises analysis results within them:
-//! plot definition (draw on the map, import GeoJSON, or promote a Map Explorer
-//! AOI), geodesic area/perimeter, per-plot analysis, plot statistics,
-//! comparison, ranking and summaries.
+//! plot definition (promote a Map Explorer AOI or import GeoJSON), geodesic
+//! area/perimeter, per-plot analysis from an orthomosaic, plot statistics,
+//! comparison, ranking and summaries. Requirements live in
+//! `src/modules/module-09/REQUIREMENTS.md`; the official UI is the **Plots**
+//! tab of the Module 3 sidebar (`src/modules/module-09/PlotAnalyticsPanel.tsx`).
 //!
+//! - [`modules::module_09`] — module index and the functional-style rules
+//!   (NFR-9.1.6–9.1.7).
 //! - `modules::module_09::plots` — plot table, GeoJSON polygon validation and
 //!   geodesic metrics ([`modules::module_09::plots::insert_plot`]).
 //! - `modules::module_09::indicators` — latest indicator value per
 //!   (plot, plugin, indicator) ([`modules::module_09::indicators::save_indicators`]).
-//! - `plot` / `plot_api` — the original GeoJSON importer (`plot::parse_plots`)
-//!   and a legacy cross-module contract whose stubs are superseded by
-//!   `modules::module_09`.
+//! - `modules::module_09::ortho_analysis` — clip an orthomosaic per plot, run
+//!   the plugin per slice, merge slice metrics with the pure
+//!   [`modules::module_09::ortho_analysis::aggregate_slice_metrics`].
+//! - `modules::module_09::layer` — GeoJSON import tally and the plot map layer
+//!   (popup with area, perimeter and latest indicators).
+//! - `plot` — GeoJSON parser (`plot::parse_plots`) behind `import_plots_into_project`.
+//! - `plot_api` — **deprecated** legacy contract; its functions return an error
+//!   that names the replacement command.
 //!
 //! ### Tauri Commands
 //!
 //! | Command | Description |
 //! |---------|-------------|
 //! | `create_plot` / `list_plots` / `get_plot_by_id` / `rename_plot` / `delete_plot` | Plot CRUD with area and perimeter computed on write |
-//! | `import_plots_into_project` | Import a GeoJSON file of plots into a project |
-//! | `import_plots` | Parse a GeoJSON file without storing it (legacy) |
+//! | `import_plots_into_project` | Import a GeoJSON file of plots into a project; invalid features are skipped and reported |
 //! | `save_plot_indicators` / `list_plot_indicators` | Persist and read per-plot plugin metrics |
-//! | `publish_plots_layer` | Publish all plots of a project as one Map Explorer layer |
+//! | `publish_plots_layer` | Publish all plots of a project as one Map Explorer layer named `Plots — <project>` (popup includes latest indicators) |
+//! | `sync_plots_layer` | Keep that layer in step with the plots: republished after an analysis, rename, delete or import, removed once no plot is left |
 //! | `analyse_plots_from_ortho` | Analyse plots directly from an orthomosaic with georeferenced raster clipping and slicing |
 //!
-//! **Status**: Implemented. The Module 09 page and a **Plots** tab inside the
-//! Module 3 sidebar share the same commands; runs execute a plugin once per
-//! plot with the boundary as AOI, and indicator values feed the ranking view.
+//! **Status**: Implemented. The **Plots** tab in the Module 3 sidebar covers
+//! create-from-AOI, GeoJSON import, rename, delete, orthomosaic analysis,
+//! statistics (count/mean/min/max/std-dev), ranking with a sort direction and
+//! per-plugin indicators, plot summaries and the map layer, which follows
+//! every analysis, rename, delete and import automatically. Analysis from a
+//! single session image is disabled until plugins clip to the AOI (ISU-9.4).
+//! The Plots tab is the only Module 9 UI: the former standalone "Area & Plot
+//! Analytics" page and its drawing map were removed (ISU-9.1).
 //!
 //! ---
 //!
@@ -637,8 +652,8 @@
 //! | `get_change_magnitudes` / `get_significant_change_areas` | Magnitude and thresholded areas per location (10.6 / 10.7) |
 //!
 //! **Status**: 10.1-10.3 and 10.7 implemented; 10.4/10.5 exist as pure
-//! per-location functions awaiting producers (tree detection is still a
-//! placeholder detector, land-cover needs trained weights). Spatial detection
+//! per-location functions awaiting producers (tree detection needs the
+//! DeepForest bridge installed, land-cover needs trained weights). Spatial detection
 //! uses nearest-neighbour alignment and axis-aligned boxes, documented as a
 //! limitation — it needs two dates with GPS and altitude to produce output.
 //!
@@ -653,8 +668,11 @@
 //!   images, plots and area, indicator aggregates, plugin usage, latest
 //!   comparison) and flattened plugin result rows for the explorer
 //!   ([`modules::module_11::dashboard::build_project_dashboard`]).
-//! - `modules::module_11::exports` — plot indicator CSV, plots GeoJSON and a
-//!   JSON dashboard snapshot written under `map_storage/exports/`.
+//! - `modules::module_11::exports` — plugin-result CSV (grouped by execution),
+//!   plots GeoJSON and a JSON dashboard snapshot, written to the Save As path
+//!   or the OS Downloads folder (fallback `<map_storage>/exports/`). Each
+//!   export is tracked as a `DashboardExport` background task, and every
+//!   export command has a `preview_only` mode that returns the text instead.
 //! - `modules::module_11::report` — self-contained printable HTML report
 //!   ([`modules::module_11::report::write_report`]).
 //! - `reporting` — compatibility layer for the original contract; its two
@@ -672,9 +690,12 @@
 //! | `generate_dashboard_report` | Printable HTML report for a project |
 //! | `generate_report` / `export_data` | Original reporting contract, delegating to the commands above (XLSX rejected) |
 //!
-//! **Status**: Implemented. The Module 11 page shows summary cards, indicator
-//! and plugin charts, an interactive result explorer with image preview and a
-//! link into the map gallery, and the export/report actions. Figures are empty
+//! **Status**: Implemented. The Module 11 page follows the global project
+//! switcher and shows summary cards, per-session statistics, indicator and
+//! plugin charts, a plot comparison card, an interactive result explorer with
+//! image preview and a link into the map gallery, and an export preview modal.
+//! The page and the HTML report (which includes a plot map) are in Indonesian.
+//! Figures are empty
 //! when the underlying modules have no data (e.g. a project with a single
 //! observation date produces no temporal comparison).
 
@@ -701,7 +722,7 @@ pub struct AppState {
     pub plugins: Arc<RwLock<PluginRegistry>>,
     /// Active and recently completed plugin jobs (Role 1 — executor.rs).
     pub jobs: Arc<RwLock<ActiveJobTracker>>,
-    /// Optional path to plugin_state.json for state persistence.
+    /// Optional path to `plugin_state.yaml` for state persistence.
     pub state_path: Option<std::path::PathBuf>,
     /// SQLite connection shared across commands that need persistence
     /// (currently: Flight Session Management, Module 1.4).
@@ -717,7 +738,7 @@ pub struct AppState {
     /// user moving or deleting the folder it came from. Override with the
     /// `AAP_LIBRARY_ROOT` environment variable; otherwise this is
     /// `<app-data-dir>/library`. See
-    /// [`modules::module_01::import_io::session_images_dir`] for the layout.
+    /// `modules::module_01::import_io::session_images_dir` for the layout.
     pub library_root: Arc<PathBuf>,
 }
 
@@ -726,15 +747,6 @@ pub struct AppState {
 #[tauri::command]
 fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
-}
-
-#[tauri::command]
-async fn import_plots(path: String) -> Result<plot::ImportResult, String> {
-    let text = tokio::fs::read_to_string(&path)
-        .await
-        .map_err(|e| format!("Failed to read file '{path}': {e}"))?;
-
-    plot::parse_plots(&text)
 }
 
 pub mod models;
@@ -749,7 +761,7 @@ pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
         }
     }
 
-    let state_file = dir.join("plugin_state.json");
+    let state_file = dir.join("plugin_state.yaml");
     if let Ok(store) = plugin_manager::lifecycle::load_plugin_state(&state_file) {
         plugin_manager::lifecycle::apply_state_to_registry(&mut registry, &store);
     }
@@ -833,6 +845,34 @@ fn plan_db_location(
     DbLocation::Fresh(target)
 }
 
+/// Opens the database and returns the filename or URI for other connections.
+fn open_app_database(path: PathBuf) -> Result<(PathBuf, rusqlite::Connection), String> {
+    let parent = path.parent().filter(|parent| {
+        !parent.as_os_str().is_empty() && !path.as_os_str().as_encoded_bytes().starts_with(b"file:")
+    });
+    if let Some(parent) = parent {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("cannot create '{}': {err}", parent.display()))?;
+    }
+    let open = |path: &std::path::Path| {
+        rusqlite::Connection::open(path)
+            .map_err(|err| format!("failed to open '{}': {err}", path.display()))
+    };
+    let conn = open(&path)?;
+    // SQLite reports an empty filename for ephemeral databases, including
+    // private memory URIs. Give the app's two connections a common URI.
+    if conn.path() == Some("") {
+        let uri = PathBuf::from(format!(
+            "file:aap-{}?mode=memory&cache=shared",
+            uuid::Uuid::new_v4()
+        ));
+        let conn = open(&uri)?;
+        Ok((uri, conn))
+    } else {
+        Ok((path, conn))
+    }
+}
+
 /// Copies a legacy database from the working directory into the app-data
 /// target, creating the target's parent directory if it does not exist yet.
 ///
@@ -910,15 +950,22 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
-            // Penguncian single instance aplikasi pada map_storage/.app.lock
+            // Resolved here, not in the command, so every import in this
+            // process writes below the same root. There is no silent cwd
+            // fallback: an import that later cannot be found again is worse
+            // than a startup error naming the real problem.
+            let app_data = app
+                .path()
+                .app_data_dir()
+                .map_err(|err| format!("cannot resolve the app-data directory: {err}"))?;
+            modules::module_03::storage_utils::init_storage_root(app_data.join("map_storage"));
+
+            // Penguncian single instance aplikasi pada <app-data-dir>/map_storage/.app.lock
             let is_primary_instance = match map_controller::ortho_source::instance_lock::acquire_global_instance_lock() {
                 Ok(()) => {
                     // Hanya instansi primer pemegang kunci yang boleh menjalankan pembersihan startup & rekonsiliasi
                     if let Err(e) = map_controller::ortho_source::job_manager::cleanup_stale_import_jobs() {
                         eprintln!("[WARN] cleanup_stale_import_jobs error: {}", e);
-                    }
-                    if let Err(e) = map_controller::ortho_source::store::reconcile_storage_layers() {
-                        eprintln!("[WARN] reconcile_storage_layers error: {}", e);
                     }
                     true
                 }
@@ -931,14 +978,6 @@ pub fn run() {
                     false
                 }
             };
-            // Resolved here, not in the command, so every import in this
-            // process writes below the same root. There is no silent cwd
-            // fallback: an import that later cannot be found again is worse
-            // than a startup error naming the real problem.
-            let app_data = app
-                .path()
-                .app_data_dir()
-                .map_err(|err| format!("cannot resolve the app-data directory: {err}"))?;
             // Absolute, never `aerial.db` in whatever directory the process
             // was started from. A relative database plus a sweep that deletes
             // unreferenced files is how the library gets wiped.
@@ -957,14 +996,7 @@ pub fn run() {
                     target
                 }
             };
-            if let Some(parent) = db_path.parent() {
-                if !parent.as_os_str().is_empty() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|err| format!("cannot create '{}': {err}", parent.display()))?;
-                }
-            }
-            let db_conn = rusqlite::Connection::open(&db_path)
-                .map_err(|err| format!("failed to open '{}': {err}", db_path.display()))?;
+            let (db_path, db_conn) = open_app_database(db_path)?;
             eprintln!("info: database opened at '{}'", db_path.display());
             // A schema that cannot be initialised must not stop the desktop
             // app from opening: Modules 2-11 do not need it.
@@ -987,24 +1019,35 @@ pub fn run() {
             {
                 eprintln!("warning: could not initialize the plugin result schema: {err}");
             }
-            if let Err(err) = modules::module_03::migrate_map_schema(&db_conn) {
-                eprintln!("warning: could not initialize the map schema: {err}");
-            } else {
-                eprintln!("info: module 03 map schema initialized successfully");
-            }
-            let map_storage_root = modules::module_03::storage_utils::get_storage_root();
-            if let Err(err) =
-                modules::module_03::migrate_legacy_json_to_sqlite(&db_conn, &map_storage_root)
-            {
-                eprintln!("warning: could not migrate legacy map json to sqlite: {err}");
-            } else {
-                eprintln!("info: module 03 legacy json migration completed");
+            match modules::module_03::db_io::init_orm_db(&db_path) {
+                Ok(orm_db) => {
+                    let migrate_result = orm_db
+                        .lock()
+                        .map_err(|e| format!("failed to lock module 03 orm db: {e}"))
+                        .and_then(|mut orm_conn| {
+                            modules::module_03::migrate_map_schema(&mut orm_conn)
+                                .map_err(|e| e.to_string())
+                        });
+                    if let Err(err) = migrate_result {
+                        eprintln!("warning: could not initialize the map schema: {err}");
+                    } else {
+                        eprintln!("info: module 03 map schema initialized successfully (Diesel ORM)");
+                    }
+                }
+                Err(err) => {
+                    eprintln!("warning: could not initialize module 03 ORM database: {err}");
+                }
             }
             let library_root = match std::env::var_os("AAP_LIBRARY_ROOT") {
                 Some(value) => absolute_path(PathBuf::from(value))?,
                 None => app_data.join("library"),
             };
             let db = Arc::new(Mutex::new(db_conn));
+            if is_primary_instance {
+                if let Err(e) = map_controller::ortho_source::store::reconcile_storage_layers() {
+                    eprintln!("[WARN] reconcile_storage_layers error: {}", e);
+                }
+            }
             let library_root = Arc::new(library_root);
             let sweep_db = Arc::clone(&db);
             let sweep_root = Arc::clone(&library_root);
@@ -1013,6 +1056,7 @@ pub fn run() {
             let registry = init_plugin_registry();
 
             app.manage(services::background_tasks::BackgroundTasks::default());
+            app.manage(modules::module_01::orm::SessionStore::new(db_path));
             app.manage(AppState {
                 plugins: Arc::new(RwLock::new(registry)),
                 jobs: Arc::new(RwLock::new(ActiveJobTracker::new())),
@@ -1053,24 +1097,23 @@ pub fn run() {
             // Background tasks
             commands::background_tasks::list_background_tasks,
             commands::background_tasks::cancel_background_task,
+            commands::background_tasks::retry_blur_task,
             commands::background_tasks::clear_finished_background_tasks,
             // Role 1 — Subprocess Supervisor & Isolation Engineer
-            plugin_manager::executor::start_plugin_job,
-            plugin_manager::executor::abort_plugin_job,
-            plugin_manager::executor::get_job_status,
-            plugin_manager::executor::get_job_result,
+            commands::plugins::start_plugin_job,
+            commands::plugins::abort_plugin_job,
+            commands::plugins::get_job_status,
+            commands::plugins::get_job_result,
             // Role 2 — Plugin Lifecycle & Package Manager (Discovery & Registry)
-            plugin_manager::registry::get_installed_plugins,
-            plugin_manager::registry::reload_plugins,
-            plugin_manager::registry::get_plugin_details,
-            plugin_manager::registry::query_compatible_plugins,
-            plugin_manager::registry::check_plugin_health,
-            plugin_manager::lifecycle::set_plugin_status,
-            plugin_manager::lifecycle::install_plugin,
-            plugin_manager::lifecycle::remove_plugin,
-            plugin_manager::lifecycle::update_plugin_config,
-            // Plot import
-            import_plots,
+            commands::plugins::get_installed_plugins,
+            commands::plugins::reload_plugins,
+            commands::plugins::get_plugin_details,
+            commands::plugins::query_compatible_plugins,
+            commands::plugins::check_plugin_health,
+            commands::plugins::set_plugin_status,
+            commands::plugins::install_plugin,
+            commands::plugins::remove_plugin,
+            commands::plugins::update_plugin_config,
             // Module 3 — Geometry & Measurement
             map_controller::geometry::commands::measure_distance,
             map_controller::geometry::commands::measure_area,
@@ -1091,6 +1134,7 @@ pub fn run() {
             map_controller::annotations::commands::delete_annotation_cmd,
             // Module 3 — Spatial Results
             map_controller::sp_result::commands::save_spatial_result,
+            commands::aoi_analysis::prepare_aoi_ortho_clip,
             commands::publish::publish_plugin_run,
             commands::plots::create_plot,
             commands::plots::list_plots,
@@ -1101,6 +1145,7 @@ pub fn run() {
             commands::plots::save_plot_indicators,
             commands::plots::list_plot_indicators,
             commands::plots::publish_plots_layer,
+            commands::plots::sync_plots_layer,
             commands::plots::analyse_plots_from_ortho,
             commands::dashboard::get_project_dashboard,
             commands::dashboard::list_dashboard_plugin_results,
@@ -1192,23 +1237,26 @@ mod tests {
         std::fs::create_dir_all(&plugin_dir).unwrap();
 
         std::fs::write(
-            plugin_dir.join("manifest.json"),
-            r#"{
-                "manifest_version": 1,
-                "metadata": {"id": "my-test-plugin", "name": "My Plugin", "version": "1.0.0", "description": "Desc"},
-                "runtime": {"type": "python", "entrypoint": "main.py"},
-                "parameters": "parameters.json",
-                "inputs": "inputs.json",
-                "outputs": "outputs.json"
-            }"#,
-        ).unwrap();
-        std::fs::write(plugin_dir.join("parameters.json"), r#"{"parameters": []}"#).unwrap();
-        std::fs::write(
-            plugin_dir.join("inputs.json"),
-            r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
+            plugin_dir.join("plugin.yaml"),
+            r#"manifest_version: 1
+metadata:
+  id: "my-test-plugin"
+  name: "My Plugin"
+  version: "1.0.0"
+  description: "Desc"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters: []
+inputs:
+  granularity: "single_image"
+  supported_mime_types:
+    - "image/jpeg"
+outputs:
+  metrics: []
+"#,
         )
         .unwrap();
-        std::fs::write(plugin_dir.join("outputs.json"), r#"{}"#).unwrap();
 
         let registry = init_plugin_registry_from_dir(temp_dir.path());
         assert_eq!(registry.get_summaries().len(), 1);
@@ -1218,11 +1266,20 @@ mod tests {
     #[test]
     fn test_init_plugin_registry_discovers_builtin_plugins() {
         let registry = init_plugin_registry();
-        // Repository has plugins/ directory with real plugins
-        assert!(
-            registry.plugins.contains_key("rgb-vegetation-detection"),
-            "Built-in plugins should be discovered on startup"
-        );
+        for expected_id in [
+            "template-analysis-plugin",
+            "tree-canopy-density",
+            "rgb-vegetation-detection",
+            "vegetation-coverage-analytics",
+            "vegetation-condition-analysis",
+            "tree-detection-counting",
+            "rgb-landcover-classification",
+        ] {
+            assert!(
+                registry.plugins.contains_key(expected_id),
+                "Built-in plugin '{expected_id}' should be discovered on startup"
+            );
+        }
     }
 
     #[test]
@@ -1232,52 +1289,50 @@ mod tests {
         std::fs::create_dir_all(&plugin_dir).unwrap();
 
         std::fs::write(
-            plugin_dir.join("manifest.json"),
-            r#"{
-                "manifest_version": 1,
-                "metadata": {"id": "my-test-plugin", "name": "My Plugin", "version": "1.0.0", "description": "Desc"},
-                "runtime": {"type": "python", "entrypoint": "main.py"},
-                "parameters": "parameters.json",
-                "inputs": "inputs.json",
-                "outputs": "outputs.json"
-            }"#,
-        ).unwrap();
-        std::fs::write(
-            plugin_dir.join("parameters.json"),
-            r#"{"parameters": [{"name": "p1", "label": "P1", "type": "number", "default": 1}]}"#,
+            plugin_dir.join("plugin.yaml"),
+            r#"manifest_version: 1
+metadata:
+  id: "my-test-plugin"
+  name: "My Plugin"
+  version: "1.0.0"
+  description: "Desc"
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+parameters:
+  - name: "p1"
+    label: "P1"
+    type: "number"
+    default: 1
+inputs:
+  granularity: "single_image"
+  supported_mime_types:
+    - "image/jpeg"
+outputs:
+  metrics: []
+"#,
         )
         .unwrap();
-        std::fs::write(
-            plugin_dir.join("inputs.json"),
-            r#"{"granularity": "single_image", "supported_mime_types": ["image/jpeg"]}"#,
-        )
-        .unwrap();
-        std::fs::write(plugin_dir.join("outputs.json"), r#"{}"#).unwrap();
 
         // Write persisted plugin state where my-test-plugin is disabled and unhealthy
-        let state_json = r#"{
-            "schema_version": 1,
-            "updated_at": "2026-10-20T10:00:00Z",
-            "plugins": {
-                "my-test-plugin": {
-                    "version": "1.0.0",
-                    "source": "builtin",
-                    "enabled": false,
-                    "installed_at": "2026-10-20T09:00:00Z",
-                    "last_healthcheck": {
-                        "status": "unhealthy",
-                        "checked_at": "2026-10-20T09:30:00Z",
-                        "message": "Missing dependencies"
-                    },
-                    "custom_parameters": {},
-                    "stats": {
-                        "execution_count": 0,
-                        "last_executed_at": null
-                    }
-                }
-            }
-        }"#;
-        std::fs::write(temp_dir.path().join("plugin_state.json"), state_json).unwrap();
+        let state_yaml = r#"schema_version: 1
+updated_at: "2026-10-20T10:00:00Z"
+plugins:
+  my-test-plugin:
+    version: "1.0.0"
+    source: builtin
+    enabled: false
+    installed_at: "2026-10-20T09:00:00Z"
+    last_healthcheck:
+      status: unhealthy
+      checked_at: "2026-10-20T09:30:00Z"
+      message: "Missing dependencies"
+    custom_parameters: {}
+    stats:
+      execution_count: 0
+      last_executed_at: null
+"#;
+        std::fs::write(temp_dir.path().join("plugin_state.yaml"), state_yaml).unwrap();
 
         let registry = init_plugin_registry_from_dir(temp_dir.path());
         let details = registry

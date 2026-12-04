@@ -11,6 +11,7 @@ export interface AoiListSectionProps {
   onFocusAoi: (aoi: AoiFeature) => void;
   onEditAoi: (aoi: AoiFeature) => void;
   onDeleteAoi: (aoi: AoiFeature) => void;
+  onAnalyzeAoi?: (aoi: AoiFeature, anchorRect?: DOMRect) => void;
 }
 
 /**
@@ -25,6 +26,7 @@ export const AoiListSection: React.FC<AoiListSectionProps> = ({
   onFocusAoi,
   onEditAoi,
   onDeleteAoi,
+  onAnalyzeAoi,
 }) => {
   const aoiList = Array.isArray(savedAois) ? savedAois : [];
 
@@ -89,6 +91,7 @@ export const AoiListSection: React.FC<AoiListSectionProps> = ({
             onFocus={onFocusAoi}
             onEdit={onEditAoi}
             onDelete={() => onDeleteAoi(item)}
+            onAnalyze={onAnalyzeAoi}
           />
         ))}
       </div>

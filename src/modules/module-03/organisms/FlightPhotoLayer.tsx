@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ImageOverlay, Popup } from "react-leaflet";
+import { ImageOverlay, Pane, Popup, useMap } from "react-leaflet";
 import type { LayerState } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
 import { estimatePhotoBounds } from "../lib/photoFootprint";
 import { loadImageThumbnail } from "../../../lib/imagePreview";
-import { FLIGHT_PHOTOS_LAYER_ID } from "../config/mapConfig";
+import { FLIGHT_PHOTOS_LAYER_ID, MIN_FLIGHT_PHOTO_ZOOM } from "../config/mapConfig";
 import { useImageSync } from "../store/ImageSyncContext";
 import { ImagePopupCard } from "./ImagePopupCard";
+import { DroneImageMarker } from "./DroneImageMarker";
 
 /** Concurrent thumbnail fetches — 817 frames must not stampede the backend. */
 const THUMB_WORKERS = 6;
@@ -24,14 +25,10 @@ export interface FlightPhotoLayerProps {
 
 /**
  * Renders session flight photos as estimated-footprint image overlays
- * (one rectangle per frame) instead of point markers.
- *
- * Frames overlap heavily — that is expected for mapping surveys, and the
- * footprint is the camera's true ground coverage, so analysis layers placed
- * with the same georeference line up correctly. Thumbnails arrive
- * asynchronously through the session-cached `loadImageThumbnail`; every frame
- * renders immediately (transparent placeholder) and swaps in its image when
- * ready. Individually hidden frames are skipped.
+ * (one rectangle per frame) when valid GPS altitude is available, and falls
+ * back to `<DroneImageMarker />` point markers when altitude is missing or
+ * thumbnail loading fails — so geotagged Module 1 photos never disappear
+ * silently on the map.
  *
  * Visibility/opacity follow the synthetic `flight_photos` entry the Layer
  * Manager publishes; before that state arrives the layer defaults to on.
@@ -41,33 +38,68 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
   layers,
   hiddenPhotoIds,
 }) => {
+  const map = useMap();
   const { setActiveImage } = useImageSync();
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
+  const [currentZoom, setCurrentZoom] = useState<number>(() => map.getZoom());
+
+  // Pantau perubahan zoom peta agar foto otomatis disembunyikan & tidak dimuat pada zoom < 16 (15z ke bawah)
+  useEffect(() => {
+    const syncZoom = () => setCurrentZoom(map.getZoom());
+    syncZoom();
+    map.on("zoomend", syncZoom);
+    return () => {
+      map.off("zoomend", syncZoom);
+    };
+  }, [map]);
+
+  // Biarkan klik menembus foto & ortho saat Geoman aktif menggambar AOI / Anotasi
+  useEffect(() => {
+    const container = map.getContainer();
+    const enablePassThrough = () => container.classList.add("map-drawing-passthrough");
+    const disablePassThrough = () => container.classList.remove("map-drawing-passthrough");
+
+    map.on("pm:drawstart", enablePassThrough);
+    map.on("pm:drawend", disablePassThrough);
+    return () => {
+      map.off("pm:drawstart", enablePassThrough);
+      map.off("pm:drawend", disablePassThrough);
+      disablePassThrough();
+    };
+  }, [map]);
 
   const layerState = layers.find((l) => l.layer_id === FLIGHT_PHOTOS_LAYER_ID);
   const visible = layerState ? layerState.is_visible : true;
   const opacity = layerState?.opacity ?? 0.5;
+  const shouldRender = visible && currentZoom >= MIN_FLIGHT_PHOTO_ZOOM;
 
-  const withPath = useMemo(
-    () => markers.filter((m) => m.file_path && !hiddenPhotoIds?.has(m.image_id)),
+  const overlayCandidates = useMemo(
+    () =>
+      markers.filter(
+        (m) => m.file_path && !hiddenPhotoIds?.has(m.image_id) && estimatePhotoBounds(m) !== null,
+      ),
     [markers, hiddenPhotoIds],
   );
 
   useEffect(() => {
-    if (!visible || withPath.length === 0) return;
+    if (!shouldRender || overlayCandidates.length === 0) return;
     let cancelled = false;
     let next = 0;
 
     const worker = async () => {
-      while (!cancelled && next < withPath.length) {
-        const image = withPath[next];
+      while (!cancelled && next < overlayCandidates.length) {
+        const image = overlayCandidates[next];
         next += 1;
         try {
           const url = await loadImageThumbnail(image.file_path as string, image.file_size);
           if (cancelled) return;
           setThumbs((prev) => (prev[image.image_id] ? prev : { ...prev, [image.image_id]: url }));
         } catch {
-          // Frame stays uncovered; the rest of the layer is unaffected.
+          if (cancelled) return;
+          setFailedThumbs((prev) =>
+            prev[image.image_id] ? prev : { ...prev, [image.image_id]: true },
+          );
         }
       }
     };
@@ -76,18 +108,36 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [visible, withPath]);
+  }, [shouldRender, overlayCandidates]);
 
-  if (!visible) return null;
+  if (!shouldRender) return null;
+
+  const fallbackMarkers: DroneImageMetadata[] = [];
+  const overlayImages: Array<{
+    image: DroneImageMetadata;
+    bounds: [[number, number], [number, number]];
+    url: string;
+  }> = [];
+
+  for (const image of markers) {
+    if (hiddenPhotoIds?.has(image.image_id)) continue;
+    const bounds = estimatePhotoBounds(image);
+    const thumbFailed = Boolean(failedThumbs[image.image_id]);
+    if (!bounds || thumbFailed || !image.file_path) {
+      fallbackMarkers.push(image);
+    } else {
+      overlayImages.push({
+        image,
+        bounds,
+        url: thumbs[image.image_id] ?? PLACEHOLDER_URL,
+      });
+    }
+  }
 
   return (
     <>
-      {markers.map((image) => {
-        if (hiddenPhotoIds?.has(image.image_id)) return null;
-        const bounds = estimatePhotoBounds(image);
-        const url = thumbs[image.image_id] ?? PLACEHOLDER_URL;
-        if (!bounds) return null;
-        return (
+      <Pane name="flightPhotoPane" style={{ zIndex: 260 }} className="aap-raster-click-layer">
+        {overlayImages.map(({ image, bounds, url }) => (
           <ImageOverlay
             key={image.image_id}
             url={url}
@@ -98,12 +148,16 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
               click: () => setActiveImage(image.image_id, "map"),
             }}
           >
-            <Popup>
+            <Popup pane="popupPane">
               <ImagePopupCard image={image} />
             </Popup>
           </ImageOverlay>
-        );
-      })}
+        ))}
+      </Pane>
+
+      {fallbackMarkers.map((image) => (
+        <DroneImageMarker key={image.image_id} image={image} opacity={opacity} />
+      ))}
     </>
   );
 };

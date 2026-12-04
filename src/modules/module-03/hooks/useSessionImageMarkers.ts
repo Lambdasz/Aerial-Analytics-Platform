@@ -1,24 +1,8 @@
-import { useState, useEffect } from "react";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { useState, useEffect, useContext } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import type { DroneImageMetadata } from "../types/marker";
-
-/** Row shape of `get_images_by_session` used for marker construction. */
-interface SessionImageRow {
-  id: string;
-  filePath: string;
-  locationLat: number | null;
-  locationLon: number | null;
-  gpsAltitudeM: number | null;
-  headingDeg: number | null;
-  fileSize: number | null;
-  width: number | null;
-  height: number | null;
-}
-
-interface SessionRow {
-  id: string;
-  createdAt: string;
-}
+import { getProjectImageMarkers } from "../services/api";
+import { CurrentProjectContext } from "../../../shell/currentProject";
 
 const PROJECT_KEY = "m1_last_project_id";
 
@@ -47,60 +31,45 @@ function readSavedProjectId(): string | null {
 }
 
 /**
- * Geotagged images of the newest session of the saved (or newest) project,
- * shaped as map markers. Silent empty result without Tauri / data.
+ * Fetches geotagged images of the newest populated session for the given
+ * (or newest available) project via Module 3's unified `get_photos` command.
+ * Silent empty result without Tauri / data.
  */
-export async function fetchSessionImageMarkers(): Promise<DroneImageMetadata[]> {
+export async function fetchSessionImageMarkers(
+  projectId?: string | null,
+): Promise<DroneImageMetadata[]> {
   if (!isTauri()) return [];
-  let projectId = readSavedProjectId();
-  if (!projectId) {
-    const projects = await invoke<Array<{ id: string }>>("list_projects");
-    if (!projects.length) return [];
-    projectId = projects[projects.length - 1].id;
-  }
-  const sessions = await invoke<SessionRow[]>("get_sessions_by_project", { projectId });
-  if (!sessions.length) return [];
-  const newest = [...sessions].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-  const images = await invoke<SessionImageRow[]>("get_images_by_session", {
-    sessionId: newest.id,
+  const resolvedProjectId = projectId ?? readSavedProjectId();
+  return getProjectImageMarkers({
+    projectId: resolvedProjectId,
+    latestPopulatedSessionOnly: true,
   });
-  return images
-    .filter(
-      (img): img is SessionImageRow & { locationLat: number; locationLon: number } =>
-        typeof img.locationLat === "number" && typeof img.locationLon === "number",
-    )
-    .map((img) => ({
-      image_id: img.id,
-      file_name: img.filePath.split(/[\\/]/).pop() ?? img.id,
-      latitude: img.locationLat,
-      longitude: img.locationLon,
-      altitude_agl: img.gpsAltitudeM ?? 0,
-      // Heading (EXIF GPSImgDirection, imported by Module 1); 0 when absent.
-      heading_deg: img.headingDeg ?? 0,
-      thumbnail_url: "",
-      file_path: img.filePath,
-      file_size: img.fileSize,
-      width: img.width,
-      height: img.height,
-    }));
 }
 
 /**
- * Single source of truth for session photo markers (map + gallery).
- * One fetch per mount; consumers share the same array.
+ * Single source of truth for session photo markers (map + gallery + layer list).
+ * Re-fetches automatically whenever the globally active project changes while
+ * staying safe when `<MapExplorer />` is rendered standalone outside `AppShell`.
  */
 export const useSessionImageMarkers = () => {
+  const projectCtx = useContext(CurrentProjectContext);
+  const activeProjectId = projectCtx ? projectCtx.currentProjectId : readSavedProjectId();
+
   const [markers, setMarkers] = useState<ReadonlyArray<DroneImageMetadata>>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
-    fetchSessionImageMarkers()
+    queueMicrotask(() => {
+      if (!cancelled) setIsLoading(true);
+    });
+    fetchSessionImageMarkers(activeProjectId)
       .then((data) => {
         if (!cancelled) setMarkers(data);
       })
       .catch((err) => {
         console.warn("Session image markers skipped:", err);
+        if (!cancelled) setMarkers([]);
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -108,7 +77,10 @@ export const useSessionImageMarkers = () => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [activeProjectId]);
 
-  return { markers, isLoading };
+  const activeSessionId = markers[0]?.session_id ?? null;
+  const scopeKey = `${activeProjectId ?? ""}:${activeSessionId ?? ""}`;
+
+  return { markers, isLoading, activeProjectId, activeSessionId, scopeKey };
 };
