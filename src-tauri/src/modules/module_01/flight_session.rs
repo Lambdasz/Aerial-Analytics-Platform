@@ -445,6 +445,9 @@ fn backfill_legacy_session_dates(conn: &Connection) -> Result<(), SessionError> 
 /// Upgrades a legacy `image` table to the current schema, preserving
 /// every existing row.
 ///
+/// Missing nullable columns are added with `ALTER TABLE`. Other legacy tables
+/// are rebuilt.
+///
 /// A legacy table is detected by introspection (`PRAGMA table_info`):
 /// either a canonical column is absent, or `location_lat`, `location_lon`,
 /// or `captured_at` still carries a `NOT NULL` constraint (SQLite cannot
@@ -478,18 +481,32 @@ pub fn migrate_image_schema(conn: &Connection) -> Result<(), SessionError> {
     let names: Vec<&str> = columns.iter().map(|c| c.name.as_str()).collect();
     // Current means every canonical column is present and the three
     // location columns are nullable. Extra columns do not force a rebuild.
-    let current = IMAGE_SCHEMA.iter().all(|(name, _)| names.contains(name))
-        && columns
+    let nullable_locations = columns
+        .iter()
+        .filter(|c| {
+            matches!(
+                c.name.as_str(),
+                "location_lat" | "location_lon" | "captured_at"
+            )
+        })
+        .all(|c| c.notnull == 0);
+    let missing: Vec<_> = IMAGE_SCHEMA
+        .iter()
+        .filter(|(name, _)| !names.contains(name))
+        .collect();
+    // Plain nullable columns are added in place. A rebuild is refused once
+    // other tables reference `image`, and is not needed for them.
+    if nullable_locations
+        && missing
             .iter()
-            .filter(|c| {
-                matches!(
-                    c.name.as_str(),
-                    "location_lat" | "location_lon" | "captured_at"
-                )
-            })
-            .all(|c| c.notnull == 0);
-    if current {
-        return Ok(());
+            .all(|(_, ddl)| matches!(*ddl, "TEXT" | "REAL" | "INTEGER"))
+    {
+        return with_immediate_transaction(conn, |conn| {
+            for (name, ddl) in missing {
+                conn.execute(&format!("ALTER TABLE image ADD COLUMN {name} {ddl}"), [])?;
+            }
+            Ok(())
+        });
     }
 
     reject_unrebuildable_columns(conn, &columns)?;
