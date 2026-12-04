@@ -16,9 +16,17 @@ The Aerial Analytics Platform is designed to process and analyze RGB aerial imag
 [![Node](https://img.shields.io/badge/Node.js-%3E%3D24-8B0000?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-D2691E?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE.md)
 
+
 <p align="center">
-  <img src="docs/images/screenshots/map-explorer.webp" alt="Map Explorer showing drone photos, a vegetation mask, a coverage grid and an area of interest over OpenStreetMap" width="900">
+  <a href="https://github.com/user-attachments/assets/baf0a3df-1cc9-4f52-b098-b9c725db0450">
+    <img
+      src="docs/thumbnail.webp"
+      alt="Watch Aerial Analytics Platform Trailer"
+      width="900"
+    >
+  </a>
 </p>
+
 
 ## Table of Contents
 
