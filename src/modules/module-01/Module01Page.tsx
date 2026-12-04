@@ -24,6 +24,7 @@ import {
 } from "./sessionCommands";
 
 import { type Project, countImagesByProject } from "./projectCommands";
+import { fileNameOf, reportSummary, type ImportCompletion } from "./importCompletion";
 import { M1_INTENT_EVENT, type M1Intent, takeM1Intent } from "./navIntent";
 import { useCurrentProject } from "../../shell/currentProject";
 
@@ -33,6 +34,7 @@ import { SummaryBoxes } from "./components/SummaryBoxes";
 import { CreateProjectDialog } from "./components/CreateProjectDialog";
 import { SessionCard } from "./components/SessionCard";
 import { SessionDetail } from "./components/SessionDetail";
+import { DuplicateReviewDialog, type DuplicateReview } from "./components/DuplicateReviewDialog";
 import {
   CreateSessionDialog,
   RenameSessionDialog,
@@ -200,6 +202,16 @@ function Module01PageInner() {
   const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<Session | null>(null);
   const [assignTarget, setAssignTarget] = useState<Session | null>(null);
+  const [duplicateReview, setDuplicateReview] = useState<DuplicateReview | null>(null);
+  const [dialogProjectId, setDialogProjectId] = useState(projectId);
+  if (dialogProjectId !== projectId) {
+    setDialogProjectId(projectId);
+    setAssignTarget(null);
+    setDuplicateReview(null);
+  }
+  const pageRef = useRef<HTMLElement>(null);
+  const importTrigger = useRef<HTMLElement | null>(null);
+  const reviewFocus = useRef<"trigger" | "session" | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Session | null>(null);
 
   // Pure React Toast notification state (with proper cleanup)
@@ -447,12 +459,60 @@ function Module01PageInner() {
 
   const [imageRevision, setImageRevision] = useState(0);
 
-  const handleImagesImported = async (message: string) => {
-    showToast(message);
-    setAssignTarget(null);
-    setImageRevision((revision) => revision + 1);
+  const refreshImages = async (imagesChanged: boolean) => {
+    if (imagesChanged) setImageRevision((revision) => revision + 1);
     countCacheRef.current.clear();
     if (projectId) await fetchSessions(projectId, false);
+  };
+
+  const handleImagesChanged = async (message: string) => {
+    showToast(message);
+    await refreshImages(true);
+  };
+
+  const handleAssignImage = (session: Session) => {
+    importTrigger.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    reviewFocus.current = null;
+    setDuplicateReview(null);
+    setAssignTarget(session);
+  };
+
+  const handleImportCompleted = (completion: ImportCompletion) => {
+    if (!assignTarget || assignTarget.projectId !== projectId) return;
+    const { report, laterBatchError } = completion;
+    if (report.duplicates.length > 0) {
+      setDuplicateReview({ ...completion, projectId });
+    } else {
+      const warnings = report.warnings.map(
+        ({ source_path, reason }) => `${fileNameOf(source_path)} (${reason})`,
+      );
+      const failure = laterBatchError
+        ? [`${fileNameOf(laterBatchError.sourcePath)} gagal: ${laterBatchError.message}`]
+        : [];
+      showToast([reportSummary(report), ...warnings, ...failure].join(", "));
+    }
+    setAssignTarget(null);
+    void refreshImages(report.imported_image_ids.length > 0);
+  };
+
+  const restoreReviewFocus = () => {
+    const destination = reviewFocus.current;
+    reviewFocus.current = null;
+    if (!destination) return;
+    const page = pageRef.current;
+    const trigger = importTrigger.current;
+    if (destination === "trigger" && trigger?.isConnected && page?.contains(trigger)) {
+      trigger.focus();
+      if (document.activeElement === trigger) return;
+    }
+    const fallback = page?.querySelector<HTMLElement>(
+      destination === "session" ? "[data-m1-session-back]" : "[data-m1-detail-import]",
+    );
+    fallback?.focus();
+    if (document.activeElement === fallback) return;
+    const back = page?.querySelector<HTMLElement>("[data-m1-session-back]");
+    (back ?? page)?.focus();
   };
 
   // Delete session
@@ -553,7 +613,12 @@ function Module01PageInner() {
   }, [filteredSessions, currentPage]);
 
   return (
-    <main className="m1-page" aria-labelledby={detailSession ? undefined : "m1-page-heading"}>
+    <main
+      ref={pageRef}
+      tabIndex={-1}
+      className="m1-page"
+      aria-labelledby={detailSession ? undefined : "m1-page-heading"}
+    >
       {/* Pure React Toast notification for feedback */}
       {toastMessage && (
         <div className="m1-custom-toast" role="status" aria-live="polite">
@@ -607,11 +672,11 @@ function Module01PageInner() {
           onToggleStatus={(s) => {
             void handleToggleStatus(s);
           }}
-          onAssignImage={(s) => setAssignTarget(s)}
+          onAssignImage={handleAssignImage}
           onCopyId={(id) => {
             void handleCopyId(id);
           }}
-          onImagesChanged={handleImagesImported}
+          onImagesChanged={handleImagesChanged}
         />
       ) : (
         <>
@@ -951,7 +1016,7 @@ function Module01PageInner() {
                       onToggleStatus={(s) => {
                         void handleToggleStatus(s);
                       }}
-                      onAssignImage={(s) => setAssignTarget(s)}
+                      onAssignImage={handleAssignImage}
                       onDelete={(s) => setDeleteTarget(s)}
                       onOpenDetail={(s) => setView({ kind: "detail", sessionId: s.id })}
                       onCopyId={(id) => {
@@ -1072,8 +1137,22 @@ function Module01PageInner() {
         session={assignTarget}
         isOpen={assignTarget !== null}
         onClose={() => setAssignTarget(null)}
-        onImported={handleImagesImported}
+        onImported={handleImportCompleted}
         busy={busy}
+      />
+
+      <DuplicateReviewDialog
+        review={duplicateReview}
+        onClose={() => {
+          reviewFocus.current = "trigger";
+          setDuplicateReview(null);
+        }}
+        onClosed={restoreReviewFocus}
+        onOpenSession={({ sessionId }) => {
+          reviewFocus.current = "session";
+          setView({ kind: "detail", sessionId });
+          setDuplicateReview(null);
+        }}
       />
 
       <DeleteSessionAlert

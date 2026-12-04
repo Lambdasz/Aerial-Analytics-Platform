@@ -1,5 +1,6 @@
 use uuid::Uuid;
 
+use crate::models::duplicate_match::DuplicateMatch;
 use crate::models::Project;
 use crate::modules::module_01 as flight_session;
 use crate::modules::module_01::orm::SessionStore;
@@ -63,4 +64,14 @@ pub fn count_images_by_project(
     project_id: Uuid,
 ) -> Result<u32, CommandError> {
     Ok(store.count_images_by_project(project_id)?)
+}
+
+/// Resolves retained images by ID within the originating project.
+#[tauri::command]
+pub async fn get_duplicate_matches(
+    store: tauri::State<'_, SessionStore>,
+    project_id: Uuid,
+    image_ids: Vec<Uuid>,
+) -> Result<Vec<DuplicateMatch>, CommandError> {
+    Ok(store.get_duplicate_matches(project_id, image_ids)?)
 }

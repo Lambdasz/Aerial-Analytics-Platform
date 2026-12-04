@@ -314,3 +314,65 @@ fn app_database_shares_private_in_memory_overrides_between_drivers() {
     }
     assert!(!unused_file.exists());
 }
+
+#[test]
+fn duplicate_matches_are_scoped_to_the_project_across_batches() {
+    let (raw, store) = memory_store();
+    let project = store.create_project("Survey".into(), None).unwrap();
+    let other_project = store.create_project("Other survey".into(), None).unwrap();
+    let first = store.create_session(project.id, Some("A".into())).unwrap();
+    let second = store.create_session(project.id, Some("B".into())).unwrap();
+    let other = store.create_session(other_project.id, None).unwrap();
+
+    let first_id = Uuid::from_u128(1);
+    let second_id = Uuid::from_u128(2_001);
+    let other_id = Uuid::from_u128(2_002);
+    for (id, session_id, path) in [
+        (first_id, first.id, "/library/original.jpg"),
+        (second_id, second.id, "/library/retained.jpg"),
+        (other_id, other.id, "/library/unrelated.jpg"),
+    ] {
+        let image = flight_session::image_from_metadata(
+            id,
+            session_id,
+            path.into(),
+            &ImageMetadata::default(),
+        );
+        flight_session::insert_image(&raw, &image).unwrap();
+    }
+
+    assert!(store
+        .get_duplicate_matches(project.id, vec![])
+        .unwrap()
+        .is_empty());
+    let mut ids: Vec<_> = (1..=2_002).map(Uuid::from_u128).collect();
+    ids.push(first_id);
+    let mut matches = store.get_duplicate_matches(project.id, ids).unwrap();
+    matches.sort_by(|left, right| left.image_id.cmp(&right.image_id));
+    assert_eq!(
+        matches,
+        [
+            DuplicateMatch {
+                image_id: first_id.to_string(),
+                file_name: "original.jpg".into(),
+                session_id: first.id.to_string(),
+                session_name: "A".into(),
+            },
+            DuplicateMatch {
+                image_id: second_id.to_string(),
+                file_name: "retained.jpg".into(),
+                session_id: second.id.to_string(),
+                session_name: "B".into(),
+            },
+        ]
+    );
+    assert_eq!(
+        serde_json::to_value(&matches[0]).unwrap(),
+        serde_json::json!({
+            "imageId": first_id.to_string(),
+            "fileName": "original.jpg",
+            "sessionId": first.id.to_string(),
+            "sessionName": "A"
+        })
+    );
+}

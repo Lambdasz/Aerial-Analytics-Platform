@@ -255,7 +255,12 @@ export const SessionDetail: FC<SessionDetailProps> = ({
     <div className="m1-sd">
       {/* Breadcrumb */}
       <nav className="m1-sd-breadcrumb" aria-label="Breadcrumb">
-        <button type="button" className="m1-sd-breadcrumb__back" onClick={onBack}>
+        <button
+          type="button"
+          className="m1-sd-breadcrumb__back"
+          data-m1-session-back
+          onClick={onBack}
+        >
           Sesi Penerbangan
         </button>
         <span className="m1-sd-breadcrumb__sep" aria-hidden="true">
@@ -309,6 +314,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
           <button
             type="button"
             className="m1-sd-btn m1-sd-btn--primary"
+            data-m1-detail-import
             onClick={() => onAssignImage(session)}
             disabled={busy}
           >

@@ -31,3 +31,14 @@ export function deleteProject(projectId: string) {
 export function countImagesByProject(projectId: string) {
   return invoke<number>("count_images_by_project", { projectId });
 }
+
+export interface DuplicateMatch {
+  imageId: string;
+  fileName: string;
+  sessionId: string;
+  sessionName: string;
+}
+
+export function getDuplicateMatches(projectId: string, imageIds: string[]) {
+  return invoke<DuplicateMatch[]>("get_duplicate_matches", { projectId, imageIds });
+}
