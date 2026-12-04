@@ -6,20 +6,18 @@ use serde_json::{json, Value};
 
 pub fn load_manifest_metadata() -> (String, String) {
     let candidates = [
-        std::env::current_dir()
-            .ok()
-            .map(|d| d.join("manifest.json")),
+        std::env::current_dir().ok().map(|d| d.join("plugin.yaml")),
         std::env::current_exe()
             .ok()
-            .and_then(|e| e.parent().map(|p| p.join("manifest.json"))),
-        Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("manifest.json")),
+            .and_then(|e| e.parent().map(|p| p.join("plugin.yaml"))),
+        Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin.yaml")),
     ];
 
     let meta = candidates
         .into_iter()
         .flatten()
         .find_map(|p| fs::read_to_string(p).ok())
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|s| serde_yaml::from_str::<Value>(&s).ok())
         .unwrap_or(Value::Null);
 
     let pick = |key: &str, default: &str| {
