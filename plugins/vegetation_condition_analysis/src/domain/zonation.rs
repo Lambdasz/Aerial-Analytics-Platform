@@ -8,7 +8,7 @@ use crate::models::{
     CanopyContext, ConditionAccumulator, GridCell, GridCoord, GridSpec, PlotAccumulator, PlotQuery,
     PlotResult, PluginError, Result, MAX_GRID_SIZE,
 };
-use crate::utils::{safe_percentage, sortable_f64_key};
+use crate::utils::{cartesian, safe_percentage, sortable_f64_key};
 
 /// Menghitung rentang indeks piksel `[awal, akhir)` pada partisi grid satu dimensi.
 fn axis_bounds(total: usize, parts: (usize, usize)) -> (usize, usize) {
@@ -23,8 +23,8 @@ fn summarize_grid_cell(ctx: &CanopyContext<'_>, loc: (&GridSpec, GridCoord)) -> 
     let (x0, x1) = axis_bounds(spec.width, (spec.grid_size, coord.col));
     let total_pixels = (y1.saturating_sub(y0)) * (x1.saturating_sub(x0));
 
-    let acc = (y0..y1)
-        .flat_map(|y| (x0..x1).map(move |x| y * spec.width + x))
+    let acc = cartesian(y0..y1, x0..x1)
+        .map(|(y, x)| y * spec.width + x)
         .map(|idx| {
             (
                 ctx.canopy.data.get(idx).copied().unwrap_or(0),
@@ -86,8 +86,8 @@ pub fn generate_zonation(ctx: &CanopyContext<'_>, grid_size: usize) -> Result<Ve
         height: ctx.canopy.height,
         grid_size,
     };
-    Ok((0..grid_size)
-        .flat_map(|row| (0..grid_size).map(move |col| GridCoord { row, col }))
+    Ok(cartesian(0..grid_size, 0..grid_size)
+        .map(|(row, col)| GridCoord { row, col })
         .map(|coord| summarize_grid_cell(ctx, (&spec, coord)))
         .collect())
 }

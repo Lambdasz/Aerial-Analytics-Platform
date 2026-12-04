@@ -6,6 +6,7 @@
 use image::RgbImage;
 
 use crate::models::{PluginError, Result, VegetationAnalysisOutput};
+use crate::utils::cartesian;
 
 const BG_CANVAS: [u8; 3] = [15, 23, 42];
 const BG_PANEL: [u8; 3] = [30, 41, 59];
@@ -444,19 +445,17 @@ fn sample_canvas_pixel(layout: &PanelCanvasLayout<'_>, coord: (u32, u32)) -> [u8
         return rdylgn_color(t);
     }
 
-    let panel_hit = (0..2usize)
-        .flat_map(|row| (0..3usize).map(move |col| (row, col)))
-        .find_map(|(row, col)| {
-            let x0 = layout.col_xs[col];
-            let y0 = layout.row_ys[row];
-            let x1 = x0 + layout.panel_w;
-            let y1 = y0 + layout.panel_h;
-            if px >= x0 && px < x1 && py >= y0 && py < y1 {
-                Some((row * 3 + col, px - x0, py - y0))
-            } else {
-                None
-            }
-        });
+    let panel_hit = cartesian(0..2usize, 0..3usize).find_map(|(row, col)| {
+        let x0 = layout.col_xs[col];
+        let y0 = layout.row_ys[row];
+        let x1 = x0 + layout.panel_w;
+        let y1 = y0 + layout.panel_h;
+        if px >= x0 && px < x1 && py >= y0 && py < y1 {
+            Some((row * 3 + col, px - x0, py - y0))
+        } else {
+            None
+        }
+    });
 
     match panel_hit {
         Some((panel_idx, local_x, local_y)) => {
@@ -683,11 +682,8 @@ pub fn render_multipanel_image(spec: &PanelRenderSpec<'_>) -> Result<RgbImage> {
         return Err(PluginError::Value("cannot render empty image".into()));
     }
     let layout = build_panel_layout(spec.output);
-    let layout_ref = &layout;
-    let raw_pixels: Vec<u8> = (0..layout.canvas_h)
-        .flat_map(move |y| {
-            (0..layout.canvas_w).flat_map(move |x| sample_canvas_pixel(layout_ref, (x, y)))
-        })
+    let raw_pixels: Vec<u8> = cartesian(0..layout.canvas_h, 0..layout.canvas_w)
+        .flat_map(|(y, x)| sample_canvas_pixel(&layout, (x, y)))
         .collect();
 
     RgbImage::from_raw(layout.canvas_w, layout.canvas_h, raw_pixels)

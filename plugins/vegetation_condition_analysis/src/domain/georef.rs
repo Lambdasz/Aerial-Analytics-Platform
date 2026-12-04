@@ -6,7 +6,7 @@
 use serde_json::Value;
 
 use crate::models::{GeoBounds, GeoPoint, PluginError, RasterExtent, Result, ASSUMED_HFOV_DEG};
-use crate::utils::parse_bounds_override;
+use crate::utils::{cartesian, parse_bounds_override};
 
 /// Menghitung [`GeoBounds`] dari geometri GeoJSON Polygon melalui `rgb_vegetation::calculate_bounds_from_geometry`.
 ///
@@ -230,9 +230,7 @@ pub fn polygon_pixel_mask(extent: &RasterExtent, ring: &[(f64, f64)]) -> Vec<boo
     if extent.width == 0 || extent.height == 0 {
         return Vec::new();
     }
-    (0..extent.height)
-        .flat_map(|y| {
-            (0..extent.width).map(move |x| point_in_polygon(pixel_center_geo(extent, (x, y)), ring))
-        })
+    cartesian(0..extent.height, 0..extent.width)
+        .map(|(y, x)| point_in_polygon(pixel_center_geo(extent, (x, y)), ring))
         .collect()
 }

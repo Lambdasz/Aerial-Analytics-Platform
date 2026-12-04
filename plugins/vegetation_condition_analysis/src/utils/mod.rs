@@ -4,12 +4,14 @@
 //! serta parser parameter YAML/JSON yang dibagikan lintas lapisan Domain, View, dan Controller.
 
 pub mod color;
+pub mod grid;
 pub mod math;
 pub mod params;
 
 pub use color::{
     hsl_to_rgb, pixel_brightness, pixel_chromatic_exg, pixel_rbvi, pixel_vari, rgb_to_hsl,
 };
+pub use grid::cartesian;
 pub use math::{
     canopy_hit_percentage, round6, round_decimals, safe_pct_round6, safe_percentage,
     sortable_f64_key,
