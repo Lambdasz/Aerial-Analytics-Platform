@@ -1,5 +1,6 @@
 import React from "react";
 import type { AnnotationGeomType } from "../../types/layer";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface AnnotationManualCoordInputsProps {
   geomType: AnnotationGeomType;
@@ -26,6 +27,7 @@ export const AnnotationManualCoordInputs: React.FC<AnnotationManualCoordInputsPr
   onLongitudeChange,
   onManualCoordsChange,
 }) => {
+  const { t } = useI18n();
   return (
     <div style={{ marginBottom: "12px" }}>
       {geomType === "Point" ? (
@@ -106,7 +108,7 @@ export const AnnotationManualCoordInputs: React.FC<AnnotationManualCoordInputsPr
             </div>
           </div>
           <div style={{ fontSize: "11px", color: "var(--color-slate)", marginTop: "4px" }}>
-            Format desimal WGS84 (Lat: -90 s/d 90, Lng: -180 s/d 180).
+            {t("m03.ann.manual.pointHint")}
           </div>
         </div>
       ) : (
@@ -126,7 +128,7 @@ export const AnnotationManualCoordInputs: React.FC<AnnotationManualCoordInputsPr
                 marginBottom: "4px",
               }}
             >
-              Daftar Koordinat (Lat, Lng per baris):
+              {t("m03.ann.manual.listLabel")}
             </div>
             <textarea
               placeholder={
@@ -161,8 +163,8 @@ export const AnnotationManualCoordInputs: React.FC<AnnotationManualCoordInputsPr
             {hasGeometry
               ? `✓ ${geometrySummary}`
               : geomType === "LineString"
-                ? "Minimal 2 titik koordinat untuk membentuk garis."
-                : "Minimal 3 titik sudut untuk membentuk poligon."}
+                ? t("m03.ann.manual.minLine")
+                : t("m03.ann.manual.minPolygon")}
           </div>
         </div>
       )}

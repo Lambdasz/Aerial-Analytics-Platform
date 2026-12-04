@@ -1,6 +1,7 @@
 import React from "react";
 import { GeomTypePill } from "../../atoms/GeomTypePill";
 import type { AnnotationGeomType } from "../../types/layer";
+import { useI18n, type MessageKey } from "../../../../lib/i18n";
 
 export interface AnnotationShapeSelectorProps {
   geomType: AnnotationGeomType;
@@ -10,11 +11,11 @@ export interface AnnotationShapeSelectorProps {
 
 const SHAPE_OPTIONS: ReadonlyArray<{
   id: AnnotationGeomType;
-  label: string;
+  label: MessageKey;
 }> = [
-  { id: "Point", label: "Titik" },
-  { id: "LineString", label: "Garis" },
-  { id: "Polygon", label: "Poligon" },
+  { id: "Point", label: "m03.geom.point" },
+  { id: "LineString", label: "m03.geom.line" },
+  { id: "Polygon", label: "m03.geom.polygon" },
 ];
 
 export const AnnotationShapeSelector: React.FC<AnnotationShapeSelectorProps> = ({
@@ -22,6 +23,7 @@ export const AnnotationShapeSelector: React.FC<AnnotationShapeSelectorProps> = (
   onChange,
   disabled = false,
 }) => {
+  const { t } = useI18n();
   return (
     <div style={{ marginBottom: "14px" }}>
       <div
@@ -35,7 +37,7 @@ export const AnnotationShapeSelector: React.FC<AnnotationShapeSelectorProps> = (
           justifyContent: "space-between",
         }}
       >
-        <span>Bentuk Anotasi</span>
+        <span>{t("m03.ann.shape")}</span>
         <GeomTypePill geomType={geomType} translateLabel />
       </div>
       <div

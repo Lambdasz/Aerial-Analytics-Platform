@@ -6,7 +6,7 @@
 
 use crate::modules::module_03::state::get_global_state;
 use crate::modules::module_11::exports::{write_plot_indicators_csv, write_plots_geojson};
-use crate::modules::module_11::report::write_report;
+use crate::modules::module_11::report::{write_report, ReportLang};
 use crate::plugin_manager::error::CommandError;
 use serde::Deserialize;
 use tauri::State;
@@ -46,7 +46,8 @@ pub fn generate_report(
 ) -> Result<String, CommandError> {
     let exports = get_global_state().storage_dir.join("exports");
     let conn = state.db.lock().map_err(|_| lock_error())?;
-    let path = write_report(&conn, &project_id, &exports).map_err(storage_error)?;
+    let path =
+        write_report(&conn, &project_id, &exports, ReportLang::default()).map_err(storage_error)?;
     Ok(path.to_string_lossy().into_owned())
 }
 

@@ -1,5 +1,7 @@
 import { Icon } from "@blueprintjs/core";
 
+import { useI18n } from "../../lib/i18n";
+
 import { barLabel, percentOf, type BarSummary } from "./backgroundTaskFormat";
 
 type Props = {
@@ -15,13 +17,14 @@ type Props = {
  * background tasks are doing and opens {@link BackgroundTaskPanel}.
  */
 export function BackgroundTaskStatusBar({ summary, open, onToggle, onOpen }: Props) {
+  const { t } = useI18n();
   const { primary, others, failed } = summary;
   return (
-    <footer className="bt-bar" role="contentinfo" aria-label="Bilah status">
+    <footer className="bt-bar" role="contentinfo" aria-label={t("tasks.bar.ariaLabel")}>
       {failed > 0 && (
         <button type="button" className="bt-bar__item bt-bar__item--failed" onClick={onOpen}>
           <Icon icon="error" size={13} />
-          {failed} gagal
+          {t("tasks.count.failed", { count: failed })}
         </button>
       )}
       <button
@@ -29,7 +32,7 @@ export function BackgroundTaskStatusBar({ summary, open, onToggle, onOpen }: Pro
         className={`bt-bar__item${open ? " bt-bar__item--open" : ""}`}
         aria-controls="bt-panel"
         aria-expanded={open}
-        aria-label={barLabel(summary, open)}
+        aria-label={barLabel(summary, open, t)}
         onClick={onToggle}
       >
         {primary ? (
@@ -47,7 +50,11 @@ export function BackgroundTaskStatusBar({ summary, open, onToggle, onOpen }: Pro
             <span className="bt-bar__fill" style={{ width: `${percentOf(primary)}%` }} />
           </span>
         )}
-        {others > 0 && <span className="bt-pill bt-pill--accent">+{others} tugas</span>}
+        {others > 0 && (
+          <span className="bt-pill bt-pill--accent">
+            {t("tasks.bar.plusTasks", { count: others })}
+          </span>
+        )}
         <Icon
           icon="chevron-up"
           size={14}

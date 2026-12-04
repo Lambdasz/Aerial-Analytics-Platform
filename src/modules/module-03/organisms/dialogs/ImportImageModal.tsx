@@ -7,6 +7,7 @@ import { ImportTabBar } from "../../molecules/import/ImportTabBar";
 import { ImportOptionATab } from "../../molecules/import/ImportOptionATab";
 import { ImportOptionBTab } from "../../molecules/import/ImportOptionBTab";
 import { ImportProgressModal } from "./ImportProgressModal";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface ImportImageModalProps {
   isOpen: boolean;
@@ -21,6 +22,7 @@ export const ImportImageModal: React.FC<ImportImageModalProps> = ({
   onImportSuccess,
   map,
 }) => {
+  const { t } = useI18n();
   const workflow = useImportWorkflow({ map, onImportSuccess, onClose });
 
   const isSubmitDisabled =
@@ -30,10 +32,10 @@ export const ImportImageModal: React.FC<ImportImageModalProps> = ({
       : !workflow.isTiffFormValid || workflow.isInspectingTiff);
 
   const submitText = workflow.isStartingJob
-    ? "Memulai..."
+    ? t("m03.imp.starting")
     : workflow.activeTab === "A"
-      ? "Mulai Impor"
-      : "Mulai Impor GeoTIFF";
+      ? t("m03.imp.start")
+      : t("m03.imp.startTiff");
 
   const handleSubmit = () => {
     void (workflow.activeTab === "A"
@@ -46,7 +48,7 @@ export const ImportImageModal: React.FC<ImportImageModalProps> = ({
       <Dialog
         isOpen={isOpen && !workflow.activeJobId}
         onClose={workflow.handleClose}
-        title="Impor Citra Orthomosaic"
+        title={t("m03.imp.title")}
         icon="import"
         style={{ width: "580px", borderRadius: "16px" }}
         canOutsideClickClose={!workflow.isStartingJob}
@@ -125,7 +127,7 @@ export const ImportImageModal: React.FC<ImportImageModalProps> = ({
           actions={
             <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end" }}>
               <Button
-                text="Batal"
+                text={t("common.cancel")}
                 minimal
                 disabled={workflow.isStartingJob}
                 onClick={workflow.handleClose}

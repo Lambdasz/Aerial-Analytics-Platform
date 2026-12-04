@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Button, Tooltip } from "@blueprintjs/core";
 import type { AoiFeature } from "../types/aoi";
 import { formatArea, formatPerimeter } from "../lib/geoJson";
+import { useI18n } from "../../../lib/i18n";
 
 export interface AoiCardItemProps {
   item: AoiFeature;
@@ -20,6 +21,7 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
   onDelete,
   onAnalyze,
 }) => {
+  const { t } = useI18n();
   const [isHovered, setIsHovered] = useState(false);
 
   return (
@@ -90,9 +92,9 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
                 lineHeight: 1.3,
                 marginBottom: "2px",
               }}
-              title={item.properties.name || "Tanpa Nama"}
+              title={item.properties.name || t("m03.common.untitled")}
             >
-              {item.properties.name || "Tanpa Nama"}
+              {item.properties.name || t("m03.common.untitled")}
             </div>
             <div
               style={{
@@ -118,7 +120,7 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
             whiteSpace: "nowrap",
           }}
         >
-          {item.properties.aoi_type || "Area Analisis"}
+          {item.properties.aoi_type || t("m03.aoi.defaultType")}
         </span>
       </div>
 
@@ -162,12 +164,12 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
         }}
       >
         {onAnalyze && (
-          <Tooltip content="Jalankan plugin analisis pada foto di AOI ini" placement="top">
+          <Tooltip content={t("m03.aoi.analyzeTip")} placement="top">
             <Button
               minimal
               small
               icon="play"
-              text="Analisis"
+              text={t("m03.aoi.analyze")}
               style={{
                 color: "#1d4ed8",
                 background: "#eff6ff",
@@ -181,12 +183,12 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
           </Tooltip>
         )}
 
-        <Tooltip content="Fokuskan ke area di peta" placement="top">
+        <Tooltip content={t("m03.aoi.focusTip")} placement="top">
           <Button
             minimal
             small
             icon="locate"
-            text="Fokus"
+            text={t("m03.popup.focus")}
             style={{
               color: "#475569",
               fontSize: "11px",
@@ -198,12 +200,12 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
           />
         </Tooltip>
 
-        <Tooltip content="Edit nama, tipe & poligon" placement="top">
+        <Tooltip content={t("m03.aoi.editTip")} placement="top">
           <Button
             minimal
             small
             icon="edit"
-            text="Edit"
+            text={t("common.edit")}
             style={{
               color: isEditing ? "#0f172a" : "#475569",
               fontSize: "11px",
@@ -216,7 +218,7 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
           />
         </Tooltip>
 
-        <Tooltip content="Hapus AOI dari peta" placement="top">
+        <Tooltip content={t("m03.aoi.deleteTip")} placement="top">
           <Button
             minimal
             small

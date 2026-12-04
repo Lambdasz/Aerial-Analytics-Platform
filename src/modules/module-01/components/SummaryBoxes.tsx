@@ -1,4 +1,5 @@
 import { useEffect, useState, type FC } from "react";
+import { useI18n } from "../../../lib/i18n";
 import type { SessionStats } from "../sessionStats";
 import { formatRelativeDays, formatTimestamp } from "../sessionStats";
 
@@ -32,7 +33,8 @@ export const SummaryBoxes: FC<SummaryBoxesProps> = ({
   projectCreatedAt,
   stats,
 }) => {
-  // Held in state (refreshed every minute) so "Hari ini" / "N hari yang lalu" stay correct
+  const { t } = useI18n();
+  // Held in state (refreshed every minute) so "Today" / "N days ago" stay correct
   // across midnight while render stays pure.
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -47,45 +49,48 @@ export const SummaryBoxes: FC<SummaryBoxesProps> = ({
       <div className="m1-summary-head">
         <h2 className="m1-summary-head__name">{projectName}</h2>
         <span className="m1-summary-head__desc">
-          {projectDescription?.trim() ? projectDescription : "Belum ada deskripsi proyek"}
+          {projectDescription?.trim() ? projectDescription : t("m01.summary.noDescription")}
         </span>
       </div>
 
-      <div className="m1-summary-grid" role="region" aria-label="Ringkasan data sesi">
+      <div className="m1-summary-grid" role="region" aria-label={t("m01.summary.ariaLabel")}>
         <SummaryTile
-          label="Total sesi"
+          label={t("m01.summary.totalSessions")}
           value={String(stats.totalSessions)}
           subtext={
             hasSessions
-              ? `${stats.activeCount} aktif · ${stats.archivedCount} diarsipkan`
-              : "Belum ada sesi tercatat"
+              ? t("m01.summary.activeArchived", {
+                  active: stats.activeCount,
+                  archived: stats.archivedCount,
+                })
+              : t("m01.summary.noSessionsRecorded")
           }
         />
         <SummaryTile
-          label="Total citra"
+          label={t("m01.summary.totalImages")}
           value={imageCount === undefined ? "—" : String(imageCount)}
           subtext={
             imageCount === undefined
-              ? "Jumlah citra belum tersedia"
-              : `${imageCount} berkas citra terhubung`
+              ? t("m01.summary.imageCountUnavailable")
+              : t("m01.summary.imagesLinked", { count: imageCount })
           }
         />
         <SummaryTile
-          label="Rentang waktu"
+          label={t("m01.summary.timeRange")}
           value={hasSessions ? stats.durationLabel : "—"}
-          subtext={hasSessions ? stats.periodLabel : "Belum ada sesi"}
+          subtext={hasSessions ? stats.periodLabel : t("m01.stats.noSessions")}
         />
         <SummaryTile
-          label="Aktivitas terakhir"
+          label={t("m01.summary.lastActivity")}
           value={stats.latestActivityDateLabel}
           subtext={
             stats.latestSession
               ? `${stats.latestActivityTimeLabel} · ${stats.latestSession.name}`
-              : "Belum ada aktivitas"
+              : t("m01.summary.noActivity")
           }
         />
         <SummaryTile
-          label="Dibuat pada"
+          label={t("m01.fact.createdAt")}
           value={formatTimestamp(projectCreatedAt)}
           subtext={formatRelativeDays(projectCreatedAt, nowMs)}
         />

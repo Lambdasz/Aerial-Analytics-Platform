@@ -71,7 +71,7 @@ Commit messages are validated by commitlint (Conventional Commits). CI (`.github
 
 - `src/` — React frontend. Entry: `src/main.tsx`, root: `src/App.tsx` → `src/shell/AppShell.tsx`.
   - `src/shell/` — App shell, sidebar, module routing (`modules.ts` is the sidebar registry).
-  - `src/modules/module-NN/` — module pages (01, 02, 03, 10, 11 have pages). Module 03 (Map Explorer) is a self-contained atomic-design tree (`atoms/`…`templates/`, `services/`, `store/`) with its own `README.md`/`REQUIREMENTS.md`. Module 09 has no page of its own: its only UI is `PlotAnalyticsPanel`, mounted as the **Plots** tab in the Module 3 sidebar. Module 11 hosts the dashboard (session stats, plot comparison, charts), result explorer, export preview modal (Save As / quick download) and HTML report; its UI text and the report are in Indonesian, so keep new strings there in Indonesian. Each module wraps its `invoke` calls in a `*Commands.ts` file.
+  - `src/modules/module-NN/` — module pages (01, 02, 03, 10, 11 have pages). Module 03 (Map Explorer) is a self-contained atomic-design tree (`atoms/`…`templates/`, `services/`, `store/`) with its own `README.md`/`REQUIREMENTS.md`. Module 09 has no page of its own: its only UI is `PlotAnalyticsPanel`, mounted as the **Plots** tab in the Module 3 sidebar. Module 11 hosts the dashboard (session stats, plot comparison, charts), result explorer, export preview modal (Save As / quick download) and HTML report; the report is rendered in the UI language (see **UI localization** below). Each module wraps its `invoke` calls in a `*Commands.ts` file.
   - `src/features/background-tasks/` — UI for the background task registry; `src/component_plugin_manager/` — Module 2 plugin manager UI (YAML manifest formatting).
   - `src/components/`, `src/hooks/`, `src/lib/`, `src/types/` — shared code.
 - `src-tauri/src/` — Rust backend. Entry: `lib.rs` → `run()`; crate docs there are the module index (see rustdoc convention below).
@@ -87,6 +87,17 @@ Commit messages are validated by commitlint (Conventional Commits). CI (`.github
   - `plugins/` — empty placeholder (`.gitkeep` only, no `mod` declaration).
 - `plugins/` — Plugin implementations (mock_rust, rgb-vegetation-detection, rgb-landcover-classification, tree_detection, vegetation_coverage_analytics, vegetation_condition_analysis, template). Every shipped plugin is a Rust `binary` plugin; `template/` is the only Python one. Module 7 runs DeepForest inference through a Python bridge (`plugins/tree_detection/bridge/`) and needs its `requirements.txt` installed. Module 8 is a Rust binary with ONNX inference behind the optional `onnx` cargo feature (`--features onnx`); weights are not trained, and its `main.py`/`train.py`/`export_onnx.py` are the earlier Python implementation and model tooling. Build a Rust plugin with `cargo build --release --manifest-path plugins/<dir>/Cargo.toml` and copy the binary to the path in that plugin's `runtime.entrypoint` (usually `bin/main`; `bin/` is gitignored).
 - `schemas/` — YAML schemas for plugin manifests (`plugin.schema.yaml`), execution payloads and results.
+
+### UI localization (English default, Indonesian)
+
+All app-owned UI text goes through `src/lib/i18n/` (a small typed dictionary, no i18n library). Never hard-code a user-visible string in a component, in either language.
+
+- Messages live in `src/lib/i18n/locales/en/<ns>.ts` (namespaces: `common`, `shell`, `tasks`, `m01`, `plugins`, `m03`, `m09`, `m10`, `m11`) as flat `"ns.area.key": "Text"` entries; each `locales/id/<ns>.ts` is typed `Translation<typeof en>`, so a key missing from the Indonesian file fails `tsc`. Add both languages in the same change.
+- Components: `const { t } = useI18n();` then `t("m01.page.title")`. `{name}` placeholders take `t(key, { name })`; integers get locale digit grouping. Plurals: add `key_one` / `key_other` in `en` (only `key_other` is required in `id`) and pass `count`. For React nodes inside a sentence (e.g. `<strong>`), use `<Rich text={t(key)} values={{ name: <strong>…</strong> }} />` from `src/lib/i18n/Rich`.
+- Non-React code (toasts, Leaflet HTML popups, pure helpers, callbacks inside `useEffect`/`useCallback` you don't want re-created): `translate(key, vars)` / `getLocale()`. A component that renders their output must still call `useI18n()` so it re-renders when the language changes; memoised values built from them need `locale` (or `t`) in their deps.
+- Dates/numbers: `useI18n()` also returns `formatDate`, `formatDateTime`, `formatTime`, `formatNumber`, `compareText`, and `intlTag` (`en-GB` / `id-ID`); never pass a fixed locale like `"id-ID"` to `toLocaleString`.
+- The language is chosen in the top bar (`src/shell/LanguageSwitcher.tsx`) and persisted in `localStorage` (`aap_locale`). Backend errors, task titles sent by Rust (mapped in `backgroundTaskFormat.ts`), and plugin-supplied texts from `plugin.yaml` are not translated.
+- Rust: only Module 11's HTML report has UI wording; it takes `lang` (`"en"` / `"id"`, default English) and reads its phrases from `modules/module_11/report_text.rs`. Keep both tables complete when adding report text.
 
 ### Adding new Tauri commands (2 required steps)
 

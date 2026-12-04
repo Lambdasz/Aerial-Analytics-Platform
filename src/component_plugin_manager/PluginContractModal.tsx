@@ -10,6 +10,7 @@ import {
   NonIdealState,
 } from "@blueprintjs/core";
 import type { PluginDetailsDto, ParameterDefinition } from "../types/plugin";
+import { useI18n } from "../lib/i18n";
 import { formatRawYaml } from "./yamlFormat";
 
 export type ContractGroup = "metadata" | "parameter" | "input" | "output";
@@ -75,14 +76,15 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
   details,
   isLoading,
 }) => {
+  const { t } = useI18n();
   const [activeGroup, setActiveGroup] = useState<ContractGroup>("metadata");
   const [showRawYaml, setShowRawYaml] = useState<boolean>(false);
 
   const groupOptions = [
-    { value: "metadata", label: "Metadata (plugin.yaml)" },
-    { value: "parameter", label: "Parameter (plugin.yaml)" },
-    { value: "input", label: "Input (plugin.yaml)" },
-    { value: "output", label: "Output (plugin.yaml)" },
+    { value: "metadata", label: t("plugins.contract.group.metadata") },
+    { value: "parameter", label: t("plugins.contract.group.parameter") },
+    { value: "input", label: t("plugins.contract.group.input") },
+    { value: "output", label: t("plugins.contract.group.output") },
   ];
 
   // Helper to extract parameters array safely
@@ -108,138 +110,148 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
     return (
       <div className="contract-group-content">
         <ContractPropertyRow
-          label="Plugin Name"
+          label={t("plugins.contract.pluginName")}
           propKey="name"
           badge="string"
           control={<InputGroup readOnly value={meta.name} fill />}
-          description="Display name of the analytical plugin."
+          description={t("plugins.contract.desc.displayNameOfTheAnalytical")}
         />
         <ContractPropertyRow
-          label="Plugin ID"
+          label={t("plugins.contract.pluginId")}
           propKey="id"
           badge="string"
           control={<InputGroup readOnly value={meta.id} fill />}
-          description="Unique system identifier across the application."
+          description={t("plugins.contract.desc.uniqueSystemIdentifierAcrossThe")}
         />
         <ContractPropertyRow
-          label="Version"
+          label={t("plugins.contract.version")}
           propKey="version"
           badge="semver"
           control={<InputGroup readOnly value={meta.version} fill />}
-          description="Semantic version of the installed plugin package."
+          description={t("plugins.contract.desc.semanticVersionOfTheInstalled")}
         />
         <ContractPropertyRow
-          label="Category"
+          label={t("plugins.contract.category")}
           propKey="category"
           badge="string"
-          control={<InputGroup readOnly value={meta.category ?? "General"} fill />}
-          description="Functional classification category in the plugin registry."
+          control={
+            <InputGroup readOnly value={meta.category ?? t("plugins.details.general")} fill />
+          }
+          description={t("plugins.contract.desc.functionalClassificationCategoryInThe")}
         />
         <ContractPropertyRow
-          label="Author / Maintainer"
+          label={t("plugins.contract.authorMaintainer")}
           propKey="author"
           badge="string"
-          control={<InputGroup readOnly value={meta.author ?? "Unknown"} fill />}
-          description="Developer, organization, or research team maintaining this package."
+          control={<InputGroup readOnly value={meta.author ?? t("common.unknown")} fill />}
+          description={t("plugins.contract.desc.developerOrganizationOrResearchTeam")}
         />
         <ContractPropertyRow
-          label="License"
+          label={t("plugins.contract.license")}
           propKey="license"
           badge="string"
-          control={<InputGroup readOnly value={meta.license ?? "Not specified"} fill />}
-          description="Software license agreement governing use and distribution."
+          control={
+            <InputGroup readOnly value={meta.license ?? t("plugins.contract.notSpecified")} fill />
+          }
+          description={t("plugins.contract.desc.softwareLicenseAgreementGoverningUse")}
         />
         <ContractPropertyRow
-          label="Description"
+          label={t("plugins.contract.description")}
           propKey="description"
           badge="string"
           control={<InputGroup readOnly value={meta.description} fill />}
-          description="High-level description of algorithms and analytical capabilities."
+          description={t("plugins.contract.desc.highLevelDescriptionOfAlgorithms")}
         />
         {meta.tags && meta.tags.length > 0 && (
           <ContractPropertyRow
-            label="Tags"
+            label={t("plugins.contract.tags")}
             propKey="tags"
             badge="array"
             control={<InputGroup readOnly value={meta.tags.join(", ")} fill />}
-            description="Searchable keyword indexing tags."
+            description={t("plugins.contract.desc.searchableKeywordIndexingTags")}
           />
         )}
         <ContractPropertyRow
-          label="Min Core Version"
+          label={t("plugins.contract.minCoreVersion")}
           propKey="min_core_version"
           badge="string"
-          control={<InputGroup readOnly value={meta.min_core_version ?? "None"} fill />}
-          description="Minimum version of the host Aerial Analytics Platform required."
+          control={<InputGroup readOnly value={meta.min_core_version ?? t("common.none")} fill />}
+          description={t("plugins.contract.desc.minimumVersionOfTheHost")}
         />
         <ContractPropertyRow
-          label="Runtime Environment"
+          label={t("plugins.contract.runtimeEnvironment")}
           propKey="runtime.type"
           badge={runtime.type}
           control={<InputGroup readOnly value={runtime.type} fill />}
-          description="Execution runtime environment for running plugin tasks."
+          description={t("plugins.contract.desc.executionRuntimeEnvironmentForRunning")}
         />
         <ContractPropertyRow
-          label="Entrypoint"
+          label={t("plugins.contract.entrypoint")}
           propKey="runtime.entrypoint"
           badge="path"
           control={<InputGroup readOnly value={runtime.entrypoint} fill />}
-          description="Relative path to executable binary or script entrypoint."
+          description={t("plugins.contract.desc.relativePathToExecutableBinary")}
         />
         {runtime.healthcheck_flag && (
           <ContractPropertyRow
-            label="Healthcheck Flag"
+            label={t("plugins.contract.healthcheckFlag")}
             propKey="runtime.healthcheck_flag"
             badge="cli"
             control={<InputGroup readOnly value={runtime.healthcheck_flag} fill />}
-            description="CLI flag executed during pre-flight diagnostics to verify readiness."
+            description={t("plugins.contract.desc.cliFlagExecutedDuringPre")}
           />
         )}
         {runtime.dependencies_file && (
           <ContractPropertyRow
-            label="Dependencies Manifest"
+            label={t("plugins.contract.dependenciesManifest")}
             propKey="runtime.dependencies_file"
             badge="path"
             control={<InputGroup readOnly value={runtime.dependencies_file} fill />}
-            description="Declared environment or package dependencies file."
+            description={t("plugins.contract.desc.declaredEnvironmentOrPackageDependencies")}
           />
         )}
         <ContractPropertyRow
-          label="Execution Timeout"
+          label={t("plugins.contract.executionTimeout")}
           propKey="execution.timeout_seconds"
           badge="seconds"
           control={
-            <InputGroup readOnly value={`${execution?.timeout_seconds ?? 60} seconds`} fill />
+            <InputGroup
+              readOnly
+              value={t("plugins.contract.seconds", { count: execution?.timeout_seconds ?? 60 })}
+              fill
+            />
           }
-          description="Maximum duration the supervisor permits before automatically aborting."
+          description={t("plugins.contract.desc.maximumDurationTheSupervisorPermits")}
         />
         <ContractPropertyRow
-          label="Concurrency Policy"
+          label={t("plugins.contract.concurrencyPolicy")}
           propKey="execution.concurrency"
           badge="policy"
           control={<InputGroup readOnly value={execution?.concurrency ?? "sequential"} fill />}
-          description="Execution concurrency policy (sequential or parallel execution)."
+          description={t("plugins.contract.desc.executionConcurrencyPolicySequentialOr")}
         />
         <ContractPropertyRow
-          label="Installation Directory"
+          label={t("plugins.contract.installationDirectory")}
           propKey="install_path"
           badge="path"
           control={<InputGroup readOnly value={details.install_path} fill />}
-          description="Absolute path to the plugin folder on the local filesystem."
+          description={t("plugins.contract.desc.absolutePathToThePlugin")}
         />
         <ContractPropertyRow
-          label="Status"
+          label={t("plugins.contract.status")}
           propKey="enabled"
           badge="boolean"
           control={
             <Switch
               disabled
               checked={details.enabled}
-              label={details.enabled ? "Active / Enabled" : "Inactive / Disabled"}
+              label={
+                details.enabled ? t("plugins.contract.enabled") : t("plugins.contract.disabled")
+              }
               style={{ marginBottom: 0 }}
             />
           }
-          description="Whether this plugin is active and available for execution in sessions."
+          description={t("plugins.contract.desc.whetherThisPluginIsActive")}
         />
       </div>
     );
@@ -252,8 +264,8 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
       return (
         <NonIdealState
           icon="document"
-          title="No Parameters Defined"
-          description="This plugin does not declare any configurable parameters in plugin.yaml."
+          title={t("plugins.config.noParamsTitle")}
+          description={t("plugins.config.noParamsDescription")}
         />
       );
     }
@@ -299,13 +311,22 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
               <Switch
                 disabled
                 checked={Boolean(defaultValue)}
-                label={defaultValue ? "Default: True" : "Default: False"}
+                label={
+                  defaultValue
+                    ? t("plugins.contract.defaultTrue")
+                    : t("plugins.contract.defaultFalse")
+                }
                 style={{ marginBottom: 0 }}
               />
             );
           } else {
             controlNode = (
-              <InputGroup readOnly fill value={defaultStr} placeholder="(empty string)" />
+              <InputGroup
+                readOnly
+                fill
+                value={defaultStr}
+                placeholder={t("plugins.contract.emptyString")}
+              />
             );
           }
 
@@ -338,64 +359,66 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
     const reqMeta =
       Array.isArray(inputs.requires_metadata) && inputs.requires_metadata.length > 0
         ? inputs.requires_metadata.map(formatUnknownValue).join(", ")
-        : "None";
+        : t("common.none");
     const optMeta =
       Array.isArray(inputs.optional_metadata) && inputs.optional_metadata.length > 0
         ? inputs.optional_metadata.map(formatUnknownValue).join(", ")
-        : "None";
+        : t("common.none");
     const supportsAoi = Boolean(inputs.supports_aoi);
-    const aoiFormat = typeof inputs.aoi_format === "string" ? inputs.aoi_format : "None";
+    const aoiFormat = typeof inputs.aoi_format === "string" ? inputs.aoi_format : t("common.none");
 
     return (
       <div className="contract-group-content">
         <ContractPropertyRow
-          label="Execution Granularity"
+          label={t("plugins.contract.executionGranularity")}
           propKey="granularity"
           badge="string"
           control={<InputGroup readOnly value={granularity} fill />}
-          description="Scope of analysis executed per invocation (single_image, session, batch)."
+          description={t("plugins.contract.desc.scopeOfAnalysisExecutedPer")}
         />
         <ContractPropertyRow
-          label="Supported MIME Types"
+          label={t("plugins.contract.supportedMimeTypes")}
           propKey="supported_mime_types"
           badge="array"
           control={<InputGroup readOnly value={mimeTypes} fill />}
-          description="Raster image formats accepted by the plugin engine."
+          description={t("plugins.contract.desc.rasterImageFormatsAcceptedBy")}
         />
         <ContractPropertyRow
-          label="Required Metadata"
+          label={t("plugins.contract.requiredMetadata")}
           propKey="requires_metadata"
           badge="array"
           control={<InputGroup readOnly value={reqMeta} fill />}
-          description="Mandatory metadata tags (e.g. resolution, gps) required for execution."
+          description={t("plugins.contract.desc.mandatoryMetadataTagsEG")}
         />
         <ContractPropertyRow
-          label="Optional Metadata"
+          label={t("plugins.contract.optionalMetadata")}
           propKey="optional_metadata"
           badge="array"
           control={<InputGroup readOnly value={optMeta} fill />}
-          description="Additional metadata consumed if available in the source image EXIF."
+          description={t("plugins.contract.desc.additionalMetadataConsumedIfAvailable")}
         />
         <ContractPropertyRow
-          label="Area of Interest (AOI)"
+          label={t("plugins.contract.areaOfInterestAoi")}
           propKey="supports_aoi"
           badge="boolean"
           control={
             <Switch
               disabled
               checked={supportsAoi}
-              label={supportsAoi ? "Supported (true)" : "Not Supported (false)"}
+              label={
+                supportsAoi ? t("plugins.contract.supported") : t("plugins.contract.notSupported")
+              }
               style={{ marginBottom: 0 }}
             />
           }
-          description="Whether analysis can be clipped to a specific polygon or boundary."
+          description={t("plugins.contract.desc.whetherAnalysisCanBeClipped")}
         />
         <ContractPropertyRow
-          label="AOI Geometry Format"
+          label={t("plugins.contract.aoiGeometryFormat")}
           propKey="aoi_format"
           badge="format"
           control={<InputGroup readOnly value={aoiFormat} fill />}
-          description="Spatial geometry format expected when AOI clipping is applied."
+          description={t("plugins.contract.desc.spatialGeometryFormatExpectedWhen")}
         />
       </div>
     );
@@ -434,8 +457,8 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
       return (
         <NonIdealState
           icon="document"
-          title="No Outputs Defined"
-          description="This plugin does not declare any metrics or artifacts in plugin.yaml."
+          title={t("plugins.contract.noOutputsDefined")}
+          description={t("plugins.contract.desc.noOutputs")}
         />
       );
     }
@@ -444,9 +467,13 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
       <div className="contract-group-content">
         {metrics.length > 0 && (
           <div className="contract-subgroup-section">
-            <h5 className="contract-subgroup-title">Metrics ({metrics.length})</h5>
+            <h5 className="contract-subgroup-title">
+              {t("plugins.contract.metrics", { count: metrics.length })}
+            </h5>
             {metrics.map((m) => {
-              const displayVal = `Data type: ${m.type}${m.unit ? ` | Unit: ${m.unit}` : ""}`;
+              const displayVal = `${t("plugins.contract.dataType", { type: m.type })}${
+                m.unit ? ` | ${t("plugins.contract.unit", { unit: m.unit })}` : ""
+              }`;
               return (
                 <ContractPropertyRow
                   key={m.key}
@@ -454,7 +481,7 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
                   propKey={m.key}
                   badge={m.type}
                   control={<InputGroup readOnly value={displayVal} fill />}
-                  description={m.description || "Calculated analytical metric."}
+                  description={m.description || t("plugins.contract.metricFallback")}
                 />
               );
             })}
@@ -463,18 +490,26 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
 
         {artifacts.length > 0 && (
           <div className="contract-subgroup-section" style={{ marginTop: 20 }}>
-            <h5 className="contract-subgroup-title">Artifacts ({artifacts.length})</h5>
+            <h5 className="contract-subgroup-title">
+              {t("plugins.contract.artifacts", { count: artifacts.length })}
+            </h5>
             {artifacts.map((a) => {
-              const displayVal = `Type: ${a.type} | Format: ${a.format}${
+              const displayVal = `${t("plugins.contract.typeFormat", { type: a.type, format: a.format })}${
                 a.coordinate_system ? ` | CRS: ${a.coordinate_system}` : ""
-              }${a.optional ? " | Optional" : " | Required"}`;
+              } | ${a.optional ? t("plugins.contract.optional") : t("plugins.contract.required")}`;
 
               const hintParts: string[] = [];
-              if (a.layer_hint?.layer_type) hintParts.push(`Layer: ${a.layer_hint.layer_type}`);
+              if (a.layer_hint?.layer_type) {
+                hintParts.push(t("plugins.contract.layer", { value: a.layer_hint.layer_type }));
+              }
               if (a.layer_hint?.color_palette)
-                hintParts.push(`Palette: ${a.layer_hint.color_palette}`);
+                hintParts.push(
+                  t("plugins.contract.palette", { value: a.layer_hint.color_palette }),
+                );
               if (a.layer_hint?.default_opacity !== undefined) {
-                hintParts.push(`Default Opacity: ${a.layer_hint.default_opacity}`);
+                hintParts.push(
+                  t("plugins.contract.opacity", { value: String(a.layer_hint.default_opacity) }),
+                );
               }
               const hintDesc = hintParts.length > 0 ? hintParts.join(", ") : undefined;
 
@@ -485,7 +520,7 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
                   propKey={a.key}
                   badge={a.type}
                   control={<InputGroup readOnly value={displayVal} fill />}
-                  description={hintDesc || "Visual or tabular analytical artifact."}
+                  description={hintDesc || t("plugins.contract.artifactFallback")}
                 />
               );
             })}
@@ -513,7 +548,7 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
     <Dialog
       isOpen={isOpen}
       onClose={onClose}
-      title={`Contract Specifications: ${details?.manifest.metadata.name ?? "Plugin"}`}
+      title={t("plugins.contract.title", { name: details?.manifest.metadata.name ?? "Plugin" })}
       className="contract-inspector-dialog"
       style={{ width: 780, maxWidth: "95vw" }}
     >
@@ -527,7 +562,7 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
             {/* Group Selector Dropdown Toolbar */}
             <div className="contract-toolbar">
               <div className="contract-toolbar-left">
-                <span className="contract-toolbar-label">Contract Group:</span>
+                <span className="contract-toolbar-label">{t("plugins.contract.groupLabel")}</span>
                 <HTMLSelect
                   value={activeGroup}
                   onChange={(e) => setActiveGroup(e.currentTarget.value as ContractGroup)}
@@ -540,7 +575,9 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
                   minimal
                   small
                   icon={showRawYaml ? "form" : "code"}
-                  text={showRawYaml ? "Formatted View" : "View Raw YAML"}
+                  text={
+                    showRawYaml ? t("plugins.contract.formatted") : t("plugins.contract.rawYaml")
+                  }
                   onClick={() => setShowRawYaml((prev) => !prev)}
                 />
               </div>
@@ -563,7 +600,7 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
 
       <div className="bp6-dialog-footer">
         <div className="bp6-dialog-footer-actions">
-          <Button text="Close" intent="none" onClick={onClose} />
+          <Button text={t("common.close")} intent="none" onClick={onClose} />
         </div>
       </div>
     </Dialog>

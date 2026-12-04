@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { translate } from "../lib/i18n";
 import type {
   HealthStatusDto,
   JobHandleDto,
@@ -36,7 +37,7 @@ export function formatErrorMessage(error: unknown): string {
   if (typeof error === "string") {
     return error;
   }
-  return "An unexpected error occurred.";
+  return translate("plugins.error.unexpected");
 }
 
 // ---------------------------------------------------------------------------

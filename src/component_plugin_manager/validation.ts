@@ -1,3 +1,4 @@
+import { translate } from "../lib/i18n";
 import type { ParameterDefinition, ValidationResult } from "../types/plugin";
 
 function isEmptyVal(val: unknown): boolean {
@@ -23,7 +24,7 @@ export function validateParams(
           typeof valToParse === "boolean" ||
           Array.isArray(valToParse)
         ) {
-          errors[def.name] = `${def.label} must be a valid number.`;
+          errors[def.name] = translate("plugins.validation.number", { label: def.label });
           break;
         }
 
@@ -33,15 +34,24 @@ export function validateParams(
             : Number(typeof valToParse === "string" ? valToParse.trim() : valToParse);
 
         if (!Number.isFinite(num)) {
-          errors[def.name] = `${def.label} must be a valid number.`;
+          errors[def.name] = translate("plugins.validation.number", { label: def.label });
         } else if (def.min !== undefined && num < def.min) {
-          errors[def.name] = `${def.label} cannot be less than ${def.min}.`;
+          errors[def.name] = translate("plugins.validation.min", {
+            label: def.label,
+            min: String(def.min),
+          });
         } else if (def.max !== undefined && num > def.max) {
-          errors[def.name] = `${def.label} cannot exceed ${def.max}.`;
+          errors[def.name] = translate("plugins.validation.max", {
+            label: def.label,
+            max: String(def.max),
+          });
         } else if (def.step !== undefined && def.step > 0) {
           const ratio = Math.abs(num - (def.min ?? 0)) / def.step;
           if (Math.abs(ratio - Math.round(ratio)) >= 1e-5) {
-            errors[def.name] = `${def.label} must be a valid multiple of step ${def.step}.`;
+            errors[def.name] = translate("plugins.validation.step", {
+              label: def.label,
+              step: String(def.step),
+            });
           } else {
             sanitized[def.name] = num;
           }
@@ -65,7 +75,7 @@ export function validateParams(
               ? fallback.toString()
               : "";
         if (def.options && !def.options.includes(strVal)) {
-          errors[def.name] = `Invalid option selected for ${def.label}.`;
+          errors[def.name] = translate("plugins.validation.option", { label: def.label });
         } else {
           sanitized[def.name] = strVal;
         }

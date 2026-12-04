@@ -18,7 +18,10 @@ use super::dashboard::{build_project_dashboard, list_plugin_results};
 use super::io::{now_iso_utc, write_text_file, write_timestamped_file};
 use super::models::Module11Error;
 pub use super::models::PlotIndicatorRow;
-pub use super::report_render::{html_escape, render_bar_chart, render_report_html, report_payload};
+pub use super::report_render::{
+    html_escape, render_bar_chart, render_report_html, report_payload, ReportMeta,
+};
+pub use super::report_text::ReportLang;
 use super::repository::DashboardRepository;
 use super::transform::to_explorer_display_row;
 
@@ -28,8 +31,12 @@ const REPORT_COMPARISON_LIMIT: usize = 10;
 const REPORT_RESULT_LIMIT: usize = 200;
 
 /// Renders the HTML report string without writing to disk. Impure (DB read + clock).
-pub fn render_report_string(conn: &Connection, project_id: &str) -> Result<String, String> {
-    build_report_html(conn, project_id).map_err(|error| error.to_string())
+pub fn render_report_string(
+    conn: &Connection,
+    project_id: &str,
+    lang: ReportLang,
+) -> Result<String, String> {
+    build_report_html(conn, project_id, lang).map_err(|error| error.to_string())
 }
 
 /// Writes the report to `output_path` when given, or a timestamped file inside `dir`.
@@ -38,8 +45,9 @@ pub fn write_report_to(
     project_id: &str,
     dir: &Path,
     output_path: Option<&Path>,
+    lang: ReportLang,
 ) -> Result<PathBuf, String> {
-    let html = build_report_html(conn, project_id).map_err(|error| error.to_string())?;
+    let html = build_report_html(conn, project_id, lang).map_err(|error| error.to_string())?;
     match output_path {
         Some(path) => write_text_file(path, &html),
         None => write_timestamped_file(dir, "dashboard_report", "html", &html),
@@ -48,11 +56,20 @@ pub fn write_report_to(
 }
 
 /// Writes the report for one project and returns its path.
-pub fn write_report(conn: &Connection, project_id: &str, dir: &Path) -> Result<PathBuf, String> {
-    write_report_to(conn, project_id, dir, None)
+pub fn write_report(
+    conn: &Connection,
+    project_id: &str,
+    dir: &Path,
+    lang: ReportLang,
+) -> Result<PathBuf, String> {
+    write_report_to(conn, project_id, dir, None, lang)
 }
 
-fn build_report_html(conn: &Connection, project_id: &str) -> Result<String, Module11Error> {
+fn build_report_html(
+    conn: &Connection,
+    project_id: &str,
+    lang: ReportLang,
+) -> Result<String, Module11Error> {
     let repository = DashboardRepository::new(conn);
     let dashboard = build_project_dashboard(conn, project_id)?;
     let plots = repository.list_plots(project_id)?;
@@ -71,7 +88,10 @@ fn build_report_html(conn: &Connection, project_id: &str) -> Result<String, Modu
         &comparisons,
         &indicators,
         &explorer_rows,
-        &now_iso_utc(),
+        ReportMeta {
+            generated_at: &now_iso_utc(),
+            text: lang.text(),
+        },
     ))
 }
 
@@ -146,7 +166,7 @@ mod tests {
     fn report_contains_sections_and_escaped_title() {
         let conn = seeded_db();
         let dir = tempfile::tempdir().unwrap();
-        let path = write_report(&conn, "p1", dir.path()).unwrap();
+        let path = write_report(&conn, "p1", dir.path(), ReportLang::Id).unwrap();
         let html = std::fs::read_to_string(&path).unwrap();
         assert!(html.contains("Laporan Aerial Analytics"));
         assert!(
@@ -158,6 +178,19 @@ mod tests {
         assert!(html.contains("Hasil plugin"));
         assert!(!html.contains('—'), "report must not contain em dashes");
         assert!(!html.contains("<script"), "report must stay asset-free");
+    }
+
+    #[test]
+    fn report_follows_the_requested_language() {
+        let conn = seeded_db();
+        let english = render_report_string(&conn, "p1", ReportLang::En).unwrap();
+        assert!(english.contains("<html lang=\"en\">"));
+        assert!(english.contains("Aerial Analytics Report"));
+        assert!(english.contains("Indicator aggregates"));
+        assert!(!english.contains("Agregat indikator"));
+        let indonesian = render_report_string(&conn, "p1", ReportLang::Id).unwrap();
+        assert!(indonesian.contains("<html lang=\"id\">"));
+        assert!(indonesian.contains("Agregat indikator"));
     }
 
     #[test]

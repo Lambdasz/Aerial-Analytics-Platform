@@ -4,6 +4,8 @@ import { Icon } from "@blueprintjs/core";
 import { Bar } from "../../components/charts/bar";
 import { M11Select } from "./M11Select";
 import type { PlotIndicatorRow } from "./module11Commands";
+import { useI18n } from "../../lib/i18n";
+import { Rich } from "../../lib/i18n/Rich";
 
 interface PlotComparisonCardProps {
   plotIndicators: PlotIndicatorRow[];
@@ -25,6 +27,7 @@ function formatIndicatorValue(row: PlotIndicatorRow): string {
 export const PlotComparisonCard = memo(function PlotComparisonCard({
   plotIndicators,
 }: PlotComparisonCardProps) {
+  const { t } = useI18n();
   const allPlots = useMemo(
     () => Array.from(new Set(plotIndicators.map((row) => row.plot))).sort(),
     [plotIndicators],
@@ -140,14 +143,12 @@ export const PlotComparisonCard = memo(function PlotComparisonCard({
       <div className="m11-card__head">
         <div>
           <div className="m11-card__title-group">
-            <span className="m11-card__title">Perbandingan plot</span>
+            <span className="m11-card__title">{t("m11.pc.title")}</span>
             <span className="m11-pill">
-              {activePlots.length} / {allPlots.length} plot
+              {t("m11.pc.count", { active: activePlots.length, count: allPlots.length })}
             </span>
           </div>
-          <div className="m11-card__sub">
-            Pilih plot dan indikator untuk membandingkan performa analitik secara berdampingan.
-          </div>
+          <div className="m11-card__sub">{t("m11.pc.subtitle")}</div>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -156,14 +157,14 @@ export const PlotComparisonCard = memo(function PlotComparisonCard({
               <button
                 type="button"
                 className="m11-dropdown__trigger"
-                aria-label="Pilih plot untuk dibandingkan"
+                aria-label={t("m11.pc.pickPlots")}
                 aria-haspopup="true"
                 aria-expanded={plotMenuOpen}
                 onClick={() => setPlotMenuOpen((prev) => !prev)}
               >
                 <Icon icon="layers" size={13} className="m11-dropdown__icon" />
                 <span className="m11-dropdown__label">
-                  Plot ({activePlots.length}/{allPlots.length})
+                  {t("m11.pc.menu", { active: activePlots.length, total: allPlots.length })}
                 </span>
                 <Icon
                   icon="chevron-down"
@@ -176,7 +177,7 @@ export const PlotComparisonCard = memo(function PlotComparisonCard({
                 <div className="m11-plot-menu">
                   <div className="m11-plot-menu__top">
                     <span style={{ fontSize: 12, color: "var(--m11-muted)" }}>
-                      {activePlots.length} dari {allPlots.length} plot ditampilkan
+                      {t("m11.pc.shown", { active: activePlots.length, total: allPlots.length })}
                     </span>
                     <div style={{ display: "flex", gap: 4 }}>
                       <button
@@ -185,7 +186,7 @@ export const PlotComparisonCard = memo(function PlotComparisonCard({
                         disabled={excludedPlots.length === 0}
                         onClick={() => setExcludedPlots([])}
                       >
-                        Pilih semua
+                        {t("m09.panel.selectAll")}
                       </button>
                       <button
                         type="button"
@@ -193,14 +194,14 @@ export const PlotComparisonCard = memo(function PlotComparisonCard({
                         disabled={activePlots.length === 0}
                         onClick={() => setExcludedPlots(allPlots)}
                       >
-                        Kosongkan
+                        {t("m11.pc.clear")}
                       </button>
                     </div>
                   </div>
 
                   {numericPlots.length > 0 && (
                     <div className="m11-plot-group">
-                      <div className="m11-plot-group__title">Numerik</div>
+                      <div className="m11-plot-group__title">{t("m11.pc.numeric")}</div>
                       <div className="m11-plot-checks">
                         {numericPlots.map((plotName) => {
                           const selected = !excludedPlots.includes(plotName);
@@ -222,7 +223,7 @@ export const PlotComparisonCard = memo(function PlotComparisonCard({
 
                   {labelPlots.length > 0 && (
                     <div className="m11-plot-group">
-                      <div className="m11-plot-group__title">Label</div>
+                      <div className="m11-plot-group__title">{t("m11.pc.label")}</div>
                       <div className="m11-plot-checks">
                         {labelPlots.map((plotName) => {
                           const selected = !excludedPlots.includes(plotName);
@@ -248,7 +249,7 @@ export const PlotComparisonCard = memo(function PlotComparisonCard({
 
           {numericIndicators.length > 0 && (
             <M11Select
-              ariaLabel="Pilih indikator perbandingan plot"
+              ariaLabel={t("m11.pc.pickIndicator")}
               icon="chart"
               value={activeIndicator}
               onChange={setChosenIndicator}
@@ -263,18 +264,17 @@ export const PlotComparisonCard = memo(function PlotComparisonCard({
 
       {allPlots.length === 0 ? (
         <div className="m11-empty">
-          <div className="m11-empty__title">Belum ada data plot untuk dibandingkan</div>
-          <div className="m11-empty__sub">
-            Jalankan plugin analitik pada beberapa plot di Modul 03 (tab Plot) agar perbandingan
-            muncul di sini.
-          </div>
+          <div className="m11-empty__title">{t("m11.pc.emptyTitle")}</div>
+          <div className="m11-empty__sub">{t("m11.pc.emptyBody")}</div>
         </div>
       ) : activePlots.length === 0 ? (
         <div className="m11-empty">
-          <div className="m11-empty__title">Tidak ada plot yang dipilih</div>
+          <div className="m11-empty__title">{t("m11.pc.noneTitle")}</div>
           <div className="m11-empty__sub">
-            Buka menu <strong>Plot</strong> di kanan atas untuk memilih plot yang ingin
-            dibandingkan.
+            <Rich
+              text={t("m11.pc.noneBody")}
+              values={{ menu: <strong>{t("m11.pc.plotMenu")}</strong> }}
+            />
           </div>
         </div>
       ) : (
@@ -285,17 +285,15 @@ export const PlotComparisonCard = memo(function PlotComparisonCard({
                 <Bar data={chartData} />
               ) : (
                 <div className="m11-empty">
-                  <div className="m11-empty__title">Tidak ada nilai numerik</div>
-                  <div className="m11-empty__sub">
-                    Indikator terpilih belum memiliki nilai numerik pada plot ini.
-                  </div>
+                  <div className="m11-empty__title">{t("m11.pc.noNumeric")}</div>
+                  <div className="m11-empty__sub">{t("m11.pc.noNumericBody")}</div>
                 </div>
               )}
             </div>
             {activeIndicator && chartData.length > 0 && (
               <div style={{ fontSize: 11, color: "var(--m11-muted)", marginTop: 6 }}>
                 <strong>{activeIndicator.replace(/_/g, " ")}</strong>
-                {activeUnit ? ` (${activeUnit})` : ""} · batang hijau menandai nilai tertinggi.
+                {activeUnit ? ` (${activeUnit})` : ""} · {t("m11.pc.greenBar")}
               </div>
             )}
           </div>
@@ -304,7 +302,7 @@ export const PlotComparisonCard = memo(function PlotComparisonCard({
             <table className="m11-table">
               <thead>
                 <tr>
-                  <th>Indikator</th>
+                  <th>{t("m11.pc.indicator")}</th>
                   {activePlots.map((plotName) => (
                     <th key={plotName}>{plotName}</th>
                   ))}

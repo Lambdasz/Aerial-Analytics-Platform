@@ -17,11 +17,13 @@ import type {
   VegetationChangeReport,
 } from "../types/temporal";
 import { fileName } from "../utils/formatters";
+import { getLocale, INTL_TAG, translate, useI18n } from "../../../lib/i18n";
+import { Rich } from "../../../lib/i18n/Rich";
 
 function formatPeriodDate(date: string): string {
   const parsed = new Date(`${date.slice(0, 10)}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) return date;
-  return parsed.toLocaleDateString("en-US", {
+  return parsed.toLocaleDateString(INTL_TAG[getLocale()], {
     weekday: "short",
     day: "numeric",
     month: "long",
@@ -34,7 +36,8 @@ function formatTime(capturedAt: string): string {
 }
 
 function formatGps(observation: ImageObservation): string {
-  if (observation.latitude === null || observation.longitude === null) return "No GPS";
+  if (observation.latitude === null || observation.longitude === null)
+    return translate("m01.detail.noGps");
   return `${observation.latitude.toFixed(5)}, ${observation.longitude.toFixed(5)}`;
 }
 
@@ -49,14 +52,14 @@ function formatDimensions(observation: ImageObservation): string {
 
 function skipReasonLabel(reason: ObservationSkipReason): string {
   return reason === "missing_capture_time"
-    ? "missing EXIF capture timestamp"
-    : "marked not ready for analysis";
+    ? translate("m10.skip.noTimestamp")
+    : translate("m10.skip.notReady");
 }
 
 function directionSummary(change: number): string {
-  if (change > 0) return "Canopy coverage expanded between dates";
-  if (change < 0) return "Canopy coverage declined between dates";
-  return "Canopy coverage remained unchanged";
+  if (change > 0) return translate("m10.obs.expanded");
+  if (change < 0) return translate("m10.obs.declined");
+  return translate("m10.obs.unchanged");
 }
 
 export function ObservationPeriodsGrid({
@@ -76,6 +79,7 @@ export function ObservationPeriodsGrid({
   observationCount: number;
   onRetry: () => void;
 }) {
+  const { t } = useI18n();
   const hasEnoughPeriods = (periods?.periods.length ?? 0) >= 2;
 
   return (
@@ -84,16 +88,19 @@ export function ObservationPeriodsGrid({
         <div className="m10-panel__head">
           <div>
             <h2 id="m10-periods-heading" className="m10-panel__title">
-              Observation Periods
+              {t("m10.obs.title")}
             </h2>
             <p className="m10-panel__subtitle">
-              Frames in <strong>{selectedSession.name}</strong> grouped chronologically by EXIF
-              capture date.
+              <Rich
+                text={t("m10.obs.subtitle")}
+                values={{ session: <strong>{selectedSession.name}</strong> }}
+              />
             </p>
           </div>
           {periods && (
             <Tag minimal round className="m10-panel__badge">
-              {periods.periods.length} date(s) · {observationCount} frame(s)
+              {t("m10.obs.dates", { count: periods.periods.length })} ·{" "}
+              {t("m10.obs.frames", { count: observationCount })}
             </Tag>
           )}
         </div>
@@ -101,13 +108,13 @@ export function ObservationPeriodsGrid({
         {loadingAnalysis && !periods ? (
           <div className="m10-loading">
             <Spinner size={20} />
-            <span>Reading capture timestamps and session metadata...</span>
+            <span>{t("m10.obs.reading")}</span>
           </div>
         ) : !periods || periods.periods.length === 0 ? (
           <NonIdealState
             icon="calendar"
-            title="No timestamped frames in this session"
-            description="This session has no ready frames with an EXIF capture date (DateTimeOriginal)."
+            title={t("m10.obs.emptyTitle")}
+            description={t("m10.obs.emptyDescription")}
           />
         ) : (
           <div className="m10-periods">
@@ -116,7 +123,7 @@ export function ObservationPeriodsGrid({
                 <div className="m10-period__head">
                   <span className="m10-period__date">{formatPeriodDate(period.date)}</span>
                   <Tag minimal round>
-                    {period.observations.length} frame(s)
+                    {t("m10.obs.frames", { count: period.observations.length })}
                   </Tag>
                 </div>
 
@@ -147,7 +154,7 @@ export function ObservationPeriodsGrid({
             className="m10-skipped-callout"
             intent={Intent.WARNING}
             icon="warning-sign"
-            title={`${periods.skipped.length} frame(s) excluded`}
+            title={t("m10.obs.excluded", { count: periods.skipped.length })}
           >
             <ul className="m10-skipped">
               {periods.skipped.map((skipped) => (
@@ -167,37 +174,40 @@ export function ObservationPeriodsGrid({
         <div className="m10-panel__head">
           <div>
             <h2 id="m10-change-heading" className="m10-panel__title">
-              Intra-Session Date Span
+              {t("m10.obs.spanTitle")}
             </h2>
-            <p className="m10-panel__subtitle">
-              Evaluates vegetation shift within a single session whenever its frames span two or
-              more capture dates.
-            </p>
+            <p className="m10-panel__subtitle">{t("m10.obs.spanSubtitle")}</p>
           </div>
         </div>
 
         {loadingAnalysis && (
           <div className="m10-loading">
             <Spinner size={20} />
-            <span>Evaluating intra-session dates...</span>
+            <span>{t("m10.obs.evaluating")}</span>
           </div>
         )}
 
         {analysisError && !loadingAnalysis && (
-          <Callout intent={Intent.DANGER} icon="error" title="Session inspection failed">
+          <Callout intent={Intent.DANGER} icon="error" title={t("m10.obs.failed")}>
             <div className="m10-error-body">
               <span>{analysisError}</span>
-              <Button small text="Retry" onClick={onRetry} disabled={loadingAnalysis} />
+              <Button small text={t("common.retry")} onClick={onRetry} disabled={loadingAnalysis} />
             </div>
           </Callout>
         )}
 
         {!loadingAnalysis && !analysisError && periods && !hasEnoughPeriods && (
-          <Callout intent={Intent.PRIMARY} icon="info-sign" title="Single-date flight session">
-            All timestamped frames in <strong>{selectedSession.name}</strong> were captured on{" "}
-            {periods.periods[0] ? formatPeriodDate(periods.periods[0].date) : "a single date"}. Use
-            the <strong>Before &amp; After Comparison</strong> panel above to compare across
-            multiple flight sessions.
+          <Callout intent={Intent.PRIMARY} icon="info-sign" title={t("m10.obs.singleTitle")}>
+            <Rich
+              text={t("m10.obs.singleBody")}
+              values={{
+                session: <strong>{selectedSession.name}</strong>,
+                date: periods.periods[0]
+                  ? formatPeriodDate(periods.periods[0].date)
+                  : t("m10.obs.singleDate"),
+                panel: <strong>{t("m10.cmp.title")}</strong>,
+              }}
+            />
           </Callout>
         )}
 
@@ -207,12 +217,12 @@ export function ObservationPeriodsGrid({
               {(
                 [
                   {
-                    label: "Earliest Capture Date",
+                    label: t("m10.obs.earliest"),
                     observation: report.before,
                     coverage: report.beforeCoverage,
                   },
                   {
-                    label: "Latest Capture Date",
+                    label: t("m10.obs.latest"),
                     observation: report.after,
                     coverage: report.afterCoverage,
                   },
@@ -237,8 +247,10 @@ export function ObservationPeriodsGrid({
                       intent={coverage.coveragePercent >= 50 ? Intent.SUCCESS : Intent.WARNING}
                     />
                     <span className="m10-coverage__detail">
-                      {coverage.vegetationPixels.toLocaleString("en-US")} of{" "}
-                      {coverage.sampledPixels.toLocaleString("en-US")} sampled pixels
+                      {t("m10.obs.pixels", {
+                        veg: coverage.vegetationPixels,
+                        total: coverage.sampledPixels,
+                      })}
                     </span>
                   </div>
                 </Card>
@@ -251,7 +263,7 @@ export function ObservationPeriodsGrid({
               </span>
               <span className="m10-delta__label">{directionSummary(report.change.change)}</span>
               <span className="m10-delta__interval">
-                Observation interval: {report.intervalDays} day(s)
+                {t("m10.obs.interval", { count: report.intervalDays })}
               </span>
             </div>
           </>

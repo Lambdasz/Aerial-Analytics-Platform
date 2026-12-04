@@ -9,6 +9,7 @@ import { getCachedStorageRoot, subscribeStorageRoot } from "../lib/fieldResoluti
 import { MAX_DISPLAY_FILE_SIZE_BYTES, MIN_ORTHO_ZOOM } from "../config/mapConfig";
 import { buildOrthoPopupHtml } from "../lib/popupHtml";
 import { showToast } from "../lib/toaster";
+import { translate } from "../../../lib/i18n";
 
 export interface SavedOrthoImageLayerProps {
   layers?: LayerState[];
@@ -392,12 +393,9 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
       });
 
       if (!nextVal) {
-        void showToast(
-          "Mode hemat memori aktif: Gambar disembunyikan. Hover area untuk melihat outline biru.",
-          "warning",
-        );
+        void showToast(translate("m03.ortho.memorySaver"), "warning");
       } else {
-        void showToast("Citra orthomosaic ditampilkan normal.", "success");
+        void showToast(translate("m03.ortho.shownNormal"), "success");
       }
 
       map.closePopup();

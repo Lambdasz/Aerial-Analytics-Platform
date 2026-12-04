@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 import { Icon } from "@blueprintjs/core";
+import { useI18n } from "../../../lib/i18n";
 
 export const MapSearchBar: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
+  const { t } = useI18n();
   const [query, setQuery] = useState("");
 
   const [isFocused, setIsFocused] = useState(false);
@@ -50,7 +52,7 @@ export const MapSearchBar: React.FC<{ onMenuClick?: () => void }> = ({ onMenuCli
 
       <input
         type="text"
-        placeholder="Search Aerial Analytics..."
+        placeholder={t("m03.search.placeholder")}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onFocus={() => setIsFocused(true)}

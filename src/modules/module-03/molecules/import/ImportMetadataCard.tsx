@@ -1,5 +1,6 @@
 import React from "react";
 import { Button, Tag } from "@blueprintjs/core";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface ImportMetadataCardProps {
   fileName: string;
@@ -26,6 +27,7 @@ export const ImportMetadataCard: React.FC<ImportMetadataCardProps> = ({
   onRemove,
   disabled = false,
 }) => {
+  const { t } = useI18n();
   const formattedSize =
     fileSizeBytes !== undefined && fileSizeBytes !== null
       ? `${(fileSizeBytes / (1024 * 1024)).toFixed(1)} MB`
@@ -105,10 +107,10 @@ export const ImportMetadataCard: React.FC<ImportMetadataCardProps> = ({
         small
         minimal
         icon="swap-horizontal"
-        text="Ganti"
+        text={t("m03.imp.replace")}
         disabled={disabled}
         onClick={onRemove}
-        title="Ganti berkas"
+        title={t("m03.imp.replaceFile")}
         style={{
           borderRadius: "8px",
           background: "#e2e8f0",

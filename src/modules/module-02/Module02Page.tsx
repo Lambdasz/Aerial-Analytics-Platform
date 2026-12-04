@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from "react";
 import { Callout, Intent } from "@blueprintjs/core";
 import { PluginManager } from "../../component_plugin_manager/PluginManager";
+import { translate } from "../../lib/i18n";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -25,10 +26,10 @@ class PluginManagerErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoun
     if (this.state.hasError) {
       return (
         <div style={{ padding: 24 }}>
-          <Callout intent={Intent.DANGER} title="Module 02 (Plugin Manager) Encountered an Error">
-            <p>An unexpected error occurred while rendering the Plugin Manager interface:</p>
+          <Callout intent={Intent.DANGER} title={translate("plugins.crash.title")}>
+            <p>{translate("plugins.crash.body")}</p>
             <pre style={{ margin: "8px 0" }}>
-              {this.state.error?.message ?? "Unknown rendering error."}
+              {this.state.error?.message ?? translate("plugins.crash.unknown")}
             </pre>
           </Callout>
         </div>

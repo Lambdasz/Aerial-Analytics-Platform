@@ -1,5 +1,6 @@
 import React from "react";
 import { Icon } from "@blueprintjs/core";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface OrthoBoundingBoxInputsProps {
   westStr: string;
@@ -39,13 +40,16 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
   northError,
   disabled = false,
   onUseCurrentView,
-  useCurrentViewLabel = "Gunakan Area Peta Saat Ini",
-  title = "Koordinat Bounding Box (WGS84)",
+  useCurrentViewLabel: useCurrentViewLabelProp,
+  title: titleProp,
   hideHeader = false,
   headerRightActions,
   containerStyle,
   children,
 }) => {
+  const { t } = useI18n();
+  const useCurrentViewLabel = useCurrentViewLabelProp ?? t("m03.bbox.useCurrentView");
+  const title = titleProp ?? t("m03.bbox.title");
   return (
     <div style={{ marginTop: hideHeader ? undefined : "16px", ...containerStyle }}>
       {!hideHeader && (
@@ -103,7 +107,7 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
               marginBottom: "4px",
             }}
           >
-            South (Lat Min °)
+            {t("m03.bbox.south")}
           </div>
           <input
             id="bbox-south"
@@ -139,7 +143,7 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
               marginBottom: "4px",
             }}
           >
-            North (Lat Max °)
+            {t("m03.bbox.north")}
           </div>
           <input
             id="bbox-north"
@@ -175,7 +179,7 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
               marginBottom: "4px",
             }}
           >
-            West (Lon Min °)
+            {t("m03.bbox.west")}
           </div>
           <input
             id="bbox-west"
@@ -211,7 +215,7 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
               marginBottom: "4px",
             }}
           >
-            East (Lon Max °)
+            {t("m03.bbox.east")}
           </div>
           <input
             id="bbox-east"

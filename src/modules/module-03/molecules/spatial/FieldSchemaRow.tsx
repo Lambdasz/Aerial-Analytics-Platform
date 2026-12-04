@@ -2,6 +2,7 @@ import React from "react";
 import { Button, ButtonGroup, Tooltip } from "@blueprintjs/core";
 import type { FieldDef } from "../../types/spatialResult";
 import { validateFieldLabel } from "../../lib/fieldValidation";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface FieldSchemaRowProps {
   field: FieldDef;
@@ -26,6 +27,7 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
   onUpdateUnit,
   onRequestDelete,
 }) => {
+  const { t } = useI18n();
   const isCustom = Boolean(field.custom);
   const labelErr = validateFieldLabel(field.label);
 
@@ -53,7 +55,7 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
           small
           style={{ color: field.visible ? "#0f172a" : "#94a3b8" }}
           onClick={() => onToggleVisible(index)}
-          title={field.visible ? "Sembunyikan dari popup" : "Tampilkan di popup"}
+          title={field.visible ? t("m03.fs.hide") : t("m03.fs.show")}
         />
       </td>
 
@@ -63,7 +65,7 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
           type="text"
           value={field.label}
           onChange={(e) => onUpdateLabel(index, e.target.value)}
-          placeholder="Label field"
+          placeholder={t("m03.fs.labelPlaceholder")}
           style={{
             width: "100%",
             padding: "6px 10px",
@@ -115,7 +117,11 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
             color: "#475569",
           }}
         >
-          {field.kind === "number" ? "Angka" : field.kind === "boolean" ? "Bool" : "Teks"}
+          {field.kind === "number"
+            ? t("m03.fs.number")
+            : field.kind === "boolean"
+              ? t("m03.fs.bool")
+              : t("m03.af.kindText")}
         </span>
       </td>
 
@@ -127,11 +133,11 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
             minimal
             small
             style={{ color: "#64748b" }}
-            title="Hapus field custom"
+            title={t("m03.fs.delete")}
             onClick={() => onRequestDelete(field)}
           />
         ) : (
-          <Tooltip content="Field bawaan plugin tidak dapat dihapus, hanya dapat disembunyikan">
+          <Tooltip content={t("m03.fs.builtin")}>
             <Button icon="trash" minimal small disabled style={{ opacity: 0.3 }} />
           </Tooltip>
         )}

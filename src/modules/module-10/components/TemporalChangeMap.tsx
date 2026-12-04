@@ -12,6 +12,7 @@ import type {
   SpatialChangeReport,
 } from "../types/temporal";
 import { estimateObservationBounds, fileName, formatDateLabel } from "../utils/formatters";
+import { useI18n } from "../../../lib/i18n";
 
 function TemporalMapLayers({
   before,
@@ -30,6 +31,7 @@ function TemporalMapLayers({
   geojson: GeoJsonFeatureCollection | null;
   bounds: [number, number, number, number] | null;
 }) {
+  const { t } = useI18n();
   const map = useMap();
   const groupRef = useRef<L.FeatureGroup | null>(null);
 
@@ -75,7 +77,7 @@ function TemporalMapLayers({
         onEachFeature: (feature, layer) => {
           const props = feature.properties as
             { change_type?: string; area_m2?: number; pixels?: number } | undefined;
-          const label = props?.change_type === "gain" ? "Vegetation Gain" : "Vegetation Loss";
+          const label = props?.change_type === "gain" ? t("m10.map.gain") : t("m10.map.loss");
           const area = typeof props?.area_m2 === "number" ? `${props.area_m2.toFixed(1)} m²` : "—";
           layer.bindTooltip(`${label}: ${area}`, { sticky: true });
         },
@@ -85,10 +87,10 @@ function TemporalMapLayers({
 
     const obsPoints: Array<{ obs: ImageObservation; label: string; color: string }> = [];
     if (before && before.latitude !== null && before.longitude !== null) {
-      obsPoints.push({ obs: before, label: "Before (Baseline)", color: "#1d4ed8" });
+      obsPoints.push({ obs: before, label: t("m10.vis.beforeBaseline"), color: "#1d4ed8" });
     }
     if (after && after.latitude !== null && after.longitude !== null) {
-      obsPoints.push({ obs: after, label: "After (Target)", color: "#7c3aed" });
+      obsPoints.push({ obs: after, label: t("m10.vis.afterTarget"), color: "#7c3aed" });
     }
 
     for (const item of obsPoints) {
@@ -132,7 +134,7 @@ function TemporalMapLayers({
         }
       }
     }
-  }, [map, before, after, beforeUrl, afterUrl, overlayMode, geojson, bounds]);
+  }, [map, before, after, beforeUrl, afterUrl, overlayMode, geojson, bounds, t]);
 
   return null;
 }
@@ -146,6 +148,7 @@ export function TemporalChangeMap({
   after: ImageObservation | null;
   spatial: SpatialChangeReport | null;
 }) {
+  const { t } = useI18n();
   const [basemap, setBasemap] = useState<BasemapKey>("satellite");
   const [overlayMode, setOverlayMode] = useState<"none" | "before" | "after">("after");
   const beforeFrame = useAerialFrameUrl(before?.filePath ?? "");
@@ -156,29 +159,29 @@ export function TemporalChangeMap({
   return (
     <div className="m10-footprint">
       <div className="m10-footprint__head">
-        <span className="m10-footprint__title">Interactive Spatial Change Map</span>
+        <span className="m10-footprint__title">{t("m10.map.title")}</span>
         <div className="m10-footprint__controls">
           <div className="m10-footprint__legend">
-            <span className="m10-legend-dot m10-legend-dot--gain">Vegetation Gain</span>
-            <span className="m10-legend-dot m10-legend-dot--loss">Vegetation Loss</span>
+            <span className="m10-legend-dot m10-legend-dot--gain">{t("m10.map.gain")}</span>
+            <span className="m10-legend-dot m10-legend-dot--loss">{t("m10.map.loss")}</span>
           </div>
           <ButtonGroup minimal>
             <Button
               small
               active={overlayMode === "before"}
-              text="Before Overlay"
+              text={t("m10.map.beforeOverlay")}
               onClick={() => setOverlayMode("before")}
             />
             <Button
               small
               active={overlayMode === "after"}
-              text="After Overlay"
+              text={t("m10.map.afterOverlay")}
               onClick={() => setOverlayMode("after")}
             />
             <Button
               small
               active={overlayMode === "none"}
-              text="Basemap Only"
+              text={t("m10.map.basemapOnly")}
               onClick={() => setOverlayMode("none")}
             />
           </ButtonGroup>
@@ -186,13 +189,13 @@ export function TemporalChangeMap({
             <Button
               small
               active={basemap === "satellite"}
-              text="Satellite"
+              text={t("m03.basemap.satellite")}
               onClick={() => setBasemap("satellite")}
             />
             <Button
               small
               active={basemap === "osm"}
-              text="Street Map"
+              text={t("m10.map.street")}
               onClick={() => setBasemap("osm")}
             />
           </ButtonGroup>

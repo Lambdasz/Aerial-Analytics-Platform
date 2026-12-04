@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type FC, type ReactNode } from "react";
 import { Button, Callout, Dialog, Intent, Tag } from "@blueprintjs/core";
+import { useI18n, type MessageKey, type TFunction } from "../../../lib/i18n";
 import {
   describeCompleteness,
   hasAnyDjiTelemetry,
   imageFormatFromDb,
-  METADATA_FIELD_LABELS,
+  metadataFieldLabel,
   REQUIRED_METADATA_FIELDS,
   STORED_METADATA_FIELDS,
   type ImageMetadata,
@@ -71,39 +72,53 @@ function formatSpeed(value?: number | null): string | null {
   return value === null || value === undefined ? null : `${value.toFixed(1)} m/s`;
 }
 
-const WHITE_BALANCE: Record<number, string> = { 0: "Auto", 1: "Manual" };
-const EXPOSURE_MODE: Record<number, string> = { 0: "Auto", 1: "Manual", 2: "Auto bracket" };
-const METERING_MODE: Record<number, string> = {
-  1: "Average",
-  2: "Center-weighted average",
-  3: "Spot",
-  5: "Pattern",
+const WHITE_BALANCE: Record<number, MessageKey> = {
+  0: "m01.meta.code.auto",
+  1: "m01.meta.code.manual",
 };
-const COLOR_SPACE: Record<number, string> = { 1: "sRGB", 65535: "Uncalibrated" };
-const ORIENTATION: Record<number, string> = {
-  1: "Horizontal (normal)",
-  3: "Rotate 180",
-  6: "Rotate 90 CW",
-  8: "Rotate 270 CW",
+const EXPOSURE_MODE: Record<number, MessageKey> = {
+  0: "m01.meta.code.auto",
+  1: "m01.meta.code.manual",
+  2: "m01.meta.code.autoBracket",
+};
+const METERING_MODE: Record<number, MessageKey> = {
+  1: "m01.meta.code.average",
+  2: "m01.meta.code.centerWeighted",
+  3: "m01.meta.code.spot",
+  5: "m01.meta.code.pattern",
+};
+const COLOR_SPACE: Record<number, MessageKey> = {
+  1: "m01.meta.code.srgb",
+  65535: "m01.meta.code.uncalibrated",
+};
+const ORIENTATION: Record<number, MessageKey> = {
+  1: "m01.meta.code.orientNormal",
+  3: "m01.meta.code.rotate180",
+  6: "m01.meta.code.rotate90",
+  8: "m01.meta.code.rotate270",
 };
 
 /** EXIF stores these as codes. A string is already a label (stored-row fallback). */
 function formatCode(
   value: number | string | null | undefined,
-  labels: Record<number, string>,
+  labels: Record<number, MessageKey>,
+  t: TFunction,
 ): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "string") return value;
-  return labels[value] ?? String(value);
+  const key = labels[value];
+  return key ? t(key) : String(value);
 }
 
-function formatFlash(value: number | string | null | undefined): string | null {
+function formatFlash(value: number | string | null | undefined, t: TFunction): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "string") return value;
-  return (value & 1) === 1 ? "Menyala" : "Tidak menyala";
+  return (value & 1) === 1 ? t("m01.meta.flashFired") : t("m01.meta.flashNotFired");
 }
 
 export const MetadataExtractorPanel: FC<MetadataExtractorPanelProps> = ({ image, onClose }) => {
+  const { t } = useI18n();
+  const L = (field: keyof ImageMetadata) => metadataFieldLabel(field, t);
   const stored = useMemo(() => (image ? metadataFromStoredImage(image) : null), [image]);
   const [live, setLive] = useState<{ id: string; meta: ImageMetadata } | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
@@ -149,7 +164,7 @@ export const MetadataExtractorPanel: FC<MetadataExtractorPanelProps> = ({ image,
     <Dialog
       isOpen
       onClose={onClose}
-      title={`Metadata — ${fileNameOf(image.filePath)}`}
+      title={t("m01.meta.dialogTitle", { name: fileNameOf(image.filePath) })}
       className="m1-custom-dialog m1-meta-dialog"
       portalClassName="m1-dialog-portal"
     >
@@ -159,58 +174,58 @@ export const MetadataExtractorPanel: FC<MetadataExtractorPanelProps> = ({ image,
           icon={isComplete ? "tick-circle" : "warning-sign"}
         >
           <Tag minimal intent={isComplete ? Intent.SUCCESS : Intent.WARNING}>
-            {REQUIRED_METADATA_FIELDS.length - completeness.missingRequired.length}/
-            {REQUIRED_METADATA_FIELDS.length} field wajib lengkap
+            {t("m01.meta.requiredComplete", {
+              done: REQUIRED_METADATA_FIELDS.length - completeness.missingRequired.length,
+              total: REQUIRED_METADATA_FIELDS.length,
+            })}
           </Tag>
           {!isComplete && (
             <p className="m1-meta-missing">
-              Field wajib yang belum lengkap:{" "}
-              {completeness.missingRequired.map((field) => METADATA_FIELD_LABELS[field]).join(", ")}
-              .
+              {t("m01.meta.requiredMissing", {
+                fields: completeness.missingRequired.map(L).join(", "),
+              })}
             </p>
           )}
           <p className="m1-meta-note">
             {reading
-              ? "Membaca metadata dari berkas…"
-              : `${completeness.present.length} dari ${counted} field yang ${currentLive ? "dibaca dari berkas" : "tersimpan saat impor"} tersedia.`}
+              ? t("m01.meta.reading")
+              : t(currentLive ? "m01.meta.availableFromFile" : "m01.meta.availableFromImport", {
+                  present: completeness.present.length,
+                  counted,
+                })}
           </p>
-          {readFailed && (
-            <p className="m1-meta-note">
-              Berkas tidak bisa dibaca. Eksposur dan telemetri tidak tersimpan di baris citra, jadi
-              tidak dihitung di sini.
-            </p>
-          )}
+          {readFailed && <p className="m1-meta-note">{t("m01.meta.readFailed")}</p>}
         </Callout>
 
         <section className="m1-meta-group">
-          <h3>Dimensi &amp; Format</h3>
+          <h3>{t("m01.meta.group.dimensions")}</h3>
           <dl className="m1-sd-facts m1-tabular">
             {fact(
-              "Ukuran",
+              t("m01.meta.size"),
               metadata.width && metadata.height
                 ? `${metadata.width} × ${metadata.height} px`
                 : null,
             )}
-            {fact("Format berkas", metadata.format)}
-            {fact("Orientasi", formatCode(metadata.orientation, ORIENTATION))}
+            {fact(L("format"), metadata.format)}
+            {fact(L("orientation"), formatCode(metadata.orientation, ORIENTATION, t))}
           </dl>
         </section>
 
         <section className="m1-meta-group">
-          <h3>Waktu</h3>
+          <h3>{t("m01.meta.group.time")}</h3>
           <dl className="m1-sd-facts m1-tabular">
             {fact(
-              "Waktu pengambilan",
+              L("dateTimeOriginal"),
               metadata.dateTimeOriginal ? formatSingleDate(metadata.dateTimeOriginal, true) : null,
             )}
           </dl>
         </section>
 
         <section className="m1-meta-group">
-          <h3>Lokasi &amp; GPS</h3>
+          <h3>{t("m01.meta.group.location")}</h3>
           <dl className="m1-sd-facts m1-tabular">
             {fact(
-              "Koordinat",
+              t("m01.meta.coordinates"),
               metadata.gpsLatitude !== null &&
                 metadata.gpsLatitude !== undefined &&
                 metadata.gpsLongitude !== null &&
@@ -218,64 +233,67 @@ export const MetadataExtractorPanel: FC<MetadataExtractorPanelProps> = ({ image,
                 ? `${formatCoordinate(metadata.gpsLatitude)}, ${formatCoordinate(metadata.gpsLongitude)}`
                 : null,
             )}
-            {fact("Altitude GPS", formatMeters(metadata.gpsAltitudeM))}
-            {fact("Altitude absolut", formatMeters(metadata.absoluteAltitudeM))}
+            {fact(L("gpsAltitudeM"), formatMeters(metadata.gpsAltitudeM))}
+            {fact(L("absoluteAltitudeM"), formatMeters(metadata.absoluteAltitudeM))}
           </dl>
         </section>
 
         <section className="m1-meta-group">
-          <h3>Kamera &amp; Eksposur</h3>
+          <h3>{t("m01.meta.group.camera")}</h3>
           <dl className="m1-sd-facts m1-tabular">
-            {fact("Merek kamera", metadata.make)}
-            {fact("Model kamera", metadata.cameraModelName)}
+            {fact(L("make"), metadata.make)}
+            {fact(L("cameraModelName"), metadata.cameraModelName)}
             {fact(
-              "Waktu eksposur",
+              L("exposureTimeS"),
               metadata.exposureTimeS ? `1/${Math.round(1 / metadata.exposureTimeS)} s` : null,
             )}
-            {fact("Bukaan (f-number)", metadata.fNumber ? `f/${metadata.fNumber}` : null)}
-            {fact("ISO", metadata.iso)}
-            {fact("Panjang fokus", metadata.focalLengthMm ? `${metadata.focalLengthMm} mm` : null)}
+            {fact(L("fNumber"), metadata.fNumber ? `f/${metadata.fNumber}` : null)}
+            {fact(L("iso"), metadata.iso)}
             {fact(
-              "Panjang fokus (35mm)",
+              L("focalLengthMm"),
+              metadata.focalLengthMm ? `${metadata.focalLengthMm} mm` : null,
+            )}
+            {fact(
+              L("focalLength35mm"),
               metadata.focalLength35mm ? `${metadata.focalLength35mm} mm` : null,
             )}
-            {fact("Flash", formatFlash(metadata.flash))}
-            {fact("White balance", formatCode(metadata.whiteBalance, WHITE_BALANCE))}
-            {fact("Mode metering", formatCode(metadata.meteringMode, METERING_MODE))}
-            {fact("Mode eksposur", formatCode(metadata.exposureMode, EXPOSURE_MODE))}
-            {fact("Rasio zoom digital", metadata.digitalZoomRatio)}
-            {fact("Color space", formatCode(metadata.colorSpace, COLOR_SPACE))}
+            {fact(L("flash"), formatFlash(metadata.flash, t))}
+            {fact(L("whiteBalance"), formatCode(metadata.whiteBalance, WHITE_BALANCE, t))}
+            {fact(L("meteringMode"), formatCode(metadata.meteringMode, METERING_MODE, t))}
+            {fact(L("exposureMode"), formatCode(metadata.exposureMode, EXPOSURE_MODE, t))}
+            {fact(L("digitalZoomRatio"), metadata.digitalZoomRatio)}
+            {fact(L("colorSpace"), formatCode(metadata.colorSpace, COLOR_SPACE, t))}
           </dl>
         </section>
 
         <section className="m1-meta-group">
-          <h3>Telemetry Penerbangan (XMP DJI)</h3>
+          <h3>{t("m01.meta.group.telemetry")}</h3>
           {djiAvailable ? (
             <dl className="m1-sd-facts m1-tabular">
-              {fact("Altitude relatif", formatMeters(metadata.relativeAltitudeM))}
-              {fact("Gimbal roll", formatDegrees(metadata.gimbalRollDegree))}
-              {fact("Gimbal yaw", formatDegrees(metadata.gimbalYawDegree))}
-              {fact("Gimbal pitch", formatDegrees(metadata.gimbalPitchDegree))}
-              {fact("Roll pesawat", formatDegrees(metadata.flightRollDegree))}
-              {fact("Yaw pesawat", formatDegrees(metadata.flightYawDegree))}
-              {fact("Pitch pesawat", formatDegrees(metadata.flightPitchDegree))}
-              {fact("Kecepatan X", formatSpeed(metadata.flightXSpeed))}
-              {fact("Kecepatan Y", formatSpeed(metadata.flightYSpeed))}
-              {fact("Kecepatan Z", formatSpeed(metadata.flightZSpeed))}
+              {fact(L("relativeAltitudeM"), formatMeters(metadata.relativeAltitudeM))}
+              {fact(L("gimbalRollDegree"), formatDegrees(metadata.gimbalRollDegree))}
+              {fact(L("gimbalYawDegree"), formatDegrees(metadata.gimbalYawDegree))}
+              {fact(L("gimbalPitchDegree"), formatDegrees(metadata.gimbalPitchDegree))}
+              {fact(L("flightRollDegree"), formatDegrees(metadata.flightRollDegree))}
+              {fact(L("flightYawDegree"), formatDegrees(metadata.flightYawDegree))}
+              {fact(L("flightPitchDegree"), formatDegrees(metadata.flightPitchDegree))}
+              {fact(L("flightXSpeed"), formatSpeed(metadata.flightXSpeed))}
+              {fact(L("flightYSpeed"), formatSpeed(metadata.flightYSpeed))}
+              {fact(L("flightZSpeed"), formatSpeed(metadata.flightZSpeed))}
             </dl>
           ) : (
             <p className="m1-meta-note">
               {reading
-                ? "Membaca telemetri dari berkas…"
+                ? t("m01.meta.readingTelemetry")
                 : readFailed
-                  ? "Telemetri XMP tidak tersimpan di baris citra, dan berkasnya tidak bisa dibaca."
-                  : "Tidak ada tag telemetri XMP DJI pada berkas ini."}
+                  ? t("m01.meta.telemetryUnreadable")
+                  : t("m01.meta.noTelemetry")}
             </p>
           )}
         </section>
       </div>
       <div className="m1-dialog-footer">
-        <Button text="Tutup" onClick={onClose} />
+        <Button text={t("common.close")} onClick={onClose} />
       </div>
     </Dialog>
   );

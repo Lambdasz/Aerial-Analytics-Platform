@@ -1,5 +1,7 @@
 import React from "react";
 import { Button, Icon } from "@blueprintjs/core";
+import { useI18n } from "../../../../lib/i18n";
+import { Rich } from "../../../../lib/i18n/Rich";
 
 export interface AoiGeometryMetricsCardProps {
   isEditing: boolean;
@@ -20,6 +22,7 @@ export const AoiGeometryMetricsCard: React.FC<AoiGeometryMetricsCardProps> = ({
   onStartModifyPolygon,
   disabled = false,
 }) => {
+  const { t } = useI18n();
   return (
     <div style={{ marginBottom: "14px" }}>
       <div
@@ -30,7 +33,7 @@ export const AoiGeometryMetricsCard: React.FC<AoiGeometryMetricsCardProps> = ({
           marginBottom: "6px",
         }}
       >
-        Batas Geometri Poligon
+        {t("m03.aoi.geometry.title")}
       </div>
 
       {!isEditing ? (
@@ -60,17 +63,23 @@ export const AoiGeometryMetricsCard: React.FC<AoiGeometryMetricsCardProps> = ({
                 }}
               >
                 <Icon icon="tick-circle" size={14} color="#166534" />
-                <span>Poligon Siap Disimpan</span>
+                <span>{t("m03.aoi.geometry.ready")}</span>
               </div>
               <div style={{ fontSize: "11px", color: "#15803d", marginTop: "2px" }}>
-                Luas: <strong>{formattedArea}</strong> • Keliling: <strong>{formattedPerim}</strong>
+                <Rich
+                  text={t("m03.aoi.geometry.metrics")}
+                  values={{
+                    area: <strong>{formattedArea}</strong>,
+                    perimeter: <strong>{formattedPerim}</strong>,
+                  }}
+                />
               </div>
             </div>
             <Button
               minimal
               small
               icon="refresh"
-              text="Gambar Ulang"
+              text={t("m03.aoi.geometry.redraw")}
               onClick={onStartDrawOnMap}
               disabled={disabled}
               style={{
@@ -96,12 +105,12 @@ export const AoiGeometryMetricsCard: React.FC<AoiGeometryMetricsCardProps> = ({
             }}
           >
             <div style={{ fontSize: "12px", color: "#64748b", marginBottom: "10px" }}>
-              Batas poligon area belum ditentukan di atas peta.
+              {t("m03.aoi.geometry.notSet")}
             </div>
             <Button
               minimal
               icon="draw"
-              text="Gambar Poligon di Peta"
+              text={t("m03.aoi.geometry.draw")}
               onClick={onStartDrawOnMap}
               disabled={disabled}
               style={{
@@ -132,17 +141,23 @@ export const AoiGeometryMetricsCard: React.FC<AoiGeometryMetricsCardProps> = ({
         >
           <div>
             <div style={{ fontSize: "12px", fontWeight: 600, color: "#334155" }}>
-              Batas Geometri Terpasang
+              {t("m03.aoi.geometry.attached")}
             </div>
             <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
-              Luas: <strong>{formattedArea}</strong> • Keliling: <strong>{formattedPerim}</strong>
+              <Rich
+                text={t("m03.aoi.geometry.metrics")}
+                values={{
+                  area: <strong>{formattedArea}</strong>,
+                  perimeter: <strong>{formattedPerim}</strong>,
+                }}
+              />
             </div>
           </div>
           <Button
             minimal
             small
             icon="polygon-filter"
-            text="Ubah Bentuk di Peta"
+            text={t("m03.aoi.geometry.modify")}
             onClick={onStartModifyPolygon}
             disabled={disabled}
             style={{

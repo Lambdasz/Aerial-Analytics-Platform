@@ -1,21 +1,44 @@
+import { getLocale, type MessageKey, type TFunction } from "../../lib/i18n";
+import { formatTime } from "../../lib/i18n/format";
 import { isLive, type TaskSnapshot, type TaskState } from "../../lib/backgroundTasks";
 
 /** Which panel group a task state belongs to. */
-export type TaskGroup = "Berjalan" | "Antre" | "Selesai";
+export type TaskGroup = "running" | "queued" | "finished";
+
+export const TASK_GROUPS: readonly TaskGroup[] = ["running", "queued", "finished"];
 
 export function groupOf(state: TaskState): TaskGroup {
-  if (state === "running") return "Berjalan";
-  if (state === "queued") return "Antre";
-  return "Selesai";
+  if (state === "running") return "running";
+  if (state === "queued") return "queued";
+  return "finished";
 }
 
-/** `HH.mm` in local time, the way the design writes clock times. */
+export function groupLabel(group: TaskGroup, t: TFunction): string {
+  return t(`tasks.group.${group}`);
+}
+
+/**
+ * Titles the Rust side gives export tasks (`commands/dashboard.rs`), mapped to
+ * message keys. Unknown titles are shown as sent.
+ */
+const EXPORT_TITLE_KEYS: Readonly<Record<string, MessageKey>> = {
+  "Ekspor CSV (Hasil plugin)": "tasks.title.exportCsv",
+  "Ekspor GeoJSON (Plot)": "tasks.title.exportGeojson",
+  "Ekspor JSON (Ringkasan dasbor)": "tasks.title.exportJson",
+  "Ekspor HTML (Laporan)": "tasks.title.exportHtml",
+};
+
+/** The task title in the UI language. */
+export function taskTitle(task: Pick<TaskSnapshot, "kind" | "title">, t: TFunction): string {
+  if (task.kind === "blur_scoring") return t("tasks.title.blurScoring");
+  const key = EXPORT_TITLE_KEYS[task.title];
+  return key ? t(key) : task.title;
+}
+
+/** 24-hour local clock time in the UI language (`14:05` / `14.05`). */
 export function formatClock(iso: string | null): string {
   if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(date.getHours())}.${pad(date.getMinutes())}`;
+  return formatTime(getLocale(), iso, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, "");
 }
 
 /** Percent complete, 0–100, rounded. An empty task counts as 0. */
@@ -40,142 +63,137 @@ export function elapsedMs(
 }
 
 /**
- * A duration in Indonesian, e.g. `1 menit 12 detik`, `45 detik`, `2 jam`.
- * Seconds are rounded down; under one second reads `kurang dari 1 detik`.
+ * A duration, e.g. `1 min 12 s` / `1 menit 12 detik`. Seconds are rounded
+ * down; under one second reads `less than 1 second`.
  */
-export function formatDuration(ms: number): string {
+export function formatDuration(ms: number, t: TFunction): string {
   const total = Math.floor(Math.max(0, ms) / 1000);
-  if (total < 1) return "kurang dari 1 detik";
+  if (total < 1) return t("tasks.duration.lessThanSecond");
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const seconds = total % 60;
   const parts: string[] = [];
-  if (hours > 0) parts.push(`${hours} jam`);
-  if (minutes > 0) parts.push(`${minutes} menit`);
+  if (hours > 0) parts.push(t("tasks.duration.hours", { count: hours }));
+  if (minutes > 0) parts.push(t("tasks.duration.minutes", { count: minutes }));
   // Seconds are noise once an hour has passed.
-  if (seconds > 0 && hours === 0) parts.push(`${seconds} detik`);
+  if (seconds > 0 && hours === 0) parts.push(t("tasks.duration.seconds", { count: seconds }));
   return parts.join(" ");
 }
 
-/**
- * How many standalone DNGs a task skipped. Reads the field defensively so this
- * file compiles even on a branch whose TaskSnapshot predates `skipped`.
- * Once main is merged, this can simply become `task.skipped`.
- */
-function skippedOf(task: TaskSnapshot): number {
-  return (task as TaskSnapshot & { skipped?: number }).skipped ?? 0;
-}
-
-/** ` · N DNG dilewati`, or `""` when nothing was skipped. */
-function skippedSuffix(task: TaskSnapshot): string {
-  const skipped = skippedOf(task);
-  return skipped > 0 ? ` · ${skipped} DNG dilewati` : "";
+/** ` · N DNG skipped`, or `""` when nothing was skipped. */
+function skippedSuffix(task: TaskSnapshot, t: TFunction): string {
+  return task.skipped > 0 ? ` · ${t("tasks.meta.dngSkipped", { count: task.skipped })}` : "";
 }
 
 /** The one-line status under a task's title. `now` is the current time in ms. */
-export function metaText(task: TaskSnapshot, now: number): string {
-  const took = formatDuration(elapsedMs(task, now));
+export function metaText(task: TaskSnapshot, now: number, t: TFunction): string {
+  const took = formatDuration(elapsedMs(task, now), t);
+  const clock = formatClock(task.finishedAt);
+  const error = task.error ?? t("tasks.meta.unknownError");
   if (task.kind === "dashboard_export") {
     switch (task.state) {
       case "queued":
-        return "Menunggu giliran";
+        return t("tasks.meta.waiting");
       case "running":
-        return `Menyimpan berkas… · ${took}`;
+        return t("tasks.export.meta.running", { took });
       case "done":
-        return `Berhasil disimpan · selesai ${formatClock(task.finishedAt)}`;
+        return t("tasks.export.meta.done", { clock });
       case "warn":
-        return `Selesai dengan peringatan · ${formatClock(task.finishedAt)}`;
+        return t("tasks.export.meta.warn", { clock });
       case "cancelled":
-        return `Ekspor dibatalkan setelah ${took}`;
+        return t("tasks.export.meta.cancelled", { took });
       case "failed":
-        return `Ekspor gagal · ${task.error ?? "kesalahan tidak diketahui"}`;
+        return t("tasks.export.meta.failed", { error });
     }
   }
   const scored = Math.max(0, task.done - task.unscorable);
-  const skipped = skippedSuffix(task);
+  const skipped = skippedSuffix(task, t);
+  const vars = { done: task.done, total: task.total, took, clock, scored, error };
   // A skip-only pass (standalone DNGs only, nothing queued to score) has no
-  // scoring work at all, so it gets its own wording rather than "0 dari 0".
+  // scoring work at all, so it gets its own wording rather than "0 of 0".
   if (task.state === "done" && task.total === 0) {
-    return `Tidak ada citra untuk dinilai${skipped}`;
+    return t("tasks.blur.meta.nothingToScore") + skipped;
   }
   switch (task.state) {
     case "queued":
-      return "Menunggu giliran";
+      return t("tasks.meta.waiting");
     case "running":
-      return `${task.done} dari ${task.total} citra dinilai · ${took}${skipped}`;
+      return t("tasks.blur.meta.running", vars) + skipped;
     case "done":
-      return `${task.total} citra dinilai selama ${took} · selesai ${formatClock(task.finishedAt)}${skipped}`;
+      return t("tasks.blur.meta.done", vars) + skipped;
     case "warn":
-      return `${scored} dari ${task.total} citra dinilai selama ${took} · ${task.unscorable} tidak dapat dinilai${skipped}`;
+      return (
+        t("tasks.blur.meta.warn", { ...vars, unscorable: task.unscorable, count: task.total }) +
+        skipped
+      );
     case "cancelled":
-      return `Dibatalkan setelah ${took} · ${task.done} dari ${task.total} citra dinilai${skipped}`;
+      return t("tasks.blur.meta.cancelled", vars) + skipped;
     case "failed":
-      return `Gagal setelah ${took} · ${task.error ?? "kesalahan tidak diketahui"}`;
+      return t("tasks.blur.meta.failed", vars);
   }
 }
 
-/** Why standalone DNGs were skipped, for the expanded detail's sub line. */
-const SKIPPED_REASON =
-  "citra DNG tanpa pasangan JPEG tidak dinilai; ketajamannya tidak dapat diukur dari pratinjau.";
-
-/** The "Pekerjaan saat ini" strip shown when a task card is expanded. */
-export function currentWork(task: TaskSnapshot): { title: string; sub: string } {
+/** The "Current work" strip shown when a task card is expanded. */
+export function currentWork(task: TaskSnapshot, t: TFunction): { title: string; sub: string } {
   if (task.kind === "dashboard_export") {
     switch (task.state) {
       case "queued":
-        return { title: "Menunggu giliran", sub: "Ekspor akan segera dimulai." };
+        return { title: t("tasks.meta.waiting"), sub: t("tasks.export.work.queuedSub") };
       case "running":
         return {
-          title: "Menulis berkas ekspor…",
-          sub: task.current ?? "Menyiapkan data ekspor.",
+          title: t("tasks.export.work.running"),
+          sub: task.current ?? t("tasks.export.work.runningSub"),
         };
       case "done":
         return {
-          title: "Ekspor selesai",
-          sub: task.current ? `Tersimpan di: ${task.current}` : "Berkas berhasil disimpan.",
+          title: t("tasks.export.work.done"),
+          sub: task.current
+            ? t("tasks.export.work.savedAt", { path: task.current })
+            : t("tasks.export.work.doneSub"),
         };
       case "warn":
         return {
-          title: "Selesai dengan peringatan",
-          sub: task.current ?? "Berkas disimpan dengan peringatan.",
+          title: t("tasks.export.work.warn"),
+          sub: task.current ?? t("tasks.export.work.warnSub"),
         };
       case "cancelled":
-        return { title: "Dibatalkan", sub: "Ekspor dibatalkan oleh pengguna." };
+        return {
+          title: t("tasks.export.work.cancelled"),
+          sub: t("tasks.export.work.cancelledSub"),
+        };
       case "failed":
-        return { title: "Ekspor gagal", sub: task.error ?? "Gagal menulis berkas ekspor." };
+        return {
+          title: t("tasks.export.work.failed"),
+          sub: task.error ?? t("tasks.export.work.failedSub"),
+        };
     }
   }
-  const skipped = skippedOf(task);
-  const skippedNote = skipped > 0 ? `${skipped} ${SKIPPED_REASON}` : "";
+  const skippedNote =
+    task.skipped > 0 ? t("tasks.blur.work.skippedReason", { count: task.skipped }) : "";
   const withSkipped = (sub: string) => (skippedNote ? `${sub} ${skippedNote}` : sub);
+  const idle = t("tasks.blur.work.idle");
   switch (task.state) {
     case "queued":
-      return { title: "Belum dimulai", sub: "Mulai otomatis setelah tugas sebelumnya selesai." };
+      return { title: t("tasks.blur.work.queued"), sub: t("tasks.blur.work.queuedSub") };
     case "running":
       return {
-        title: task.current ? `Terakhir dinilai: ${task.current}` : "Memulai penilaian…",
-        sub: `${task.done} dari ${task.total} citra`,
+        title: task.current
+          ? t("tasks.blur.work.lastScored", { name: task.current })
+          : t("tasks.blur.work.starting"),
+        sub: t("tasks.blur.work.progress", { done: task.done, total: task.total }),
       };
     case "done":
       if (task.total === 0) {
         // Skip-only pass: nothing was ever queued to score.
-        return { title: "Tidak ada pekerjaan", sub: skippedNote };
+        return { title: idle, sub: skippedNote };
       }
-      return { title: "Tidak ada pekerjaan", sub: withSkipped("Semua citra sudah dinilai.") };
+      return { title: idle, sub: withSkipped(t("tasks.blur.work.doneSub")) };
     case "warn":
-      return {
-        title: "Tidak ada pekerjaan",
-        sub: withSkipped(
-          "Beberapa citra terlalu kecil atau tidak dapat dibaca, sehingga tidak mendapat skor.",
-        ),
-      };
+      return { title: idle, sub: withSkipped(t("tasks.blur.work.warnSub")) };
     case "cancelled":
-      return {
-        title: "Tidak ada pekerjaan",
-        sub: withSkipped("Penilaian dihentikan. Sisa citra dilanjutkan saat aplikasi dibuka lagi."),
-      };
+      return { title: idle, sub: withSkipped(t("tasks.blur.work.cancelledSub")) };
     case "failed":
-      return { title: "Tidak ada pekerjaan", sub: task.error ?? "Penilaian gagal." };
+      return { title: idle, sub: task.error ?? t("tasks.blur.work.failedSub") };
   }
 }
 
@@ -191,17 +209,17 @@ export type BarSummary = {
   failed: number;
 };
 
-export function summarize(tasks: TaskSnapshot[]): BarSummary {
+export function summarize(tasks: TaskSnapshot[], t: TFunction): BarSummary {
   const live = tasks.filter((task) => isLive(task.state));
   const primary = live.find((task) => task.state === "running") ?? live[0] ?? null;
   return {
     text: primary
       ? primary.kind === "blur_scoring"
-        ? `Menilai ketajaman · ${primary.done}/${primary.total}`
-        : primary.title
+        ? t("tasks.bar.scoring", { done: primary.done, total: primary.total })
+        : taskTitle(primary, t)
       : tasks.length === 0
-        ? "Tidak ada tugas latar belakang"
-        : "Semua tugas selesai",
+        ? t("tasks.empty.title")
+        : t("tasks.bar.allDone"),
     empty: tasks.length === 0,
     primary,
     others: live.length - (primary ? 1 : 0),
@@ -210,9 +228,7 @@ export function summarize(tasks: TaskSnapshot[]): BarSummary {
 }
 
 /** The accessible name of the status bar button. */
-export function barLabel(summary: BarSummary, open: boolean): string {
-  const more = summary.others > 0 ? `, ${summary.others} tugas lain` : "";
-  return `Tugas latar belakang: ${summary.text}${more}. Klik untuk ${
-    open ? "menyembunyikan" : "melihat"
-  } detail.`;
+export function barLabel(summary: BarSummary, open: boolean, t: TFunction): string {
+  const more = summary.others > 0 ? t("tasks.bar.moreTasks", { count: summary.others }) : "";
+  return t(open ? "tasks.bar.labelOpen" : "tasks.bar.labelClosed", { text: summary.text, more });
 }

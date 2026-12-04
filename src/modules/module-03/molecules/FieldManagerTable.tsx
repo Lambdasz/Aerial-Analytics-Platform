@@ -4,6 +4,7 @@ import type { FieldDef } from "../types/spatialResult";
 import { FieldSchemaRow } from "./spatial/FieldSchemaRow";
 import { AddCustomFieldDialog } from "./spatial/AddCustomFieldDialog";
 import { DeleteCustomFieldDialog } from "./spatial/DeleteCustomFieldDialog";
+import { useI18n, type MessageKey } from "../../../lib/i18n";
 
 export interface FieldManagerTableProps {
   fields: FieldDef[];
@@ -12,13 +13,17 @@ export interface FieldManagerTableProps {
   onAddField: (field: FieldDef, initialValue?: unknown) => void;
 }
 
-const TABLE_HEADERS = [
-  { label: "Urutan", width: "52px", align: "center" as const },
-  { label: "Tampil", width: "40px", align: "center" as const },
-  { label: "Label Tampil", width: undefined, align: "left" as const },
-  { label: "Satuan", width: "80px", align: "left" as const },
-  { label: "Tipe", width: "70px", align: "center" as const },
-  { label: "Aksi", width: "40px", align: "center" as const },
+const TABLE_HEADERS: ReadonlyArray<{
+  label: MessageKey;
+  width: string | undefined;
+  align: "center" | "left";
+}> = [
+  { label: "m03.fm.order", width: "52px", align: "center" },
+  { label: "m03.fm.show", width: "40px", align: "center" },
+  { label: "m03.fm.label", width: undefined, align: "left" },
+  { label: "m03.fm.unit", width: "80px", align: "left" },
+  { label: "m03.fm.type", width: "70px", align: "center" },
+  { label: "m01.picker.actions", width: "40px", align: "center" },
 ];
 
 export const FieldManagerTable: React.FC<FieldManagerTableProps> = ({
@@ -27,6 +32,7 @@ export const FieldManagerTable: React.FC<FieldManagerTableProps> = ({
   onDeleteCustomField,
   onAddField,
 }) => {
+  const { t } = useI18n();
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [confirmDeleteField, setConfirmDeleteField] = useState<FieldDef | null>(null);
 
@@ -70,17 +76,15 @@ export const FieldManagerTable: React.FC<FieldManagerTableProps> = ({
       >
         <div>
           <span style={{ fontWeight: 600, fontSize: "13px", color: "#0f172a" }}>
-            Kelola Field & Atribut
+            {t("m03.fm.title")}
           </span>
-          <div style={{ fontSize: "11px", color: "#64748b" }}>
-            Atur urutan, visibilitas, judul tampil, dan satuan pengukuran pada popup
-          </div>
+          <div style={{ fontSize: "11px", color: "#64748b" }}>{t("m03.fm.subtitle")}</div>
         </div>
         <Button
           icon="plus"
           minimal
           small
-          text="Tambah Field"
+          text={t("m03.fm.addField")}
           onClick={() => setIsAddOpen(true)}
           style={{
             background: "#0f172a",
@@ -109,7 +113,7 @@ export const FieldManagerTable: React.FC<FieldManagerTableProps> = ({
                     fontWeight: 600,
                   }}
                 >
-                  {th.label}
+                  {t(th.label)}
                 </th>
               ))}
             </tr>

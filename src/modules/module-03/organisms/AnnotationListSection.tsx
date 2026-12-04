@@ -4,6 +4,7 @@ import type { AnnotationFeature } from "../types/layer";
 import type { AnnotationGeomType } from "../molecules/AnnotationForm";
 import { AnnotationInteractiveBanner } from "../molecules/AnnotationInteractiveBanner";
 import { AnnotationCardItem } from "../molecules/annotation/AnnotationCardItem";
+import { useI18n } from "../../../lib/i18n";
 
 export interface AnnotationListSectionProps {
   annotations: AnnotationFeature[];
@@ -30,6 +31,7 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
   onStartEditAnnotation,
   onDeleteAnnotation,
 }) => {
+  const { t } = useI18n();
   return (
     <div
       style={{
@@ -57,10 +59,10 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
               color: "var(--color-ink)",
             }}
           >
-            Anotasi Spasial
+            {t("m03.ann.title")}
           </div>
           <div style={{ fontSize: "11px", color: "var(--color-slate)" }}>
-            {annotations.length} catatan inspeksi di peta
+            {t("m03.ann.count", { count: annotations.length })}
           </div>
         </div>
       </div>
@@ -69,7 +71,7 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
       <Button
         fill
         icon="plus"
-        text="Catat Anotasi Spasial"
+        text={t("m03.ann.create")}
         onClick={onOpenCreateModal}
         style={{
           borderRadius: "12px",

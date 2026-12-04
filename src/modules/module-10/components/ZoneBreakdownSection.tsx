@@ -2,6 +2,7 @@ import { HTMLTable, Intent, Tag } from "@blueprintjs/core";
 
 import type { SessionComparisonReport } from "../types/temporal";
 import {
+  formatTreeDelta,
   DIRECTION_LABEL,
   LEVEL_INTENT,
   LEVEL_LABEL,
@@ -10,6 +11,7 @@ import {
   formatDensityUnit,
   formatSignedPp,
 } from "../utils/formatters";
+import { useI18n } from "../../../lib/i18n";
 
 export function ZoneBreakdownSection({
   report,
@@ -18,24 +20,26 @@ export function ZoneBreakdownSection({
   report: SessionComparisonReport;
   maxLocationMagnitude: number;
 }) {
+  const { t } = useI18n();
   const density = report.treeDensityComparison;
 
   return (
     <section className="m10-panel">
       <div className="m10-panel__head">
         <div>
-          <h2 className="m10-panel__title">Change Analysis &amp; Zone Breakdown</h2>
+          <h2 className="m10-panel__title">{t("m10.zone.title")}</h2>
           <p className="m10-panel__subtitle">
-            Per-plot and regional change magnitudes evaluated against the{" "}
-            {report.significanceThreshold.toFixed(0)} pp significance threshold.
+            {t("m10.zone.subtitle", { threshold: report.significanceThreshold.toFixed(0) })}
           </p>
         </div>
         <div className="m10-badge-cluster">
           <Tag minimal round intent={Intent.DANGER}>
-            {report.locationMagnitudes.filter((item) => item.significant).length} significant
+            {t("m10.zone.significantCount", {
+              count: report.locationMagnitudes.filter((item) => item.significant).length,
+            })}
           </Tag>
           <Tag minimal round>
-            {report.locationMagnitudes.length} matched zone(s)
+            {t("m10.zone.matched", { count: report.locationMagnitudes.length })}
           </Tag>
         </div>
       </div>
@@ -68,12 +72,14 @@ export function ZoneBreakdownSection({
                   <div
                     className="m10-bar-row__threshold"
                     style={{ left: `${thresholdPct}%` }}
-                    title={`Significance threshold: ${report.significanceThreshold} pp`}
+                    title={t("m10.zone.thresholdTitle", {
+                      threshold: String(report.significanceThreshold),
+                    })}
                   />
                 </div>
                 <div className="m10-bar-row__tag">
                   <Tag minimal round intent={LEVEL_INTENT[entry.level]}>
-                    {LEVEL_LABEL[entry.level]}
+                    {t(LEVEL_LABEL[entry.level])}
                   </Tag>
                 </div>
               </div>
@@ -86,13 +92,13 @@ export function ZoneBreakdownSection({
         <HTMLTable bordered striped interactive className="m10-table">
           <thead>
             <tr>
-              <th>Zone / Plot</th>
-              <th>Before (%)</th>
-              <th>After (%)</th>
-              <th>Net Change</th>
-              <th>Direction</th>
-              <th>Severity</th>
-              <th>Status</th>
+              <th>{t("m10.zone.col.zonePlot")}</th>
+              <th>{t("m10.zone.col.beforePct")}</th>
+              <th>{t("m10.zone.col.afterPct")}</th>
+              <th>{t("m10.zone.col.net")}</th>
+              <th>{t("m10.zone.col.direction")}</th>
+              <th>{t("m10.zone.col.severity")}</th>
+              <th>{t("m10.zone.col.status")}</th>
             </tr>
           </thead>
           <tbody>
@@ -104,15 +110,15 @@ export function ZoneBreakdownSection({
                 <td>{entry.before.toFixed(1)}%</td>
                 <td>{entry.after.toFixed(1)}%</td>
                 <td>{formatSignedPp(entry.change, 2)}</td>
-                <td>{DIRECTION_LABEL[entry.direction]}</td>
+                <td>{t(DIRECTION_LABEL[entry.direction])}</td>
                 <td>
                   <Tag minimal round intent={LEVEL_INTENT[entry.level]}>
-                    {LEVEL_LABEL[entry.level]}
+                    {t(LEVEL_LABEL[entry.level])}
                   </Tag>
                 </td>
                 <td>
                   <Tag minimal round intent={entry.significant ? Intent.PRIMARY : Intent.NONE}>
-                    {entry.significant ? "Significant" : "Below threshold"}
+                    {entry.significant ? t("m10.zone.significant") : t("m10.zone.below")}
                   </Tag>
                 </td>
               </tr>
@@ -125,14 +131,14 @@ export function ZoneBreakdownSection({
         <div className="m10-subtables-grid">
           {report.landCoverAvailable && report.landCoverChanges.length > 0 && (
             <div className="m10-subtable-card">
-              <h3 className="m10-section-title">Land Cover Transitions</h3>
+              <h3 className="m10-section-title">{t("m10.zone.lcTitle")}</h3>
               <HTMLTable bordered compact className="m10-table">
                 <thead>
                   <tr>
-                    <th>Zone</th>
-                    <th>Before Class</th>
-                    <th>After Class</th>
-                    <th>Transition</th>
+                    <th>{t("m10.zone.col.zone")}</th>
+                    <th>{t("m10.zone.col.beforeClass")}</th>
+                    <th>{t("m10.zone.col.afterClass")}</th>
+                    <th>{t("m10.zone.col.transition")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -143,7 +149,7 @@ export function ZoneBreakdownSection({
                       <td>{lc.after}</td>
                       <td>
                         <Tag minimal round intent={lc.changed ? Intent.WARNING : Intent.NONE}>
-                          {lc.changed ? "Changed" : "Unchanged"}
+                          {lc.changed ? t("m10.zone.changed") : t("m10.tree.unchanged")}
                         </Tag>
                       </td>
                     </tr>
@@ -155,15 +161,15 @@ export function ZoneBreakdownSection({
 
           {report.treeCountAvailable && report.treeCountChanges.length > 0 && (
             <div className="m10-subtable-card">
-              <h3 className="m10-section-title">Tree Crown Count Deltas</h3>
+              <h3 className="m10-section-title">{t("m10.zone.treeTitle")}</h3>
               <HTMLTable bordered compact className="m10-table">
                 <thead>
                   <tr>
-                    <th>Zone</th>
-                    <th>Before</th>
-                    <th>After</th>
-                    <th>Delta (trees)</th>
-                    <th>Trend</th>
+                    <th>{t("m10.zone.col.zone")}</th>
+                    <th>{t("m10.vis.before")}</th>
+                    <th>{t("m10.vis.after")}</th>
+                    <th>{t("m10.zone.col.delta")}</th>
+                    <th>{t("m10.zone.col.trend")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -172,10 +178,7 @@ export function ZoneBreakdownSection({
                       <td>{tc.locationId}</td>
                       <td>{tc.before}</td>
                       <td>{tc.after}</td>
-                      <td>
-                        {tc.change > 0 ? "+" : ""}
-                        {tc.change} trees
-                      </td>
+                      <td>{formatTreeDelta(tc.change)}</td>
                       <td>
                         <Tag
                           minimal
@@ -188,7 +191,7 @@ export function ZoneBreakdownSection({
                                 : Intent.NONE
                           }
                         >
-                          {TREE_DIRECTION_LABEL[tc.direction]}
+                          {t(TREE_DIRECTION_LABEL[tc.direction])}
                         </Tag>
                       </td>
                     </tr>
@@ -198,12 +201,15 @@ export function ZoneBreakdownSection({
 
               {density && (
                 <p className="m10-helper-note">
-                  Tree density ({formatDensityUnit(density.unit)}):{" "}
+                  {t("m10.zone.density", { unit: formatDensityUnit(density.unit) })}{" "}
                   <strong>{density.beforeDensity.toFixed(2)}</strong> →{" "}
                   <strong>{density.afterDensity.toFixed(2)}</strong> (
-                  {formatDensityDelta(density.densityDelta, density.unit)}) · Analysed area:{" "}
-                  {density.beforeAreaM2.toFixed(0)} m² vs {density.afterAreaM2.toFixed(0)} m²
-                  {density.areaDiffers ? " (differs)" : ""}.
+                  {formatDensityDelta(density.densityDelta, density.unit)}) ·{" "}
+                  {t("m10.zone.analysedArea", {
+                    before: density.beforeAreaM2.toFixed(0),
+                    after: density.afterAreaM2.toFixed(0),
+                  })}
+                  {density.areaDiffers ? ` (${t("m10.zone.differs")})` : ""}.
                 </p>
               )}
             </div>
@@ -213,9 +219,10 @@ export function ZoneBreakdownSection({
 
       {report.unmatchedLocations.length > 0 && (
         <p className="m10-helper-note">
-          Note: {report.unmatchedLocations.length} plot/zone identifier(s) appeared in only one
-          period and were excluded from paired delta calculation (
-          {report.unmatchedLocations.join(", ")}).
+          {t("m10.zone.unmatched", {
+            count: report.unmatchedLocations.length,
+            ids: report.unmatchedLocations.join(", "),
+          })}
         </p>
       )}
     </section>

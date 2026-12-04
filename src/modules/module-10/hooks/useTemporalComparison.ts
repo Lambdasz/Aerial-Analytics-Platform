@@ -14,6 +14,7 @@ import type {
   SpatialChangeReport,
   TimelineStepSummary,
 } from "../types/temporal";
+import { translate } from "../../../lib/i18n";
 
 type ComparisonBundle = {
   pairKey: string;
@@ -182,9 +183,9 @@ export function useTemporalComparison(projectId: string, sessions: Session[]) {
     setExportNotice(null);
     try {
       const savedPath = await exportComparisonJson(comparisonId);
-      setExportNotice(`Report exported to ${savedPath}`);
+      setExportNotice(translate("m10.hist.exported", { path: savedPath }));
     } catch (err: unknown) {
-      setExportNotice(`Export failed: ${commandErrorMessage(err)}`);
+      setExportNotice(translate("m10.hist.exportFailed", { error: commandErrorMessage(err) }));
     } finally {
       setIsExporting(false);
     }

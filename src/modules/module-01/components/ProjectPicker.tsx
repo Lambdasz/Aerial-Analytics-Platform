@@ -1,5 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FC } from "react";
 import { Alert, Callout, Dialog, Intent } from "@blueprintjs/core";
+import { useI18n } from "../../../lib/i18n";
+import { Rich } from "../../../lib/i18n/Rich";
 import { commandErrorMessage } from "../sessionCommands";
 import { type Project, listProjects, deleteProject } from "../projectCommands";
 import { shortId } from "../sessionStats";
@@ -19,17 +21,6 @@ type PickerTab = "recent" | "starred" | "all";
 type SortKey = "name" | "createdAt";
 
 const STARRED_KEY = "m1_starred_projects";
-
-const dateFormatter = new Intl.DateTimeFormat("id-ID", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-
-function formatDate(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "-" : dateFormatter.format(date);
-}
 
 function readStarred(): string[] {
   try {
@@ -123,6 +114,7 @@ const ProjectBrowserModalBase: FC<ProjectBrowserModalProps> = ({
   onProjectDeleted,
   onProjectsChanged,
 }) => {
+  const { t, formatDate, compareText } = useI18n();
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -217,10 +209,10 @@ const ProjectBrowserModalBase: FC<ProjectBrowserModalProps> = ({
     }
     const dir = sort.dir === "asc" ? 1 : -1;
     return [...list].sort((a, b) => {
-      if (sort.key === "name") return a.name.localeCompare(b.name, "id") * dir;
+      if (sort.key === "name") return compareText(a.name, b.name) * dir;
       return (Date.parse(a.createdAt) - Date.parse(b.createdAt)) * dir;
     });
-  }, [projects, query, tab, starred, sort]);
+  }, [projects, query, tab, starred, sort, compareText]);
 
   const toggleSort = (key: SortKey) => {
     setSort((prev) =>
@@ -241,7 +233,7 @@ const ProjectBrowserModalBase: FC<ProjectBrowserModalProps> = ({
         isOpen={isOpen}
         onClose={onClose}
         onOpened={() => searchRef.current?.focus()}
-        title="Pilih proyek"
+        title={t("shell.picker.chooseProject")}
         className="m1-custom-dialog m1-pp-dialog--wide"
         portalClassName="m1-dialog-portal"
       >
@@ -256,18 +248,18 @@ const ProjectBrowserModalBase: FC<ProjectBrowserModalProps> = ({
               ref={searchRef}
               type="search"
               className="m1-pp-input m1-pp-input--search"
-              placeholder="Cari nama atau ID proyek"
-              aria-label="Cari proyek berdasarkan nama atau ID"
+              placeholder={t("m01.picker.searchPlaceholder")}
+              aria-label={t("m01.picker.searchLabel")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
             <div className="m1-pp-toolbar__row">
-              <div className="m1-pp-tabs" role="tablist" aria-label="Filter proyek">
+              <div className="m1-pp-tabs" role="tablist" aria-label={t("m01.picker.filterLabel")}>
                 {(
                   [
-                    ["recent", "Terbaru"],
-                    ["starred", "Berbintang"],
-                    ["all", "Semua"],
+                    ["recent", t("shell.picker.recentHeading")],
+                    ["starred", t("m01.picker.starred")],
+                    ["all", t("m01.picker.all")],
                   ] as const
                 ).map(([value, label]) => (
                   <button
@@ -294,7 +286,7 @@ const ProjectBrowserModalBase: FC<ProjectBrowserModalProps> = ({
                 }}
               >
                 <IconPlus />
-                Proyek baru
+                {t("shell.picker.newProject")}
               </button>
             </div>
           </div>
@@ -306,32 +298,32 @@ const ProjectBrowserModalBase: FC<ProjectBrowserModalProps> = ({
             aria-labelledby={`m1-pp-tab-${tab}`}
           >
             {loading ? (
-              <p className="m1-pp-state">Memuat proyek…</p>
+              <p className="m1-pp-state">{t("shell.picker.loadingProjects")}</p>
             ) : visibleProjects.length === 0 ? (
               <p className="m1-pp-state">
                 {projects.length === 0
-                  ? "Belum ada proyek."
+                  ? t("shell.picker.noProjects")
                   : tab === "starred" && !query.trim()
-                    ? "Belum ada proyek berbintang. Tandai bintang pada daftar proyek."
-                    : "Tidak ada proyek yang cocok."}
+                    ? t("m01.picker.noStarred")
+                    : t("m01.picker.noMatch")}
               </p>
             ) : (
               <table className="m1-pp-table">
                 <thead>
                   <tr>
                     <th scope="col" className="m1-pp-table__star">
-                      <span className="m1-pp-sr-only">Berbintang</span>
+                      <span className="m1-pp-sr-only">{t("m01.picker.starred")}</span>
                     </th>
                     <th scope="col" aria-sort={tab === "recent" ? undefined : ariaSort("name")}>
                       {tab === "recent" ? (
-                        "Nama"
+                        t("m01.picker.name")
                       ) : (
                         <button
                           type="button"
                           className="m1-pp-sort"
                           onClick={() => toggleSort("name")}
                         >
-                          Nama
+                          {t("m01.picker.name")}
                         </button>
                       )}
                     </th>
@@ -340,19 +332,19 @@ const ProjectBrowserModalBase: FC<ProjectBrowserModalProps> = ({
                       aria-sort={tab === "recent" ? undefined : ariaSort("createdAt")}
                     >
                       {tab === "recent" ? (
-                        "Dibuat pada"
+                        t("m01.fact.createdAt")
                       ) : (
                         <button
                           type="button"
                           className="m1-pp-sort"
                           onClick={() => toggleSort("createdAt")}
                         >
-                          Dibuat pada
+                          {t("m01.fact.createdAt")}
                         </button>
                       )}
                     </th>
                     <th scope="col">
-                      <span className="m1-pp-sr-only">Aksi</span>
+                      <span className="m1-pp-sr-only">{t("m01.picker.actions")}</span>
                     </th>
                   </tr>
                 </thead>
@@ -369,10 +361,10 @@ const ProjectBrowserModalBase: FC<ProjectBrowserModalProps> = ({
                             aria-pressed={isStarred}
                             aria-label={
                               isStarred
-                                ? `Hapus ${project.name} dari berbintang`
-                                : `Tandai ${project.name} sebagai berbintang`
+                                ? t("m01.picker.unstarNamed", { name: project.name })
+                                : t("m01.picker.starNamed", { name: project.name })
                             }
-                            title={isStarred ? "Hapus dari berbintang" : "Tandai berbintang"}
+                            title={isStarred ? t("m01.picker.unstar") : t("m01.picker.star")}
                             onClick={() => toggleStar(project.id)}
                           >
                             <IconStar filled={isStarred} />
@@ -386,9 +378,14 @@ const ProjectBrowserModalBase: FC<ProjectBrowserModalProps> = ({
                             aria-current={isSelected ? "true" : undefined}
                           >
                             <span className="m1-pp-name__text">{project.name}</span>
-                            <span className="m1-pp-name__id">ID {shortId(project.id)}</span>
+                            <span className="m1-pp-name__id">
+                              {t("shell.picker.idMeta", { id: shortId(project.id) })}
+                            </span>
                             {isSelected ? (
-                              <span className="m1-pp-check" aria-label="Proyek aktif">
+                              <span
+                                className="m1-pp-check"
+                                aria-label={t("shell.picker.activeProject")}
+                              >
                                 <IconCheck />
                               </span>
                             ) : null}
@@ -400,8 +397,8 @@ const ProjectBrowserModalBase: FC<ProjectBrowserModalProps> = ({
                             type="button"
                             className="m1-pp-icon-btn m1-pp-icon-btn--danger"
                             onClick={() => setDeleteTarget(project)}
-                            aria-label={`Hapus proyek ${project.name}`}
-                            title="Hapus proyek"
+                            aria-label={t("m01.picker.deleteNamed", { name: project.name })}
+                            title={t("m01.picker.delete")}
                           >
                             <IconTrash />
                           </button>
@@ -417,7 +414,7 @@ const ProjectBrowserModalBase: FC<ProjectBrowserModalProps> = ({
 
         <div className="m1-dialog-footer">
           <button type="button" className="m1-pp-btn m1-pp-btn--outline" onClick={onClose}>
-            Batal
+            {t("common.cancel")}
           </button>
         </div>
       </Dialog>
@@ -437,8 +434,8 @@ const ProjectBrowserModalBase: FC<ProjectBrowserModalProps> = ({
         }}
         intent={Intent.DANGER}
         className="m1-custom-dialog m1-custom-alert"
-        cancelButtonText="Batal"
-        confirmButtonText="Hapus proyek"
+        cancelButtonText={t("common.cancel")}
+        confirmButtonText={t("m01.picker.delete")}
         icon="trash"
         canEscapeKeyCancel={!deleteBusy}
         canOutsideClickCancel={!deleteBusy}
@@ -446,12 +443,12 @@ const ProjectBrowserModalBase: FC<ProjectBrowserModalProps> = ({
       >
         <div className="m1-alert-body">
           <p className="m1-alert-message">
-            Apakah Anda yakin ingin menghapus proyek <strong>{deleteTarget?.name ?? ""}</strong>?
+            <Rich
+              text={t("m01.picker.deleteConfirm")}
+              values={{ name: <strong>{deleteTarget?.name ?? ""}</strong> }}
+            />
           </p>
-          <p className="m1-alert-subtext">
-            Tindakan ini permanen dan tidak dapat dibatalkan. Semua sesi dan citra di dalam proyek
-            ini ikut terhapus dari basis data lokal.
-          </p>
+          <p className="m1-alert-subtext">{t("m01.picker.deleteWarning")}</p>
         </div>
       </Alert>
     </>

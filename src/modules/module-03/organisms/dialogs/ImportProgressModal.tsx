@@ -10,6 +10,7 @@ import {
 } from "@blueprintjs/core";
 import { cancelImportJob, getImportJobStatus } from "../../services/api";
 import type { JobRecord } from "../../types/storage";
+import { translate, useI18n } from "../../../../lib/i18n";
 
 export interface ImportProgressModalProps {
   isOpen: boolean;
@@ -24,6 +25,7 @@ export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  const { t } = useI18n();
   const [jobRecord, setJobRecord] = useState<JobRecord | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -45,10 +47,10 @@ export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
         }
       } else if (record.status === "failed") {
         if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-        setErrorMsg(record.message || "Proses impor citra gagal.");
+        setErrorMsg(record.message || translate("m03.imp.p.failed"));
       } else if (record.status === "cancelled") {
         if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-        setErrorMsg("Proses impor telah dibatalkan.");
+        setErrorMsg(translate("m03.imp.p.cancelled"));
       }
     } catch (err: unknown) {
       console.warn("Gagal polling status job:", err);
@@ -93,17 +95,17 @@ export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
   const stageDisplayLabel = (stage: string) => {
     switch (stage) {
       case "validasi":
-        return "1. Validasi Berkas & Bounding Box";
+        return t("m03.imp.p.validate");
       case "salin_asli":
-        return "2. Menyalin Berkas Asli ke Penyimpanan";
+        return t("m03.imp.p.copy");
       case "dekompresi":
-        return "3. Dekompresi IDCT & Resampling Citra";
+        return t("m03.imp.p.decompress");
       case "loop_adaptif":
-        return "4. Optimasi Kompresi Pratinjau (≤ 5 MB)";
+        return t("m03.imp.p.optimize");
       case "registrasi":
-        return "5. Pendaftaran Layer & Penulisan Metadata";
+        return t("m03.imp.p.register");
       case "selesai":
-        return "Selesai";
+        return t("m03.imp.p.done");
       default:
         return stage;
     }
@@ -121,7 +123,7 @@ export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
       onClose={() => {
         onClose();
       }}
-      title="Proses Impor Citra Orthomosaic"
+      title={t("m03.imp.p.title")}
       icon="cloud-upload"
       style={{ width: "480px", borderRadius: "16px" }}
       canOutsideClickClose={isFinished}
@@ -131,7 +133,7 @@ export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
           <div>
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
               <span style={{ fontWeight: 600, fontSize: "13px" }}>
-                {jobRecord ? stageDisplayLabel(jobRecord.stage) : "Menyiapkan pekerjaan..."}
+                {jobRecord ? stageDisplayLabel(jobRecord.stage) : t("plugins.exec.initializing")}
               </span>
               <span style={{ fontWeight: 600, fontSize: "13px", color: "#5c7080" }}>
                 {Math.round(progressVal * 100)}%
@@ -187,7 +189,7 @@ export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
               <Button
                 intent={Intent.DANGER}
                 minimal
-                text="Batalkan Impor"
+                text={t("m03.imp.p.cancel")}
                 onClick={() => void handleCancel()}
                 loading={isCancelling}
                 disabled={isPointOfNoReturn || isCancelling}
@@ -196,7 +198,7 @@ export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
             {isFinished && (
               <Button
                 intent={jobRecord?.status === "completed" ? Intent.SUCCESS : Intent.NONE}
-                text="Tutup"
+                text={t("common.close")}
                 onClick={onClose}
               />
             )}

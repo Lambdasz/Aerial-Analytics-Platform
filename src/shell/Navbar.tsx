@@ -1,3 +1,4 @@
+import { LanguageSwitcher } from "./LanguageSwitcher";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 
 import "./style.css";
@@ -11,6 +12,7 @@ export function Navbar() {
       </div>
 
       <div className="app-shell_navbar-end">
+        <LanguageSwitcher />
         <ProjectSwitcher />
       </div>
     </header>

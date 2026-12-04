@@ -11,6 +11,8 @@ import {
 } from "@blueprintjs/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { translate, useI18n } from "../../../lib/i18n";
+import { Rich } from "../../../lib/i18n/Rich";
 import type { Session, StoredImage } from "../sessionCommands";
 import { commandErrorMessage } from "../sessionCommands";
 import { shortId } from "../sessionStats";
@@ -27,6 +29,7 @@ interface CreateDialogProps {
 }
 
 export const CreateSessionDialog: FC<CreateDialogProps> = ({ isOpen, onClose, onSubmit, busy }) => {
+  const { t } = useI18n();
   const [name, setName] = useState("");
 
   const handleSubmit = (e: FormEvent) => {
@@ -44,7 +47,7 @@ export const CreateSessionDialog: FC<CreateDialogProps> = ({ isOpen, onClose, on
       isOpen={isOpen}
       onClose={handleClose}
       onClosed={() => setName("")}
-      title="Buat Sesi Baru"
+      title={t("m01.createSession.title")}
       className="m1-custom-dialog"
       portalClassName="m1-dialog-portal"
       canEscapeKeyClose={!busy}
@@ -53,26 +56,26 @@ export const CreateSessionDialog: FC<CreateDialogProps> = ({ isOpen, onClose, on
       <form onSubmit={handleSubmit}>
         <div className="m1-dialog-content">
           <FormGroup
-            label="Nama sesi penerbangan"
-            labelInfo="(opsional)"
+            label={t("m01.createSession.nameLabel")}
+            labelInfo={t("m01.optional")}
             labelFor="m1-create-name-input"
-            helperText="Jika dikosongkan, nama otomatis dibuat berdasarkan tanggal & waktu sekarang."
+            helperText={t("m01.createSession.nameHelper")}
           >
             <InputGroup
               id="m1-create-name-input"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Contoh: Blok A - Penerbangan Pagi"
+              placeholder={t("m01.createSession.namePlaceholder")}
               disabled={busy}
             />
           </FormGroup>
         </div>
         <div className="m1-dialog-footer">
-          <Button text="Batal" onClick={handleClose} disabled={busy} />
+          <Button text={t("common.cancel")} onClick={handleClose} disabled={busy} />
           <Button
             type="submit"
             intent={Intent.PRIMARY}
-            text="Buat sesi"
+            text={t("m01.createSession.submit")}
             loading={busy}
             disabled={busy}
           />
@@ -99,6 +102,7 @@ export const RenameSessionDialog: FC<RenameDialogProps> = ({
   onSubmit,
   busy,
 }) => {
+  const { t } = useI18n();
   const [name, setName] = useState(session?.name ?? "");
 
   const handleSubmit = (e: FormEvent) => {
@@ -111,7 +115,7 @@ export const RenameSessionDialog: FC<RenameDialogProps> = ({
     <Dialog
       isOpen={isOpen}
       onClose={onClose}
-      title="Ganti Nama Sesi"
+      title={t("m01.renameSession.title")}
       className="m1-custom-dialog"
       portalClassName="m1-dialog-portal"
       canEscapeKeyClose={!busy}
@@ -119,22 +123,22 @@ export const RenameSessionDialog: FC<RenameDialogProps> = ({
     >
       <form onSubmit={handleSubmit}>
         <div className="m1-dialog-content">
-          <FormGroup label="Nama baru sesi" labelFor="m1-rename-input">
+          <FormGroup label={t("m01.renameSession.nameLabel")} labelFor="m1-rename-input">
             <InputGroup
               id="m1-rename-input"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Masukkan nama baru sesi"
+              placeholder={t("m01.renameSession.namePlaceholder")}
               disabled={busy}
             />
           </FormGroup>
         </div>
         <div className="m1-dialog-footer">
-          <Button text="Batal" onClick={onClose} disabled={busy} />
+          <Button text={t("common.cancel")} onClick={onClose} disabled={busy} />
           <Button
             type="submit"
             intent={Intent.PRIMARY}
-            text="Simpan nama"
+            text={t("m01.renameSession.submit")}
             disabled={!name.trim() || busy}
             loading={busy}
           />
@@ -197,11 +201,15 @@ function mergeReports(left: ImportReport, right: ImportReport): ImportReport {
 }
 
 function reportSummary(report: ImportReport): string {
-  const parts = [`${report.imported_image_ids.length} citra ditambahkan`];
-  if (report.duplicates.length > 0) parts.push(`${report.duplicates.length} duplikat`);
-  if (report.rejected.length > 0) parts.push(`${report.rejected.length} ditolak`);
+  const parts = [translate("m01.import.added", { count: report.imported_image_ids.length })];
+  if (report.duplicates.length > 0) {
+    parts.push(translate("m01.import.duplicates", { count: report.duplicates.length }));
+  }
+  if (report.rejected.length > 0) {
+    parts.push(translate("m01.import.rejected", { count: report.rejected.length }));
+  }
   if (report.not_analysis_ready.length > 0) {
-    parts.push(`${report.not_analysis_ready.length} belum siap analisa`);
+    parts.push(translate("m01.import.notReady", { count: report.not_analysis_ready.length }));
   }
   for (const warning of report.warnings) {
     parts.push(`${fileNameOf(warning.source_path)} (${warning.reason})`);
@@ -224,6 +232,7 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
   onImported,
   busy: parentBusy,
 }) => {
+  const { t } = useI18n();
   const [picked, setPicked] = useState<PickedSource[]>([]);
   const [dragging, setDragging] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -324,8 +333,13 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
   const pickFiles = async () => {
     const selected = await open({
       multiple: true,
-      title: "Pilih gambar",
-      filters: [{ name: "Citra", extensions: ["jpg", "jpeg", "dng", "JPG", "JPEG", "DNG"] }],
+      title: t("m01.import.pickFiles"),
+      filters: [
+        {
+          name: t("m01.card.images"),
+          extensions: ["jpg", "jpeg", "dng", "JPG", "JPEG", "DNG"],
+        },
+      ],
     });
     await addPaths(asPaths(selected), "file");
   };
@@ -334,7 +348,7 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
     const selected = await open({
       directory: true,
       multiple: false,
-      title: "Pilih folder gambar",
+      title: t("m01.import.pickFolder"),
     });
     await addPaths(asPaths(selected), "folder");
   };
@@ -371,7 +385,10 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
       if (report.imported_image_ids.length === 0 && report.rejected.length > 0) {
         const first = report.rejected[0];
         setError(
-          `${fileNameOf(first.source_path)} ditolak (${importErrorCode(first.reason)}). Tidak ada citra yang ditambahkan.`,
+          t("m01.import.firstRejected", {
+            name: fileNameOf(first.source_path),
+            code: importErrorCode(first.reason),
+          }),
         );
         return;
       }
@@ -382,7 +399,12 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
       // the failure into the summary, because that path closes the dialog.
       if (report.imported_image_ids.length > 0) {
         try {
-          await onImported(`${reportSummary(report)} — gagal: ${commandErrorMessage(err)}`);
+          await onImported(
+            t("m01.import.partialFailure", {
+              summary: reportSummary(report),
+              error: commandErrorMessage(err),
+            }),
+          );
         } catch {
           /* The summary toast is best-effort; the import already happened. */
         }
@@ -399,7 +421,7 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
     <Dialog
       isOpen={isOpen}
       onClose={onClose}
-      title="Tambah Gambar ke Sesi"
+      title={t("m01.import.title")}
       className="m1-custom-dialog m1-import-dialog"
       portalClassName="m1-dialog-portal"
       canEscapeKeyClose={!busy}
@@ -408,7 +430,10 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
       <form onSubmit={(event) => void handleSubmit(event)}>
         <div className="m1-dialog-content">
           <p className="m1-import-target">
-            Ke sesi <strong>{session?.name ?? "—"}</strong>
+            <Rich
+              text={t("m01.import.target")}
+              values={{ name: <strong>{session?.name ?? "—"}</strong> }}
+            />
           </p>
           <button
             type="button"
@@ -419,11 +444,8 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
             <span className="m1-drop__arrow" aria-hidden="true">
               ↑
             </span>
-            <span className="m1-drop__label">Upload gambar / folder</span>
-            <span className="m1-drop__hint">
-              Seret ke sini, atau klik untuk membuka file manager. JPEG dan DNG; folder dipindai
-              termasuk subfolder.
-            </span>
+            <span className="m1-drop__label">{t("m01.import.dropLabel")}</span>
+            <span className="m1-drop__hint">{t("m01.import.dropHint")}</span>
           </button>
           <button
             type="button"
@@ -431,7 +453,7 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
             onClick={() => void pickFolder().catch((err) => setError(commandErrorMessage(err)))}
             disabled={busy}
           >
-            atau pilih folder
+            {t("m01.import.orPickFolder")}
           </button>
           {picked.length > 0 && (
             <ul className="m1-import-previews">
@@ -446,9 +468,9 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
                       }`}
                     >
                       {item.kind === "folder" ? (
-                        <Icon icon="folder-close" size={28} title="Folder" />
+                        <Icon icon="folder-close" size={28} title={t("m01.import.folder")} />
                       ) : (
-                        extensionOf(item.path).toUpperCase() || "FILE"
+                        extensionOf(item.path).toUpperCase() || t("m01.import.fileFallback")
                       )}
                     </span>
                   )}
@@ -460,7 +482,7 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
                     className="m1-import-preview__remove"
                     onClick={() => removePath(item.path)}
                     disabled={busy}
-                    aria-label={`Hapus ${fileNameOf(item.path)} dari pilihan`}
+                    aria-label={t("m01.import.removePicked", { name: fileNameOf(item.path) })}
                   >
                     ×
                   </button>
@@ -470,17 +492,17 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
           )}
           {progress && (
             <p className="m1-import-progress">
-              Mengimpor {progress.done} dari {progress.total}
+              {t("m01.import.progress", { done: progress.done, total: progress.total })}
             </p>
           )}
           {error && <p className="m1-import-error">{error}</p>}
         </div>
         <div className="m1-dialog-footer">
-          <Button text="Batal" onClick={onClose} disabled={busy} />
+          <Button text={t("common.cancel")} onClick={onClose} disabled={busy} />
           <Button
             type="submit"
             intent={Intent.PRIMARY}
-            text="Tambah gambar"
+            text={t("m01.action.addImages")}
             disabled={picked.length === 0 || busy}
             loading={importing}
           />
@@ -507,6 +529,7 @@ export const DeleteSessionAlert: FC<DeleteAlertProps> = ({
   onConfirm,
   busy,
 }) => {
+  const { t } = useI18n();
   return (
     <Alert
       isOpen={isOpen}
@@ -516,8 +539,8 @@ export const DeleteSessionAlert: FC<DeleteAlertProps> = ({
       }}
       intent={Intent.DANGER}
       className="m1-custom-dialog m1-custom-alert"
-      cancelButtonText="Batal"
-      confirmButtonText="Hapus sesi"
+      cancelButtonText={t("common.cancel")}
+      confirmButtonText={t("m01.action.deleteSession")}
       icon="trash"
       canEscapeKeyCancel={!busy}
       canOutsideClickCancel={!busy}
@@ -525,12 +548,12 @@ export const DeleteSessionAlert: FC<DeleteAlertProps> = ({
     >
       <div className="m1-alert-body">
         <p className="m1-alert-message">
-          Apakah Anda yakin ingin menghapus sesi <strong>{session?.name ?? ""}</strong>?
+          <Rich
+            text={t("m01.deleteSession.confirm")}
+            values={{ name: <strong>{session?.name ?? ""}</strong> }}
+          />
         </p>
-        <p className="m1-alert-subtext">
-          Tindakan ini permanen dan tidak dapat dibatalkan. Data sesi ini akan dihapus dari basis
-          data lokal.
-        </p>
+        <p className="m1-alert-subtext">{t("m01.deleteSession.warning")}</p>
       </div>
     </Alert>
   );
@@ -560,6 +583,7 @@ export const MoveCopyImageDialog: FC<MoveCopyImageDialogProps> = ({
   onClose,
   onConfirm,
 }) => {
+  const { t } = useI18n();
   const [selectedId, setSelectedId] = useState(() => sessions[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -582,7 +606,7 @@ export const MoveCopyImageDialog: FC<MoveCopyImageDialogProps> = ({
     <Dialog
       isOpen
       onClose={onClose}
-      title={isMove ? "Pindahkan Citra" : "Salin Citra"}
+      title={isMove ? t("m01.moveCopy.moveTitle") : t("m01.moveCopy.copyTitle")}
       className="m1-custom-dialog"
       portalClassName="m1-dialog-portal"
       canEscapeKeyClose={!busy}
@@ -590,9 +614,14 @@ export const MoveCopyImageDialog: FC<MoveCopyImageDialogProps> = ({
     >
       <div className="m1-dialog-content">
         <p className="m1-import-target">
-          Berkas <strong>{image.filePath.split(/[/\\]/).pop() ?? image.filePath}</strong>
+          <Rich
+            text={t("m01.moveCopy.file")}
+            values={{
+              name: <strong>{image.filePath.split(/[/\\]/).pop() ?? image.filePath}</strong>,
+            }}
+          />
         </p>
-        <FormGroup label="Sesi tujuan" labelFor="m1-movecopy-session">
+        <FormGroup label={t("m01.moveCopy.target")} labelFor="m1-movecopy-session">
           <HTMLSelect
             id="m1-movecopy-session"
             value={selectedId}
@@ -605,20 +634,18 @@ export const MoveCopyImageDialog: FC<MoveCopyImageDialogProps> = ({
           />
         </FormGroup>
         <p className="m1-import-hint">
-          {isMove
-            ? "Baris dan berkasnya dipindah ke sesi tujuan; tautan pasangan JPEG/DNG dilepas."
-            : "Berkasnya digandakan; salinan tidak dipasangkan otomatis dengan JPEG/DNG lain."}
+          {isMove ? t("m01.moveCopy.moveHint") : t("m01.moveCopy.copyHint")}
         </p>
         {sessions.length === 0 && (
-          <p className="m1-import-error">Belum ada sesi lain di proyek ini.</p>
+          <p className="m1-import-error">{t("m01.moveCopy.noOtherSessions")}</p>
         )}
         {error && <p className="m1-import-error">{error}</p>}
       </div>
       <div className="m1-dialog-footer">
-        <Button text="Batal" onClick={onClose} disabled={busy} />
+        <Button text={t("common.cancel")} onClick={onClose} disabled={busy} />
         <Button
           intent={Intent.PRIMARY}
-          text={isMove ? "Pindahkan" : "Salin"}
+          text={isMove ? t("m01.moveCopy.move") : t("m01.moveCopy.copy")}
           disabled={!selectedId || busy}
           loading={busy}
           onClick={() => void handleConfirm()}

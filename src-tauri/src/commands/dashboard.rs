@@ -14,7 +14,7 @@ use crate::modules::module_11::exports::{
     render_dashboard_json, render_plot_indicators_csv, render_plots_geojson,
     write_dashboard_json_to, write_plot_indicators_csv_to, write_plots_geojson_to,
 };
-use crate::modules::module_11::report::{render_report_string, write_report_to};
+use crate::modules::module_11::report::{render_report_string, write_report_to, ReportLang};
 use crate::modules::module_11::repository::DashboardRepository;
 use crate::plugin_manager::error::CommandError;
 use crate::services::background_tasks::BackgroundTasks;
@@ -212,6 +212,9 @@ pub fn export_dashboard_json(
 }
 
 /// Generates the printable HTML report (or returns the HTML text when `preview_only` is true).
+///
+/// `lang` is the UI language (`"en"` / `"id"`); the report's fixed wording follows it,
+/// defaulting to English.
 #[tauri::command]
 pub fn generate_dashboard_report(
     app: AppHandle,
@@ -220,10 +223,12 @@ pub fn generate_dashboard_report(
     project_id: String,
     output_path: Option<String>,
     preview_only: Option<bool>,
+    lang: Option<String>,
 ) -> Result<String, CommandError> {
+    let lang = ReportLang::from_code(lang.as_deref());
     let conn = state.db.lock().map_err(|_| lock_error())?;
     if preview_only.unwrap_or(false) {
-        return render_report_string(&conn, &project_id).map_err(storage_error);
+        return render_report_string(&conn, &project_id, lang).map_err(storage_error);
     }
     let project_name = DashboardRepository::new(&conn).project_name(&project_id);
     let target_dir = default_download_dir(&app);
@@ -233,6 +238,7 @@ pub fn generate_dashboard_report(
             &project_id,
             &target_dir,
             output_path.as_deref().map(Path::new),
+            lang,
         )
     })
 }

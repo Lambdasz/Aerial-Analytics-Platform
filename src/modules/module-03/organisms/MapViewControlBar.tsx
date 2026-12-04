@@ -5,6 +5,7 @@ import * as L from "leaflet";
 import { DEFAULT_MAP_VIEW } from "../config/mapConfig";
 import { useMapZoom } from "../hooks/useMapZoom";
 import "../styles/MapViewControlBar.css";
+import { useI18n } from "../../../lib/i18n";
 
 export interface MapViewControlBarProps {
   /** Status aktif alat ukur spasial (Jarak / Luas & Keliling). */
@@ -17,6 +18,7 @@ export const MapViewControlBar: React.FC<MapViewControlBarProps> = ({
   isMeasuring = false,
   onToggleMeasure,
 }) => {
+  const { t } = useI18n();
   const map = useMap();
   const zoom = useMapZoom();
   const barRef = useRef<HTMLDivElement>(null);
@@ -93,7 +95,7 @@ export const MapViewControlBar: React.FC<MapViewControlBarProps> = ({
     <div ref={barRef} className="map-view-control-bar">
       {/* Zoom Controllers */}
       <div className="control-capsule">
-        <Tooltip content="Zoom In" placement="left">
+        <Tooltip content={t("m03.control.zoomIn")} placement="left">
           <Button icon="plus" minimal onClick={handleZoomIn} />
         </Tooltip>
 
@@ -103,7 +105,7 @@ export const MapViewControlBar: React.FC<MapViewControlBarProps> = ({
 
         <div className="control-divider" />
 
-        <Tooltip content="Zoom Out" placement="left">
+        <Tooltip content={t("m03.control.zoomOut")} placement="left">
           <Button icon="minus" minimal onClick={handleZoomOut} />
         </Tooltip>
       </div>
@@ -113,7 +115,7 @@ export const MapViewControlBar: React.FC<MapViewControlBarProps> = ({
         {onToggleMeasure && (
           <>
             <Tooltip
-              content={isMeasuring ? "Tutup Alat Ukur Spasial" : "Ukur Jarak / Luas & Keliling"}
+              content={isMeasuring ? t("m03.control.closeMeasure") : t("m03.control.measure")}
               placement="left"
             >
               <Button
@@ -127,19 +129,19 @@ export const MapViewControlBar: React.FC<MapViewControlBarProps> = ({
           </>
         )}
 
-        <Tooltip content="Bidik Keseluruhan Proyek" placement="left">
+        <Tooltip content={t("m03.control.fitProject")} placement="left">
           <Button icon="zoom-to-fit" minimal onClick={handleFitBounds} />
         </Tooltip>
 
         <div className="control-divider" />
 
-        <Tooltip content="Reset Koordinat Awal" placement="left">
+        <Tooltip content={t("m03.control.resetView")} placement="left">
           <Button icon="locate" minimal onClick={handleResetNorth} />
         </Tooltip>
 
         <div className="control-divider" />
 
-        <Tooltip content="Layar Penuh (Fullscreen)" placement="left">
+        <Tooltip content={t("m03.control.fullscreen")} placement="left">
           <Button icon="fullscreen" minimal onClick={handleFullscreen} />
         </Tooltip>
       </div>

@@ -5,6 +5,7 @@ import {
   resolveImageSrc,
   subscribeStorageRoot,
 } from "../lib/fieldResolution";
+import { useI18n } from "../../../lib/i18n";
 
 const SAFE_DATA_IMAGE_URL =
   /^data:image\/(?:avif|bmp|gif|jpe?g|png|webp);base64,[a-z0-9+/]+={0,2}$/i;
@@ -32,9 +33,11 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
   resultId,
   imageUrl,
   size = "medium",
-  alt = "Foto Hasil Analisis",
+  alt: altProp,
   onClick,
 }) => {
+  const { t } = useI18n();
+  const alt = altProp ?? t("m03.pop.resultPhoto");
   // Re-render saat storage root backend selesai dimuat (convertFileSrc butuh root ini).
   const storageRoot = useSyncExternalStore(subscribeStorageRoot, getCachedStorageRoot);
   const resolvedSrc = resolveImageSrc(imageUrl, storageRoot);
@@ -81,12 +84,12 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
           cursor: onClick ? "pointer" : "default",
           userSelect: "none",
         }}
-        title={hasFailed ? "Foto tidak dapat dimuat" : "Tidak ada foto"}
+        title={hasFailed ? t("m03.pop.photoFailed") : t("m03.pop.noPhoto")}
       >
         <Icon icon="media" size={dimensions.iconSize} />
         {size !== "small" && (
           <span style={{ fontSize: dimensions.fontSize, marginTop: 2, fontWeight: 500 }}>
-            {hasFailed ? "Gagal" : "No Image"}
+            {hasFailed ? t("m03.pop.failed") : t("m03.thumb.noImage")}
           </span>
         )}
       </div>

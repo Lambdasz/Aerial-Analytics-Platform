@@ -19,12 +19,14 @@ import { SpResultCardItem } from "../molecules/SpResultCardItem";
 import { EditSpResultModal } from "./dialogs/EditSpResultModal";
 import { DeleteSpResultAlert } from "./dialogs/DeleteSpResultAlert";
 import { showToast } from "../lib/toaster";
+import { translate, useI18n } from "../../../lib/i18n";
 
 export interface SpResultListPanelProps {
   map?: L.Map | null;
 }
 
 export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => {
+  const { t } = useI18n();
   const [items, setItems] = useState<SpatialResultSummary[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -50,7 +52,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
       })
       .catch((err: unknown) => {
         console.error("Gagal memuat daftar hasil analisis:", err);
-        void showToast("Gagal memuat hasil analisis spasial", "danger");
+        void showToast(translate("m03.sp.loadFailed"), "danger");
         setIsLoading(false);
       });
   }, []);
@@ -241,7 +243,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
     setIsSavingEdit(true);
     try {
       const res = await updateSavedSpatialResult(payload);
-      void showToast(`Layer '${res.layer_name}' berhasil diperbarui.`, "success");
+      void showToast(translate("m03.sp.updated", { name: res.layer_name }), "success");
       window.dispatchEvent(
         new CustomEvent("spatial_result:saved", {
           detail: res,
@@ -292,7 +294,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
           detail: { id: targetId },
         }),
       );
-      void showToast(`Layer '${targetName}' berhasil dihapus.`, "success");
+      void showToast(translate("m03.sp.deleted", { name: targetName }), "success");
       setItems((prev) => prev.filter((i) => i.id !== targetId));
       if (selectedId === targetId) {
         setSelectedId(null);
@@ -300,7 +302,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
       setDeletingItem(null);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      void showToast(`Gagal menghapus layer: ${msg}`, "danger");
+      void showToast(translate("m03.sp.deleteFailed", { error: msg }), "danger");
     } finally {
       setIsDeleting(false);
     }
@@ -319,7 +321,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
         }}
       >
         <span style={{ fontSize: "14px", fontWeight: 700, color: "var(--color-ink, #182026)" }}>
-          Hasil Analisis
+          {t("m03.category.spatialResult")}
         </span>
         <span
           style={{
@@ -328,7 +330,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
             fontWeight: 500,
           }}
         >
-          {items.length} Tersimpan
+          {t("m03.aoi.savedCount", { count: items.length })}
         </span>
       </div>
 
@@ -347,7 +349,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
         <Icon icon="search" size={14} color="#94a3b8" />
         <input
           type="text"
-          placeholder="Cari layer analisis..."
+          placeholder={t("m03.sp.searchPlaceholder")}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           style={{
@@ -382,10 +384,10 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
         }}
       >
         {[
-          { id: "all", label: "Semua" },
-          { id: "polygon", label: "Polygon" },
-          { id: "point", label: "Point" },
-          { id: "linestring", label: "Line" },
+          { id: "all", label: t("m01.picker.all") },
+          { id: "polygon", label: t("m03.geom.polygon") },
+          { id: "point", label: t("m03.geom.point") },
+          { id: "linestring", label: t("m03.geom.line") },
         ].map((btn) => (
           <button
             key={btn.id}
@@ -420,18 +422,14 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
           <div style={{ textAlign: "center", padding: "40px 0" }}>
             <Spinner size={24} />
             <div style={{ marginTop: "10px", fontSize: "12px", color: "#8a9ba8" }}>
-              Memuat data hasil analisis...
+              {t("m03.sp.loading")}
             </div>
           </div>
         ) : filteredItems.length === 0 ? (
           <NonIdealState
             icon="polygon-filter"
-            title="Tidak Ada Hasil Analisis"
-            description={
-              searchQuery
-                ? "Tidak ada hasil analisis yang sesuai dengan pencarian."
-                : "Belum ada layer hasil analisis yang tersimpan di sistem."
-            }
+            title={t("m03.sp.emptyTitle")}
+            description={searchQuery ? t("m03.sp.emptySearch") : t("m03.sp.emptyNone")}
           />
         ) : (
           filteredItems.map((item) => (

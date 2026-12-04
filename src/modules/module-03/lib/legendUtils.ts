@@ -25,7 +25,8 @@ export function groupLayersBySector(layers: LayerPayload[]): Record<string, Laye
 
   legendItems.forEach((layer) => {
     const parts = layer.layer_name.split(" - ");
-    const sector = parts.length > 1 ? parts[1] : "Umum";
+    // "" = no sector; the legend shows it as "General" in the UI language.
+    const sector = parts.length > 1 ? parts[1] : "";
     const name = parts[0];
     if (!groups[sector]) groups[sector] = [];
     groups[sector].push({ ...layer, layer_name: name });
