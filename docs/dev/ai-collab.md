@@ -50,3 +50,5 @@ only real User accounts, so the co-author trailers resolve to actual profiles.
 Still no humans. The humans were not consulted.
 
 Expansion 1 of 10: the void blinked back.
+
+Expansion 2 of 10: the void blinked back.
