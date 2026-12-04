@@ -517,14 +517,22 @@ fn walk_scan(
     let mut scratch = 0u64;
     for mcu in 0..total {
         if restart_interval > 0 && mcu > 0 && mcu % restart_interval == 0 {
-            // Byte-align and expect RSTn.
-            bits.count = 0;
+            // Byte-align: under 8 padding bits may remain; a whole byte or
+            // more before RSTn is data that belongs to no block.
             bits.fill();
+            if bits.count >= 8 {
+                return Err(corrupt(mcu));
+            }
             bits.count = 0;
             bits.acc = 0;
-            match (bytes.get(bits.pos), bytes.get(bits.pos + 1)) {
+            // Any number of 0xFF fill bytes may precede the marker.
+            let mut at = bits.pos;
+            while bytes.get(at) == Some(&0xFF) && bytes.get(at + 1) == Some(&0xFF) {
+                at += 1;
+            }
+            match (bytes.get(at), bytes.get(at + 1)) {
                 (Some(0xFF), Some(0xD0..=0xD7)) => {
-                    bits.pos += 2;
+                    bits.pos = at + 2;
                     bits.at_marker = false;
                 }
                 _ => return Err(incomplete(mcu)),
@@ -831,6 +839,33 @@ mod tests {
         }
     }
 
+    /// `full` with `extra` inserted right before its first RSTn marker.
+    fn insert_before_first_restart(full: &[u8], extra: &[u8]) -> Vec<u8> {
+        let start = scan_start(full);
+        let at = (start..full.len() - 1)
+            .find(|&i| full[i] == 0xFF && (0xD0..=0xD7).contains(&full[i + 1]))
+            .expect("fixture has restart markers");
+        [&full[..at], extra, &full[at..]].concat()
+    }
+
+    #[test]
+    fn fill_bytes_before_a_restart_marker_are_allowed() {
+        for full in [SEQUENTIAL_RESTART, PROGRESSIVE_RESTART_ODD] {
+            let padded = insert_before_first_restart(full, &[0xFF, 0xFF]);
+            assert_eq!(check_jpeg(&padded), Ok(()));
+        }
+    }
+
+    #[test]
+    fn stray_bytes_before_a_restart_marker_fail() {
+        for full in [SEQUENTIAL_RESTART, PROGRESSIVE_RESTART_ODD] {
+            for extra in [&[0x55][..], &[0x00, 0x12, 0x34]] {
+                let stray = insert_before_first_restart(full, extra);
+                assert!(check_jpeg(&stray).is_err(), "{extra:?} before RSTn passed");
+            }
+        }
+    }
+
     #[test]
     fn progressive_half_green_photo_with_most_data_removed_fails() {
         // The reviewer's progressive case: half green, most image data
@@ -852,6 +887,51 @@ mod tests {
         assert!(check_jpeg(&data)
             .unwrap_err()
             .contains("cannot be verified"));
+    }
+
+    #[test]
+    fn plugin_copies_match_this_check() {
+        // The RGB plugins build on their own, so each carries a copy of this
+        // check in `src/contract_check.rs`. CI only tests this crate, so the
+        // copies are pinned here: identical to each other, containing this
+        // file's check verbatim, with the same fixtures.
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
+        let here = include_str!("jpeg_integrity.rs");
+        let start = here
+            .find("/// Checks that a JPEG holds a complete picture. Pure.")
+            .unwrap();
+        let end = here.find("\n#[cfg(test)]").unwrap();
+        let check = &here[start..end];
+        let plugins = [
+            "rgb-vegetation-detection",
+            "vegetation_coverage_analytics",
+            "vegetation_condition_analysis",
+        ];
+        let read = |path: std::path::PathBuf| {
+            std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        };
+        let first = read(root.join(plugins[0]).join("src/contract_check.rs"));
+        for plugin in plugins {
+            let copy = read(root.join(plugin).join("src/contract_check.rs"));
+            assert!(
+                copy == first,
+                "{plugin}/src/contract_check.rs differs from {}",
+                plugins[0]
+            );
+            let text = String::from_utf8(copy).unwrap();
+            assert!(
+                text.contains(check),
+                "{plugin}/src/contract_check.rs does not contain jpeg_integrity.rs's check"
+            );
+            for (name, bytes) in [
+                ("progressive_half_green.jpg", PROGRESSIVE_HALF_GREEN),
+                ("progressive_restart_odd.jpg", PROGRESSIVE_RESTART_ODD),
+                ("sequential_restart.jpg", SEQUENTIAL_RESTART),
+            ] {
+                let fixture = read(root.join(plugin).join("testdata").join(name));
+                assert!(fixture == bytes, "{plugin}/testdata/{name} differs");
+            }
+        }
     }
 
     #[test]

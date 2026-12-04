@@ -625,14 +625,22 @@ fn walk_scan(
     let mut scratch = 0u64;
     for mcu in 0..total {
         if restart_interval > 0 && mcu > 0 && mcu % restart_interval == 0 {
-            // Byte-align and expect RSTn.
-            bits.count = 0;
+            // Byte-align: under 8 padding bits may remain; a whole byte or
+            // more before RSTn is data that belongs to no block.
             bits.fill();
+            if bits.count >= 8 {
+                return Err(corrupt(mcu));
+            }
             bits.count = 0;
             bits.acc = 0;
-            match (bytes.get(bits.pos), bytes.get(bits.pos + 1)) {
+            // Any number of 0xFF fill bytes may precede the marker.
+            let mut at = bits.pos;
+            while bytes.get(at) == Some(&0xFF) && bytes.get(at + 1) == Some(&0xFF) {
+                at += 1;
+            }
+            match (bytes.get(at), bytes.get(at + 1)) {
                 (Some(0xFF), Some(0xD0..=0xD7)) => {
-                    bits.pos += 2;
+                    bits.pos = at + 2;
                     bits.at_marker = false;
                 }
                 _ => return Err(incomplete(mcu)),
@@ -893,6 +901,52 @@ parameters:
     }
 
     #[test]
+    fn rejects_infinite_and_non_scalar_values() {
+        for bad in [
+            json!("Infinity"),
+            json!("-inf"),
+            json!("NaN"),
+            json!([0.5]),
+            json!({"v": 0.5}),
+            json!(true),
+        ] {
+            let p = json!({ "threshold_value": bad });
+            assert!(validate_parameters(MANIFEST, &p).is_err(), "{p} passed");
+        }
+        assert!(validate_parameters(MANIFEST, &json!({"method": ["ExG"]})).is_err());
+        assert!(validate_parameters(MANIFEST, &json!({"refine": [true]})).is_err());
+        assert!(validate_parameters(MANIFEST, &json!({"refine": 1})).is_err());
+    }
+
+    #[test]
+    fn this_plugins_manifest_defaults_validate() {
+        // A payload carrying every declared default must pass this plugin's
+        // own embedded contract, and a value past a declared bound must not.
+        let manifest: Value = serde_yaml::from_str(MANIFEST_YAML).unwrap();
+        let defs = manifest["parameters"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert!(!defs.is_empty());
+        let defaults: serde_json::Map<String, Value> = defs
+            .iter()
+            .filter_map(|d| Some((d["name"].as_str()?.to_string(), d["default"].clone())))
+            .collect();
+        assert_eq!(
+            validate_parameters(MANIFEST_YAML, &Value::Object(defaults)),
+            Ok(())
+        );
+        for def in defs.iter().filter(|d| d["max"].is_number()) {
+            let name = def["name"].as_str().unwrap();
+            let p = json!({ name: def["max"].as_f64().unwrap() + 1.0 });
+            assert!(
+                validate_parameters(MANIFEST_YAML, &p).is_err(),
+                "{p} passed"
+            );
+        }
+    }
+
+    #[test]
     fn requires_a_parameters_object() {
         assert!(validate_parameters(MANIFEST, &Value::Null).is_err());
         assert!(validate_parameters(MANIFEST, &json!([1])).is_err());
@@ -991,6 +1045,33 @@ parameters:
             }
             for cut in 2..full.len() - 1 {
                 assert!(check_jpeg(&full[..cut]).is_err(), "cut at {cut} passed");
+            }
+        }
+    }
+
+    /// `full` with `extra` inserted right before its first RSTn marker.
+    fn insert_before_first_restart(full: &[u8], extra: &[u8]) -> Vec<u8> {
+        let start = scan_start(full);
+        let at = (start..full.len() - 1)
+            .find(|&i| full[i] == 0xFF && (0xD0..=0xD7).contains(&full[i + 1]))
+            .expect("fixture has restart markers");
+        [&full[..at], extra, &full[at..]].concat()
+    }
+
+    #[test]
+    fn fill_bytes_before_a_restart_marker_are_allowed() {
+        for full in [SEQUENTIAL_RESTART, PROGRESSIVE_RESTART_ODD] {
+            let padded = insert_before_first_restart(full, &[0xFF, 0xFF]);
+            assert_eq!(check_jpeg(&padded), Ok(()));
+        }
+    }
+
+    #[test]
+    fn stray_bytes_before_a_restart_marker_fail() {
+        for full in [SEQUENTIAL_RESTART, PROGRESSIVE_RESTART_ODD] {
+            for extra in [&[0x55][..], &[0x00, 0x12, 0x34]] {
+                let stray = insert_before_first_restart(full, extra);
+                assert!(check_jpeg(&stray).is_err(), "{extra:?} before RSTn passed");
             }
         }
     }
