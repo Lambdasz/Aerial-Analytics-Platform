@@ -189,7 +189,7 @@ pub fn evaluate_plot(ctx: &CanopyContext<'_>, query: &PlotQuery<'_>) -> PlotResu
 /// * `plots` - Irisan daftar [`PlotResult`].
 ///
 /// # Returns
-/// Vektor [`PlotResult`] terurut menurun berdasarkan `mean_vari`.
+/// Vektor referensi `&PlotResult` terurut menurun berdasarkan `mean_vari` (tanpa clone).
 ///
 /// # Examples
 /// ```
@@ -200,19 +200,15 @@ pub fn evaluate_plot(ctx: &CanopyContext<'_>, query: &PlotQuery<'_>) -> PlotResu
 ///     plot_id: id.into(), canopy_pixels: 5, total_pixels: 5, mean_vari: v,
 ///     vigorous_pct: 0.0, moderate_pct: 0.0, severe_pct: 0.0, dominant_condition: "vigorous".into(),
 /// };
-/// let ranked = rank_plots_descending(&[mk("A", 0.1), mk("B", 0.4), mk("C", 0.2)]);
+/// let plots = [mk("A", 0.1), mk("B", 0.4), mk("C", 0.2)];
+/// let ranked = rank_plots_descending(&plots);
 /// assert_eq!(ranked[0].plot_id, "B");
 /// ```
-pub fn rank_plots_descending(plots: &[PlotResult]) -> Vec<PlotResult> {
+pub fn rank_plots_descending(plots: &[PlotResult]) -> Vec<&PlotResult> {
     plots
         .iter()
         .enumerate()
-        .map(|(idx, plot)| {
-            (
-                (Reverse(sortable_f64_key(plot.mean_vari)), idx),
-                plot.clone(),
-            )
-        })
+        .map(|(idx, plot)| ((Reverse(sortable_f64_key(plot.mean_vari)), idx), plot))
         .collect::<BTreeMap<_, _>>()
         .into_values()
         .collect()

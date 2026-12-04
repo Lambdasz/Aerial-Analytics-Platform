@@ -21,15 +21,6 @@ struct EvaluatedPlots {
     warnings: Vec<String>,
 }
 
-/// Hasil evaluasi satu poligon plot terhadap batas raster citra.
-enum PlotEvalOutcome {
-    Matched {
-        result: PlotResult,
-        ring: PlotRingEntry,
-    },
-    OutOfBounds(String),
-}
-
 /// Mengevaluasi seluruh poligon plot pada citra bergeoreferensi secara murni tanpa mutasi.
 fn evaluate_all_plots(
     ctx: &CanopyContext<'_>,
@@ -49,49 +40,37 @@ fn evaluate_all_plots(
         };
     };
 
-    let evaluated: Vec<PlotEvalOutcome> = input
+    // Ok = plot beririsan dengan citra, Err = pesan peringatan plot di luar batas.
+    let (matched, missed): (Vec<_>, Vec<_>) = input
         .plot_requests
         .iter()
-        .map(|req| {
-            let selector = polygon_pixel_mask(extent, &req.ring);
-            if selector.iter().any(|&k| k) {
-                let query = PlotQuery {
-                    plot_id: &req.plot_id,
-                    keep: &selector,
-                };
-                PlotEvalOutcome::Matched {
-                    result: evaluate_plot(ctx, &query),
-                    ring: (req.plot_id.clone(), req.ring.clone()),
+        .map(
+            |req| -> std::result::Result<(PlotResult, PlotRingEntry), String> {
+                let selector = polygon_pixel_mask(extent, &req.ring);
+                if selector.iter().any(|&k| k) {
+                    let query = PlotQuery {
+                        plot_id: &req.plot_id,
+                        keep: &selector,
+                    };
+                    Ok((
+                        evaluate_plot(ctx, &query),
+                        (req.plot_id.clone(), req.ring.clone()),
+                    ))
+                } else {
+                    Err(format!(
+                        "plot '{}' does not overlap the image extent",
+                        req.plot_id
+                    ))
                 }
-            } else {
-                PlotEvalOutcome::OutOfBounds(format!(
-                    "plot '{}' does not overlap the image extent",
-                    req.plot_id
-                ))
-            }
-        })
-        .collect();
+            },
+        )
+        .partition(std::result::Result::is_ok);
 
-    let plots = evaluated
-        .iter()
-        .filter_map(|item| match item {
-            PlotEvalOutcome::Matched { result, .. } => Some(result.clone()),
-            PlotEvalOutcome::OutOfBounds(_) => None,
-        })
-        .collect();
-    let rings = evaluated
-        .iter()
-        .filter_map(|item| match item {
-            PlotEvalOutcome::Matched { ring, .. } => Some(ring.clone()),
-            PlotEvalOutcome::OutOfBounds(_) => None,
-        })
-        .collect();
-    let warnings = evaluated
-        .iter()
-        .filter_map(|item| match item {
-            PlotEvalOutcome::OutOfBounds(warn) => Some(warn.clone()),
-            PlotEvalOutcome::Matched { .. } => None,
-        })
+    // Hasil dipindahkan (move), bukan di-clone ulang.
+    let (plots, rings) = matched.into_iter().flatten().unzip();
+    let warnings = missed
+        .into_iter()
+        .filter_map(std::result::Result::err)
         .collect();
 
     EvaluatedPlots {
