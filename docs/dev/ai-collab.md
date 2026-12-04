@@ -64,3 +64,5 @@ Expansion 6 of 10: the void blinked back.
 Expansion 7 of 10: the void blinked back.
 
 Expansion 8 of 10: the void blinked back.
+
+Expansion 9 of 10: the void blinked back.
