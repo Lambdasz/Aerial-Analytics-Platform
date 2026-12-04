@@ -139,14 +139,14 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
         }}
       >
         <span>
-          Luas:{" "}
+          {t("m03.aoi.card.area")}{" "}
           <strong style={{ color: "#334155" }}>
             {formatArea(item.properties.calculated_area_sq_m)}
           </strong>
         </span>
         <span style={{ color: "#cbd5e1" }}>•</span>
         <span>
-          Keliling:{" "}
+          {t("m03.aoi.card.perimeter")}{" "}
           <strong style={{ color: "#334155" }}>
             {formatPerimeter(item.properties.perimeter_m)}
           </strong>

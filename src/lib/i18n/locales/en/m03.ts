@@ -576,4 +576,6 @@ export const m03 = {
   "m03.imp.msg.registering": "Registering the layer and saving metadata...",
   "m03.imp.msg.done": "Image import finished",
   "m03.imp.msg.doneTiff": "GeoTIFF import finished",
+  "m03.aoi.card.area": "Area:",
+  "m03.aoi.card.perimeter": "Perimeter:",
 };

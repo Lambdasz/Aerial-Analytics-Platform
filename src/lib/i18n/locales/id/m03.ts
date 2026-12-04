@@ -571,4 +571,6 @@ export const m03: Translation<typeof en> = {
   "m03.imp.msg.registering": "Mendaftarkan layer dan menyimpan metadata...",
   "m03.imp.msg.done": "Impor citra berhasil diselesaikan",
   "m03.imp.msg.doneTiff": "Impor GeoTIFF berhasil diselesaikan",
+  "m03.aoi.card.area": "Luas:",
+  "m03.aoi.card.perimeter": "Keliling:",
 };
