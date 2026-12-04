@@ -2,6 +2,15 @@
 
 The Aerial Analytics Platform is designed to process and analyze RGB aerial imagery captured using standard drones. The platform uses a plugin-based architecture so that analytical capabilities can be added independently without modifying the core system.
 
+<p align="center">
+    <img
+      src="docs/thumbnail.webp"
+      alt="Watch Aerial Analytics Platform Trailer"
+      width="100%"
+    >
+</p>
+
+
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-D2691E?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Rust](https://img.shields.io/badge/Rust-2021-8B0000?style=for-the-badge&logo=rust&logoColor=white)](https://rust-lang.org/)
 [![rusqlite](https://img.shields.io/badge/rusqlite-0.32-D2691E?style=for-the-badge&logo=sqlite&logoColor=white)](https://github.com/rusqlite/rusqlite)
@@ -15,16 +24,6 @@ The Aerial Analytics Platform is designed to process and analyze RGB aerial imag
 [![Husky](https://img.shields.io/badge/Husky-9-D2691E?style=for-the-badge&logo=husky&logoColor=white)](https://typicode.github.io/husky/)
 [![Node](https://img.shields.io/badge/Node.js-%3E%3D24-8B0000?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-D2691E?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE.md)
-
-
-<p align="center">
-    <img
-      src="docs/thumbnail.webp"
-      alt="Watch Aerial Analytics Platform Trailer"
-      width="100%"
-    >
-</p>
-
 
 ## Table of Contents
 
