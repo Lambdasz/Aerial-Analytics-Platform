@@ -675,7 +675,10 @@
 //!
 //! - `modules::module_11::dashboard` — project dashboard aggregates (sessions,
 //!   images, plots and area, indicator aggregates, plugin usage, latest
-//!   comparison) and flattened plugin result rows for the explorer
+//!   comparison) and flattened plugin result rows for the explorer. Image
+//!   runs and plot runs are always counted apart (`imagePluginResults` /
+//!   `plotPluginRuns`, per-plugin `images` / `plots`); `pluginResults` is
+//!   their sum
 //!   ([`modules::module_11::dashboard::build_project_dashboard`]).
 //! - `modules::module_11::exports` — plugin-result CSV (grouped by execution),
 //!   plots GeoJSON and a JSON dashboard snapshot, written to the Save As path
