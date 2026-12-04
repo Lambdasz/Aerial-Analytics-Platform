@@ -52,6 +52,14 @@ pub struct Project {
     pub updated_at: DateTime<Utc>,
 }
 
+/// Aggregate over the persisted images of every session in a project.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectImageStats {
+    pub image_count: i64,
+    pub average_sharpness: Option<f64>,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum SessionStatus {

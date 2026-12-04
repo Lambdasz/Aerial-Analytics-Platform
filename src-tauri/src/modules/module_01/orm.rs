@@ -6,9 +6,11 @@ use std::sync::Mutex;
 
 use chrono::Utc;
 use diesel::connection::SimpleConnection;
+use diesel::dsl::{avg, count_star};
 use diesel::prelude::*;
 use uuid::Uuid;
 
+use crate::models::session::ProjectImageStats;
 use crate::models::{Image, Project, Session, SessionStatus};
 
 use super::db_rows::{StoredImage, StoredProject, StoredSession};
@@ -215,6 +217,23 @@ impl SessionStore {
                 .count()
                 .get_result::<i64>(db)?;
             Ok(count as u32)
+        })
+    }
+
+    pub(crate) fn get_project_image_stats(
+        &self,
+        id: Uuid,
+    ) -> Result<ProjectImageStats, SessionError> {
+        self.with_db(|db| {
+            let (image_count, average_sharpness) = image::table
+                .inner_join(session::table)
+                .filter(session::project_id.eq(id.to_string()))
+                .select((count_star(), avg(image::blur_score)))
+                .get_result::<(i64, Option<f64>)>(db)?;
+            Ok(ProjectImageStats {
+                image_count,
+                average_sharpness,
+            })
         })
     }
 }

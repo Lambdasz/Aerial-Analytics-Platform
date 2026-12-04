@@ -310,6 +310,7 @@
 //! | `create_session` | Create a new flight session |
 //! | `get_session` | Fetch a session by id |
 //! | `get_sessions_by_project` | List sessions for a project |
+//! | `get_project_image_stats` | Count stored project images and average their available sharpness scores |
 //! | `update_session_name` | Rename a session |
 //! | `update_session_status` | Update a session's status |
 //! | `assign_image_to_session` | Associate an image with a session |
@@ -1244,6 +1245,7 @@ pub fn run() {
             commands::project::update_project,
             commands::project::delete_project,
             commands::project::count_images_by_project,
+            commands::project::get_project_image_stats,
             // Temporal change analysis (Module 10)
             commands::temporal::get_observation_periods,
             commands::temporal::get_vegetation_change,

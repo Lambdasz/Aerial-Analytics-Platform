@@ -1,4 +1,5 @@
 import { useEffect, useState, type FC } from "react";
+import type { ProjectImageStats } from "../projectCommands";
 import type { SessionStats } from "../sessionStats";
 import { formatRelativeDays, formatTimestamp } from "../sessionStats";
 
@@ -8,7 +9,11 @@ interface SummaryBoxesProps {
   /** ISO timestamp of when the project was created. */
   projectCreatedAt: string;
   stats: SessionStats;
+  sessionStatus: "loading" | "unavailable" | "ready";
+  imageStats: ProjectImageStats | undefined;
 }
+
+const sharpnessFormatter = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 });
 
 interface SummaryTileProps {
   label: string;
@@ -31,6 +36,8 @@ export const SummaryBoxes: FC<SummaryBoxesProps> = ({
   projectDescription,
   projectCreatedAt,
   stats,
+  sessionStatus,
+  imageStats,
 }) => {
   // Held in state (refreshed every minute) so "Hari ini" / "N hari yang lalu" stay correct
   // across midnight while render stays pure.
@@ -40,7 +47,10 @@ export const SummaryBoxes: FC<SummaryBoxesProps> = ({
     return () => clearInterval(id);
   }, []);
   const hasSessions = stats.totalSessions > 0;
-  const imageCount = stats.totalImages;
+  const sessionStatusLabel =
+    sessionStatus === "loading" ? "Memuat sesi…" : "Data sesi belum tersedia";
+  const imageCount = imageStats?.imageCount;
+  const averageSharpness = imageStats?.averageSharpness;
 
   return (
     <>
@@ -54,11 +64,13 @@ export const SummaryBoxes: FC<SummaryBoxesProps> = ({
       <div className="m1-summary-grid" role="region" aria-label="Ringkasan data sesi">
         <SummaryTile
           label="Total sesi"
-          value={String(stats.totalSessions)}
+          value={sessionStatus !== "ready" ? "—" : String(stats.totalSessions)}
           subtext={
-            hasSessions
-              ? `${stats.activeCount} aktif · ${stats.archivedCount} diarsipkan`
-              : "Belum ada sesi tercatat"
+            sessionStatus !== "ready"
+              ? sessionStatusLabel
+              : hasSessions
+                ? `${stats.activeCount} aktif · ${stats.archivedCount} diarsipkan`
+                : "Belum ada sesi tercatat"
           }
         />
         <SummaryTile
@@ -71,17 +83,36 @@ export const SummaryBoxes: FC<SummaryBoxesProps> = ({
           }
         />
         <SummaryTile
+          label="Ketajaman rata-rata"
+          value={averageSharpness == null ? "—" : sharpnessFormatter.format(averageSharpness)}
+          subtext={
+            imageStats === undefined
+              ? "Ketajaman belum tersedia"
+              : averageSharpness === null
+                ? "Belum ada skor ketajaman"
+                : "Rata-rata skor citra yang telah dinilai"
+          }
+        />
+        <SummaryTile
           label="Rentang waktu"
-          value={hasSessions ? stats.durationLabel : "—"}
-          subtext={hasSessions ? stats.periodLabel : "Belum ada sesi"}
+          value={hasSessions && sessionStatus === "ready" ? stats.durationLabel : "—"}
+          subtext={
+            sessionStatus !== "ready"
+              ? sessionStatusLabel
+              : hasSessions
+                ? stats.periodLabel
+                : "Belum ada sesi"
+          }
         />
         <SummaryTile
           label="Aktivitas terakhir"
-          value={stats.latestActivityDateLabel}
+          value={sessionStatus !== "ready" ? "—" : stats.latestActivityDateLabel}
           subtext={
-            stats.latestSession
-              ? `${stats.latestActivityTimeLabel} · ${stats.latestSession.name}`
-              : "Belum ada aktivitas"
+            sessionStatus !== "ready"
+              ? sessionStatusLabel
+              : stats.latestSession
+                ? `${stats.latestActivityTimeLabel} · ${stats.latestSession.name}`
+                : "Belum ada aktivitas"
           }
         />
         <SummaryTile
