@@ -303,6 +303,7 @@
 //! | Command | Description |
 //! |---------|-------------|
 //! | `import_images` | Copy picked JPG/DNG files into the app library and record them in a session |
+//! | `get_duplicate_matches` | Resolve retained filenames and owning sessions for image IDs within a project |
 //! | `get_analysis_input` | Return the image a plugin may analyse (JPEG, or a DNG's same-stem JPEG) |
 //! | `preview_image` | Return a displayable JPEG preview of an aerial image (JPEG as-is or downscaled, DNG from its stored preview) |
 //! | `thumbnail_image` | Return a small cached thumbnail of an aerial image (its EXIF thumbnail when present, otherwise a 160 px resize) |
@@ -1245,6 +1246,7 @@ pub fn run() {
             commands::project::update_project,
             commands::project::delete_project,
             commands::project::count_images_by_project,
+            commands::project::get_duplicate_matches,
             commands::project::get_project_image_stats,
             // Temporal change analysis (Module 10)
             commands::temporal::get_observation_periods,

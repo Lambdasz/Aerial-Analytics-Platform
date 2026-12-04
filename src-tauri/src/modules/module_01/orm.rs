@@ -1,6 +1,7 @@
 //! Routine Module 1 operations on the application's existing SQLite database.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -10,6 +11,7 @@ use diesel::dsl::{avg, count_star};
 use diesel::prelude::*;
 use uuid::Uuid;
 
+use crate::models::duplicate_match::DuplicateMatch;
 use crate::models::session::ProjectImageStats;
 use crate::models::{Image, Project, Session, SessionStatus};
 
@@ -206,6 +208,53 @@ impl SessionStore {
                 .into_iter()
                 .map(|row| row.into_model().map_err(SessionError::from))
                 .collect()
+        })
+    }
+
+    pub(crate) fn get_duplicate_matches(
+        &self,
+        project_id: Uuid,
+        image_ids: Vec<Uuid>,
+    ) -> Result<Vec<DuplicateMatch>, SessionError> {
+        if image_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let image_ids: Vec<_> = image_ids
+            .into_iter()
+            .map(|id| id.to_string())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let project_id = project_id.to_string();
+        self.with_db(|db| {
+            // Keep the chunks in one read snapshot. Allow room for the project
+            // bind under SQLite's historical 999-variable limit.
+            db.transaction(|db| {
+                let mut matches = Vec::new();
+                for chunk in image_ids.chunks(900) {
+                    let rows = image::table
+                        .inner_join(session::table)
+                        .filter(session::project_id.eq(&project_id))
+                        .filter(image::id.eq_any(chunk))
+                        .select((image::id, image::file_path, session::id, session::name))
+                        .load::<(String, String, String, String)>(db)?;
+                    matches.extend(rows.into_iter().map(
+                        |(image_id, path, session_id, session_name)| {
+                            DuplicateMatch {
+                                image_id,
+                                file_name: Path::new(&path)
+                                    .file_name()
+                                    .and_then(|name| name.to_str())
+                                    .unwrap_or(&path)
+                                    .to_owned(),
+                                session_id,
+                                session_name,
+                            }
+                        },
+                    ));
+                }
+                Ok(matches)
+            })
         })
     }
 
