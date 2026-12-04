@@ -208,19 +208,19 @@ Schema URI: `https://aerial-analytics.local/schemas/plugin.v1.yaml`
 
 #### `outputs.artifacts[]`
 
-| Field                        | Type      | Required | Allowed Values                                                                              | Description                    |
-| :--------------------------- | :-------- | :------- | :------------------------------------------------------------------------------------------ | :----------------------------- |
-| `key`                        | `string`  | **Yes**  | Pattern: `^[a-z0-9_]+$` (e.g., `mask_raster`)                                               | Key in output `artifacts`.     |
-| `label`                      | `string`  | **Yes**  | e.g., `Vegetation Mask`                                                                     | Layer title in Map Explorer.   |
-| `type`                       | `string`  | **Yes**  | `"raster"`, `"vector"`, `"table"`, `"document"`                                             | Artifact category.             |
-| `format`                     | `string`  | **Yes**  | `"image/png"`, `"image/tiff"`, `"application/geo+json"`, `"text/csv"`, `"application/json"` | File format MIME.              |
-| `coordinate_system`          | `string`  | No       | `"pixel"`, `"crs"`                                                                          | Image plane vs real-world CRS. |
-| `optional`                   | `boolean` | No       | `true`, `false`                                                                             | If artifact is optional.       |
-| `layer_hint.layer_type`      | `string`  | No       | `"raster_overlay"`, `"polygon_boundary"`, `"point_marker"`, `"point_markers"`, `"heatmap"`  | Visualization mode.            |
-| `layer_hint.default_opacity` | `number`  | No       | `0.0` - `1.0` (e.g., `0.6`)                                                                 | Initial overlay opacity.       |
-| `layer_hint.color_palette`   | `string`  | No       | `"Greens"`, `"Reds"`, `"Blues"`, `"Viridis"`, `"Jet"`                                       | Raster colormap.               |
-| `layer_hint.stroke_color`    | `string`  | No       | Hex color code (e.g., `"#2185d0"`)                                                          | Vector outline color.          |
-| `layer_hint.fill_opacity`    | `number`  | No       | `0.0` - `1.0` (e.g., `0.2`)                                                                 | Vector fill opacity.           |
+| Field                        | Type      | Required | Allowed Values                                                                                                                                               | Description                    |
+| :--------------------------- | :-------- | :------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------- |
+| `key`                        | `string`  | **Yes**  | Pattern: `^[a-z0-9_]+$` (e.g., `mask_raster`)                                                                                                                | Key in output `artifacts`.     |
+| `label`                      | `string`  | **Yes**  | e.g., `Vegetation Mask`                                                                                                                                      | Layer title in Map Explorer.   |
+| `type`                       | `string`  | **Yes**  | `"raster"`, `"vector"`, `"table"`, `"document"`                                                                                                              | Artifact category.             |
+| `format`                     | `string`  | **Yes**  | `"image/png"`, `"image/tiff"`, `"application/geo+json"`, `"text/csv"`, `"application/json"`                                                                  | File format MIME.              |
+| `coordinate_system`          | `string`  | No       | `"pixel"`, `"crs"`                                                                                                                                           | Image plane vs real-world CRS. |
+| `optional`                   | `boolean` | No       | `true`, `false`                                                                                                                                              | If artifact is optional.       |
+| `layer_hint.layer_type`      | `string`  | No       | `"raster_overlay"`, `"polygon_boundary"` (outline), `"vector_overlay"` (filled, palette-coloured polygons), `"point_marker"`, `"point_markers"`, `"heatmap"` | Visualization mode.            |
+| `layer_hint.default_opacity` | `number`  | No       | `0.0` - `1.0` (e.g., `0.6`)                                                                                                                                  | Initial overlay opacity.       |
+| `layer_hint.color_palette`   | `string`  | No       | `"Greens"`, `"Reds"`, `"Blues"`, `"Viridis"`, `"Jet"`                                                                                                        | Raster colormap.               |
+| `layer_hint.stroke_color`    | `string`  | No       | Hex color code (e.g., `"#2185d0"`)                                                                                                                           | Vector outline color.          |
+| `layer_hint.fill_opacity`    | `number`  | No       | `0.0` - `1.0` (e.g., `0.2`)                                                                                                                                  | Vector fill opacity.           |
 
 ---
 
