@@ -13,6 +13,10 @@
 //!   The image decoder silently pads such files with grey, which would
 //!   otherwise be analysed as if it were real imagery.
 
+// Shared verbatim across crates; Module 6's two-argument clippy limit
+// (`clippy.toml`) does not apply to this file.
+#![allow(clippy::too_many_arguments)]
+
 use serde_json::Value;
 
 /// This plugin's manifest, embedded at build time.

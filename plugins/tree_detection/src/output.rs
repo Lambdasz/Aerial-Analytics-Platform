@@ -128,9 +128,10 @@ pub fn execution_result(
         .iter()
         .map(|artifact| (artifact.key.to_string(), artifact_entry(artifact)))
         .collect();
+    let status = output.status.execution_status();
     json!({
         "execution_id": execution_id,
-        "status": output.status.execution_status(),
+        "status": status,
         "execution_time_ms": execution_time_ms,
         "metrics": {
             "tree_count": stats.total_trees,
@@ -140,6 +141,9 @@ pub fn execution_result(
             "analysis_area_m2": stats.area_m2,
             "tree_density": stats.density_value,
             "tree_density_unit": stats.density_unit,
+            "execution_status": status,
+            "model_name": output.metadata.model_name,
+            "confidence_threshold": stats.threshold_used,
         },
         "artifacts": artifacts,
         "error": (!warnings.is_empty()).then(|| warnings.join("; ")),
@@ -214,6 +218,9 @@ mod tests {
         assert_eq!(result["status"], "success");
         assert_eq!(result["metrics"]["removed_low_confidence"], 2);
         assert_eq!(result["metrics"]["tree_density_unit"], "per_ha");
+        assert_eq!(result["metrics"]["execution_status"], "success");
+        assert_eq!(result["metrics"]["model_name"], "deepforest");
+        assert_eq!(result["metrics"]["confidence_threshold"], 0.2);
         assert_eq!(
             result["artifacts"]["detection_overlay"]["bounds"],
             json!([1.0, 2.0, 3.0, 4.0])
@@ -226,6 +233,7 @@ mod tests {
     fn warnings_become_a_warning_status_with_a_message() {
         let result = execution_result(&output(vec!["a".into(), "b".into()]), "exec_1", 10, &[]);
         assert_eq!(result["status"], "warning");
+        assert_eq!(result["metrics"]["execution_status"], "warning");
         assert_eq!(result["error"], "a; b");
     }
 

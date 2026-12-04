@@ -491,12 +491,12 @@
 //!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Rust binary plugin (`plugins/vegetation_condition_analysis/`) |
+//! | Architecture | Pure Functional MVC Rust binary plugin (`plugins/vegetation_condition_analysis/`) |
 //! | Interface | `plugin.yaml` |
-//! | Entrypoint | `bin/main` built from `src/main.rs` |
+//! | Entrypoint | `bin/main` built from `src/main.rs` (plus optional `src/bin/experiment.rs`) |
 //! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, YAML result and GeoJSON/PNG artefacts on disk |
+//! | Progress | `PROGRESS:` JSON/YAML stream + completion line on stdout; YAML result and GeoJSON/PNG artefacts on disk |
 //!
 //! Entrypoint:
 //!
@@ -504,10 +504,12 @@
 //! fn main() -> ExitCode { /* --healthcheck | --input / --output */ }
 //! ```
 //!
-//! **Status**: Implemented (`vegetation-condition-analysis`), ported from the
-//! Module 6 research implementation: canopy isolation, VARI, colour statistics,
-//! condition classes, yellowing/necrosis masks (tinted RGBA), zonation and plot
-//! summaries, unit tests.
+//! **Status**: Implemented (`vegetation-condition-analysis`) with a 100% non-mutable
+//! MVC architecture (`models`, `utils`, `domain`, `views`, `controllers`, external
+//! `tests/`) and fixed arity (`<= 2` parameters): integrates directly with Module 4
+//! (`rgb-vegetation-detection`) across `mask_source` modes (`auto`, `module4`, `file`),
+//! computing VARI greenness, RGB/HSL colour statistics, 3-tier condition classes,
+//! yellowing/browning tinted RGBA masks, grid zonation, and ranked plot summaries.
 //!
 //! ---
 //!
