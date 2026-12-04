@@ -82,3 +82,6 @@ opencode.json
 *.xlsx
 *.xls
 *.ods
+
+# Local HyperFrames trailer workspace (media + scratch renders)
+trailer/

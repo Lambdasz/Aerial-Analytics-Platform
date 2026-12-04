@@ -1,0 +1,849 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Aerial Analytics Platform by Lambdaz</title>
+    <meta
+      name="description"
+      content="Open-source desktop workbench for RGB drone imagery: import flights, trace plots on the map, run isolated analysis plugins, and export reports."
+    />
+    <meta property="og:title" content="Aerial Analytics Platform by Lambdaz" />
+    <meta
+      property="og:description"
+      content="Desktop workbench for RGB drone flights, spatial plots, and isolated analysis plugins built with Tauri 2, Rust, React, and SQLite."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="./assets/shots/map-explorer.webp" />
+    <link rel="icon" href="./assets/lambdaz-mark.jpg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geologica:wght,CRSV,SHRP@200..500,0,0..100&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./tokens.css" />
+    <link rel="stylesheet" href="./base.css" />
+    <link rel="stylesheet" href="./page.css" />
+    <script>
+      document.documentElement.classList.add("js");
+    </script>
+  </head>
+  <body id="top">
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="site-head">
+      <div class="head-pill">
+        <a class="brand" href="#top" aria-label="Lambdaz Aerial Analytics Platform, top of page">
+          <img
+            class="brand-mark"
+            src="./assets/lambdaz-mark.jpg"
+            alt=""
+            width="32"
+            height="32"
+            decoding="async"
+          />
+          <span class="brand-name">Lambdaz</span>
+          <span class="brand-rule" aria-hidden="true"></span>
+          <span class="brand-product">Aerial Analytics Platform</span>
+        </a>
+
+        <nav class="head-nav" aria-label="Primary">
+          <a href="#workflow">Workflow</a>
+          <a href="#layers">Layers</a>
+          <a href="#modules">Modules</a>
+          <a href="#plugins">Plugins</a>
+          <a href="#build">Build</a>
+        </nav>
+
+        <a
+          class="btn btn--line btn--nav"
+          href="https://github.com/Lambdasz/Aerial-Analytics-Platform"
+        >
+          GitHub
+        </a>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <h1>Aerial imagery in, measured answers out.</h1>
+            <p class="lead">
+              Desktop workbench for RGB drone flights, spatial plots, and isolated analysis plugins.
+            </p>
+
+            <div class="cta-row">
+              <a class="btn" href="https://github.com/Lambdasz/Aerial-Analytics-Platform">
+                Download source
+              </a>
+              <a class="btn btn--line" href="#workflow">Explore workflow</a>
+            </div>
+
+            <dl class="facts ticks">
+              <div class="fact">
+                <dt>Modules planned</dt>
+                <dd class="num">11</dd>
+              </div>
+              <div class="fact">
+                <dt>Shipped plugins</dt>
+                <dd class="num">6</dd>
+              </div>
+              <div class="fact">
+                <dt>Plugin runtimes</dt>
+                <dd class="num">3</dd>
+              </div>
+              <div class="fact">
+                <dt>License</dt>
+                <dd class="num">MIT</dd>
+              </div>
+            </dl>
+          </div>
+
+          <figure class="hero-figure">
+            <div
+              class="shot-frame ticks"
+              data-slot="hero"
+              data-kind="product"
+              data-alt="Map Explorer view with flight photos and polygon analysis"
+            >
+              <img
+                src="./assets/shots/map-explorer.webp"
+                width="1200"
+                height="800"
+                alt="Map Explorer displaying drone flight photos, vegetation masks, a coverage grid, and a drawn area of interest over OpenStreetMap."
+                fetchpriority="high"
+                decoding="async"
+              />
+            </div>
+            <figcaption>
+              Aukerman Park survey in Map Explorer: fourteen layers in local SQLite.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="section" id="workflow">
+        <div class="container sticky-stack">
+          <div class="pane-sticky">
+            <h2>Four stages from card to report</h2>
+            <p class="lead">Runs locally on Tauri 2, Rust, and SQLite.</p>
+            <ol class="stage-list">
+              <li>
+                <div>
+                  <h3>Import flights</h3>
+                  <p>Reads EXIF, GPS, blur, and exposure; originals stay read-only.</p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <h3>Explore on map</h3>
+                  <p>Stacks photos, orthomosaics, masks, and drawn polygons in Leaflet.</p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <h3>Run plugins</h3>
+                  <p>Supervises isolated subprocesses with timeouts and progress logs.</p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <h3>Export reports</h3>
+                  <p>Writes CSV, GeoJSON, JSON, or HTML in English or Indonesian.</p>
+                </div>
+              </li>
+            </ol>
+          </div>
+
+          <div class="pane-scroll">
+            <figure class="pane-figure">
+              <div
+                class="shot-frame ticks"
+                data-slot="workflow-1"
+                data-kind="product"
+                data-alt="Projects and flight sessions list"
+              >
+                <img
+                  src="./assets/shots/projects-sessions.webp"
+                  width="1200"
+                  height="800"
+                  alt="Projects and flight sessions screen with summary tiles and cached image thumbnails."
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+              <figcaption>Module 01: Projects, flight sessions, and sharpness scores.</figcaption>
+            </figure>
+
+            <figure class="pane-figure">
+              <div
+                class="shot-frame ticks"
+                data-slot="workflow-2"
+                data-kind="product"
+                data-alt="Area of interest analysis menu"
+              >
+                <img
+                  src="./assets/shots/aoi-analysis.webp"
+                  width="1200"
+                  height="800"
+                  alt="Area of interest menu offering compatible analysis plugins for the covering drone photo."
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+              <figcaption>
+                Module 03: Polygon selection and automatic orthomosaic clipping.
+              </figcaption>
+            </figure>
+
+            <figure class="pane-figure">
+              <div
+                class="shot-frame ticks"
+                data-slot="workflow-3"
+                data-kind="product"
+                data-alt="Dashboard analytics summary"
+              >
+                <img
+                  src="./assets/shots/dashboard.webp"
+                  width="1200"
+                  height="800"
+                  alt="Dashboard showing session counts, plot indicator comparison chart, and plugin runs."
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+              <figcaption>Module 11: Session totals, plot comparisons, and exports.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section class="section--band" id="layers">
+        <div class="container cloud-split">
+          <div class="cloud-copy">
+            <h2>Toggle every measured canopy layer</h2>
+            <p class="lead">
+              Separate bare terrain, structures, canopy density, and detected tree crowns inside one
+              spatial model.
+            </p>
+            <ul class="layer-toggles">
+              <li class="layer-row">
+                <div class="layer-meta">
+                  <span class="layer-name">Ground terrain</span>
+                  <span class="layer-desc">Elevation baseline points</span>
+                </div>
+                <div class="layer-ctrl">
+                  <span class="layer-count num">16.2 <span class="u">k</span></span>
+                  <label class="layer-switch">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked
+                      aria-label="Toggle ground terrain points"
+                      data-layer="ground"
+                    />
+                    <span class="layer-track" aria-hidden="true"></span>
+                  </label>
+                </div>
+              </li>
+              <li class="layer-row">
+                <div class="layer-meta">
+                  <span class="layer-name">Paths and structures</span>
+                  <span class="layer-desc">Roads, clearings, roofs</span>
+                </div>
+                <div class="layer-ctrl">
+                  <span class="layer-count num">3.8 <span class="u">k</span></span>
+                  <label class="layer-switch">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked
+                      aria-label="Toggle paths and structures points"
+                      data-layer="structures"
+                    />
+                    <span class="layer-track" aria-hidden="true"></span>
+                  </label>
+                </div>
+              </li>
+              <li class="layer-row">
+                <div class="layer-meta">
+                  <span class="layer-name">Vegetation canopy</span>
+                  <span class="layer-desc">Excess-green surface</span>
+                </div>
+                <div class="layer-ctrl">
+                  <span class="layer-count num">9.4 <span class="u">k</span></span>
+                  <label class="layer-switch">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked
+                      aria-label="Toggle vegetation canopy points"
+                      data-layer="canopy"
+                    />
+                    <span class="layer-track" aria-hidden="true"></span>
+                  </label>
+                </div>
+              </li>
+              <li class="layer-row">
+                <div class="layer-meta">
+                  <span class="layer-name">Detected crowns</span>
+                  <span class="layer-desc">Targets in active AOI</span>
+                </div>
+                <div class="layer-ctrl">
+                  <span class="layer-count num">142 <span class="u">crowns</span></span>
+                  <label class="layer-switch">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked
+                      aria-label="Toggle detected crowns highlight"
+                      data-layer="found"
+                    />
+                    <span class="layer-track" aria-hidden="true"></span>
+                  </label>
+                </div>
+              </li>
+            </ul>
+          </div>
+
+          <figure class="cloud-panel ticks" data-loop>
+            <canvas
+              class="cloud-canvas"
+              width="960"
+              height="600"
+              role="img"
+              aria-label="Oblique terrain point cloud with sweeping scan plane and lime highlights for detected tree crowns."
+            ></canvas>
+            <div class="cloud-bar">
+              <figcaption>Aukerman Park elevation sweep, live point preview</figcaption>
+              <button class="btn btn--line btn--sm" type="button" data-loop-toggle>Pause</button>
+            </div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="section" id="modules">
+        <div class="container" data-switch>
+          <div class="section-head">
+            <h2>Screens and plugin outputs</h2>
+            <div class="seg" role="tablist" aria-label="Module capture views">
+              <button
+                type="button"
+                role="tab"
+                id="tab-screens"
+                aria-selected="true"
+                aria-controls="panel-screens"
+              >
+                App screens
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-outputs"
+                aria-selected="false"
+                aria-controls="panel-outputs"
+                tabindex="-1"
+              >
+                Plugin outputs
+              </button>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="panel-screens" aria-labelledby="tab-screens">
+            <div class="module-grid">
+              <figure class="module-card">
+                <div
+                  class="shot-frame ticks"
+                  data-slot="mod-02"
+                  data-kind="product"
+                  data-alt="Plugin manager table"
+                >
+                  <img
+                    src="./assets/shots/plugin-manager.webp"
+                    width="1200"
+                    height="800"
+                    alt="Plugin Manager listing installed plugins with health checks and parameter forms."
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <h3>Module 02: Plugin manager</h3>
+                <p>Health checks, enable toggles, and YAML parameter forms.</p>
+              </figure>
+
+              <figure class="module-card">
+                <div
+                  class="shot-frame ticks"
+                  data-slot="mod-09"
+                  data-kind="product"
+                  data-alt="Plot analytics sidebar"
+                >
+                  <img
+                    src="./assets/shots/plot-analytics.webp"
+                    width="1200"
+                    height="800"
+                    alt="Plots tab showing geodesic areas, perimeters, and cross-plugin indicators."
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <h3>Module 09: Plot analytics</h3>
+                <p>Geodesic area measurements and multi-plugin indicator ranking.</p>
+              </figure>
+
+              <figure class="module-card">
+                <div
+                  class="shot-frame ticks"
+                  data-slot="mod-10"
+                  data-kind="product"
+                  data-alt="Temporal change comparison map"
+                >
+                  <img
+                    src="./assets/shots/temporal-change.webp"
+                    width="1200"
+                    height="800"
+                    alt="Map highlighting vegetation gain and loss polygons between two flight dates."
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <h3>Module 10: Temporal change</h3>
+                <p>Compares two flight dates to map vegetation gain and loss.</p>
+              </figure>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="panel-outputs" aria-labelledby="tab-outputs" hidden>
+            <div class="module-grid">
+              <figure class="module-card">
+                <div
+                  class="shot-frame ticks"
+                  data-slot="out-07"
+                  data-kind="product"
+                  data-alt="Tree detection crown overlay"
+                >
+                  <img
+                    src="./assets/shots/tree-detection.webp"
+                    width="1100"
+                    height="825"
+                    alt="Drone photograph overlaid with bounding boxes around detected tree crowns."
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <h3>Module 07: Tree detection</h3>
+                <p>DeepForest crown bounding boxes, total count, and stem density.</p>
+              </figure>
+
+              <figure class="module-card">
+                <div
+                  class="shot-frame ticks"
+                  data-slot="out-06"
+                  data-kind="product"
+                  data-alt="Vegetation condition classification masks"
+                >
+                  <img
+                    src="./assets/shots/vegetation-condition.webp"
+                    width="1162"
+                    height="950"
+                    alt="Original aerial photo beside vigour, yellowing, and browning condition masks."
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <h3>Module 06: Condition analysis</h3>
+                <p>Vigour, chlorosis, and necrosis masks derived from RGB alone.</p>
+              </figure>
+
+              <figure class="module-card">
+                <div
+                  class="shot-frame ticks"
+                  data-slot="out-11"
+                  data-kind="product"
+                  data-alt="Printable HTML report preview"
+                >
+                  <img
+                    src="./assets/shots/html-report.webp"
+                    width="1200"
+                    height="800"
+                    alt="Self-contained printable HTML export preview generated by Module 11."
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <h3>Module 11: HTML report</h3>
+                <p>Self-contained bilingual export rendered directly from SQLite.</p>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section--rule" id="plugins">
+        <div class="container split">
+          <div class="split-copy">
+            <h2>One YAML manifest defines every plugin</h2>
+            <p class="lead">
+              Core validates MIME types, numeric bounds, and JPEG integrity before spawning a
+              subprocess.
+            </p>
+            <ul class="spec-list">
+              <li>Supports native Rust, Python, and WebAssembly runtimes.</li>
+              <li>Writes payload.yaml, reads result.yaml, streams progress lines.</li>
+              <li>Isolates failures and sweeps temporary run folders automatically.</li>
+            </ul>
+            <p class="text-link">
+              <a href="https://github.com/Lambdasz/Aerial-Analytics-Platform/tree/main/plugins">
+                Browse seven plugins in repository
+              </a>
+            </p>
+          </div>
+
+          <div class="code-well">
+            <div class="code-head">
+              <span>plugins/template/plugin.yaml</span>
+              <span>yaml</span>
+            </div>
+            <pre><code>metadata:
+  id: "template-analysis-plugin"
+  version: "1.0.0"
+  category: "vegetation"
+  tags: [rgb, vegetation, demo]
+
+runtime:
+  type: "python"
+  entrypoint: "main.py"
+  healthcheck_flag: "--healthcheck"
+
+parameters:
+  - name: "example_number"
+    type: "number"
+    default: 0.5
+    min: 0.0
+    max: 1.0
+
+inputs:
+  supported_mime_types: ["image/jpeg", "image/png", "image/tiff"]
+  supports_aoi: true</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="section--band" id="build">
+        <div class="container split">
+          <div class="split-copy">
+            <h2>Build the desktop workbench locally</h2>
+            <p class="lead">Requires Rust, Node 24, and Tauri prerequisites on Linux or Windows.</p>
+
+            <table class="spec-table">
+              <tbody>
+                <tr>
+                  <th scope="row">Database</th>
+                  <td>Local SQLite via rusqlite and Diesel</td>
+                </tr>
+                <tr>
+                  <th scope="row">Install rule</th>
+                  <td>Use <code>npm ci</code> to keep the lockfile exact</td>
+                </tr>
+                <tr>
+                  <th scope="row">Storage path</th>
+                  <td>OS app-data directory, never inside git</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div class="cta-row">
+              <a
+                class="btn btn--line"
+                href="https://github.com/Lambdasz/Aerial-Analytics-Platform#readme"
+              >
+                Read setup guide
+              </a>
+              <a
+                class="btn btn--line"
+                href="https://github.com/Lambdasz/Aerial-Analytics-Platform/releases"
+              >
+                View releases
+              </a>
+            </div>
+          </div>
+
+          <div class="code-well">
+            <div class="code-head">
+              <span>terminal</span>
+              <span>bash</span>
+            </div>
+            <pre><code>git clone https://github.com/Lambdasz/Aerial-Analytics-Platform.git
+cd Aerial-Analytics-Platform
+
+npm ci                 # lockfile-locked install
+npm run tauri dev      # Vite + Tauri desktop shell
+
+npm run build          # TypeScript check + bundle
+npm run test:unit      # Vitest pure helpers</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="colophon">
+        <div class="container colophon-grid">
+          <figure class="colophon-figure ticks">
+            <img
+              src="./assets/lambdaz-banner.jpg"
+              width="1600"
+              height="1067"
+              alt="Rack of lamb with green herb butter on a terracotta board."
+              loading="lazy"
+              decoding="async"
+            />
+          </figure>
+          <div class="colophon-copy">
+            <h2>Team Lambdaz, 2026</h2>
+            <p>
+              Built for the 2026 University PBL aerial monitoring track. The team mark is a rack of
+              lamb, and our lime signal colour matches its herb butter.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-foot">
+      <div class="container foot-row">
+        <div class="foot-brand">
+          <img src="./assets/lambdaz-mark.jpg" alt="" width="24" height="24" decoding="async" />
+          <span>MIT License, 2026 Lambdaz</span>
+        </div>
+        <nav class="foot-nav" aria-label="Project links">
+          <a href="https://github.com/Lambdasz/Aerial-Analytics-Platform">Repository</a>
+          <a href="https://github.com/Lambdasz/Aerial-Analytics-Platform/issues">Issues</a>
+          <a href="https://github.com/Lambdasz/Aerial-Analytics-Platform/blob/main/CONTRIBUTING.md">
+            Contributing
+          </a>
+          <a href="https://github.com/Lambdasz/Aerial-Analytics-Platform/blob/main/LICENSE.md">
+            License
+          </a>
+        </nav>
+      </div>
+    </footer>
+
+    <script>
+      window.hallmarkSlots = (m) => {
+        for (const [k, v] of Object.entries(m)) {
+          const s = document.querySelector(`[data-slot="${k}"]`);
+          if (!s) continue;
+          const im = new Image();
+          im.src = typeof v === "string" ? v : v.src;
+          im.alt = (typeof v === "object" && v.alt) || s.dataset.alt || "";
+          s.querySelectorAll(":scope > img").forEach((o) => o.remove());
+          s.prepend(im);
+        }
+      };
+
+      document.querySelectorAll("[data-slot] img").forEach((i) => {
+        i.addEventListener("error", () => i.remove(), { once: true });
+      });
+
+      document.querySelectorAll("[data-switch]").forEach((sw) => {
+        const tabs = [...sw.querySelectorAll('[role="tab"]')];
+        const select = (tab) => {
+          tabs.forEach((t) => {
+            const on = t === tab;
+            t.setAttribute("aria-selected", String(on));
+            t.tabIndex = on ? 0 : -1;
+            const panel = document.getElementById(t.getAttribute("aria-controls"));
+            if (panel) panel.hidden = !on;
+          });
+        };
+        tabs.forEach((t, idx) => {
+          t.addEventListener("click", () => select(t));
+          t.addEventListener("keydown", (e) => {
+            if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+              e.preventDefault();
+              const next =
+                tabs[(idx + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+              select(next);
+              next.focus();
+            }
+          });
+        });
+      });
+
+      (() => {
+        const fig = document.querySelector("[data-loop]");
+        const canvas = fig && fig.querySelector("canvas");
+        if (!fig || !canvas) return;
+        const ctx = canvas.getContext("2d");
+        const btn = fig.querySelector("[data-loop-toggle]");
+        const style = getComputedStyle(document.documentElement);
+        const colPaper = style.getPropertyValue("--color-paper").trim();
+        const colLo = style.getPropertyValue("--point-lo").trim();
+        const colMid = style.getPropertyValue("--point-mid").trim();
+        const colHi = style.getPropertyValue("--point-hi").trim();
+        const colLime = style.getPropertyValue("--color-accent").trim();
+
+        const layers = { ground: true, structures: true, canopy: true, found: true };
+        document.querySelectorAll("input[data-layer]").forEach((inp) => {
+          inp.addEventListener("change", () => {
+            layers[inp.dataset.layer] = inp.checked;
+            draw(state.phase);
+          });
+        });
+
+        // Deterministic synthetic aerial terrain cloud (Vantage: points only, no lines, sweep plane)
+        const pts = [];
+        let seed = 1337;
+        const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+        const crowns = [
+          { x: -0.22, z: -0.1, r: 0.16, h: 0.42 },
+          { x: 0.18, z: -0.22, r: 0.19, h: 0.48 },
+          { x: 0.34, z: 0.16, r: 0.14, h: 0.38 },
+          { x: -0.35, z: 0.25, r: 0.15, h: 0.36 },
+        ];
+        for (let gx = -26; gx <= 26; gx++) {
+          for (let gz = -18; gz <= 18; gz++) {
+            const x = gx / 26 + (rnd() - 0.5) * 0.03;
+            const z = gz / 18 + (rnd() - 0.5) * 0.04;
+            const ridge = Math.sin(x * 2.1 + 0.4) * 0.08 + Math.cos(z * 1.9) * 0.06;
+            const onPath = Math.abs(z - 0.25 * x + 0.05) < 0.075;
+            const onRoof = x > -0.14 && x < 0.06 && z > 0.15 && z < 0.36;
+            let cls = "ground";
+            let y = ridge;
+            if (onPath) {
+              cls = "structures";
+              y += 0.03;
+            } else if (onRoof) {
+              cls = "structures";
+              y += 0.26;
+            } else {
+              for (const c of crowns) {
+                const d = Math.hypot(x - c.x, z - c.z);
+                if (d < c.r) {
+                  const dome = Math.sqrt(1 - (d / c.r) ** 2) * c.h;
+                  y += dome;
+                  cls = d < c.r * 0.72 ? "found" : "canopy";
+                  break;
+                }
+              }
+              if (cls === "ground" && Math.sin(x * 7 + z * 5) > 0.35 && rnd() > 0.35) {
+                cls = "canopy";
+                y += 0.12 + rnd() * 0.08;
+              }
+            }
+            pts.push({ x, y, z, cls, sz: 1.3 + rnd() * 0.9 });
+          }
+        }
+
+        const state = {
+          seen: false,
+          hover: false,
+          focus: false,
+          held: matchMedia("(prefers-reduced-motion: reduce)").matches,
+          phase: 0.42,
+          angle: 0.55,
+          last: 0,
+        };
+
+        const draw = (phase) => {
+          const w = canvas.width;
+          const h = canvas.height;
+          ctx.fillStyle = colPaper;
+          ctx.fillRect(0, 0, w, h);
+
+          const ca = Math.cos(state.angle);
+          const sa = Math.sin(state.angle);
+          const sweepX = -1.15 + phase * 2.3;
+          const proj = [];
+
+          for (let i = 0; i < pts.length; i++) {
+            const p = pts[i];
+            if (!layers[p.cls]) continue;
+            const rx = p.x * ca - p.z * sa;
+            const rz = p.x * sa + p.z * ca;
+            const depth = 2.6 + rz * 0.75;
+            const sx = w * 0.5 + (rx / depth) * w * 0.92;
+            const sy = h * 0.58 - ((p.y - 0.12) / depth) * h * 1.15 + (rz / depth) * h * 0.38;
+            const sweepDist = Math.abs(p.x - sweepX);
+            const lit = sweepDist < 0.09 ? 1 - sweepDist / 0.09 : 0;
+            proj.push({ sx, sy, depth, p, lit });
+          }
+
+          proj.sort((a, b) => b.depth - a.depth);
+          for (let i = 0; i < proj.length; i++) {
+            const { sx, sy, depth, p, lit } = proj[i];
+            const alpha = Math.max(0.18, Math.min(1, 1.35 - (depth - 1.8) * 0.52));
+            ctx.globalAlpha = alpha;
+            if (p.cls === "found") {
+              ctx.fillStyle = lit > 0.5 ? colHi : colLime;
+            } else if (lit > 0.35) {
+              ctx.fillStyle = colHi;
+            } else if (p.y > 0.18 || p.cls === "structures") {
+              ctx.fillStyle = colMid;
+            } else {
+              ctx.fillStyle = colLo;
+            }
+            const r = (p.sz / depth) * 2.2 + (lit > 0 ? lit * 0.9 : 0);
+            ctx.beginPath();
+            ctx.arc(sx, sy, r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        };
+
+        let raf = 0;
+        const tick = (t) => {
+          if (!state.last) state.last = t;
+          const dt = Math.min(0.05, (t - state.last) / 1000);
+          state.last = t;
+          const run = state.seen && !state.hover && !state.focus && !state.held;
+          if (run) {
+            state.phase = (state.phase + dt / 7) % 1;
+            state.angle += (dt * Math.PI * 2) / 120;
+            draw(state.phase);
+            raf = requestAnimationFrame(tick);
+          } else {
+            raf = 0;
+          }
+        };
+
+        const sync = () => {
+          const run = state.seen && !state.hover && !state.focus && !state.held;
+          fig.classList.toggle("is-running", run);
+          if (btn) btn.textContent = state.held ? "Play" : "Pause";
+          if (run && !raf) {
+            state.last = 0;
+            raf = requestAnimationFrame(tick);
+          } else if (!run && raf) {
+            cancelAnimationFrame(raf);
+            raf = 0;
+          }
+        };
+
+        draw(state.phase);
+        if (btn) {
+          btn.addEventListener("click", () => {
+            state.held = !state.held;
+            sync();
+          });
+        }
+        [
+          ["pointerenter", "hover", true],
+          ["pointerleave", "hover", false],
+          ["focusin", "focus", true],
+          ["focusout", "focus", false],
+        ].forEach(([ev, k, v]) =>
+          fig.addEventListener(ev, () => {
+            state[k] = v;
+            sync();
+          }),
+        );
+        new IntersectionObserver(([e]) => {
+          state.seen = e.isIntersecting;
+          sync();
+        }).observe(fig);
+      })();
+    </script>
+  </body>
+</html>
