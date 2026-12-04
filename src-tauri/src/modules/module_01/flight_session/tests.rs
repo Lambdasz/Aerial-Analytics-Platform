@@ -25,6 +25,7 @@ fn image_row(session_id: Uuid, file_path: &str, content_hash: Option<&str>) -> I
         blur_score: None,
         is_blurry: None,
         heading_deg: None,
+        exposure_status: None,
     }
 }
 
@@ -50,6 +51,7 @@ fn img(captured_at: &str) -> Image {
         blur_score: None,
         is_blurry: None,
         heading_deg: None,
+        exposure_status: None,
     }
 }
 

@@ -38,6 +38,7 @@ const IMAGE_SCHEMA: &[(&str, &str)] = &[
     ("blur_score", "REAL"),
     ("is_blurry", "INTEGER"),
     ("heading_deg", "REAL"),
+    ("exposure_status", "TEXT"),
 ];
 
 static IMAGE_COLUMNS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
@@ -993,6 +994,7 @@ pub fn image_from_metadata(
         blur_score: None,
         is_blurry: None,
         heading_deg: metadata.heading_deg,
+        exposure_status: None,
     }
 }
 
@@ -1010,8 +1012,8 @@ pub fn insert_image(conn: &Connection, image: &Image) -> Result<(), SessionError
         "INSERT INTO image (id, session_id, file_path, location_lat, location_lon, \
             captured_at, gps_altitude_m, width, height, format, make, camera_model, \
             source_path, content_hash, file_size, raw_sibling_id, analysis_ready, \
-            blur_score, is_blurry, heading_deg)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+            blur_score, is_blurry, heading_deg, exposure_status)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
         params![
             image.id.to_string(),
             image.session_id.to_string(),
@@ -1033,6 +1035,7 @@ pub fn insert_image(conn: &Connection, image: &Image) -> Result<(), SessionError
             image.blur_score,
             image.is_blurry.map(i64::from),
             image.heading_deg,
+            image.exposure_status,
         ],
     )?;
     Ok(())

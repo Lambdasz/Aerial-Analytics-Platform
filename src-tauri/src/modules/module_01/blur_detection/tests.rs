@@ -304,7 +304,9 @@ fn textured_jpeg(dir: &Path, name: &str, width: u32, height: u32) -> std::path::
 fn sources_below_the_long_edge_are_not_scored() {
     let dir = tempfile::tempdir().expect("tempdir");
     let small = textured_jpeg(dir.path(), "small.jpg", 640, 480);
-    assert_eq!(blur_score_for_copy(&small), None);
+    let scores = blur_score_for_copy(&small);
+    assert_eq!(scores.blur, None);
+    assert!(scores.exposure.is_some());
 }
 
 #[test]
@@ -312,8 +314,8 @@ fn sources_at_or_above_the_long_edge_are_scored() {
     let dir = tempfile::tempdir().expect("tempdir");
     let exact = textured_jpeg(dir.path(), "exact.jpg", 1280, 960);
     let large = textured_jpeg(dir.path(), "large.jpg", 2560, 1920);
-    assert!(blur_score_for_copy(&exact).is_some());
-    assert!(blur_score_for_copy(&large).is_some());
+    assert!(blur_score_for_copy(&exact).blur.is_some());
+    assert!(blur_score_for_copy(&large).blur.is_some());
 }
 
 #[test]
