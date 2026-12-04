@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { localizeError } from "./errors";
 import { compareText, formatDate, formatNumber } from "./format";
 import { translateIn } from "./index";
 import { en } from "./locales/en";
@@ -83,5 +84,22 @@ describe("format", () => {
     expect(parseLocale("id")).toBe("id");
     expect(parseLocale("fr")).toBe("en");
     expect(parseLocale(null)).toBe("en");
+  });
+});
+
+describe("localizeError", () => {
+  it("translates known backend codes and keeps the detail where the template asks", () => {
+    expect(localizeError({ code: "SESSION_NOT_FOUND", message: "session x not found" })).toBe(
+      "The session was not found; it may have been deleted.",
+    );
+    expect(localizeError({ code: "IO_ERROR", message: "disk gone" })).toBe(
+      "A file operation failed: disk gone",
+    );
+  });
+
+  it("falls back to the backend message for unknown codes and plain errors", () => {
+    expect(localizeError({ code: "SOMETHING_NEW", message: "boom" })).toBe("boom (SOMETHING_NEW)");
+    expect(localizeError(new Error("plain"))).toBe("plain");
+    expect(localizeError("text")).toBe("text");
   });
 });

@@ -4,7 +4,8 @@ import type { GeotiffInspectionResult } from "../../types/storage";
 import { ImportDropzone, type FileSelectionResult } from "./ImportDropzone";
 import { ImportMetadataCard } from "./ImportMetadataCard";
 import { OrthoBoundingBoxInputs } from "../ortho/OrthoBoundingBoxInputs";
-import { useI18n } from "../../../../lib/i18n";
+import { useI18n, type MessageKey } from "../../../../lib/i18n";
+import { errorKeyFor } from "../../../../lib/i18n/errors";
 import { Rich } from "../../../../lib/i18n/Rich";
 
 export interface ImportOptionBTabProps {
@@ -284,7 +285,11 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
                 title={t("m03.imp.b.crsUnsupportedTitle")}
                 style={{ fontSize: "11px", padding: "8px 12px" }}
               >
-                {tiffInspection.error_message || t("m03.imp.b.crsUnsupported")}{" "}
+                {(tiffInspection.error_code && errorKeyFor(tiffInspection.error_code)
+                  ? t(errorKeyFor(tiffInspection.error_code) as MessageKey, {
+                      detail: tiffInspection.error_message ?? "",
+                    })
+                  : tiffInspection.error_message) || t("m03.imp.b.crsUnsupported")}{" "}
                 <Rich
                   text={t("m03.imp.b.crsManualHint")}
                   values={{ button: <strong>{t("m03.imp.fromViewport")}</strong> }}

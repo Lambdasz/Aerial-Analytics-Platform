@@ -10,12 +10,18 @@ import type { StoredImage } from "../module-01/sessionCommands";
 import { estimatePhotoBounds } from "../module-03/lib/photoFootprint";
 import type { PlotIndicator, PlotRecord } from "./plotCommands";
 import { translate } from "../../lib/i18n";
+import { localizeError } from "../../lib/i18n/errors";
 
 // ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
 
 const ERROR_READERS: ReadonlyArray<(error: unknown) => string | undefined> = [
+  // Backend `CommandError`s ({ code, message }) are translated by code.
+  (error) =>
+    error !== null && typeof error === "object" && "code" in error && "message" in error
+      ? localizeError(error)
+      : undefined,
   (error) => (typeof error === "string" ? error : undefined),
   (error) => (error instanceof Error ? error.message : undefined),
   (error) =>

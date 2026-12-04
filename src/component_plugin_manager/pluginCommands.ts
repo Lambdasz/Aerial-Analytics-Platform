@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { translate } from "../lib/i18n";
+import { localizeError } from "../lib/i18n/errors";
 import type {
   HealthStatusDto,
   JobHandleDto,
@@ -28,16 +28,7 @@ export function isCommandError(error: unknown): error is CommandError {
 }
 
 export function formatErrorMessage(error: unknown): string {
-  if (isCommandError(error)) {
-    return `[${error.code}] ${error.message}`;
-  }
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (typeof error === "string") {
-    return error;
-  }
-  return translate("plugins.error.unexpected");
+  return localizeError(error);
 }
 
 // ---------------------------------------------------------------------------

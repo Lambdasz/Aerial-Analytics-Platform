@@ -3,6 +3,7 @@ import { Marker, Polyline, Polygon, Popup } from "react-leaflet";
 import type { AnnotationFeature } from "../types/layer";
 import { buildAnnotationPopupHtml } from "../lib/popupHtml";
 import { estimatePolygonArea } from "../lib/geoJson";
+import { useI18n } from "../../../lib/i18n";
 
 export interface AnnotationMarkersProps {
   annotations: AnnotationFeature[];
@@ -13,6 +14,8 @@ export const AnnotationMarkers: React.FC<AnnotationMarkersProps> = ({
   annotations,
   isVisible = true,
 }) => {
+  // Subscribes to the UI language so the popup HTML below is rebuilt when it changes.
+  useI18n();
   if (!isVisible) {
     return null;
   }

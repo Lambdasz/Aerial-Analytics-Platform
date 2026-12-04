@@ -10,13 +10,39 @@ import {
 } from "@blueprintjs/core";
 import { cancelImportJob, getImportJobStatus } from "../../services/api";
 import type { JobRecord } from "../../types/storage";
-import { translate, useI18n } from "../../../../lib/i18n";
+import { translate, useI18n, type MessageKey, type TFunction } from "../../../../lib/i18n";
+import { errorKeyFor } from "../../../../lib/i18n/errors";
 
 export interface ImportProgressModalProps {
   isOpen: boolean;
   jobId: string | null;
   onClose: () => void;
   onSuccess: (resultImageId: string) => void;
+}
+
+/** Progress messages the Rust import pipeline writes (Indonesian), mapped to message keys. */
+const PROGRESS_KEYS: Readonly<Record<string, MessageKey>> = {
+  "Memulai proses impor citra...": "m03.imp.msg.starting",
+  "Memvalidasi berkas dan koordinat...": "m03.imp.msg.validating",
+  "Memvalidasi header berkas GeoTIFF dan batas dimensi...": "m03.imp.msg.validatingTiff",
+  "Menyalin berkas citra asli...": "m03.imp.msg.copying",
+  "Menyalin berkas GeoTIFF asli...": "m03.imp.msg.copyingTiff",
+  "Mendekompresi dan meresampling citra...": "m03.imp.msg.decompressing",
+  "Mendekompresi tile GeoTIFF dan meresampling...": "m03.imp.msg.decompressingTiff",
+  "Mengoptimalkan ukuran berkas display...": "m03.imp.msg.optimizing",
+  "Mengoptimalkan ukuran berkas display GeoTIFF...": "m03.imp.msg.optimizingTiff",
+  "Mendaftarkan layer dan menyimpan metadata...": "m03.imp.msg.registering",
+  "Impor citra berhasil diselesaikan": "m03.imp.msg.done",
+  "Impor GeoTIFF berhasil diselesaikan": "m03.imp.msg.doneTiff",
+  "Proses impor telah dibatalkan oleh pengguna.": "m03.imp.p.cancelled",
+};
+
+/** A job record's message in the UI language: by error code, then by known text. */
+function jobMessage(record: JobRecord, t: TFunction): string {
+  const errorKey = record.error ? errorKeyFor(record.error) : null;
+  if (record.status === "failed" && errorKey) return t(errorKey, { detail: record.message });
+  const key = PROGRESS_KEYS[record.message];
+  return key ? t(key) : record.message;
 }
 
 export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
@@ -47,7 +73,7 @@ export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
         }
       } else if (record.status === "failed") {
         if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-        setErrorMsg(record.message || translate("m03.imp.p.failed"));
+        setErrorMsg(record.message ? jobMessage(record, translate) : translate("m03.imp.p.failed"));
       } else if (record.status === "cancelled") {
         if (pollTimerRef.current) clearInterval(pollTimerRef.current);
         setErrorMsg(translate("m03.imp.p.cancelled"));
@@ -164,7 +190,7 @@ export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
                 fontFamily: "monospace",
               }}
             >
-              {jobRecord.message}
+              {jobMessage(jobRecord, t)}
             </div>
           )}
 

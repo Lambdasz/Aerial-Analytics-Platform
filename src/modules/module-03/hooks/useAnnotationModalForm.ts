@@ -3,6 +3,7 @@ import type * as L from "leaflet";
 import type { AnnotationFeature, SpatialGeometry } from "../types/layer";
 import { useAnnotationMapPicker, type AnnotationGeomType } from "./useAnnotationMapPicker";
 import { useI18n } from "../../../lib/i18n";
+import { localizeError } from "../../../lib/i18n/errors";
 
 export interface UseAnnotationModalFormOptions {
   map: L.Map | null;
@@ -268,7 +269,7 @@ export function useAnnotationModalForm({
       await onSaveAnnotation({ text: annotationText.trim(), geometry: draftGeometry });
       onClose();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = localizeError(err);
       setError(t("m03.ann.err.saveFailed", { error: msg }));
     } finally {
       setIsSubmitting(false);

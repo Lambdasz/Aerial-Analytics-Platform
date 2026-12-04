@@ -7,7 +7,6 @@ import {
   type Session,
   commandErrorMessage,
   getSessionsByProject,
-  isCommandError,
 } from "../module-01/sessionCommands";
 import { ObservationPeriodsGrid } from "./components/ObservationPeriodsGrid";
 import { TemporalComparePanel } from "./TemporalComparePanel";
@@ -19,9 +18,6 @@ import "./Module10Page.css";
 import { useI18n } from "../../lib/i18n";
 
 function describeError(err: unknown): string {
-  if (isCommandError(err)) {
-    return `${err.message} (${err.code})`;
-  }
   return commandErrorMessage(err);
 }
 

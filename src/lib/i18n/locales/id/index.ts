@@ -1,5 +1,6 @@
 import type { Catalog } from "../../translate";
 import { common } from "./common";
+import { errors } from "./errors";
 import { m01 } from "./m01";
 import { m03 } from "./m03";
 import { m09 } from "./m09";
@@ -11,6 +12,7 @@ import { tasks } from "./tasks";
 
 export const id: Catalog = {
   ...common,
+  ...errors,
   ...shell,
   ...tasks,
   ...m01,

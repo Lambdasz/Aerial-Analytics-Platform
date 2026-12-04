@@ -11,6 +11,7 @@ import type { LayerPayload, SpatialResult } from "../types/map";
 import { resolveDisplayFields } from "../lib/fieldResolution";
 import { isValidHexColor, validateFieldLabel } from "../lib/fieldValidation";
 import { translate } from "../../../lib/i18n";
+import { localizeError } from "../../../lib/i18n/errors";
 
 export interface UseSpResultFormControllerOptions {
   item: SpatialResultSummary;
@@ -283,7 +284,7 @@ export function useSpResultFormController({
         onClose();
       })
       .catch((err: unknown) => {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = localizeError(err);
         setErrorMessage(msg);
       });
   };

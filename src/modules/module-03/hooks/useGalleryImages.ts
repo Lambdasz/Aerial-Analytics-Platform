@@ -18,6 +18,7 @@ import { isValidWgs84Bounds, resolveImageOverlayUrl } from "../lib/leaflet/spati
 import type { GalleryFilterMode } from "../molecules/gallery/GalleryFilterBar";
 import { showToast } from "../lib/toaster";
 import { translate } from "../../../lib/i18n";
+import { localizeError } from "../../../lib/i18n/errors";
 
 export interface UseGalleryImagesOptions {
   map?: L.Map | null;
@@ -196,7 +197,7 @@ export function useGalleryImages({ map, markers = [] }: UseGalleryImagesOptions 
       setDeletingImage(null);
       setCascadeSummary(null);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = localizeError(err);
       await showToast(translate("m03.gallery.deleteFailed", { error: msg }), "danger");
     } finally {
       setIsActionProcessing(false);
@@ -216,7 +217,7 @@ export function useGalleryImages({ map, markers = [] }: UseGalleryImagesOptions 
       await showToast(translate("m03.gallery.updated", { name: updated.filename }), "success");
       setEditingImage(null);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = localizeError(err);
       await showToast(translate("m03.gallery.updateFailed", { error: msg }), "danger");
       throw err;
     } finally {

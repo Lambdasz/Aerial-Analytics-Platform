@@ -5,6 +5,7 @@ import type { StoredImageMetadata, GeotiffInspectionResult } from "../types/stor
 import type { FileSelectionResult } from "../molecules/import/ImportDropzone";
 import { showToast } from "../lib/toaster";
 import { translate, useI18n } from "../../../lib/i18n";
+import { localizeError } from "../../../lib/i18n/errors";
 
 export interface UseImportWorkflowOptions {
   map?: L.Map | null;
@@ -144,8 +145,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
         setIsBboxEdited(false);
       }
     } catch (err: unknown) {
-      const msg =
-        typeof err === "string" ? err : (err as Error)?.message || translate("m03.imp.err.header");
+      const msg = localizeError(err) || translate("m03.imp.err.header");
       setTiffError(msg);
       setTiffInspection(null);
     } finally {
@@ -402,8 +402,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
       setActiveJobId(jobId);
     } catch (err: unknown) {
       console.error("Gagal memulai job impor Tab A:", err);
-      const msg =
-        typeof err === "string" ? err : (err as Error)?.message || translate("m03.imp.err.start");
+      const msg = localizeError(err) || translate("m03.imp.err.start");
       setErrorMessage(msg);
     } finally {
       setIsStartingJob(false);
@@ -434,10 +433,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
       setActiveJobId(jobId);
     } catch (err: unknown) {
       console.error("Gagal memulai job impor GeoTIFF Tab B:", err);
-      const msg =
-        typeof err === "string"
-          ? err
-          : (err as Error)?.message || translate("m03.imp.err.startTiff");
+      const msg = localizeError(err) || translate("m03.imp.err.startTiff");
       setTiffError(msg);
     } finally {
       setIsStartingJob(false);

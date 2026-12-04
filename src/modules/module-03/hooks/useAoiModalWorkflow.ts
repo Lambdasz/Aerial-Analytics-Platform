@@ -4,6 +4,7 @@ import { useAOI } from "./useAOI";
 import { deleteSavedAoi, saveAoi as saveAoiToStorage } from "../services/api";
 import type { AoiFeature, Polygon } from "../types/aoi";
 import { translate } from "../../../lib/i18n";
+import { localizeError } from "../../../lib/i18n/errors";
 
 function generateAoiId(): string {
   return "aoi-" + Date.now();
@@ -224,7 +225,7 @@ export function useAoiModalWorkflow({
       console.error("Gagal menghapus AOI:", err);
       setError(
         translate("m03.aoi.deleteFailed", {
-          error: err instanceof Error ? err.message : String(err),
+          error: localizeError(err),
         }),
       );
     }

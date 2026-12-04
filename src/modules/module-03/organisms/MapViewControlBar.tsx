@@ -6,6 +6,7 @@ import { DEFAULT_MAP_VIEW } from "../config/mapConfig";
 import { useMapZoom } from "../hooks/useMapZoom";
 import "../styles/MapViewControlBar.css";
 import { useI18n } from "../../../lib/i18n";
+import { localizeError } from "../../../lib/i18n/errors";
 
 export interface MapViewControlBarProps {
   /** Status aktif alat ukur spasial (Jarak / Luas & Keliling). */
@@ -83,7 +84,7 @@ export const MapViewControlBar: React.FC<MapViewControlBarProps> = ({
     const elem = document.documentElement;
     if (!document.fullscreenElement) {
       elem.requestFullscreen().catch((err: unknown) => {
-        const errorMsg = err instanceof Error ? err.message : String(err);
+        const errorMsg = localizeError(err);
         console.error(`Gagal masuk ke mode Fullscreen: ${errorMsg}`);
       });
     } else {

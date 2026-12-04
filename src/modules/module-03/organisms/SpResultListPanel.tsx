@@ -20,6 +20,7 @@ import { EditSpResultModal } from "./dialogs/EditSpResultModal";
 import { DeleteSpResultAlert } from "./dialogs/DeleteSpResultAlert";
 import { showToast } from "../lib/toaster";
 import { translate, useI18n } from "../../../lib/i18n";
+import { localizeError } from "../../../lib/i18n/errors";
 
 export interface SpResultListPanelProps {
   map?: L.Map | null;
@@ -301,7 +302,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
       }
       setDeletingItem(null);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = localizeError(err);
       void showToast(translate("m03.sp.deleteFailed", { error: msg }), "danger");
     } finally {
       setIsDeleting(false);

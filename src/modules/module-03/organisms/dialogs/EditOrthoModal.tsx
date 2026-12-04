@@ -3,6 +3,7 @@ import { Button, Callout, Classes, Dialog } from "@blueprintjs/core";
 import type { StoredImageMetadata, UpdateOrthoImageParams } from "../../types/storage";
 import { OrthoBoundingBoxInputs } from "../../molecules/ortho/OrthoBoundingBoxInputs";
 import { useI18n } from "../../../../lib/i18n";
+import { localizeError } from "../../../../lib/i18n/errors";
 
 export interface CurrentMapBounds {
   west: number;
@@ -87,7 +88,7 @@ export const EditOrthoModal: React.FC<EditOrthoModalProps> = ({
       east: Number(eastStr.trim()),
       north: Number(northStr.trim()),
     }).catch((err: unknown) => {
-      setErrorMessage(err instanceof Error ? err.message : String(err));
+      setErrorMessage(localizeError(err));
     });
   };
 
