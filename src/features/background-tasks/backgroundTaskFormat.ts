@@ -116,7 +116,7 @@ export function metaText(task: TaskSnapshot, now: number): string {
 
 /** Why standalone DNGs were skipped, for the expanded detail's sub line. */
 const SKIPPED_REASON =
-  "citra DNG tanpa pasangan JPEG tidak dinilai; ketajamannya tidak dapat diukur dari pratinjau.";
+  "citra DNG tanpa pasangan JPEG tidak dinilai; ketajaman dan eksposurnya tidak dapat diukur dari pratinjau.";
 
 /** The "Pekerjaan saat ini" strip shown when a task card is expanded. */
 export function currentWork(task: TaskSnapshot): { title: string; sub: string } {
@@ -197,7 +197,7 @@ export function summarize(tasks: TaskSnapshot[]): BarSummary {
   return {
     text: primary
       ? primary.kind === "blur_scoring"
-        ? `Menilai ketajaman · ${primary.done}/${primary.total}`
+        ? `Menilai kualitas · ${primary.done}/${primary.total}`
         : primary.title
       : tasks.length === 0
         ? "Tidak ada tugas latar belakang"

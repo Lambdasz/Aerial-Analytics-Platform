@@ -25,6 +25,7 @@ fn image_row(session_id: Uuid, file_path: &str, content_hash: Option<&str>) -> I
         blur_score: None,
         is_blurry: None,
         heading_deg: None,
+        exposure_status: None,
     }
 }
 
@@ -50,6 +51,7 @@ fn img(captured_at: &str) -> Image {
         blur_score: None,
         is_blurry: None,
         heading_deg: None,
+        exposure_status: None,
     }
 }
 
@@ -1773,4 +1775,31 @@ fn project_deletion_rejects_a_missing_project() {
         delete_project(&conn, missing),
         Err(SessionError::ProjectNotFound { project_id }) if project_id == missing
     ));
+}
+
+#[test]
+fn adding_a_nullable_column_keeps_links_from_other_tables() {
+    let conn = Connection::open_in_memory().unwrap();
+    init_schema(&conn).unwrap();
+    // A database from before `exposure_status`, already referenced by Module 3.
+    conn.execute_batch(
+        "ALTER TABLE image DROP COLUMN exposure_status;
+         INSERT INTO session (id, project_id, name, status, created_at, updated_at)
+             VALUES ('s', 'p', 'n', 'active', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+         INSERT INTO image (id, session_id, file_path) VALUES ('i', 's', '/a.jpg');
+         CREATE TABLE photo (image_id TEXT REFERENCES image(id) ON DELETE SET NULL);
+         INSERT INTO photo VALUES ('i');",
+    )
+    .unwrap();
+
+    init_schema(&conn).unwrap();
+
+    let linked: String = conn
+        .query_row("SELECT image_id FROM photo", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(linked, "i");
+    let status: Option<String> = conn
+        .query_row("SELECT exposure_status FROM image", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(status, None);
 }

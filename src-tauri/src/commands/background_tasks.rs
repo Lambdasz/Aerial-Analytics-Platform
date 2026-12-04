@@ -26,7 +26,7 @@ use crate::services::background_tasks::BackgroundTasks;
 use crate::AppState;
 
 /// Title shown for blur-scoring tasks.
-const BLUR_TASK_TITLE: &str = "Menilai ketajaman citra";
+const BLUR_TASK_TITLE: &str = "Menilai kualitas citra";
 
 /// One scoring pass: registers a task for the session's queued images, scores
 /// them, and finishes the task. Returns `Ok(None)` when there was nothing to
