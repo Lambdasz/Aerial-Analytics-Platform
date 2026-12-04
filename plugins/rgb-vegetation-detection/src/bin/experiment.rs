@@ -9,9 +9,11 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
+use rayon::prelude::*;
+use rgb_vegetation::cli::flag_value;
 use rgb_vegetation::{
-    apply_threshold, calculate_vegetation_index, count_green_pixels, default_threshold,
-    generate_mask_artifact, load_image, AnalysisError,
+    count_green_pixels, default_threshold, detect_vegetation, generate_mask_artifact, load_image,
+    AnalysisError,
 };
 use serde_json::{json, Value};
 
@@ -30,8 +32,7 @@ fn export_mask_for_downstream(
     threshold_value: f64,
 ) -> Result<MaskExport, AnalysisError> {
     let rgb = load_image(image_path)?;
-    let index = calculate_vegetation_index(&rgb, method)?;
-    let mask = apply_threshold(&index, threshold_value)?;
+    let mask = detect_vegetation(&rgb, method, threshold_value)?;
 
     fs::create_dir_all(output_dir).map_err(|e| AnalysisError::Io(e.to_string()))?;
     let stem = Path::new(image_path)
@@ -54,11 +55,8 @@ fn read_mask_raw(mask_path: &str) -> Result<(Vec<u8>, usize, usize), AnalysisErr
     let gray = image::open(mask_path)
         .map_err(|e| AnalysisError::Io(e.to_string()))?
         .to_luma8();
-    Ok((
-        gray.as_raw().clone(),
-        gray.width() as usize,
-        gray.height() as usize,
-    ))
+    let (width, height) = gray.dimensions();
+    Ok((gray.into_raw(), width as usize, height as usize))
 }
 
 /// Proses satu gambar: (baris ringkasan JSON, ok?, teks log).
@@ -76,10 +74,16 @@ fn process_image(
         let (raw, mask_w, mask_h) = read_mask_raw(&hasil.vegetation_mask)?;
         let (h, w) = hasil.image_size;
 
-        let values: BTreeSet<u8> = raw.iter().copied().collect();
-        let values_ok = values.is_subset(&BTreeSet::from([0, 255]));
+        let (values_ok, binary_sum) = raw
+            .par_iter()
+            .map(|&pixel| (matches!(pixel, 0 | 255), usize::from(pixel > 0)))
+            .reduce(
+                || (true, 0),
+                |(valid, count), (next_valid, next_count)| {
+                    (valid && next_valid, count + next_count)
+                },
+            );
         let shape_ok = (mask_h, mask_w) == (h, w);
-        let binary_sum = raw.iter().filter(|&&v| v > 0).count();
         let count_ok = binary_sum == hasil.green_coverage;
         let ok = values_ok && shape_ok && count_ok;
 
@@ -174,13 +178,6 @@ fn run_experiment(
     } else {
         ExitCode::FAILURE
     }
-}
-
-fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
-    args.iter()
-        .position(|a| a == flag)
-        .and_then(|i| args.get(i + 1))
-        .map(String::as_str)
 }
 
 fn main() -> ExitCode {

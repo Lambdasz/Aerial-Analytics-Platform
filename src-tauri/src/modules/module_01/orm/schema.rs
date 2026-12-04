@@ -45,6 +45,7 @@ diesel::table! {
         blur_score -> Nullable<Double>,
         is_blurry -> Nullable<BigInt>,
         heading_deg -> Nullable<Double>,
+        exposure_status -> Nullable<Text>,
     }
 }
 

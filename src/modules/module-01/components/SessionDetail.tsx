@@ -402,6 +402,8 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                             ? ` · ${image.gpsAltitudeM.toFixed(0)} m`
                             : ""}
                           {image.analysisReady === false ? " · belum siap analisa" : ""}
+                          {image.exposureStatus === "over" ? " · over-exposed" : ""}
+                          {image.exposureStatus === "under" ? " · under-exposed" : ""}
                         </p>
                       </div>
                       <div className="m1-meta__menu-anchor">

@@ -4,7 +4,6 @@ export interface SessionStats {
   totalSessions: number;
   activeCount: number;
   archivedCount: number;
-  totalImages?: number;
   overallMinEpoch: number;
   overallMaxEpoch: number;
   periodLabel: string;
@@ -167,7 +166,6 @@ export function calculateSessionStats(
       totalSessions: 0,
       activeCount: 0,
       archivedCount: 0,
-      totalImages: undefined,
       overallMinEpoch: 0,
       overallMaxEpoch: 0,
       periodLabel: "—",
@@ -227,7 +225,6 @@ export function calculateSessionStats(
     totalSessions: sessions.length,
     activeCount,
     archivedCount,
-    totalImages: undefined, // Backend has no image list command yet
     overallMinEpoch: hasImageData ? overallMinEpoch : 0,
     overallMaxEpoch: hasImageData ? overallMaxEpoch : 0,
     periodLabel,

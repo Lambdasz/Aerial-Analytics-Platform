@@ -14,14 +14,15 @@ Platform**. Evaluates visible vegetation condition from standard drone RGB image
 
 ## Files
 
-| Path           | Purpose                                                                                                                                   |
-| :------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
-| `plugin.yaml`  | Unified Module 2 contract: identity, runtime (`bin/main`), `--healthcheck`, parameters (`auto`/`module4`/`file`), 22 metrics, 5 artifacts |
-| `Cargo.toml`   | Rust crate linking `../rgb-vegetation-detection`, `image`, `serde`, `serde_yaml`, `serde_json`, `thiserror`                               |
-| `clippy.toml`  | Enforces fixed parameter arity (`too-many-arguments-threshold = 2`)                                                                       |
-| `rustfmt.toml` | Rust formatting rules (`edition = "2021"`, `max_width = 100`)                                                                             |
-| `src/`         | MVC Pure Functional library + binaries (`main`, `experiment`)                                                                             |
-| `tests/`       | Standalone unit and YAML contract integration test suite                                                                                  |
+| Path                    | Purpose                                                                                                                                                                                                                                                        |
+| :---------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugin.yaml`           | Unified Module 2 contract: identity, runtime (`bin/main`), `--healthcheck`, parameters (`auto`/`module4`/`file`), 22 metrics, 5 artifacts                                                                                                                      |
+| `Cargo.toml`            | Rust crate linking `../rgb-vegetation-detection`, `image`, `serde`, `serde_yaml`, `serde_json`, `thiserror`                                                                                                                                                    |
+| `clippy.toml`           | Enforces fixed parameter arity (`too-many-arguments-threshold = 2`)                                                                                                                                                                                            |
+| `rustfmt.toml`          | Rust formatting rules (`edition = "2021"`, `max_width = 100`)                                                                                                                                                                                                  |
+| `src/`                  | MVC Pure Functional library + binaries (`main`, `experiment`)                                                                                                                                                                                                  |
+| `src/contract_check.rs` | Pure input checks shared by the RGB plugins (identical copy in each): payload parameters against the embedded `plugin.yaml`, and rejection of JPEGs whose picture is incomplete (Module 6 loads images through Module 4's `load_image`, which runs that check) |
+| `tests/`                | Standalone unit and YAML contract integration test suite                                                                                                                                                                                                       |
 
 ## Building the Binary
 

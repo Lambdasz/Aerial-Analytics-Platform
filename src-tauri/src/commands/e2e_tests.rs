@@ -641,6 +641,36 @@ fn e2e_import_rejects_unknown_session() {
 }
 
 #[test]
+fn e2e_import_rejects_truncated_jpeg_and_copies_nothing() {
+    let env = test_env();
+    let session_id = env_session(&env);
+    let good = write_jpeg(env.source_dir.path(), "DJI_0001.JPG", 1);
+    let bytes = std::fs::read(&good).expect("read jpeg");
+    let cut = env.source_dir.path().join("DJI_0002.JPG");
+    std::fs::write(&cut, &bytes[..bytes.len() / 2]).expect("write truncated jpeg");
+
+    let report = import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[good, cut.clone()]),
+        false,
+        |_, _, _| {},
+    )
+    .expect("import runs");
+
+    assert_eq!(report.imported_image_ids.len(), 1);
+    assert_eq!(report.rejected.len(), 1);
+    assert_eq!(report.rejected[0].source_path, cut.display().to_string());
+    assert_eq!(report.rejected[0].reason.code(), "DAMAGED_IMAGE");
+    let copies = files_under(&env.state.library_root.join("projects"));
+    assert_eq!(
+        copies.len(),
+        1,
+        "only the complete JPEG is copied: {copies:?}"
+    );
+}
+
+#[test]
 fn e2e_delete_outcome_serializes_camel_case() {
     let outcome = DeleteOutcome { files_left: true };
     let json = serde_json::to_string(&outcome).expect("serialize");

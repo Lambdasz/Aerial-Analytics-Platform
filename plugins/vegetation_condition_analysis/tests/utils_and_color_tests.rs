@@ -107,6 +107,32 @@ fn parameter_parsers_handle_valid_and_invalid_inputs() {
     assert!(parse_canopy_source(&json!({ "mask_source": "file", "mask_path": "" })).is_err());
     assert!(parse_canopy_source(&json!({ "mask_source": "invalid_mode" })).is_err());
 
+    // Inverted or empty ranges would silently report 0% canopy / yellowing as a success.
+    assert!(
+        parse_canopy_source(&json!({ "min_brightness": 1.0, "max_brightness": 0.95 })).is_err()
+    );
+    assert!(parse_canopy_source(&json!({ "min_brightness": 0.5, "max_brightness": 0.5 })).is_err());
+    assert!(
+        parse_canopy_source(&json!({ "min_brightness": "0.1", "max_brightness": "0.9" })).is_ok()
+    );
+    // Brightness only applies to the automatic mask, so other sources ignore it.
+    assert!(parse_canopy_source(&json!({
+        "mask_source": "module4",
+        "min_brightness": 1.0,
+        "max_brightness": 0.0
+    }))
+    .is_ok());
+    assert!(parse_pipeline_config(&json!({
+        "yellowing_hue_min": 360,
+        "yellowing_hue_max": 75
+    }))
+    .is_err());
+    assert!(parse_pipeline_config(&json!({
+        "yellowing_hue_min": 60,
+        "yellowing_hue_max": 60
+    }))
+    .is_ok());
+
     assert_eq!(
         parse_bounds_override(&json!({ "image_bounds": "[1, 2, 3, 4]" })),
         Some(GeoBounds([1.0, 2.0, 3.0, 4.0]))

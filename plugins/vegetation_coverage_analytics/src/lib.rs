@@ -21,6 +21,7 @@
 //! - `plots`: Per-plot raycasting polygon containment, per-plot metrics, and ranking.
 //! - `pipeline`: Impure edges, file I/O, payload parsing, and output writing.
 
+pub mod contract_check;
 pub mod coverage;
 pub mod geo;
 pub mod indices;

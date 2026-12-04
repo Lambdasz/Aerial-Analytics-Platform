@@ -7,12 +7,13 @@ metadata:
   version: "1.0.0"
   author: "PBL Team 2026"
   license: "MIT"
-  description: "Canonical starter template for analytical plugins in the Aerial Analytics Platform."
+  description: "Canonical starter template for analytical plugins in the Aerial Analytics Platform. Returns sample metrics; disabled by default."
   category: "vegetation"
   tags:
     - rgb
     - vegetation
     - indices
+    - demo
   min_core_version: "0.1.0"
 
 runtime:

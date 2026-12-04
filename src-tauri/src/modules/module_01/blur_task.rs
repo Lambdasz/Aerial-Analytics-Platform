@@ -95,7 +95,7 @@ pub(crate) fn score_pending_with(
     db: &Mutex<Connection>,
     session_id: Uuid,
     cancel: &AtomicBool,
-    scorer: &(dyn Fn(&Path) -> Option<f64> + Sync),
+    scorer: &(dyn Fn(&Path) -> blur_detection::ImageScores + Sync),
     on_update: impl Fn(BlurProgress) + Sync,
 ) -> Result<BlurSummary, SessionError> {
     let work: Vec<PendingImage> = {
@@ -119,15 +119,19 @@ pub(crate) fn score_pending_with(
                 let Some(item) = work.get(index) else {
                     return;
                 };
-                let score =
+                let scores =
                     catch_unwind(AssertUnwindSafe(|| scorer(&item.path))).unwrap_or_else(|_| {
                         eprintln!(
                             "warning: blur scoring panicked; treating the image as unscorable"
                         );
-                        None
+                        blur_detection::ImageScores::default()
                     });
-                let stored = lock_db(db)
-                    .and_then(|conn| blur_queue::record_score(&conn, item.image_id, score));
+                let score = scores.blur;
+                let stored = lock_db(db).and_then(|conn| {
+                    // Exposure first: `record_score` dequeues the image.
+                    blur_queue::record_exposure(&conn, item.image_id, scores.exposure)?;
+                    blur_queue::record_score(&conn, item.image_id, score)
+                });
                 if let Err(err) = stored {
                     if let Ok(mut slot) = failure.lock() {
                         slot.get_or_insert(err);

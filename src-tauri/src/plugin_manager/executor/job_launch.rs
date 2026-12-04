@@ -9,6 +9,9 @@ use chrono::Utc;
 
 use super::job_control::generate_job_id;
 use super::process_runner::resolve_executable;
+use super::request_validation::{
+    extract_request_contract, validate_mime_type, validate_parameters, RequestContract,
+};
 use super::supervisor::supervise_execution;
 use super::target_lookup::autofill_image_metadata;
 use super::types_and_gating::{
@@ -32,7 +35,11 @@ pub(crate) async fn start_plugin_job_internal(
     app: Option<tauri::AppHandle>,
     state: &crate::AppState,
 ) -> Result<JobHandleDto, CommandError> {
-    let target = resolve_plugin_target(&request.plugin_id, state).await?;
+    let (target, contract) = resolve_plugin_target(&request.plugin_id, state).await?;
+    // Reject a request the plugin's own contract forbids before any sandbox
+    // or process exists; form values are normalised to their declared types.
+    validate_mime_type(&contract.supported_mime_types, &request.mime_type)?;
+    request.parameters = validate_parameters(&contract.parameter_defs, &request.parameters)?;
     validate_and_autofill_request(&mut request, state).await?;
 
     let job_id = generate_job_id();
@@ -131,13 +138,16 @@ pub(crate) async fn start_plugin_job_internal(
 }
 
 /// Acquires a short read lock on `state.plugins` and delegates pure execution
-/// gating + target extraction to [`extract_execution_target`].
+/// gating, target extraction ([`extract_execution_target`]) and contract
+/// projection ([`extract_request_contract`]).
 async fn resolve_plugin_target(
     plugin_id: &str,
     state: &crate::AppState,
-) -> Result<PluginExecutionTarget, CommandError> {
+) -> Result<(PluginExecutionTarget, RequestContract), CommandError> {
     let registry = state.plugins.read().await;
-    extract_execution_target(plugin_id, &registry).map_err(Into::into)
+    let target = extract_execution_target(plugin_id, &registry)?;
+    let contract = extract_request_contract(plugin_id, &registry)?;
+    Ok((target, contract))
 }
 
 /// Validates target image existence on disk and backfills missing EXIF/image
@@ -176,17 +186,22 @@ async fn validate_and_autofill_request(
     Ok(())
 }
 
-/// Creates a sandboxed output directory, constructs the canonical execution
+/// Creates a sandboxed output directory under [`super::job_root`], constructs the canonical execution
 /// payload via [`build_execution_payload`], and writes `payload.yaml` to disk.
 async fn prepare_sandbox_payload(
     job_id: &str,
     request: &StartJobRequestDto,
 ) -> Result<(PathBuf, PathBuf, PathBuf), CommandError> {
     let prefix = format!("{}_", job_id);
+    let root = super::job_root();
     let output_dir = tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&root).map_err(|e| CommandError {
+            code: "IO_ERROR".to_string(),
+            message: format!("Failed to create the plugin run folder: {}", e),
+        })?;
         tempfile::Builder::new()
             .prefix(&prefix)
-            .tempdir()
+            .tempdir_in(&root)
             .map(|dir| dir.keep())
             .map_err(|e| CommandError {
                 code: "IO_ERROR".to_string(),

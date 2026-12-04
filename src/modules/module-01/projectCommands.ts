@@ -42,3 +42,12 @@ export interface DuplicateMatch {
 export function getDuplicateMatches(projectId: string, imageIds: string[]) {
   return invoke<DuplicateMatch[]>("get_duplicate_matches", { projectId, imageIds });
 }
+
+export interface ProjectImageStats {
+  imageCount: number;
+  averageSharpness: number | null;
+}
+
+export function getProjectImageStats(projectId: string) {
+  return invoke<ProjectImageStats>("get_project_image_stats", { projectId });
+}

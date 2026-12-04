@@ -1,26 +1,19 @@
 //! Module 10 — Simple Temporal Change Analysis.
 //!
-//! Provides cross-module data contracts for before-and-after comparison of
-//! vegetation coverage, land-cover transitions, and tree-count deltas between
-//! observation periods.
-//!
-//! Module layout:
-//! - [`analysis`] — pure analysis functions for 10.1 - 10.7.
-//! - [`observations`] — adapter from Module 1.4 stored images to observations.
-//! - [`coverage`] — vegetation coverage measurement used by 10.3.
-//! - [`commands`] — Tauri entry points that read Module 1.4 data and run the
-//!   analysis.
-//! - [`functions`] — cross-module DTO contracts (10.7 → Module 3.4 and
-//!   10.8 → Module 11.5).
-//! - [`comparisons`] — persisted before/after comparison history.
-//! - [`spatial_change`] — 10.7 spatial change regions between two dates.
-//! - [`visualization`] — 10.8 payload and analytical summary for the UI.
+//! Modular architecture separating pure domain analysis (`analysis`), shared models
+//! (`models`), SQLite persistence (`repositories`), business orchestration (`services`),
+//! cross-module contracts (`functions`), and thin command entry points (`commands`).
 
 pub mod analysis;
 pub mod commands;
-pub mod comparisons;
-pub mod coverage;
+pub mod errors;
 pub mod functions;
-pub mod observations;
-pub mod spatial_change;
-pub mod visualization;
+pub mod models;
+pub mod repositories;
+pub mod services;
+
+pub use analysis::coverage;
+pub use analysis::observations;
+pub use analysis::spatial_change;
+pub use analysis::visualization;
+pub use repositories::comparison_repository as comparisons;

@@ -285,6 +285,7 @@ properties:
                   enum:
                     - raster_overlay
                     - polygon_boundary
+                    - vector_overlay
                     - point_marker
                     - point_markers
                     - heatmap

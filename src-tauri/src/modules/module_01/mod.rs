@@ -13,9 +13,11 @@ pub mod blur_task;
 mod db_rows;
 pub mod dng_preview;
 pub mod error;
+pub mod exposure_detection;
 pub mod flight_session;
 pub mod image_importer;
 pub mod import_io;
+pub mod jpeg_integrity;
 pub mod metadata_extractor;
 pub(crate) mod orm;
 #[cfg(test)]

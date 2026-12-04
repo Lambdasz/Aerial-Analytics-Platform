@@ -67,7 +67,8 @@ fn extract_lon_lat_ring(coords: &[Value]) -> Option<Vec<(f64, f64)>> {
 /// Instans [`PipelineConfig`] tervalidasi.
 ///
 /// # Errors
-/// Mengembalikan [`PluginError::Value`] apabila `threshold_moderate > threshold_vigorous`.
+/// Mengembalikan [`PluginError::Value`] apabila `threshold_moderate > threshold_vigorous`
+/// atau `yellowing_hue_min > yellowing_hue_max` (rentang terbalik akan menghasilkan 0% tanpa galat).
 ///
 /// # Examples
 /// ```
@@ -77,6 +78,7 @@ fn extract_lon_lat_ring(coords: &[Value]) -> Option<Vec<(f64, f64)>> {
 /// let cfg = parse_pipeline_config(&json!({ "grid_size": 6 }))?;
 /// assert_eq!(cfg.grid_size, 6);
 /// assert!(parse_pipeline_config(&json!({ "threshold_vigorous": 0.1, "threshold_moderate": 0.3 })).is_err());
+/// assert!(parse_pipeline_config(&json!({ "yellowing_hue_min": 80, "yellowing_hue_max": 60 })).is_err());
 /// # Ok::<(), vegetation_condition::models::PluginError>(())
 /// ```
 pub fn parse_pipeline_config(parameters: &Value) -> Result<PipelineConfig> {
@@ -90,13 +92,20 @@ pub fn parse_pipeline_config(parameters: &Value) -> Result<PipelineConfig> {
             thresholds.moderate, thresholds.vigorous
         )));
     }
+    let yellowing = YellowingFilter {
+        hue_min: number_param(parameters, ("yellowing_hue_min", DEFAULT_YELLOWING_HUE_MIN)),
+        hue_max: number_param(parameters, ("yellowing_hue_max", DEFAULT_YELLOWING_HUE_MAX)),
+        sat_min: number_param(parameters, ("yellowing_sat_min", DEFAULT_YELLOWING_SAT_MIN)),
+    };
+    if yellowing.hue_min > yellowing.hue_max {
+        return Err(PluginError::Value(format!(
+            "yellowing_hue_min ({}) must not exceed yellowing_hue_max ({})",
+            yellowing.hue_min, yellowing.hue_max
+        )));
+    }
     Ok(PipelineConfig {
         thresholds,
-        yellowing: YellowingFilter {
-            hue_min: number_param(parameters, ("yellowing_hue_min", DEFAULT_YELLOWING_HUE_MIN)),
-            hue_max: number_param(parameters, ("yellowing_hue_max", DEFAULT_YELLOWING_HUE_MAX)),
-            sat_min: number_param(parameters, ("yellowing_sat_min", DEFAULT_YELLOWING_SAT_MIN)),
-        },
+        yellowing,
         browning: BrowningFilter {
             min_rbvi: number_param(parameters, ("browning_min_rbvi", DEFAULT_BROWNING_MIN_RBVI)),
             r_g_ratio: number_param(
@@ -120,7 +129,9 @@ pub fn parse_pipeline_config(parameters: &Value) -> Result<PipelineConfig> {
 /// Varian [`CanopyMaskSource`] yang tervalidasi.
 ///
 /// # Errors
-/// Mengembalikan [`PluginError::Value`] jika `mask_source` tidak valid atau `mask_path` kosong.
+/// Mengembalikan [`PluginError::Value`] jika `mask_source` tidak valid, `mask_path` kosong, atau
+/// (untuk `"auto"`) `min_brightness` tidak lebih kecil dari `max_brightness`: piksel kanopi harus
+/// berada di antara keduanya (batas eksklusif), sehingga rentang kosong menghasilkan 0% tanpa galat.
 ///
 /// # Examples
 /// ```
@@ -130,16 +141,32 @@ pub fn parse_pipeline_config(parameters: &Value) -> Result<PipelineConfig> {
 ///
 /// let src = parse_canopy_source(&json!({ "mask_source": "module4", "module4_method": "VARI" }))?;
 /// assert!(matches!(src, CanopyMaskSource::Module4Index { .. }));
+/// assert!(parse_canopy_source(&json!({ "min_brightness": 0.9, "max_brightness": 0.9 })).is_err());
 /// # Ok::<(), vegetation_condition::models::PluginError>(())
 /// ```
 pub fn parse_canopy_source(parameters: &Value) -> Result<CanopyMaskSource> {
     let source = parameters["mask_source"].as_str().unwrap_or("auto");
     match source {
-        "auto" => Ok(CanopyMaskSource::AutoChromatic(CanopyFilterConfig {
-            exg_threshold: number_param(parameters, ("exg_threshold", DEFAULT_EXG_THRESHOLD)),
-            min_brightness: number_param(parameters, ("min_brightness", DEFAULT_MIN_BRIGHTNESS)),
-            max_brightness: number_param(parameters, ("max_brightness", DEFAULT_MAX_BRIGHTNESS)),
-        })),
+        "auto" => {
+            let config = CanopyFilterConfig {
+                exg_threshold: number_param(parameters, ("exg_threshold", DEFAULT_EXG_THRESHOLD)),
+                min_brightness: number_param(
+                    parameters,
+                    ("min_brightness", DEFAULT_MIN_BRIGHTNESS),
+                ),
+                max_brightness: number_param(
+                    parameters,
+                    ("max_brightness", DEFAULT_MAX_BRIGHTNESS),
+                ),
+            };
+            if config.min_brightness >= config.max_brightness {
+                return Err(PluginError::Value(format!(
+                    "min_brightness ({}) must be below max_brightness ({})",
+                    config.min_brightness, config.max_brightness
+                )));
+            }
+            Ok(CanopyMaskSource::AutoChromatic(config))
+        }
         "module4" => Ok(CanopyMaskSource::Module4Index {
             method: parameters["module4_method"]
                 .as_str()
