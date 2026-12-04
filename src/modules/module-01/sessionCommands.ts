@@ -63,6 +63,7 @@ export interface StoredImage {
   locationLat: number | null;
   locationLon: number | null;
   capturedAt: string | null;
+  exposureStatus: "over" | "under" | "normal" | null;
   gpsAltitudeM: number | null;
   headingDeg: number | null;
   width: number | null;

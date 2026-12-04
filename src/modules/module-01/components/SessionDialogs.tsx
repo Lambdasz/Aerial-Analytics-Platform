@@ -11,12 +11,18 @@ import {
 } from "@blueprintjs/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { translate, useI18n } from "../../../lib/i18n";
+import { useI18n } from "../../../lib/i18n";
 import { Rich } from "../../../lib/i18n/Rich";
 import type { Session, StoredImage } from "../sessionCommands";
 import { commandErrorMessage } from "../sessionCommands";
 import { shortId } from "../sessionStats";
-import { importErrorCode, importImages, type ImportReport } from "../../../lib/imageImport";
+import { importErrorCode } from "../../../lib/imageImport";
+import {
+  fileNameOf,
+  importPickedSources,
+  reportSummary,
+  type ImportCompletion,
+} from "../importCompletion";
 import { loadSourceThumbnail } from "../../../lib/imagePreview";
 
 /* ── Create Session Dialog ────────────────────────────────────────────── */
@@ -158,11 +164,6 @@ interface PickedSource {
   preview: string | null;
 }
 
-function fileNameOf(path: string): string {
-  const parts = path.split(/[/\\]/);
-  return parts[parts.length - 1] || path;
-}
-
 function extensionOf(path: string): string {
   const name = fileNameOf(path);
   const dot = name.lastIndexOf(".");
@@ -178,50 +179,11 @@ function asPaths(value: string | string[] | null): string[] {
   return Array.isArray(value) ? value : [value];
 }
 
-function emptyReport(sessionId: string): ImportReport {
-  return {
-    session_id: sessionId,
-    imported_image_ids: [],
-    duplicates: [],
-    rejected: [],
-    warnings: [],
-    not_analysis_ready: [],
-  };
-}
-
-function mergeReports(left: ImportReport, right: ImportReport): ImportReport {
-  return {
-    session_id: right.session_id || left.session_id,
-    imported_image_ids: [...left.imported_image_ids, ...right.imported_image_ids],
-    duplicates: [...left.duplicates, ...right.duplicates],
-    rejected: [...left.rejected, ...right.rejected],
-    warnings: [...left.warnings, ...right.warnings],
-    not_analysis_ready: [...left.not_analysis_ready, ...right.not_analysis_ready],
-  };
-}
-
-function reportSummary(report: ImportReport): string {
-  const parts = [translate("m01.import.added", { count: report.imported_image_ids.length })];
-  if (report.duplicates.length > 0) {
-    parts.push(translate("m01.import.duplicates", { count: report.duplicates.length }));
-  }
-  if (report.rejected.length > 0) {
-    parts.push(translate("m01.import.rejected", { count: report.rejected.length }));
-  }
-  if (report.not_analysis_ready.length > 0) {
-    parts.push(translate("m01.import.notReady", { count: report.not_analysis_ready.length }));
-  }
-  for (const warning of report.warnings) {
-    parts.push(`${fileNameOf(warning.source_path)} (${warning.reason})`);
-  }
-  return parts.join(", ");
-}
-
 interface AssignImageDialogProps {
   session: Session | null;
   isOpen: boolean;
   onClose: () => void;
-  onImported: (message: string) => Promise<void>;
+  onImported: (completion: ImportCompletion) => void;
   busy: boolean;
 }
 
@@ -359,30 +321,29 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
     setImporting(true);
     setError(null);
     setProgress({ done: 0, total: picked.length });
-    // Declared before the try so a failure in a later batch can still report
-    // the batches that already succeeded.
-    let report = emptyReport(session.id);
+    const signal = abortRef.current?.signal;
+    let completion: ImportCompletion;
     try {
-      const files = picked.filter((item) => item.kind === "file").map((item) => item.path);
-      const folders = picked.filter((item) => item.kind === "folder").map((item) => item.path);
-      const onProgress = (step: { done: number; total: number }) => setProgress(step);
-      if (files.length > 0) {
-        report = mergeReports(
-          report,
-          await importImages(session.id, files, { fromFolder: false, onProgress }),
+      completion = await importPickedSources(session.id, picked, (step) => setProgress(step));
+    } catch (err) {
+      setError(commandErrorMessage(err));
+      return;
+    } finally {
+      setImporting(false);
+      setProgress(null);
+    }
+    if (signal?.aborted) return;
+
+    const { report, laterBatchError } = completion;
+    if (!laterBatchError && !report.imported_image_ids.length && !report.duplicates.length) {
+      if (report.warnings.length > 0) {
+        const warnings = report.warnings.map(
+          ({ source_path, reason }) => `${fileNameOf(source_path)} (${reason})`,
         );
-      }
-      for (const folder of folders) {
-        report = mergeReports(
-          report,
-          await importImages(session.id, [folder], { fromFolder: true, onProgress }),
-        );
-      }
-      if (report.imported_image_ids.length === 0 && report.warnings.length > 0) {
-        setError(reportSummary(report));
+        setError([reportSummary(report), ...warnings].join(", "));
         return;
       }
-      if (report.imported_image_ids.length === 0 && report.rejected.length > 0) {
+      if (report.rejected.length > 0) {
         const first = report.rejected[0];
         setError(
           t("m01.import.firstRejected", {
@@ -392,35 +353,17 @@ export const AssignImageDialog: FC<AssignImageDialogProps> = ({
         );
         return;
       }
-      await onImported(reportSummary(report));
-    } catch (err) {
-      // A saved batch is on disk and in the database even when a later one
-      // fails, so refresh through the same path as a full success — carrying
-      // the failure into the summary, because that path closes the dialog.
-      if (report.imported_image_ids.length > 0) {
-        try {
-          await onImported(
-            t("m01.import.partialFailure", {
-              summary: reportSummary(report),
-              error: commandErrorMessage(err),
-            }),
-          );
-        } catch {
-          /* The summary toast is best-effort; the import already happened. */
-        }
-      } else {
-        setError(commandErrorMessage(err));
-      }
-    } finally {
-      setImporting(false);
-      setProgress(null);
     }
+    onImported(completion);
   };
 
   return (
     <Dialog
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      isCloseButtonShown={!busy}
       title={t("m01.import.title")}
       className="m1-custom-dialog m1-import-dialog"
       portalClassName="m1-dialog-portal"

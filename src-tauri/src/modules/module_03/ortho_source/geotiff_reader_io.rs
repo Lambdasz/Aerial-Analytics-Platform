@@ -472,16 +472,7 @@ fn detect_alpha_from_tags<R: Read + Seek>(
     // Tag 338: ExtraSamples
     if let Ok(val) = decoder.get_tag(Tag::ExtraSamples) {
         match val {
-            Value::Short(v) => {
-                if v == 1 || v == 2 {
-                    return true;
-                }
-            }
-            Value::Unsigned(v) => {
-                if v == 1 || v == 2 {
-                    return true;
-                }
-            }
+            Value::Short(1 | 2) | Value::Unsigned(1 | 2) => return true,
             Value::List(list) => {
                 for item in list {
                     match item {

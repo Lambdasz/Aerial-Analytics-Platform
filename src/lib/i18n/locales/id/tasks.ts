@@ -20,7 +20,7 @@ export const tasks: Translation<typeof en> = {
   "tasks.count.failed": "{count} gagal",
   "tasks.count.finished": "{count} selesai",
 
-  "tasks.title.blurScoring": "Menilai ketajaman citra",
+  "tasks.title.blurScoring": "Menilai kualitas citra",
   "tasks.title.exportCsv": "Ekspor CSV (Hasil plugin)",
   "tasks.title.exportGeojson": "Ekspor GeoJSON (Plot)",
   "tasks.title.exportJson": "Ekspor JSON (Ringkasan dasbor)",
@@ -61,7 +61,7 @@ export const tasks: Translation<typeof en> = {
   "tasks.blur.meta.cancelled": "Dibatalkan setelah {took} · {done} dari {total} citra dinilai",
   "tasks.blur.meta.failed": "Gagal setelah {took} · {error}",
   "tasks.blur.work.skippedReason_other":
-    "{count} citra DNG tanpa pasangan JPEG tidak dinilai; ketajamannya tidak dapat diukur dari pratinjau.",
+    "{count} citra DNG tanpa pasangan JPEG tidak dinilai; ketajaman dan eksposurnya tidak dapat diukur dari pratinjau.",
   "tasks.blur.work.idle": "Tidak ada pekerjaan",
   "tasks.blur.work.queued": "Belum dimulai",
   "tasks.blur.work.queuedSub": "Mulai otomatis setelah tugas sebelumnya selesai.",
@@ -76,7 +76,7 @@ export const tasks: Translation<typeof en> = {
   "tasks.blur.work.failedSub": "Penilaian gagal.",
 
   "tasks.bar.ariaLabel": "Bilah status",
-  "tasks.bar.scoring": "Menilai ketajaman · {done}/{total}",
+  "tasks.bar.scoring": "Menilai kualitas · {done}/{total}",
   "tasks.bar.allDone": "Semua tugas selesai",
   "tasks.bar.moreTasks_other": ", {count} tugas lain",
   "tasks.bar.plusTasks_other": "+{count} tugas",

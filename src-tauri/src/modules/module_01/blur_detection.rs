@@ -192,6 +192,14 @@ impl Welford {
     }
 }
 
+/// Quality results of one decoded copy.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ImageScores {
+    pub blur: Option<f64>,
+    /// See [`super::exposure_detection::classify_exposure`].
+    pub exposure: Option<&'static str>,
+}
+
 /// Reads, decodes, and scores one imported JPEG copy, downscaling first when
 /// the source is larger than `BLUR_SCORE_LONG_EDGE_PX`.
 ///
@@ -205,13 +213,13 @@ impl Welford {
 /// # Purity
 ///
 /// Impure — reads a file from disk.
-pub(crate) fn blur_score_for_copy(path: &Path) -> Option<f64> {
+pub(crate) fn blur_score_for_copy(path: &Path) -> ImageScores {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(err) => {
             eprintln!("warning: could not read '{name}' for blur scoring: {err}");
-            return None;
+            return ImageScores::default();
         }
     };
     let decoded = match image::load_from_memory(&bytes) {
@@ -220,18 +228,26 @@ pub(crate) fn blur_score_for_copy(path: &Path) -> Option<f64> {
             // `load_from_memory` was never given a path, so `err` cannot
             // carry one — safe to log as-is.
             eprintln!("warning: could not decode '{name}' for blur scoring: {err}");
-            return None;
+            return ImageScores::default();
         }
     };
+    // Exposure needs no minimum size, unlike blur.
+    let exposure = super::exposure_detection::classify_exposure(&decoded.to_luma8());
     if !meets_scoring_size(decoded.width(), decoded.height()) {
-        return None;
+        return ImageScores {
+            blur: None,
+            exposure,
+        };
     }
     let resized = decoded.resize(
         BLUR_SCORE_LONG_EDGE_PX,
         BLUR_SCORE_LONG_EDGE_PX,
         image::imageops::FilterType::Triangle,
     );
-    Some(compute_blur_score(&resized.to_luma8()))
+    ImageScores {
+        blur: Some(compute_blur_score(&resized.to_luma8())),
+        exposure,
+    }
 }
 
 /// Whether a decoded image's long edge is already at or above

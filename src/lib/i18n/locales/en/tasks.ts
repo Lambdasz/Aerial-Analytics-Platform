@@ -17,7 +17,7 @@ export const tasks = {
   "tasks.count.failed": "{count} failed",
   "tasks.count.finished": "{count} finished",
 
-  "tasks.title.blurScoring": "Scoring image sharpness",
+  "tasks.title.blurScoring": "Scoring image quality",
   "tasks.title.exportCsv": "CSV export (plugin results)",
   "tasks.title.exportGeojson": "GeoJSON export (plots)",
   "tasks.title.exportJson": "JSON export (dashboard summary)",
@@ -62,9 +62,9 @@ export const tasks = {
   "tasks.blur.meta.cancelled": "Cancelled after {took} · {done} of {total} images scored",
   "tasks.blur.meta.failed": "Failed after {took} · {error}",
   "tasks.blur.work.skippedReason_one":
-    "{count} DNG image without a paired JPEG was not scored; its sharpness cannot be measured from the preview.",
+    "{count} DNG image without a paired JPEG was not scored; its sharpness and exposure cannot be measured from the preview.",
   "tasks.blur.work.skippedReason_other":
-    "{count} DNG images without a paired JPEG were not scored; their sharpness cannot be measured from the preview.",
+    "{count} DNG images without a paired JPEG were not scored; their sharpness and exposure cannot be measured from the preview.",
   "tasks.blur.work.idle": "No work",
   "tasks.blur.work.queued": "Not started",
   "tasks.blur.work.queuedSub": "Starts automatically once the previous task finishes.",
@@ -79,7 +79,7 @@ export const tasks = {
   "tasks.blur.work.failedSub": "Scoring failed.",
 
   "tasks.bar.ariaLabel": "Status bar",
-  "tasks.bar.scoring": "Scoring sharpness · {done}/{total}",
+  "tasks.bar.scoring": "Scoring quality · {done}/{total}",
   "tasks.bar.allDone": "All tasks finished",
   "tasks.bar.moreTasks_one": ", {count} other task",
   "tasks.bar.moreTasks_other": ", {count} other tasks",

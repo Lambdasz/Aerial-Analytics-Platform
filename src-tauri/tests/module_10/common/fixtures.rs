@@ -226,6 +226,7 @@ pub fn stored_image(id: Uuid, path: &str, captured_at: Option<NaiveDateTime>) ->
         analysis_ready: Some(true),
         blur_score: None,
         is_blurry: None,
+        exposure_status: None,
         heading_deg: None,
     }
 }

@@ -1,6 +1,7 @@
 import {
   useState,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useCallback,
@@ -9,6 +10,8 @@ import {
   type ErrorInfo,
 } from "react";
 import { Button, Callout, Intent, NonIdealState } from "@blueprintjs/core";
+import { listen } from "@tauri-apps/api/event";
+import { BACKGROUND_TASK_EVENT, isLive, type TaskSnapshot } from "../../lib/backgroundTasks";
 
 import { translate, useI18n, type MessageKey } from "../../lib/i18n";
 
@@ -19,13 +22,15 @@ import {
   createSession,
   deleteSession,
   getImagesBySession,
+  getSession,
   getSessionsByProject,
   isCommandError,
   updateSessionName,
   updateSessionStatus,
 } from "./sessionCommands";
 
-import { type Project, countImagesByProject } from "./projectCommands";
+import { getProjectImageStats, type Project, type ProjectImageStats } from "./projectCommands";
+import { fileNameOf, reportSummary, type ImportCompletion } from "./importCompletion";
 import { M1_INTENT_EVENT, type M1Intent, takeM1Intent } from "./navIntent";
 import { useCurrentProject } from "../../shell/currentProject";
 
@@ -35,6 +40,7 @@ import { SummaryBoxes } from "./components/SummaryBoxes";
 import { CreateProjectDialog } from "./components/CreateProjectDialog";
 import { SessionCard } from "./components/SessionCard";
 import { SessionDetail } from "./components/SessionDetail";
+import { DuplicateReviewDialog, type DuplicateReview } from "./components/DuplicateReviewDialog";
 import {
   CreateSessionDialog,
   RenameSessionDialog,
@@ -125,8 +131,13 @@ function Module01PageInner() {
     Boolean(projectId && isValidUuid(projectId)),
   );
   const [busy, setBusy] = useState(false);
+  const [sessionReadFailed, setSessionReadFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [totalImages, setTotalImages] = useState<number | undefined>(undefined);
+  const [imageStatsResult, setImageStatsResult] = useState<{
+    projectId: string;
+    stats: ProjectImageStats;
+  }>();
+  const imageStats = imageStatsResult?.projectId === projectId ? imageStatsResult.stats : undefined;
   const [imageCounts, setImageCounts] = useState<Record<string, number | undefined>>({});
 
   // Search, filter, and sorting
@@ -186,16 +197,16 @@ function Module01PageInner() {
   if (prevProjectId !== projectId) {
     setPrevProjectId(projectId);
     setLoading(Boolean(projectId && isValidUuid(projectId)));
+    setBusy(false);
+    setSessionReadFailed(false);
     setError(null);
     setSearchQuery("");
     setStatusFilter(DEFAULT_STATUS_FILTER);
     setCurrentPage(1);
     setView({ kind: "list" });
-    if (!projectId) {
-      setSessions([]);
-      setTotalImages(undefined);
-      setImageCounts({});
-    }
+    setSessions([]);
+    setImageStatsResult(undefined);
+    setImageCounts({});
   }
 
   // Dialog states
@@ -203,6 +214,16 @@ function Module01PageInner() {
   const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<Session | null>(null);
   const [assignTarget, setAssignTarget] = useState<Session | null>(null);
+  const [duplicateReview, setDuplicateReview] = useState<DuplicateReview | null>(null);
+  const [dialogProjectId, setDialogProjectId] = useState(projectId);
+  if (dialogProjectId !== projectId) {
+    setDialogProjectId(projectId);
+    setAssignTarget(null);
+    setDuplicateReview(null);
+  }
+  const pageRef = useRef<HTMLElement>(null);
+  const importTrigger = useRef<HTMLElement | null>(null);
+  const reviewFocus = useRef<"trigger" | "session" | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Session | null>(null);
 
   // Pure React Toast notification state (with proper cleanup)
@@ -238,14 +259,73 @@ function Module01PageInner() {
     return commandErrorMessage(err);
   }, []);
 
-  // Latest selected project, so a slow refetch for a previous project can be discarded.
+  // Update before passive effects or async request callbacks can use the previous selection.
   const projectIdRef = useRef(projectId);
-  useEffect(() => {
+  const imageStatsRunRef = useRef(0);
+  const sessionRunRef = useRef(0);
+  const countRunRef = useRef(0);
+  useLayoutEffect(() => {
     projectIdRef.current = projectId;
+    return () => {
+      projectIdRef.current = "";
+      imageStatsRunRef.current += 1;
+      sessionRunRef.current += 1;
+      countRunRef.current += 1;
+    };
   }, [projectId]);
 
+  const refreshImageStats = useCallback(async (pid: string) => {
+    if (projectIdRef.current !== pid) return;
+    const run = ++imageStatsRunRef.current;
+    const isCurrent = () => projectIdRef.current === pid && run === imageStatsRunRef.current;
+    setImageStatsResult(undefined);
+    try {
+      const stats = await getProjectImageStats(pid);
+      if (isCurrent()) setImageStatsResult({ projectId: pid, stats });
+    } catch {
+      if (isCurrent()) setImageStatsResult(undefined);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isValidUuid(projectId)) return;
+    let active = true;
+    const finishedTasks = new Set<string>();
+    const subscription = listen<TaskSnapshot>(BACKGROUND_TASK_EVENT, ({ payload: task }) => {
+      if (
+        !active ||
+        task.kind !== "blur_scoring" ||
+        isLive(task.state) ||
+        finishedTasks.has(task.id)
+      ) {
+        return;
+      }
+      finishedTasks.add(task.id);
+      // Resolve membership even if the initial session list is still loading.
+      void getSession(task.sessionId)
+        .then((session) => {
+          if (active && session.projectId === projectId) return refreshImageStats(projectId);
+        })
+        .catch(() => {
+          // A task can outlive its session. The deletion path already refreshes the project.
+        });
+    });
+
+    // Read after registration so a completion is either reflected in this read or handled above.
+    void subscription
+      .catch(() => {
+        // The project aggregate is still available if notifications cannot be registered.
+      })
+      .then(() => {
+        if (active) return refreshImageStats(projectId);
+      });
+    return () => {
+      active = false;
+      void subscription.then((unlisten) => unlisten()).catch(() => {});
+    };
+  }, [projectId, refreshImageStats]);
+
   const countCacheRef = useRef(new Map<string, CachedCount>());
-  const countRunRef = useRef(0);
   const refreshCounts = useCallback((list: Session[], pid: string) => {
     const run = ++countRunRef.current;
     const stale = () => run !== countRunRef.current || projectIdRef.current !== pid;
@@ -262,73 +342,48 @@ function Module01PageInner() {
   // Load sessions from backend
   const fetchSessions = useCallback(
     async (pid: string, isInitial = false) => {
-      if (!pid.trim() || !isValidUuid(pid)) return;
+      if (projectIdRef.current !== pid || !isValidUuid(pid)) return;
 
-      if (isInitial) {
-        setLoading(true);
-      } else {
-        setBusy(true);
-      }
+      const run = ++sessionRunRef.current;
+      const isCurrent = () => projectIdRef.current === pid && run === sessionRunRef.current;
+      countRunRef.current += 1;
+      if (!isInitial) setBusy(true);
       setError(null);
+      // Selection already refreshes after the scoring listener is registered.
+      const imageStatsRefresh = isInitial ? undefined : refreshImageStats(pid);
 
       try {
         const result = await getSessionsByProject(pid.trim());
-        if (projectIdRef.current !== pid) return;
+        if (!isCurrent()) return;
         setSessions(result);
+        setSessionReadFailed(false);
         refreshCounts(result, pid);
-        const total = await countImagesByProject(pid.trim()).catch(() => undefined);
-        if (projectIdRef.current !== pid) return;
-        setTotalImages(total);
       } catch (err) {
-        if (projectIdRef.current === pid) setError(formatError(err));
+        if (isCurrent()) {
+          setSessionReadFailed(true);
+          setError(formatError(err));
+        }
       } finally {
-        setLoading(false);
-        setBusy(false);
+        await imageStatsRefresh;
+        if (isCurrent()) {
+          setLoading(false);
+          setBusy(false);
+        }
       }
     },
-    [formatError, refreshCounts],
+    [formatError, refreshCounts, refreshImageStats],
   );
 
-  // Load sessions when project changes
+  // Load sessions when the project changes.
   useEffect(() => {
-    let isMounted = true;
-    if (projectId && isValidUuid(projectId)) {
-      getSessionsByProject(projectId.trim())
-        .then((result) => {
-          if (isMounted) {
-            setSessions(result);
-            setLoading(false);
-            refreshCounts(result, projectId);
-          }
-        })
-        .catch((err: unknown) => {
-          if (isMounted) {
-            setError(formatError(err));
-            setLoading(false);
-          }
-        });
-      // Also fetch image count
-      countImagesByProject(projectId.trim())
-        .then((count) => {
-          if (isMounted) setTotalImages(count);
-        })
-        .catch(() => {
-          if (isMounted) setTotalImages(undefined);
-        });
-    } else {
-      // Defer state updates to avoid synchronous setState in effect body
-      queueMicrotask(() => {
-        setSessions([]);
-        setTotalImages(undefined);
-        setImageCounts({});
-        setLoading(false);
-      });
-    }
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void fetchSessions(projectId, true);
+    });
     return () => {
-      isMounted = false;
-      countRunRef.current += 1;
+      active = false;
     };
-  }, [projectId, formatError, refreshCounts]);
+  }, [projectId, fetchSessions]);
 
   // Handle Project selection
   const handleSelectProject = useCallback(
@@ -344,6 +399,17 @@ function Module01PageInner() {
 
   const applyIntent = useCallback(
     (intent: M1Intent) => {
+      if (
+        (intent.kind === "open-session" || intent.kind === "create-session") &&
+        intent.project.id !== projectId
+      ) {
+        setLoading(true);
+        setBusy(false);
+        setSessionReadFailed(false);
+        setSessions([]);
+        setImageStatsResult(undefined);
+        setImageCounts({});
+      }
       switch (intent.kind) {
         case "select-project":
           handleSelectProject(intent.project);
@@ -351,7 +417,6 @@ function Module01PageInner() {
         case "open-session":
           setCurrentProject(intent.project);
           setPrevProjectId(intent.project.id);
-          setLoading(intent.project.id !== projectId);
           setError(null);
           setSearchQuery("");
           setStatusFilter(DEFAULT_STATUS_FILTER);
@@ -361,7 +426,6 @@ function Module01PageInner() {
         case "create-session":
           setCurrentProject(intent.project);
           setPrevProjectId(intent.project.id);
-          setLoading(intent.project.id !== projectId);
           setError(null);
           setSearchQuery("");
           setStatusFilter(DEFAULT_STATUS_FILTER);
@@ -405,7 +469,7 @@ function Module01PageInner() {
     } catch (err) {
       setError(formatError(err));
     } finally {
-      setBusy(false);
+      if (projectIdRef.current === projectId) setBusy(false);
     }
   };
 
@@ -421,7 +485,7 @@ function Module01PageInner() {
     } catch (err) {
       setError(formatError(err));
     } finally {
-      setBusy(false);
+      if (projectIdRef.current === projectId) setBusy(false);
     }
   };
 
@@ -437,18 +501,71 @@ function Module01PageInner() {
     } catch (err) {
       setError(formatError(err));
     } finally {
-      setBusy(false);
+      if (projectIdRef.current === projectId) setBusy(false);
     }
   };
 
   const [imageRevision, setImageRevision] = useState(0);
 
-  const handleImagesImported = async (message: string) => {
-    showToast(message);
-    setAssignTarget(null);
-    setImageRevision((revision) => revision + 1);
+  const refreshImages = async (imagesChanged: boolean) => {
+    if (imagesChanged) setImageRevision((revision) => revision + 1);
     countCacheRef.current.clear();
     if (projectId) await fetchSessions(projectId, false);
+  };
+
+  const handleImagesChanged = async (message: string) => {
+    showToast(message);
+    await refreshImages(true);
+  };
+
+  const handleAssignImage = (session: Session) => {
+    importTrigger.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    reviewFocus.current = null;
+    setDuplicateReview(null);
+    setAssignTarget(session);
+  };
+
+  const handleImportCompleted = (completion: ImportCompletion) => {
+    if (!assignTarget || assignTarget.projectId !== projectId) return;
+    const { report, laterBatchError } = completion;
+    if (report.duplicates.length > 0) {
+      setDuplicateReview({ ...completion, projectId });
+    } else {
+      const warnings = report.warnings.map(
+        ({ source_path, reason }) => `${fileNameOf(source_path)} (${reason})`,
+      );
+      const failure = laterBatchError
+        ? [
+            t("m01.import.batchFailed", {
+              name: fileNameOf(laterBatchError.sourcePath),
+              error: laterBatchError.message,
+            }),
+          ]
+        : [];
+      showToast([reportSummary(report), ...warnings, ...failure].join(", "));
+    }
+    setAssignTarget(null);
+    void refreshImages(report.imported_image_ids.length > 0);
+  };
+
+  const restoreReviewFocus = () => {
+    const destination = reviewFocus.current;
+    reviewFocus.current = null;
+    if (!destination) return;
+    const page = pageRef.current;
+    const trigger = importTrigger.current;
+    if (destination === "trigger" && trigger?.isConnected && page?.contains(trigger)) {
+      trigger.focus();
+      if (document.activeElement === trigger) return;
+    }
+    const fallback = page?.querySelector<HTMLElement>(
+      destination === "session" ? "[data-m1-session-back]" : "[data-m1-detail-import]",
+    );
+    fallback?.focus();
+    if (document.activeElement === fallback) return;
+    const back = page?.querySelector<HTMLElement>("[data-m1-session-back]");
+    (back ?? page)?.focus();
   };
 
   // Delete session
@@ -464,7 +581,7 @@ function Module01PageInner() {
     } catch (err) {
       setError(formatError(err));
     } finally {
-      setBusy(false);
+      if (projectIdRef.current === projectId) setBusy(false);
     }
   };
 
@@ -497,8 +614,8 @@ function Module01PageInner() {
   // Calculate statistics across ALL sessions (labels are formatted in the UI
   // language, so `locale` is a dependency).
   const stats = useMemo(
-    () => ({ ...calculateSessionStats(sessions, imageCounts), totalImages, locale }),
-    [sessions, imageCounts, totalImages, locale],
+    () => ({ ...calculateSessionStats(sessions, imageCounts), locale }),
+    [sessions, imageCounts, locale],
   );
 
   // Filter sessions
@@ -546,7 +663,12 @@ function Module01PageInner() {
   }, [filteredSessions, currentPage]);
 
   return (
-    <main className="m1-page" aria-labelledby={detailSession ? undefined : "m1-page-heading"}>
+    <main
+      ref={pageRef}
+      tabIndex={-1}
+      className="m1-page"
+      aria-labelledby={detailSession ? undefined : "m1-page-heading"}
+    >
       {/* Pure React Toast notification for feedback */}
       {toastMessage && (
         <div className="m1-custom-toast" role="status" aria-live="polite">
@@ -605,11 +727,11 @@ function Module01PageInner() {
           onToggleStatus={(s) => {
             void handleToggleStatus(s);
           }}
-          onAssignImage={(s) => setAssignTarget(s)}
+          onAssignImage={handleAssignImage}
           onCopyId={(id) => {
             void handleCopyId(id);
           }}
-          onImagesChanged={handleImagesImported}
+          onImagesChanged={handleImagesChanged}
         />
       ) : (
         <>
@@ -664,6 +786,8 @@ function Module01PageInner() {
                 projectDescription={selectedProject.description}
                 projectCreatedAt={selectedProject.createdAt}
                 stats={stats}
+                sessionStatus={loading ? "loading" : sessionReadFailed ? "unavailable" : "ready"}
+                imageStats={imageStats}
               />
             </section>
           )}
@@ -894,7 +1018,7 @@ function Module01PageInner() {
                   description={t("m01.page.noProjectDescription")}
                 />
               </div>
-            ) : sessions.length === 0 ? (
+            ) : sessionReadFailed && sessions.length === 0 ? null : sessions.length === 0 ? (
               <div className="m1-state-container">
                 <NonIdealState
                   icon="inbox"
@@ -954,7 +1078,7 @@ function Module01PageInner() {
                       onToggleStatus={(s) => {
                         void handleToggleStatus(s);
                       }}
-                      onAssignImage={(s) => setAssignTarget(s)}
+                      onAssignImage={handleAssignImage}
                       onDelete={(s) => setDeleteTarget(s)}
                       onOpenDetail={(s) => setView({ kind: "detail", sessionId: s.id })}
                       onCopyId={(id) => {
@@ -1077,8 +1201,22 @@ function Module01PageInner() {
         session={assignTarget}
         isOpen={assignTarget !== null}
         onClose={() => setAssignTarget(null)}
-        onImported={handleImagesImported}
+        onImported={handleImportCompleted}
         busy={busy}
+      />
+
+      <DuplicateReviewDialog
+        review={duplicateReview}
+        onClose={() => {
+          reviewFocus.current = "trigger";
+          setDuplicateReview(null);
+        }}
+        onClosed={restoreReviewFocus}
+        onOpenSession={({ sessionId }) => {
+          reviewFocus.current = "session";
+          setView({ kind: "detail", sessionId });
+          setDuplicateReview(null);
+        }}
       />
 
       <DeleteSessionAlert

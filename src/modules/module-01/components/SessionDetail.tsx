@@ -263,7 +263,12 @@ export const SessionDetail: FC<SessionDetailProps> = ({
     <div className="m1-sd">
       {/* Breadcrumb */}
       <nav className="m1-sd-breadcrumb" aria-label={t("m01.detail.breadcrumb")}>
-        <button type="button" className="m1-sd-breadcrumb__back" onClick={onBack}>
+        <button
+          type="button"
+          className="m1-sd-breadcrumb__back"
+          data-m1-session-back
+          onClick={onBack}
+        >
           {t("m01.page.title")}
         </button>
         <span className="m1-sd-breadcrumb__sep" aria-hidden="true">
@@ -317,6 +322,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
           <button
             type="button"
             className="m1-sd-btn m1-sd-btn--primary"
+            data-m1-detail-import
             onClick={() => onAssignImage(session)}
             disabled={busy}
           >
@@ -406,6 +412,12 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                             ? ` · ${image.gpsAltitudeM.toFixed(0)} m`
                             : ""}
                           {image.analysisReady === false ? ` · ${t("m01.detail.notReady")}` : ""}
+                          {image.exposureStatus === "over"
+                            ? ` · ${t("m01.detail.overExposed")}`
+                            : ""}
+                          {image.exposureStatus === "under"
+                            ? ` · ${t("m01.detail.underExposed")}`
+                            : ""}
                         </p>
                       </div>
                       <div className="m1-meta__menu-anchor">
