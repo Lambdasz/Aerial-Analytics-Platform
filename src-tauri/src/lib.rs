@@ -228,9 +228,11 @@
 //! - `modules::module_01::dng_preview` — the JPEG a DNG already stores
 //!   (`read_dng_preview`), so a browser can display a DNG with no raw decoder.
 //! - `modules::module_01::jpeg_integrity` — checks that a JPEG holds a
-//!   complete picture (marker walk plus a block count of the image data, so
-//!   data cut short and given a new end marker fails); import passes it the
-//!   bytes it already read for hashing and rejects failures as `DamagedImage`.
+//!   complete picture (marker walk, a block count of every scan, and for
+//!   progressive JPEGs a check that every coefficient arrived at full
+//!   precision, so data cut short and given a new end marker fails); import
+//!   passes it the bytes it already read for hashing and rejects failures as
+//!   `DamagedImage`.
 //! - `modules::module_01::image_importer` — RGB import planning (`import_images`):
 //!   per-file classification, filesystem-aware name-conflict detection
 //!   (report or auto-suffix), project-scope duplicate detection, and
