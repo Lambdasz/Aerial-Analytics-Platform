@@ -65,6 +65,7 @@ pub fn run_analysis(input_path: &str, output_path: &str) -> i32 {
 fn analyze(request: AnalysisRequest<'_>, output: &Path, start: Instant) -> Result<Value> {
     let id = request.execution_id;
     let output_dir = resolve_output_dir(request.output_dir, output)?;
+    request.validate_parameters()?;
     let threshold = request.threshold()?;
     let rgb = load_image(request.image_path)?;
     let mask = detect_vegetation(&rgb, request.method, threshold)?;

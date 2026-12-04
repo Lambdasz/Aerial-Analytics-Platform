@@ -4,6 +4,7 @@
 //! Biner eksperimen menggunakan fungsi deteksi dan penulisan mask yang sama.
 
 pub mod cli;
+pub mod contract_check;
 mod controller;
 mod domain;
 mod io;

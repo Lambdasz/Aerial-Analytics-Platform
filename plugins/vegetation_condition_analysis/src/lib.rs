@@ -21,6 +21,7 @@
 //! - [`views`] — Proyeksi murni luaran YAML, GeoJSON, gambar RGBA, serta perender panel komparatif 2×3.
 //! - [`controllers`] — Koordinasi argumen CLI, eksekusi kontrak Module 2, dan adaptor I/O disk tipis.
 
+pub mod contract_check;
 pub mod controllers;
 pub mod domain;
 pub mod models;

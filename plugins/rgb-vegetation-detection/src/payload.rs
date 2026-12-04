@@ -36,6 +36,15 @@ impl<'a> AnalysisRequest<'a> {
         }
     }
 
+    /// Checks the parameters against `plugin.yaml` (types, ranges, options).
+    pub fn validate_parameters(&self) -> Result<()> {
+        crate::contract_check::validate_parameters(
+            crate::contract_check::MANIFEST_YAML,
+            self.parameters,
+        )
+        .map_err(AnalysisError::Value)
+    }
+
     pub fn threshold(&self) -> Result<f64> {
         let fallback = || default_threshold(self.method).unwrap_or(0.10);
         match &self.parameters["threshold_value"] {

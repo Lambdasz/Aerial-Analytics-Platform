@@ -23,6 +23,7 @@ mod job_control;
 mod job_launch;
 mod parsing_and_guards;
 mod process_runner;
+mod request_validation;
 mod supervisor;
 mod target_lookup;
 #[cfg(test)]

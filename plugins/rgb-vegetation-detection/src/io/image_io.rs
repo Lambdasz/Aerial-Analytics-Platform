@@ -13,7 +13,9 @@ pub fn load_image(image_path: &str) -> Result<RgbArray> {
             "Image file not found: {image_path}"
         )));
     }
-    let rgb = image::open(image_path)
+    let bytes = std::fs::read(image_path).map_err(|e| AnalysisError::Io(e.to_string()))?;
+    crate::contract_check::check_image_integrity(&bytes).map_err(AnalysisError::Value)?;
+    let rgb = image::load_from_memory(&bytes)
         .map_err(|err| match err {
             image::ImageError::Unsupported(_) | image::ImageError::Decoding(_) => {
                 AnalysisError::UnsupportedFormat(format!("Unsupported image format: {image_path}"))
