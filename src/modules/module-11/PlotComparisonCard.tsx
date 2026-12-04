@@ -11,7 +11,7 @@ interface PlotComparisonCardProps {
 
 function formatIndicatorValue(row: PlotIndicatorRow): string {
   if (row.value !== null) {
-    const digits = Math.abs(row.value) >= 100 ? 0 : 2;
+    const digits = Number.isInteger(row.value) || Math.abs(row.value) >= 100 ? 0 : 2;
     return `${row.value.toFixed(digits)}${row.unit ? ` ${row.unit}` : ""}`;
   }
   return row.textValue ?? "-";

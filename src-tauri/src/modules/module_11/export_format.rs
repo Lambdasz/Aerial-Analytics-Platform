@@ -298,6 +298,7 @@ mod tests {
                 "status": "healthy"
             })
             .to_string(),
+            artifacts_json: "{}".into(),
             created_at: "2026-01-03T00:00:00Z".into(),
         };
 

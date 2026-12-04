@@ -673,6 +673,7 @@
 //! |---------|-------------|
 //! | `get_project_dashboard` | Project summary, indicator aggregates, plugin usage, latest comparison |
 //! | `list_dashboard_plugin_results` | Flattened plugin metrics for the result explorer |
+//! | `get_dashboard_plugin_output` | Loads the `plugin_output.json` artifact of a stored image plugin run |
 //! | `export_dashboard_plot_csv` | Plot indicators as CSV |
 //! | `export_dashboard_plots_geojson` | Plots as GeoJSON |
 //! | `export_dashboard_json` | Dashboard plus explorer rows as JSON |
@@ -1124,6 +1125,7 @@ pub fn run() {
             commands::plots::analyse_plots_from_ortho,
             commands::dashboard::get_project_dashboard,
             commands::dashboard::list_dashboard_plugin_results,
+            commands::dashboard::get_dashboard_plugin_output,
             commands::dashboard::export_dashboard_plot_csv,
             commands::dashboard::export_dashboard_plots_geojson,
             commands::dashboard::export_dashboard_json,

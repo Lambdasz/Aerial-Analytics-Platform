@@ -14,6 +14,7 @@ import { M11Select } from "./M11Select";
 import { PlotComparisonCard } from "./PlotComparisonCard";
 import {
   type ExportOptions,
+  type PluginOutputDocument,
   type PluginResultRow,
   type ProjectDashboard,
   exportDashboardCsv,
@@ -21,6 +22,7 @@ import {
   exportDashboardJson,
   formatMetric,
   generateDashboardReport,
+  getDashboardPluginOutput,
   getProjectDashboard,
   listDashboardPluginResults,
 } from "./module11Commands";
@@ -110,6 +112,16 @@ function defaultExportFileName(config: ExportConfig): string {
 
 function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
+}
+
+function formatCompactNumber(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(2);
+}
+
+function sanitizePluginOutputForPreview(doc: PluginOutputDocument): Record<string, unknown> {
+  const { geojson: _omittedGeojson, ...rest } = doc;
+  void _omittedGeojson;
+  return rest;
 }
 
 function StatCard({
@@ -276,7 +288,7 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
           {dashboard.indicatorAggregates.length === 0 ? (
             <div className="m11-empty">
               <div className="m11-empty__title">Belum ada indikator</div>
-              <div className="m11-empty__sub">Jalankan analisis dari tab Plot.</div>
+              <div className="m11-empty__sub">Jalankan plugin pada citra atau tab Plot.</div>
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -299,12 +311,12 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
                         <td style={{ color: "var(--m11-ink)", fontWeight: 500 }}>
                           {agg.indicator.replace(/_/g, " ")}
                         </td>
-                        <td>{agg.min.toFixed(2)}</td>
+                        <td>{formatCompactNumber(agg.min)}</td>
                         <td>
-                          {agg.mean.toFixed(2)}
+                          {formatCompactNumber(agg.mean)}
                           {agg.unit ? ` ${agg.unit}` : ""}
                         </td>
-                        <td>{agg.max.toFixed(2)}</td>
+                        <td>{formatCompactNumber(agg.max)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -589,26 +601,78 @@ const PluginResultExplorer = memo(function PluginResultExplorer({
   );
 });
 
-/** Image preview + details for one explorer row. */
-function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClose: () => void }) {
-  const [preview, setPreview] = useState<string | null>(null);
+/** Image/overlay preview + run metrics + plugin_output.json details for one explorer row. */
+function ResultRowDialog({
+  projectId,
+  row,
+  allResults,
+  onClose,
+}: {
+  projectId: string;
+  row: PluginResultRow | null;
+  allResults: PluginResultRow[];
+  onClose: () => void;
+}) {
+  const [originalPreview, setOriginalPreview] = useState<string | null>(null);
+  const [overlayPreview, setOverlayPreview] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [showOverlay, setShowOverlay] = useState(() => Boolean(row?.overlayPath));
+  const [pluginOutput, setPluginOutput] = useState<PluginOutputDocument | null>(null);
+  const [showRawJson, setShowRawJson] = useState(false);
+
   const isPlotRow = row?.imageId.startsWith("plot:") ?? false;
+  const overlayPath = !isPlotRow ? (row?.overlayPath ?? null) : null;
+  const outputJsonPath = !isPlotRow ? (row?.outputJsonPath ?? null) : null;
+
+  const siblingRows = useMemo(() => {
+    if (!row) return [];
+    return allResults
+      .filter((item) => item.imageId === row.imageId && item.pluginId === row.pluginId)
+      .slice()
+      .sort((left, right) => left.metric.localeCompare(right.metric));
+  }, [allResults, row]);
 
   useEffect(() => {
     if (!row || row.imageId.startsWith("plot:")) return;
     let cancelled = false;
     loadImageThumbnail(row.filePath)
       .then((url) => {
-        if (!cancelled) setPreview(url);
+        if (!cancelled) setOriginalPreview(url);
       })
       .catch(() => {
-        if (!cancelled) setFailed(true);
+        if (!cancelled && !overlayPath) setFailed(true);
+      });
+    if (overlayPath) {
+      loadImageThumbnail(overlayPath)
+        .then((url) => {
+          if (!cancelled) setOverlayPreview(url);
+        })
+        .catch(() => {
+          if (!cancelled) setShowOverlay(false);
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [row, overlayPath]);
+
+  useEffect(() => {
+    if (!row || row.imageId.startsWith("plot:") || !outputJsonPath || !projectId) return;
+    let cancelled = false;
+    getDashboardPluginOutput(projectId, row.imageId, row.pluginId)
+      .then((doc) => {
+        if (!cancelled) setPluginOutput(doc);
+      })
+      .catch(() => {
+        if (!cancelled) setPluginOutput(null);
       });
     return () => {
       cancelled = true;
     };
-  }, [row]);
+  }, [projectId, row, outputJsonPath]);
+
+  const activePreview =
+    showOverlay && overlayPreview ? overlayPreview : (originalPreview ?? overlayPreview);
 
   const openInGallery = () => {
     window.dispatchEvent(new CustomEvent("open-module", { detail: { moduleId: "module-03" } }));
@@ -617,37 +681,60 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
   };
 
   return (
-    <Dialog isOpen={row !== null} onClose={onClose} title="Detail hasil" style={{ width: 520 }}>
-      <div className="bp6-dialog-body">
+    <Dialog isOpen={row !== null} onClose={onClose} title="Detail hasil" style={{ width: 600 }}>
+      <div className="bp6-dialog-body" style={{ maxHeight: "75vh", overflowY: "auto" }}>
         {row && (
           <>
             {!isPlotRow && (
-              <div
-                style={{
-                  height: 200,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  background: "var(--color-studio-mist, #f5f5f7)",
-                  borderRadius: 12,
-                  overflow: "hidden",
-                  marginBottom: 12,
-                }}
-              >
-                {preview ? (
-                  <img
-                    src={preview}
-                    alt={fileName(row.filePath)}
-                    style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }}
-                  />
-                ) : failed ? (
-                  <span style={{ fontSize: 11, color: "var(--color-slate)" }}>
-                    pratinjau tidak tersedia
-                  </span>
-                ) : (
-                  <Spinner size={22} />
+              <>
+                {overlayPath && (
+                  <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+                    <button
+                      type="button"
+                      className={`m11-btn m11-btn--ghost${showOverlay ? " m11-btn--primary" : ""}`}
+                      style={{ height: 28, fontSize: 12 }}
+                      onClick={() => setShowOverlay(true)}
+                      disabled={!overlayPreview}
+                    >
+                      Overlay hasil
+                    </button>
+                    <button
+                      type="button"
+                      className={`m11-btn m11-btn--ghost${!showOverlay ? " m11-btn--primary" : ""}`}
+                      style={{ height: 28, fontSize: 12 }}
+                      onClick={() => setShowOverlay(false)}
+                    >
+                      Citra asli
+                    </button>
+                  </div>
                 )}
-              </div>
+                <div
+                  style={{
+                    height: 210,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    background: "var(--color-studio-mist, #f5f5f7)",
+                    borderRadius: 12,
+                    overflow: "hidden",
+                    marginBottom: 12,
+                  }}
+                >
+                  {activePreview ? (
+                    <img
+                      src={activePreview}
+                      alt={fileName(row.filePath)}
+                      style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }}
+                    />
+                  ) : failed ? (
+                    <span style={{ fontSize: 11, color: "var(--color-slate)" }}>
+                      pratinjau tidak tersedia
+                    </span>
+                  ) : (
+                    <Spinner size={22} />
+                  )}
+                </div>
+              </>
             )}
             <HTMLTable compact striped style={{ width: "100%" }}>
               <tbody>
@@ -673,6 +760,134 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
                 </tr>
               </tbody>
             </HTMLTable>
+
+            {siblingRows.length > 1 && (
+              <div style={{ marginTop: 12 }}>
+                <div
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: "var(--m11-ink)",
+                    marginBottom: 6,
+                  }}
+                >
+                  Semua metrik eksekusi ({siblingRows.length})
+                </div>
+                <HTMLTable compact striped style={{ width: "100%" }}>
+                  <tbody>
+                    {siblingRows.map((item) => (
+                      <tr
+                        key={`${item.metric}-${item.createdAt}`}
+                        style={
+                          item.metric === row.metric
+                            ? { background: "var(--m11-accent-tint, #e2edff)" }
+                            : undefined
+                        }
+                      >
+                        <td>{item.metric.replace(/_/g, " ")}</td>
+                        <td style={{ textAlign: "right", fontWeight: 500 }}>
+                          {formatMetric(item)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </HTMLTable>
+              </div>
+            )}
+
+            {pluginOutput && (
+              <div style={{ marginTop: 12 }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    marginBottom: 6,
+                  }}
+                >
+                  <span style={{ fontSize: 12, fontWeight: 600, color: "var(--m11-ink)" }}>
+                    Ringkasan plugin_output.json
+                  </span>
+                  <button
+                    type="button"
+                    className="m11-btn m11-btn--ghost"
+                    style={{ height: 26, fontSize: 11.5 }}
+                    onClick={() => setShowRawJson((prev) => !prev)}
+                  >
+                    {showRawJson ? "Tutup JSON" : "Lihat JSON"}
+                  </button>
+                </div>
+                <HTMLTable compact striped style={{ width: "100%" }}>
+                  <tbody>
+                    {pluginOutput.status && (
+                      <tr>
+                        <td>Status</td>
+                        <td style={{ textAlign: "right" }}>{pluginOutput.status}</td>
+                      </tr>
+                    )}
+                    {pluginOutput.metadata?.model_name && (
+                      <tr>
+                        <td>Model</td>
+                        <td style={{ textAlign: "right" }}>
+                          {pluginOutput.metadata.model_name}
+                          {pluginOutput.metadata.device ? ` (${pluginOutput.metadata.device})` : ""}
+                        </td>
+                      </tr>
+                    )}
+                    {typeof pluginOutput.metadata?.processing_time_s === "number" && (
+                      <tr>
+                        <td>Waktu proses</td>
+                        <td style={{ textAlign: "right" }}>
+                          {pluginOutput.metadata.processing_time_s.toFixed(2)} dtk
+                        </td>
+                      </tr>
+                    )}
+                    {typeof pluginOutput.statistics?.threshold_used === "number" && (
+                      <tr>
+                        <td>Ambang confidence</td>
+                        <td style={{ textAlign: "right" }}>
+                          {pluginOutput.statistics.threshold_used.toFixed(2)}
+                        </td>
+                      </tr>
+                    )}
+                    {Array.isArray(pluginOutput.detections) && (
+                      <tr>
+                        <td>Deteksi pohon</td>
+                        <td style={{ textAlign: "right" }}>
+                          {pluginOutput.detections.length} objek
+                        </td>
+                      </tr>
+                    )}
+                    {Array.isArray(pluginOutput.metadata?.warnings) &&
+                      pluginOutput.metadata.warnings.length > 0 && (
+                        <tr>
+                          <td>Catatan</td>
+                          <td style={{ textAlign: "right" }}>
+                            {pluginOutput.metadata.warnings.join("; ")}
+                          </td>
+                        </tr>
+                      )}
+                  </tbody>
+                </HTMLTable>
+                {showRawJson && (
+                  <pre
+                    style={{
+                      marginTop: 8,
+                      marginBottom: 0,
+                      padding: 10,
+                      borderRadius: 8,
+                      background: "#f8fafc",
+                      border: "1px solid #e2e8f0",
+                      fontSize: 11,
+                      maxHeight: 180,
+                      overflow: "auto",
+                    }}
+                  >
+                    {JSON.stringify(sanitizePluginOutputForPreview(pluginOutput), null, 2)}
+                  </pre>
+                )}
+              </div>
+            )}
           </>
         )}
       </div>
@@ -1079,8 +1294,14 @@ export function Module11Page() {
       </Dialog>
 
       <ResultRowDialog
-        key={selectedResult ? `${selectedResult.imageId}-${selectedResult.metric}` : "empty"}
+        key={
+          selectedResult
+            ? `${selectedResult.imageId}-${selectedResult.pluginId}-${selectedResult.metric}`
+            : "empty"
+        }
+        projectId={projectId}
         row={selectedResult}
+        allResults={results}
         onClose={() => setSelectedResult(null)}
       />
     </div>

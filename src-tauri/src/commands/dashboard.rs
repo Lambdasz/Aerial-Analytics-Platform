@@ -8,7 +8,8 @@ use uuid::Uuid;
 use crate::models::background_task::{TaskKind, TaskSnapshot, TaskState, BACKGROUND_TASK_EVENT};
 use crate::modules::module_03::state::get_global_state;
 use crate::modules::module_11::dashboard::{
-    build_project_dashboard, list_plugin_results, PluginResultRow, ProjectDashboard,
+    build_project_dashboard, list_plugin_results, read_plugin_output_document, PluginResultRow,
+    ProjectDashboard,
 };
 use crate::modules::module_11::exports::{
     render_dashboard_json, render_plot_indicators_csv, render_plots_geojson,
@@ -58,6 +59,23 @@ pub fn list_dashboard_plugin_results(
     list_plugin_results(&conn, &project_id, limit.unwrap_or(200)).map_err(|error| CommandError {
         code: "DASHBOARD_ERROR".to_string(),
         message: error.to_string(),
+    })
+}
+
+/// Reads the `plugin_output.json` artifact for a single stored image plugin run.
+#[tauri::command]
+pub fn get_dashboard_plugin_output(
+    state: State<'_, crate::AppState>,
+    project_id: String,
+    image_id: String,
+    plugin_id: String,
+) -> Result<Option<serde_json::Value>, CommandError> {
+    let conn = state.db.lock().map_err(|_| lock_error())?;
+    read_plugin_output_document(&conn, &project_id, &image_id, &plugin_id).map_err(|error| {
+        CommandError {
+            code: "DASHBOARD_ERROR".to_string(),
+            message: error.to_string(),
+        }
     })
 }
 

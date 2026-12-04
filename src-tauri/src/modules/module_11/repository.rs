@@ -13,7 +13,7 @@
 //! Impure: everything here reads the database, except the row mappers and
 //! [`non_negative_count`], which only convert values already loaded.
 
-use rusqlite::{params, Connection, Params, Row};
+use rusqlite::{params, Connection, OptionalExtension, Params, Row};
 
 use super::models::{
     IndicatorAggregate, Module11Error, PlotIndicatorRow, PluginUsage, RawPluginRun, SessionStat,
@@ -67,7 +67,8 @@ impl FromRow for RawPluginRun {
             plugin_id: row.get(2)?,
             execution_id: row.get(3)?,
             metrics_json: row.get(4)?,
-            created_at: row.get(5)?,
+            artifacts_json: row.get(5)?,
+            created_at: row.get(6)?,
         })
     }
 }
@@ -145,12 +146,18 @@ const PLOT_PLUGIN_USAGE_SQL: &str =
      GROUP BY i.plugin_id ORDER BY i.plugin_id";
 
 const RAW_PLUGIN_RUNS_SQL: &str =
-    "SELECT r.image_id, i.file_path, r.plugin_id, r.execution_id, r.metrics, r.created_at \
+    "SELECT r.image_id, i.file_path, r.plugin_id, r.execution_id, r.metrics, r.artifacts, r.created_at \
      FROM plugin_image_result r \
      JOIN image i ON i.id = r.image_id \
      JOIN session s ON s.id = i.session_id \
      WHERE s.project_id = ?1 \
      ORDER BY r.created_at DESC LIMIT ?2";
+
+const FIND_PLUGIN_ARTIFACTS_SQL: &str = "SELECT r.artifacts FROM plugin_image_result r \
+     JOIN image i ON i.id = r.image_id \
+     JOIN session s ON s.id = i.session_id \
+     WHERE s.project_id = ?1 AND r.image_id = ?2 AND r.plugin_id = ?3 \
+     LIMIT 1";
 
 const PLOT_INDICATOR_ROWS_SQL: &str =
     "SELECT p.name, i.plugin_id, i.execution_id, i.indicator, i.unit, i.value, i.text_value, i.created_at \
@@ -260,6 +267,23 @@ impl<'conn> DashboardRepository<'conn> {
     ) -> Result<Vec<RawPluginRun>, Module11Error> {
         let limit = i64::try_from(clamp_result_limit(limit)).unwrap_or(i64::MAX);
         self.query_all(RAW_PLUGIN_RUNS_SQL, params![project_id, limit])
+    }
+
+    /// Reads the raw `artifacts` JSON string for one `(project, image, plugin)` run.
+    pub fn find_plugin_artifacts_json(
+        &self,
+        project_id: &str,
+        image_id: &str,
+        plugin_id: &str,
+    ) -> Result<Option<String>, Module11Error> {
+        Ok(self
+            .conn
+            .query_row(
+                FIND_PLUGIN_ARTIFACTS_SQL,
+                params![project_id, image_id, plugin_id],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     /// The one query behind plot comparison, CSV export, and the HTML report.

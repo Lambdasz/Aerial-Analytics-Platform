@@ -74,6 +74,43 @@ export interface PluginResultRow {
   value: number | null;
   textValue: string | null;
   createdAt: string;
+  overlayPath?: string | null;
+  outputJsonPath?: string | null;
+}
+
+export interface PluginOutputStatistics {
+  total_trees?: number;
+  avg_confidence?: number;
+  counted_at?: string;
+  density_value?: number;
+  density_unit?: string;
+  area_m2?: number;
+  removed_low_confidence?: number;
+  threshold_used?: number;
+  plot_id?: string | null;
+  trees_outside_area?: number;
+  [key: string]: unknown;
+}
+
+export interface PluginOutputMetadata {
+  plugin_version?: string;
+  model_name?: string;
+  model_version?: string | null;
+  executed_at?: string;
+  device?: string;
+  image_id?: string;
+  project_id?: string;
+  processing_time_s?: number;
+  warnings?: string[];
+  [key: string]: unknown;
+}
+
+export interface PluginOutputDocument {
+  status?: string;
+  detections?: Record<string, unknown>[];
+  statistics?: PluginOutputStatistics;
+  metadata?: PluginOutputMetadata;
+  [key: string]: unknown;
 }
 
 const PROJECT_KEY = "m1_last_project_id";
@@ -104,6 +141,18 @@ export function listDashboardPluginResults(
   limit = 200,
 ): Promise<PluginResultRow[]> {
   return invoke<PluginResultRow[]>("list_dashboard_plugin_results", { projectId, limit });
+}
+
+export function getDashboardPluginOutput(
+  projectId: string,
+  imageId: string,
+  pluginId: string,
+): Promise<PluginOutputDocument | null> {
+  return invoke<PluginOutputDocument | null>("get_dashboard_plugin_output", {
+    projectId,
+    imageId,
+    pluginId,
+  });
 }
 
 export interface ExportOptions {
@@ -147,7 +196,7 @@ export function exportDashboardJson(
 /** Human-readable metric value. */
 export function formatMetric(row: PluginResultRow): string {
   if (row.value !== null) {
-    const digits = Math.abs(row.value) >= 100 ? 0 : 2;
+    const digits = Number.isInteger(row.value) || Math.abs(row.value) >= 100 ? 0 : 2;
     return `${row.value.toFixed(digits)}${row.unit ? ` ${row.unit}` : ""}`;
   }
   return row.textValue ?? "";

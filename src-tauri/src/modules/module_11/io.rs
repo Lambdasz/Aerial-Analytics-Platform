@@ -23,6 +23,14 @@ pub fn now_file_stamp() -> String {
     Utc::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
+/// Reads a UTF-8 plugin artifact text/JSON file from disk. Impure.
+pub fn read_text_file(path: &Path) -> Result<String, Module11Error> {
+    fs::read_to_string(path).map_err(|source| Module11Error::Io {
+        context: "cannot read plugin artifact file",
+        source,
+    })
+}
+
 /// Creates parent directories when needed and writes `content` to `path`.
 /// Returns the written path. Impure.
 pub fn write_text_file(path: &Path, content: &str) -> Result<PathBuf, Module11Error> {

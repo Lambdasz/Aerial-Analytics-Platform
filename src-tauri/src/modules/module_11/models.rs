@@ -119,6 +119,10 @@ pub struct PluginResultRow {
     pub value: Option<f64>,
     pub text_value: Option<String>,
     pub created_at: String,
+    #[serde(default)]
+    pub overlay_path: Option<String>,
+    #[serde(default)]
+    pub output_json_path: Option<String>,
 }
 
 /// One stored plugin run before its metrics JSON is flattened.
@@ -129,6 +133,7 @@ pub struct RawPluginRun {
     pub plugin_id: String,
     pub execution_id: Option<String>,
     pub metrics_json: String,
+    pub artifacts_json: String,
     pub created_at: String,
 }
 
