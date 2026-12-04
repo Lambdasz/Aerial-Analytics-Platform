@@ -10,7 +10,6 @@ The Aerial Analytics Platform is designed to process and analyze RGB aerial imag
     >
 </p>
 
-
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-D2691E?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Rust](https://img.shields.io/badge/Rust-2021-8B0000?style=for-the-badge&logo=rust&logoColor=white)](https://rust-lang.org/)
 [![rusqlite](https://img.shields.io/badge/rusqlite-0.32-D2691E?style=for-the-badge&logo=sqlite&logoColor=white)](https://github.com/rusqlite/rusqlite)
