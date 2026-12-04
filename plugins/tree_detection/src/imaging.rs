@@ -46,6 +46,66 @@ pub fn scaled_size((width, height): (u32, u32), scale: f64) -> (u32, u32) {
     (side(width), side(height))
 }
 
+/// Reject a JPEG that ends before its EOI marker; the decoder otherwise pads truncated scans with grey.
+pub fn check_jpeg_integrity(bytes: &[u8]) -> Result<(), String> {
+    if !bytes.starts_with(&[0xFF, 0xD8]) {
+        return Ok(());
+    }
+    let truncated = || {
+        Err(
+            "JPEG data ends before its end-of-image marker; the file is incomplete or damaged"
+                .to_string(),
+        )
+    };
+    let mut i = 2;
+    loop {
+        if bytes.get(i) != Some(&0xFF) {
+            return if i >= bytes.len() {
+                truncated()
+            } else {
+                Err(format!(
+                    "JPEG marker expected at byte {i}; the file is damaged"
+                ))
+            };
+        }
+        while bytes.get(i) == Some(&0xFF) {
+            i += 1;
+        }
+        let Some(&marker) = bytes.get(i) else {
+            return truncated();
+        };
+        i += 1;
+        match marker {
+            0xD9 => return Ok(()),
+            0x01 | 0xD0..=0xD7 => continue,
+            _ => {
+                let (Some(&hi), Some(&lo)) = (bytes.get(i), bytes.get(i + 1)) else {
+                    return truncated();
+                };
+                let length = usize::from(u16::from_be_bytes([hi, lo]));
+                if length < 2 {
+                    return Err(format!("JPEG segment at byte {i} has an invalid length"));
+                }
+                // Skip segment payloads so an EOI inside an EXIF thumbnail is not mistaken for the real one.
+                i += length;
+                if i > bytes.len() {
+                    return truncated();
+                }
+                if marker == 0xDA {
+                    loop {
+                        match (bytes.get(i), bytes.get(i + 1)) {
+                            (Some(0xFF), Some(0x00 | 0xD0..=0xD7)) => i += 2,
+                            (Some(0xFF), Some(_)) => break,
+                            (Some(_), _) => i += 1,
+                            (None, _) => return truncated(),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // --- CIE L*a*b* (D65), the float equivalent of OpenCV's 8-bit RGB<->LAB ---
 
 const WHITE_D65: [f64; 3] = [0.950_456, 1.0, 1.088_754];
@@ -139,10 +199,9 @@ fn tile_lut(
     let batch = excess / HISTOGRAM_BINS as u32;
     let residual = (excess - batch * HISTOGRAM_BINS as u32) as usize;
     histogram.iter_mut().for_each(|count| *count += batch);
-    if residual > 0 {
-        let step = (HISTOGRAM_BINS / residual).max(1);
+    if let Some(step) = HISTOGRAM_BINS.checked_div(residual) {
         (0..HISTOGRAM_BINS)
-            .step_by(step)
+            .step_by(step.max(1))
             .take(residual)
             .for_each(|bin| histogram[bin] += 1);
     }
@@ -252,5 +311,48 @@ mod tests {
     fn scaled_size_never_reaches_zero() {
         assert_eq!(scaled_size((4000, 3000), 0.1), (400, 300));
         assert_eq!(scaled_size((5, 5), 0.01), (1, 1));
+    }
+
+    fn sample_jpeg(width: u32, height: u32) -> Vec<u8> {
+        let img = RgbImage::from_fn(width, height, |x, y| {
+            image::Rgb([(x * 7) as u8, (y * 3) as u8, 90])
+        });
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
+            .encode_image(&img)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn complete_jpeg_and_non_jpeg_pass_integrity_check() {
+        assert!(check_jpeg_integrity(&sample_jpeg(64, 48)).is_ok());
+        assert!(check_jpeg_integrity(b"\x89PNG\r\n\x1a\n....").is_ok());
+        assert!(check_jpeg_integrity(b"").is_ok());
+    }
+
+    #[test]
+    fn truncated_jpeg_is_rejected_at_any_cut() {
+        let full = sample_jpeg(64, 48);
+        for cut in [3, 20, full.len() / 3, full.len() / 2, full.len() - 1] {
+            assert!(
+                check_jpeg_integrity(&full[..cut]).is_err(),
+                "cut at {cut} of {} passed",
+                full.len()
+            );
+        }
+    }
+
+    #[test]
+    fn eoi_inside_segment_payload_does_not_terminate_jpeg() {
+        let data = [0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x06, 0xFF, 0xD9, 0x00, 0x00];
+        assert!(check_jpeg_integrity(&data).is_err());
+    }
+
+    #[test]
+    fn trailing_bytes_after_eoi_are_allowed() {
+        let mut data = sample_jpeg(16, 16);
+        data.extend_from_slice(&[0u8; 32]);
+        assert!(check_jpeg_integrity(&data).is_ok());
     }
 }
