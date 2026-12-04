@@ -1,6 +1,8 @@
 import React from "react";
 import { Dialog, Button, Spinner, Classes } from "@blueprintjs/core";
 import type { DeleteOrthoSummary, StoredImageMetadata } from "../../types/storage";
+import { useI18n } from "../../../../lib/i18n";
+import { Rich } from "../../../../lib/i18n/Rich";
 
 export interface DeleteOrthoAlertProps {
   isOpen: boolean;
@@ -21,6 +23,7 @@ export const DeleteOrthoAlert: React.FC<DeleteOrthoAlertProps> = ({
   isProcessing,
   onConfirm,
 }) => {
+  const { t } = useI18n();
   if (!image) return null;
 
   const isCorrupted = Boolean(image.is_corrupted);
@@ -38,13 +41,15 @@ export const DeleteOrthoAlert: React.FC<DeleteOrthoAlertProps> = ({
         {/* Judul Dialog */}
         <div style={{ marginBottom: "12px" }}>
           <div style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a" }}>
-            Hapus Citra Ortofoto?
+            {t("m03.ortho.deleteTitle")}
           </div>
         </div>
 
         <p style={{ fontSize: "13px", color: "#334155", lineHeight: "1.5", margin: "0 0 14px 0" }}>
-          Apakah Anda yakin ingin menghapus citra <strong>"{image.filename}"</strong>? Tindakan ini
-          bersifat permanen dan tidak dapat dibatalkan.
+          <Rich
+            text={t("m03.ortho.deleteConfirm")}
+            values={{ name: <strong>"{image.filename}"</strong> }}
+          />
         </p>
 
         {isLoadingSummary ? (
@@ -62,7 +67,7 @@ export const DeleteOrthoAlert: React.FC<DeleteOrthoAlertProps> = ({
           >
             <Spinner size={16} />
             <span style={{ fontSize: "12px", color: "#64748b" }}>
-              Menghitung data turunan yang terikat...
+              {t("m03.ortho.countingDependents")}
             </span>
           </div>
         ) : (
@@ -77,16 +82,16 @@ export const DeleteOrthoAlert: React.FC<DeleteOrthoAlertProps> = ({
             }}
           >
             <div style={{ fontWeight: 600, color: "#0f172a", marginBottom: "6px" }}>
-              Rincian data yang akan dibersihkan:
+              {t("m03.ortho.cleanupTitle")}
             </div>
             <ul style={{ margin: 0, paddingLeft: "18px", color: "#475569", lineHeight: "1.6" }}>
               {isCorrupted ? (
-                <li>Menghapus folder berkas citra yang metadata-nya rusak secara tuntas.</li>
+                <li>{t("m03.ortho.cleanupCorrupted")}</li>
               ) : (
-                <li>Menghapus folder citra asli dan pratinjau display.</li>
+                <li>{t("m03.ortho.cleanupFolder")}</li>
               )}
-              <li>Menghapus 1 entitas layer di panel layer.</li>
-              <li>Menghapus {annoCount} anotasi yang terikat pada citra ini.</li>
+              <li>{t("m03.ortho.cleanupLayer")}</li>
+              <li>{t("m03.ortho.cleanupAnnotations", { count: annoCount })}</li>
             </ul>
           </div>
         )}
@@ -96,7 +101,7 @@ export const DeleteOrthoAlert: React.FC<DeleteOrthoAlertProps> = ({
         <div className={Classes.DIALOG_FOOTER_ACTIONS} style={{ gap: "8px" }}>
           <Button
             minimal
-            text="Batal"
+            text={t("common.cancel")}
             disabled={isProcessing}
             onClick={onClose}
             style={{
@@ -110,7 +115,7 @@ export const DeleteOrthoAlert: React.FC<DeleteOrthoAlertProps> = ({
           />
           <Button
             minimal
-            text={isProcessing ? "Menghapus..." : "Hapus Permanen"}
+            text={isProcessing ? t("m03.common.deleting") : t("m03.common.deletePermanently")}
             loading={isProcessing}
             onClick={onConfirm}
             style={{

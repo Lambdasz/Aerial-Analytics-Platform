@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { Button, Callout, Card, Collapse, Elevation, Intent, Tag, Icon } from "@blueprintjs/core";
+import { useI18n, type MessageKey, type TFunction } from "../lib/i18n";
 import type { StandardJobResult, VerifiedArtifact } from "../types/plugin";
 import { formatRawYaml } from "./yamlFormat";
 
@@ -21,36 +22,43 @@ const ACRONYMS: Record<string, string> = {
   id: "ID",
   px: "px",
   pct: "%",
-  r: "Red",
-  g: "Green",
-  b: "Blue",
+};
+
+/** Single-letter colour channel tokens, translated. */
+const CHANNEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  r: "plugins.metric.red",
+  g: "plugins.metric.green",
+  b: "plugins.metric.blue",
+};
+
+/** Metric keys with a hand-written label. */
+const METRIC_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  total_pixels: "plugins.metric.total_pixels",
+  vegetation_pixels: "plugins.metric.vegetation_pixels",
+  vegetation_coverage_pct: "plugins.metric.vegetation_coverage_pct",
+  yellowing_pct: "plugins.metric.yellowing_pct",
+  vigorous_pct: "plugins.metric.vigorous_pct",
+  moderate_stress_pct: "plugins.metric.moderate_stress_pct",
+  mean_vari: "plugins.metric.mean_vari",
+  mean_gli: "plugins.metric.mean_gli",
+  mean_exg: "plugins.metric.mean_exg",
+  mean_hue_deg: "plugins.metric.mean_hue_deg",
+  mean_saturation: "plugins.metric.mean_saturation",
+  mean_r: "plugins.metric.mean_r",
+  mean_g: "plugins.metric.mean_g",
+  mean_b: "plugins.metric.mean_b",
+  std_r: "plugins.metric.std_r",
+  std_g: "plugins.metric.std_g",
+  std_b: "plugins.metric.std_b",
 };
 
 /** Converts snake_case / camelCase metric keys into friendly labels. */
-function formatMetricLabel(key: string): string {
+function formatMetricLabel(key: string, t: TFunction): string {
   // Check exact custom mappings first
-  const customMap: Record<string, string> = {
-    total_pixels: "Total Pixels",
-    vegetation_pixels: "Canopy Pixels",
-    vegetation_coverage_pct: "Canopy Coverage",
-    yellowing_pct: "Yellowing",
-    vigorous_pct: "Vigorous Canopy",
-    moderate_stress_pct: "Moderate Stress",
-    mean_vari: "Mean VARI",
-    mean_gli: "Mean GLI",
-    mean_exg: "Mean ExG",
-    mean_hue_deg: "Mean Hue",
-    mean_saturation: "Mean Saturation",
-    mean_r: "Mean Red",
-    mean_g: "Mean Green",
-    mean_b: "Mean Blue",
-    std_r: "Red Std Dev",
-    std_g: "Green Std Dev",
-    std_b: "Blue Std Dev",
-  };
+  const customKey = METRIC_LABEL_KEYS[key];
 
-  if (customMap[key]) {
-    return customMap[key];
+  if (customKey) {
+    return t(customKey);
   }
 
   // Tokenize snake_case
@@ -61,19 +69,28 @@ function formatMetricLabel(key: string): string {
       if (ACRONYMS[lower]) {
         return ACRONYMS[lower];
       }
+      const channel = CHANNEL_KEYS[lower];
+      if (channel) {
+        return t(channel);
+      }
       return part.charAt(0).toUpperCase() + part.slice(1);
     })
     .join(" ");
 }
 
 /** Formats metric values into display string and unit. */
-function formatMetricValue(key: string, value: unknown): { display: string; unit?: string } {
+function formatMetricValue(
+  key: string,
+  value: unknown,
+  t: TFunction,
+  intlTag: string,
+): { display: string; unit?: string } {
   if (value === null || value === undefined) {
     return { display: "—" };
   }
 
   if (typeof value === "boolean") {
-    return { display: value ? "Yes" : "No" };
+    return { display: value ? t("common.yes") : t("common.no") };
   }
 
   if (typeof value === "number") {
@@ -88,14 +105,14 @@ function formatMetricValue(key: string, value: unknown): { display: string; unit
       }
       if (Math.abs(value) < 0.01) {
         return {
-          display: value.toLocaleString(undefined, {
+          display: value.toLocaleString(intlTag, {
             maximumFractionDigits: 6,
           }),
           unit: "%",
         };
       }
       return {
-        display: value.toLocaleString(undefined, {
+        display: value.toLocaleString(intlTag, {
           minimumFractionDigits: 2,
           maximumFractionDigits: 2,
         }),
@@ -105,7 +122,7 @@ function formatMetricValue(key: string, value: unknown): { display: string; unit
 
     if (isPixel) {
       return {
-        display: Math.round(value).toLocaleString(),
+        display: Math.round(value).toLocaleString(intlTag),
         unit: "px",
       };
     }
@@ -118,7 +135,7 @@ function formatMetricValue(key: string, value: unknown): { display: string; unit
     }
 
     if (Number.isInteger(value)) {
-      return { display: value.toLocaleString() };
+      return { display: value.toLocaleString(intlTag) };
     }
 
     // Decimal float
@@ -126,7 +143,7 @@ function formatMetricValue(key: string, value: unknown): { display: string; unit
       return { display: value.toExponential(3) };
     }
     return {
-      display: value.toLocaleString(undefined, {
+      display: value.toLocaleString(intlTag, {
         minimumFractionDigits: 2,
         maximumFractionDigits: 4,
       }),
@@ -158,6 +175,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
   onClear,
   className = "",
 }) => {
+  const { t, intlTag } = useI18n();
   const [isRawYamlOpen, setIsRawYamlOpen] = useState(false);
   const [copiedYaml, setCopiedYaml] = useState(false);
   const [copiedArtifact, setCopiedArtifact] = useState<string | null>(null);
@@ -244,7 +262,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
             minimal
             style={{ fontWeight: 600, fontSize: 11, textTransform: "uppercase" }}
           >
-            {result.status}
+            {t(`plugins.result.status.${result.status}`)}
           </Tag>
           <span
             style={{
@@ -262,7 +280,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
             icon="cross"
             minimal
             small
-            title="Clear Result"
+            title={t("plugins.result.clear")}
             onClick={onClear}
             style={{ color: "var(--color-slate, #707070)" }}
           />
@@ -274,7 +292,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
         <Callout
           intent={Intent.DANGER}
           icon="error"
-          title="Execution Issue"
+          title={t("plugins.result.issue")}
           style={{ marginBottom: 12, fontSize: 12 }}
         >
           {result.error}
@@ -299,7 +317,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
             }}
           >
             <Icon icon="chart" size={12} />
-            <span>Metrics Summary</span>
+            <span>{t("plugins.result.metrics")}</span>
           </div>
 
           <div
@@ -311,8 +329,8 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
             }}
           >
             {metricsEntries.map(([k, v]) => {
-              const label = formatMetricLabel(k);
-              const { display, unit } = formatMetricValue(k, v);
+              const label = formatMetricLabel(k, t);
+              const { display, unit } = formatMetricValue(k, v, t, intlTag);
               return (
                 <div
                   key={k}
@@ -394,13 +412,13 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
             }}
           >
             <Icon icon="layers" size={12} />
-            <span>Generated Layers & Artifacts</span>
+            <span>{t("plugins.result.artifacts")}</span>
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             {artifactsEntries.map(([key, artifact]: [string, VerifiedArtifact]) => {
               const filename = getFilename(artifact.file_path);
-              const label = formatMetricLabel(key);
+              const label = formatMetricLabel(key, t);
               const formatUpper = (
                 artifact.format.split("/").pop() || artifact.format
               ).toUpperCase();
@@ -471,7 +489,9 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
                       minimal
                       small
                       intent={isCopied ? Intent.SUCCESS : Intent.NONE}
-                      title={isCopied ? "Path copied!" : "Copy file path"}
+                      title={
+                        isCopied ? t("plugins.result.pathCopied") : t("plugins.result.copyPath")
+                      }
                       onClick={() => void handleCopyArtifactPath(key, artifact.file_path)}
                     />
                   </div>
@@ -501,7 +521,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
             minimal
             small
             icon={isRawYamlOpen ? "chevron-down" : "chevron-right"}
-            text={isRawYamlOpen ? "Hide Raw Payload" : "Inspect Raw Payload"}
+            text={isRawYamlOpen ? t("plugins.result.hideRaw") : t("plugins.result.showRaw")}
             style={{ fontSize: 11, color: "var(--color-slate, #707070)", padding: 0 }}
             onClick={() => setIsRawYamlOpen(!isRawYamlOpen)}
           />
@@ -511,7 +531,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
               minimal
               small
               icon={copiedYaml ? "tick" : "clipboard"}
-              text={copiedYaml ? "Copied" : "Copy YAML"}
+              text={copiedYaml ? t("plugins.result.copied") : t("plugins.result.copyYaml")}
               intent={copiedYaml ? Intent.SUCCESS : Intent.NONE}
               style={{ fontSize: 11 }}
               onClick={() => void handleCopyYaml()}

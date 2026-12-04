@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { Dialog, Button, Callout, Intent, Spinner, NonIdealState } from "@blueprintjs/core";
+import { translate, useI18n } from "../lib/i18n";
 import { DynamicParamForm } from "./DynamicParamForm";
 import { validateParams } from "./validation";
 import { getPluginDetails, updatePluginConfig, formatErrorMessage } from "./pluginCommands";
@@ -20,6 +21,7 @@ export const PluginConfigModal: React.FC<PluginConfigModalProps> = ({
   onClose,
   onSaved,
 }) => {
+  const { t } = useI18n();
   const [paramsDef, setParamsDef] = useState<ParameterDefinition[]>([]);
   const [paramValues, setParamValues] = useState<Record<string, unknown>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -93,8 +95,7 @@ export const PluginConfigModal: React.FC<PluginConfigModalProps> = ({
     setErrors({});
     setNotice({
       intent: Intent.WARNING,
-      message:
-        "Parameters reset to factory defaults. Click 'Save as Default' to persist these values.",
+      message: translate("plugins.config.resetNotice"),
     });
   }, [paramsDef]);
 
@@ -115,7 +116,7 @@ export const PluginConfigModal: React.FC<PluginConfigModalProps> = ({
       await updatePluginConfig(pluginId, validation.data);
       setNotice({
         intent: Intent.SUCCESS,
-        message: "Default parameters saved successfully.",
+        message: translate("plugins.config.saved"),
       });
       onSaved?.();
       setTimeout(() => {
@@ -135,7 +136,7 @@ export const PluginConfigModal: React.FC<PluginConfigModalProps> = ({
     <Dialog
       isOpen={isOpen}
       onClose={isSaving ? undefined : onClose}
-      title={`Configure Default Parameters: ${pluginName ?? pluginId ?? "Plugin"}`}
+      title={t("plugins.config.title", { name: pluginName ?? pluginId ?? "Plugin" })}
       style={{ width: 560 }}
     >
       <div className="bp6-dialog-body" style={{ maxHeight: 520, overflowY: "auto" }}>
@@ -146,8 +147,7 @@ export const PluginConfigModal: React.FC<PluginConfigModalProps> = ({
         )}
 
         <Callout intent={Intent.PRIMARY} compact style={{ marginBottom: 16 }}>
-          These parameter values will be used as the default configuration whenever this plugin is
-          executed across sessions.
+          {t("plugins.config.intro")}
         </Callout>
 
         {isLoading ? (
@@ -157,8 +157,8 @@ export const PluginConfigModal: React.FC<PluginConfigModalProps> = ({
         ) : paramsDef.length === 0 ? (
           <NonIdealState
             icon="document"
-            title="No Parameters Defined"
-            description="This plugin does not declare any configurable parameters in plugin.yaml."
+            title={t("plugins.config.noParamsTitle")}
+            description={t("plugins.config.noParamsDescription")}
           />
         ) : (
           <DynamicParamForm
@@ -179,18 +179,18 @@ export const PluginConfigModal: React.FC<PluginConfigModalProps> = ({
             {paramsDef.length > 0 && (
               <Button
                 icon="reset"
-                text="Reset to Factory Defaults"
+                text={t("plugins.config.reset")}
                 onClick={handleResetFactory}
                 disabled={isLoading || isSaving}
               />
             )}
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <Button text="Cancel" onClick={onClose} disabled={isSaving} />
+            <Button text={t("common.cancel")} onClick={onClose} disabled={isSaving} />
             <Button
               intent={Intent.PRIMARY}
               icon="floppy-disk"
-              text="Save as Default"
+              text={t("plugins.config.saveDefault")}
               loading={isSaving}
               onClick={() => {
                 void handleSave();

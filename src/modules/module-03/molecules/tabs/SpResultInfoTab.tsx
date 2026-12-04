@@ -4,6 +4,7 @@ import type { SpatialResultSummary } from "../../types/spatialResult";
 import { GeomTypePill } from "../../atoms/GeomTypePill";
 import { ResultPhoto } from "../ResultPhoto";
 import { isValidHexColor } from "../../lib/fieldValidation";
+import { useI18n, type MessageKey } from "../../../../lib/i18n";
 
 export interface SpResultInfoTabProps {
   item: SpatialResultSummary;
@@ -34,9 +35,9 @@ const COLOR_PRESETS = [
   "#ffdc00", // Kuning
 ];
 
-const KNOWN_ICONS = [
-  { value: "", label: "(Standar / Titik Bulat)" },
-  { value: "tree_marker", label: "Pohon (Tree Marker)" },
+const KNOWN_ICONS: ReadonlyArray<{ value: string; labelKey: MessageKey }> = [
+  { value: "", labelKey: "m03.sp.icon.default" },
+  { value: "tree_marker", labelKey: "m03.sp.icon.tree" },
 ];
 
 export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
@@ -57,12 +58,13 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
   onFileInputChange,
   isSubmitting = false,
 }) => {
+  const { t } = useI18n();
   const isPointGeom = item.geom_type === "Point";
 
   const isCustomIcon = Boolean(icon) && !KNOWN_ICONS.some((ki) => ki.value === icon);
-  const iconOptions = [...KNOWN_ICONS];
+  const iconOptions = KNOWN_ICONS.map((ki) => ({ value: ki.value, label: t(ki.labelKey) }));
   if (isCustomIcon) {
-    iconOptions.push({ value: icon, label: `(Kustom) ${icon}` });
+    iconOptions.push({ value: icon, label: t("m03.sp.icon.custom", { icon }) });
   }
 
   return (
@@ -80,16 +82,18 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
         }}
       >
         <div>
-          <span style={{ color: "#64748b" }}>ID Layer:</span>{" "}
+          <span style={{ color: "#64748b" }}>{t("m03.sp.info.layerId")}</span>{" "}
           <code style={{ fontSize: "11px", color: "#0f172a" }}>{item.id}</code>
         </div>
         <div>
-          <span style={{ color: "#64748b" }}>Geometri:</span>{" "}
+          <span style={{ color: "#64748b" }}>{t("m03.sp.info.geometry")}</span>{" "}
           <GeomTypePill geomType={item.geom_type} />
         </div>
         <div>
-          <span style={{ color: "#64748b" }}>Jumlah Fitur:</span>{" "}
-          <strong style={{ color: "#0f172a" }}>{item.feature_count} fitur</strong>
+          <span style={{ color: "#64748b" }}>{t("m03.sp.info.featureCount")}</span>{" "}
+          <strong style={{ color: "#0f172a" }}>
+            {t("m03.sp.features", { count: item.feature_count })}
+          </strong>
         </div>
       </div>
 
@@ -103,14 +107,14 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
             marginBottom: "6px",
           }}
         >
-          Nama Hasil Analisis
+          {t("m03.sp.info.name")}
         </div>
         <input
           id="layer-name-input"
           type="text"
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
-          placeholder="Nama layer..."
+          placeholder={t("m03.sp.info.namePlaceholder")}
           disabled={isSubmitting}
           style={{
             width: "100%",
@@ -125,7 +129,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
           }}
         />
         <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px" }}>
-          Nama yang tampil pada sidebar dan judul popup
+          {t("m03.sp.info.nameHelp")}
         </div>
       </div>
 
@@ -140,7 +144,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
               marginBottom: "6px",
             }}
           >
-            Ikon Titik Marker
+            {t("m03.sp.info.icon")}
           </div>
           <select
             id="layer-icon-select"
@@ -167,7 +171,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
             ))}
           </select>
           <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px" }}>
-            Pilih visualisasi titik penanda pada peta Leaflet
+            {t("m03.sp.info.iconHelp")}
           </div>
         </div>
       )}
@@ -182,7 +186,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
             marginBottom: "6px",
           }}
         >
-          Warna Tampilan (HEX)
+          {t("m03.sp.info.color")}
         </div>
         <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
           <div
@@ -244,7 +248,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
           </div>
         </div>
         <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px" }}>
-          Warna penanda titik, garis batas poligon, atau jalur inspeksi
+          {t("m03.sp.info.colorHelp")}
         </div>
       </div>
 
@@ -258,7 +262,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
             marginBottom: "6px",
           }}
         >
-          Foto Layer / Citra Utama
+          {t("m03.sp.info.photo")}
         </div>
         <div
           style={{
@@ -287,14 +291,16 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
                 }}
               >
                 <Icon icon="media" size={20} />
-                <span style={{ fontSize: 10, marginTop: 2, fontWeight: 500 }}>No Image</span>
+                <span style={{ fontSize: 10, marginTop: 2, fontWeight: 500 }}>
+                  {t("m03.thumb.noImage")}
+                </span>
               </div>
             ) : (
               <ResultPhoto
                 resultId={item.id}
                 imageUrl={previewUrl}
                 size="medium"
-                alt="Foto Layer"
+                alt={t("m03.sp.info.photoAlt")}
               />
             )}
           </div>
@@ -303,17 +309,17 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
             <div style={{ fontSize: "12px" }}>
               {imageAction === "delete" && (
                 <Tag intent="danger" minimal style={{ fontSize: "11px" }}>
-                  Foto layer akan dihapus (No Image)
+                  {t("m03.sp.info.photoWillDelete")}
                 </Tag>
               )}
               {imageAction === "replace" && (
                 <Tag intent="success" minimal style={{ fontSize: "11px" }}>
-                  Foto baru: {selectedFileName}
+                  {t("m03.sp.info.newPhoto", { name: selectedFileName ?? "" })}
                 </Tag>
               )}
               {imageAction === "keep" && (
                 <span style={{ color: "#64748b" }}>
-                  {previewUrl ? "Foto layer aktif terpasang" : "Belum ada foto layer"}
+                  {previewUrl ? t("m03.sp.info.photoActive") : t("m03.sp.info.noPhoto")}
                 </span>
               )}
             </div>
@@ -323,7 +329,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
                 icon="upload"
                 small
                 minimal
-                text={previewUrl ? "Ganti Foto" : "Unggah Foto"}
+                text={previewUrl ? t("m03.sp.info.replacePhoto") : t("m03.sp.info.uploadPhoto")}
                 onClick={onSelectFile}
                 disabled={isSubmitting}
                 style={{
@@ -340,7 +346,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
                   icon="trash"
                   small
                   minimal
-                  text="Hapus Foto"
+                  text={t("m03.sp.info.deletePhoto")}
                   onClick={onDeletePhoto}
                   disabled={isSubmitting}
                   style={{
@@ -357,7 +363,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
                   icon="undo"
                   small
                   minimal
-                  text="Batal Ubah"
+                  text={t("m03.sp.info.undoPhoto")}
                   onClick={onResetPhoto}
                   disabled={isSubmitting}
                   style={{
@@ -381,7 +387,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
           />
         </div>
         <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px" }}>
-          Foto representasi keseluruhan layer (tersimpan pada display_preference.image_url)
+          {t("m03.sp.info.photoHelp")}
         </div>
       </div>
     </div>

@@ -11,6 +11,7 @@ import { FlightPhotoLayer } from "./FlightPhotoLayer";
 import { AnnotationLayer } from "./AnnotationLayer";
 import { AutoCenterOnImages } from "./AutoCenterOnImages";
 import { SpatialMeasurementLayer } from "./SpatialMeasurementLayer";
+import { PopupLocaleRefresher } from "./PopupLocaleRefresher";
 import type { LayerPayload, MeasurementMode } from "../types/map";
 import type { LayerState, AnnotationFeature } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
@@ -138,6 +139,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       />
 
       <ScaleControl position="bottomright" imperial={false} />
+      <PopupLocaleRefresher />
     </MapContainer>
   );
 };

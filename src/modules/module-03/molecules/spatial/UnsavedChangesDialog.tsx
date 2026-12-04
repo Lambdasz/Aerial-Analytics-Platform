@@ -1,5 +1,6 @@
 import React from "react";
 import { Dialog, Button } from "@blueprintjs/core";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface UnsavedChangesDialogProps {
   isOpen: boolean;
@@ -12,17 +13,16 @@ export const UnsavedChangesDialog: React.FC<UnsavedChangesDialogProps> = ({
   onCancel,
   onConfirmDiscard,
 }) => {
+  const { t } = useI18n();
   return (
     <Dialog
       isOpen={isOpen}
       onClose={onCancel}
-      title="Perubahan Belum Disimpan"
+      title={t("m03.uc.title")}
       style={{ width: "380px", borderRadius: "16px" }}
     >
       <div style={{ padding: "16px 20px" }}>
-        <p style={{ fontSize: "13px", lineHeight: "1.5" }}>
-          Anda memiliki perubahan yang belum disimpan. Yakin ingin menutup formulir?
-        </p>
+        <p style={{ fontSize: "13px", lineHeight: "1.5" }}>{t("m03.uc.body")}</p>
         <div
           style={{
             display: "flex",
@@ -32,7 +32,7 @@ export const UnsavedChangesDialog: React.FC<UnsavedChangesDialogProps> = ({
           }}
         >
           <Button
-            text="Lanjut Mengedit"
+            text={t("m03.uc.keepEditing")}
             minimal
             style={{
               borderRadius: "8px",
@@ -43,7 +43,7 @@ export const UnsavedChangesDialog: React.FC<UnsavedChangesDialogProps> = ({
             onClick={onCancel}
           />
           <Button
-            text="Tutup & Buang Perubahan"
+            text={t("m03.uc.discard")}
             minimal
             style={{
               borderRadius: "8px",

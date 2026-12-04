@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type FC } from "react";
 import { Alert, Intent } from "@blueprintjs/core";
+import { translate, useI18n, type MessageKey } from "../../../lib/i18n";
+import { Rich } from "../../../lib/i18n/Rich";
 import {
   commandErrorMessage,
   copyImageToSession,
@@ -41,7 +43,11 @@ type SortKey = "name" | "taken";
 type SortDir = "asc" | "desc";
 
 const PAGE_STEP = 8;
-const STEP_LABELS = ["Sesi dibuat", "Citra ditambahkan", "Selesai & diarsipkan"] as const;
+const STEP_LABELS: readonly MessageKey[] = [
+  "m01.card.step.created",
+  "m01.card.step.imagesAdded",
+  "m01.card.step.archived",
+];
 
 function fileNameOf(path: string): string {
   const parts = path.split(/[/\\]/);
@@ -56,13 +62,13 @@ function formatBytes(size: number | null): string {
 }
 
 function formatGps(lat: number | null, lon: number | null): string {
-  if (lat === null || lon === null) return "GPS tidak ada";
+  if (lat === null || lon === null) return translate("m01.detail.noGps");
   return `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
 }
 
 function cameraLabel(image: StoredImage): string {
   const parts = [image.make, image.cameraModel].filter(Boolean);
-  return parts.length > 0 ? parts.join(" ") : "Kamera tidak diketahui";
+  return parts.length > 0 ? parts.join(" ") : translate("m01.detail.unknownCamera");
 }
 
 const ImageThumb: FC<{ path: string; format: string | null; fileSize: number | null }> = ({
@@ -97,31 +103,34 @@ const ImageThumb: FC<{ path: string; format: string | null; fileSize: number | n
   );
 };
 
-const StageStepper: FC<{ stage: SessionStage; completed: boolean }> = ({ stage, completed }) => (
-  <ol className="m1-sd-steps" aria-label="Tahap sesi">
-    {STEP_LABELS.map((label, index) => {
-      const step = (index + 1) as SessionStage;
-      const state =
-        step < stage || (completed && step === stage)
-          ? "done"
-          : step === stage
-            ? "current"
-            : "upcoming";
-      return (
-        <li
-          key={label}
-          className={`m1-sd-step m1-sd-step--${state}`}
-          aria-current={state === "current" ? "step" : undefined}
-        >
-          <span className="m1-sd-step__dot" aria-hidden="true">
-            {state === "done" ? "✓" : step}
-          </span>
-          <span className="m1-sd-step__label">{label}</span>
-        </li>
-      );
-    })}
-  </ol>
-);
+const StageStepper: FC<{ stage: SessionStage; completed: boolean }> = ({ stage, completed }) => {
+  const { t } = useI18n();
+  return (
+    <ol className="m1-sd-steps" aria-label={t("m01.card.stage")}>
+      {STEP_LABELS.map((label, index) => {
+        const step = (index + 1) as SessionStage;
+        const state =
+          step < stage || (completed && step === stage)
+            ? "done"
+            : step === stage
+              ? "current"
+              : "upcoming";
+        return (
+          <li
+            key={label}
+            className={`m1-sd-step m1-sd-step--${state}`}
+            aria-current={state === "current" ? "step" : undefined}
+          >
+            <span className="m1-sd-step__dot" aria-hidden="true">
+              {state === "done" ? "✓" : step}
+            </span>
+            <span className="m1-sd-step__label">{t(label)}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+};
 
 export const SessionDetail: FC<SessionDetailProps> = ({
   session,
@@ -134,6 +143,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
   onCopyId,
   onImagesChanged,
 }) => {
+  const { t, compareText } = useI18n();
   const [sortKey, setSortKey] = useState<SortKey>("taken");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [visibleCount, setVisibleCount] = useState(PAGE_STEP);
@@ -161,9 +171,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
       await copyImageToSession(image.id, targetSessionId);
     }
     setActionTarget(null);
-    await onImagesChanged(
-      mode === "move" ? "Citra dipindahkan ke sesi tujuan" : "Citra disalin ke sesi tujuan",
-    );
+    await onImagesChanged(mode === "move" ? t("m01.detail.moved") : t("m01.detail.copied"));
   };
 
   const handleDeleteImage = async () => {
@@ -174,7 +182,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
       const outcome = await deleteImage(deleteTarget.id);
       setDeleteTarget(null);
       await onImagesChanged(
-        outcome.filesLeft ? "Citra dihapus, tapi salinannya tersisa di disk" : "Citra dihapus",
+        outcome.filesLeft ? t("m01.detail.deletedFilesLeft") : t("m01.detail.deleted"),
       );
     } catch (err) {
       setActionError(commandErrorMessage(err));
@@ -230,13 +238,13 @@ export const SessionDetail: FC<SessionDetailProps> = ({
     const dir = sortDir === "asc" ? 1 : -1;
     return [...images].sort((a, b) => {
       if (sortKey === "name") {
-        return fileNameOf(a.filePath).localeCompare(fileNameOf(b.filePath), "id-ID") * dir;
+        return compareText(fileNameOf(a.filePath), fileNameOf(b.filePath)) * dir;
       }
       const aMs = a.capturedAt ? parseCameraDate(a.capturedAt).getTime() : 0;
       const bMs = b.capturedAt ? parseCameraDate(b.capturedAt).getTime() : 0;
       return (aMs - bMs) * dir;
     });
-  }, [images, sortKey, sortDir]);
+  }, [images, sortKey, sortDir, compareText]);
 
   const shownRows = sortedRows.slice(0, visibleCount);
 
@@ -254,14 +262,14 @@ export const SessionDetail: FC<SessionDetailProps> = ({
   return (
     <div className="m1-sd">
       {/* Breadcrumb */}
-      <nav className="m1-sd-breadcrumb" aria-label="Breadcrumb">
+      <nav className="m1-sd-breadcrumb" aria-label={t("m01.detail.breadcrumb")}>
         <button
           type="button"
           className="m1-sd-breadcrumb__back"
           data-m1-session-back
           onClick={onBack}
         >
-          Sesi Penerbangan
+          {t("m01.page.title")}
         </button>
         <span className="m1-sd-breadcrumb__sep" aria-hidden="true">
           ›
@@ -282,7 +290,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
             <span
               className={`m1-sd-status ${isActive ? "m1-sd-status--active" : "m1-sd-status--archived"}`}
             >
-              {isActive ? "Aktif" : "Diarsipkan"}
+              {isActive ? t("m01.status.active") : t("m01.status.archived")}
             </span>
             <code className="m1-sd-id-chip m1-tabular" title={session.id}>
               {shortId(session.id)}
@@ -291,14 +299,14 @@ export const SessionDetail: FC<SessionDetailProps> = ({
               type="button"
               className="m1-sd-copy-btn"
               onClick={() => onCopyId(session.id)}
-              aria-label="Salin ID sesi"
+              aria-label={t("m01.detail.copySessionId")}
             >
-              Salin ID
+              {t("m01.card.copyId")}
             </button>
           </div>
           <h1 className="m1-sd-header__title">{session.name}</h1>
           <p className="m1-sd-header__subtitle">
-            Sesi pengambilan data citra udara drone pada proyek {projectName}.
+            {t("m01.detail.subtitle", { project: projectName })}
           </p>
         </div>
 
@@ -309,7 +317,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
             onClick={() => onToggleStatus(session)}
             disabled={busy}
           >
-            {isActive ? "Arsipkan sesi" : "Aktifkan sesi"}
+            {isActive ? t("m01.detail.archiveSession") : t("m01.detail.activateSession")}
           </button>
           <button
             type="button"
@@ -318,7 +326,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
             onClick={() => onAssignImage(session)}
             disabled={busy}
           >
-            Tambah citra
+            {t("m01.action.addImagery")}
           </button>
         </div>
       </header>
@@ -329,9 +337,11 @@ export const SessionDetail: FC<SessionDetailProps> = ({
           <section className="m1-sd-panel" aria-labelledby="m1-sd-stage-heading">
             <div className="m1-sd-panel__head">
               <h2 id="m1-sd-stage-heading" className="m1-sd-panel__title">
-                Tahap sesi
+                {t("m01.card.stage")}
               </h2>
-              <span className="m1-sd-panel__meta m1-tabular">Tahap {stage} dari 3</span>
+              <span className="m1-sd-panel__meta m1-tabular">
+                {t("m01.detail.stageOf", { stage, total: 3 })}
+              </span>
             </div>
             <StageStepper stage={stage} completed={session.status === "archived"} />
           </section>
@@ -341,7 +351,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
             <div className="m1-sd-panel__head">
               <div className="m1-sd-panel__title-row">
                 <h2 id="m1-sd-images-heading" className="m1-sd-panel__title">
-                  Citra &amp; telemetri
+                  {t("m01.detail.imagesTelemetry")}
                 </h2>
                 <span className="m1-sd-count-badge m1-tabular">
                   {imagesLoading ? "…" : images.length}
@@ -349,10 +359,10 @@ export const SessionDetail: FC<SessionDetailProps> = ({
               </div>
               <div className="m1-sd-sort">
                 <button type="button" className="m1-sd-th-btn" onClick={() => handleSort("name")}>
-                  Nama {sortIcon("name")}
+                  {t("m01.picker.name")} {sortIcon("name")}
                 </button>
                 <button type="button" className="m1-sd-th-btn" onClick={() => handleSort("taken")}>
-                  Waktu {sortIcon("taken")}
+                  {t("m01.meta.group.time")} {sortIcon("taken")}
                 </button>
               </div>
             </div>
@@ -360,7 +370,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
             {imagesError ? (
               <p className="m1-sd-note">{imagesError}</p>
             ) : imagesLoading ? (
-              <p className="m1-sd-note">Memuat citra…</p>
+              <p className="m1-sd-note">{t("m01.detail.loadingImages")}</p>
             ) : hasImages ? (
               <>
                 <ul className="m1-meta-list">
@@ -381,11 +391,11 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                           {fileNameOf(image.filePath)}
                         </button>
                         <p className="m1-meta__line">
-                          {(image.format ?? "format tidak diketahui").toUpperCase()}
+                          {(image.format ?? t("m01.detail.unknownFormat")).toUpperCase()}
                           {" · "}
                           {image.width && image.height
                             ? `${image.width}×${image.height}`
-                            : "ukuran tidak ada"}
+                            : t("m01.detail.noSize")}
                           {" · "}
                           {formatBytes(image.fileSize)}
                         </p>
@@ -394,16 +404,20 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                           {" · "}
                           {image.capturedAt
                             ? formatSingleDate(image.capturedAt, true)
-                            : "waktu tidak ada"}
+                            : t("m01.detail.noTime")}
                         </p>
                         <p className="m1-meta__line">
                           {formatGps(image.locationLat, image.locationLon)}
                           {image.gpsAltitudeM !== null
                             ? ` · ${image.gpsAltitudeM.toFixed(0)} m`
                             : ""}
-                          {image.analysisReady === false ? " · belum siap analisa" : ""}
-                          {image.exposureStatus === "over" ? " · over-exposed" : ""}
-                          {image.exposureStatus === "under" ? " · under-exposed" : ""}
+                          {image.analysisReady === false ? ` · ${t("m01.detail.notReady")}` : ""}
+                          {image.exposureStatus === "over"
+                            ? ` · ${t("m01.detail.overExposed")}`
+                            : ""}
+                          {image.exposureStatus === "under"
+                            ? ` · ${t("m01.detail.underExposed")}`
+                            : ""}
                         </p>
                       </div>
                       <div className="m1-meta__menu-anchor">
@@ -412,7 +426,9 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                           className="m1-meta__more"
                           aria-haspopup="menu"
                           aria-expanded={menuImageId === image.id}
-                          aria-label={`Aksi untuk ${fileNameOf(image.filePath)}`}
+                          aria-label={t("m01.detail.actionsFor", {
+                            name: fileNameOf(image.filePath),
+                          })}
                           onClick={() =>
                             setMenuImageId((current) => (current === image.id ? null : image.id))
                           }
@@ -430,7 +446,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                                 setMenuImageId(null);
                               }}
                             >
-                              Hapus
+                              {t("common.delete")}
                             </button>
                             <button
                               type="button"
@@ -442,7 +458,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                                 setMenuImageId(null);
                               }}
                             >
-                              Pindah ke sesi lain
+                              {t("m01.detail.moveToOther")}
                             </button>
                             <button
                               type="button"
@@ -454,7 +470,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                                 setMenuImageId(null);
                               }}
                             >
-                              Salin ke sesi lain
+                              {t("m01.detail.copyToOther")}
                             </button>
                           </div>
                         )}
@@ -464,7 +480,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                 </ul>
                 <div className="m1-sd-table-footer">
                   <span className="m1-tabular">
-                    Menampilkan {shownRows.length} dari {images.length} berkas
+                    {t("m01.detail.showing", { shown: shownRows.length, total: images.length })}
                   </span>
                   {visibleCount < images.length && (
                     <button
@@ -472,24 +488,22 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                       className="m1-sd-link-btn"
                       onClick={() => setVisibleCount((n) => n + PAGE_STEP)}
                     >
-                      Tampilkan lebih banyak
+                      {t("m01.detail.showMore")}
                     </button>
                   )}
                 </div>
               </>
             ) : (
               <div className="m1-sd-empty">
-                <h3 className="m1-sd-empty__title">Belum ada citra</h3>
-                <p className="m1-sd-empty__text">
-                  Tambahkan minimal 1 citra agar sesi ini lanjut ke tahap berikutnya.
-                </p>
+                <h3 className="m1-sd-empty__title">{t("m01.stats.noImages")}</h3>
+                <p className="m1-sd-empty__text">{t("m01.detail.emptyText")}</p>
                 <button
                   type="button"
                   className="m1-sd-btn m1-sd-btn--primary"
                   onClick={() => onAssignImage(session)}
                   disabled={busy}
                 >
-                  Tambah citra
+                  {t("m01.action.addImagery")}
                 </button>
               </div>
             )}
@@ -500,37 +514,37 @@ export const SessionDetail: FC<SessionDetailProps> = ({
         <aside className="m1-sd-side" aria-labelledby="m1-sd-info-heading">
           <section className="m1-sd-panel">
             <h2 id="m1-sd-info-heading" className="m1-sd-panel__title">
-              Informasi sesi
+              {t("m01.detail.sessionInfo")}
             </h2>
             <dl className="m1-sd-facts m1-tabular">
               <div className="m1-sd-fact">
-                <dt>Proyek</dt>
+                <dt>{t("m01.detail.project")}</dt>
                 <dd>{projectName}</dd>
               </div>
               <div className="m1-sd-fact">
-                <dt>Total citra</dt>
+                <dt>{t("m01.summary.totalImages")}</dt>
                 <dd>{imagesLoading ? "…" : images.length}</dd>
               </div>
               <div className="m1-sd-fact">
-                <dt>Dibuat pada</dt>
+                <dt>{t("m01.fact.createdAt")}</dt>
                 <dd>{formatTimestamp(session.createdAt, true)}</dd>
               </div>
               <div className="m1-sd-fact">
-                <dt>Diperbarui pada</dt>
+                <dt>{t("m01.fact.updatedAt")}</dt>
                 <dd>{formatTimestamp(session.updatedAt, true)}</dd>
               </div>
               <div className="m1-sd-fact">
-                <dt>Tanggal mulai</dt>
+                <dt>{t("m01.fact.startDate")}</dt>
                 <dd>
                   {session.dateStart
                     ? formatSingleDate(session.dateStart, true)
-                    : unknownCaptureDate}
+                    : unknownCaptureDate()}
                 </dd>
               </div>
               <div className="m1-sd-fact">
-                <dt>Tanggal selesai</dt>
+                <dt>{t("m01.fact.endDate")}</dt>
                 <dd>
-                  {session.dateEnd ? formatSingleDate(session.dateEnd, true) : unknownCaptureDate}
+                  {session.dateEnd ? formatSingleDate(session.dateEnd, true) : unknownCaptureDate()}
                 </dd>
               </div>
             </dl>
@@ -562,8 +576,8 @@ export const SessionDetail: FC<SessionDetailProps> = ({
         onConfirm={() => void handleDeleteImage()}
         intent={Intent.DANGER}
         className="m1-custom-dialog m1-custom-alert"
-        cancelButtonText="Batal"
-        confirmButtonText="Hapus citra"
+        cancelButtonText={t("common.cancel")}
+        confirmButtonText={t("m01.detail.deleteImage")}
         icon="trash"
         canEscapeKeyCancel={!actionBusy}
         canOutsideClickCancel={!actionBusy}
@@ -571,12 +585,18 @@ export const SessionDetail: FC<SessionDetailProps> = ({
       >
         <div className="m1-alert-body">
           <p className="m1-alert-message">
-            Hapus <strong>{deleteTarget ? fileNameOf(deleteTarget.filePath) : ""}</strong> dari sesi
-            ini?
+            <Rich
+              text={t("m01.detail.deleteImageConfirm")}
+              values={{
+                name: <strong>{deleteTarget ? fileNameOf(deleteTarget.filePath) : ""}</strong>,
+              }}
+            />
           </p>
           <p className="m1-alert-subtext">
-            Salinan di library dipindahkan ke <code>.trash</code>, jadi masih bisa dipulihkan.
-            Pasangan JPEG/DNG yang tersisa kehilangan tautannya.
+            <Rich
+              text={t("m01.detail.deleteImageWarning")}
+              values={{ trash: <code>.trash</code> }}
+            />
           </p>
           {actionError && <p className="m1-alert-subtext">{actionError}</p>}
         </div>

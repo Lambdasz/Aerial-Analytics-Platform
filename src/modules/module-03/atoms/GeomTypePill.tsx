@@ -1,4 +1,5 @@
 import React from "react";
+import { useI18n } from "../../../lib/i18n";
 
 export interface GeomTypePillProps {
   geomType: string;
@@ -6,14 +7,15 @@ export interface GeomTypePillProps {
 }
 
 export const GeomTypePill: React.FC<GeomTypePillProps> = ({ geomType, translateLabel = false }) => {
+  const { t } = useI18n();
   let label = geomType;
   if (translateLabel) {
     if (geomType === "Point") {
-      label = "Titik";
+      label = t("m03.geom.point");
     } else if (geomType === "Line" || geomType === "LineString") {
-      label = "Garis";
+      label = t("m03.geom.line");
     } else if (geomType === "Polygon") {
-      label = "Poligon";
+      label = t("m03.geom.polygon");
     }
   }
 

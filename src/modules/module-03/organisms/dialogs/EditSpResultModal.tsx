@@ -9,6 +9,7 @@ import { SpResultValuesTab } from "../../molecules/tabs/SpResultValuesTab";
 import { SpResultPopupPreviewTab } from "../../molecules/tabs/SpResultPopupPreviewTab";
 import { UnsavedChangesDialog } from "../../molecules/spatial/UnsavedChangesDialog";
 import { useSpResultFormController } from "../../hooks/useSpResultFormController";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface EditSpResultModalProps {
   isOpen: boolean;
@@ -34,6 +35,7 @@ const EditSpResultForm: React.FC<EditSpResultFormProps> = ({
   onLoadDetail,
   isSubmitting = false,
 }) => {
+  const { t } = useI18n();
   const ctrl = useSpResultFormController({
     item,
     onClose,
@@ -68,9 +70,7 @@ const EditSpResultForm: React.FC<EditSpResultFormProps> = ({
             }}
           >
             <Spinner size={30} />
-            <span style={{ fontSize: "12px", color: "#64748b" }}>
-              Memuat data dan atribut layer...
-            </span>
+            <span style={{ fontSize: "12px", color: "#64748b" }}>{t("m03.sp.loadingDetail")}</span>
           </div>
         ) : (
           <>
@@ -142,7 +142,7 @@ const EditSpResultForm: React.FC<EditSpResultFormProps> = ({
       <div className={Classes.DIALOG_FOOTER}>
         <div className={Classes.DIALOG_FOOTER_ACTIONS}>
           <Button
-            text="Batal"
+            text={t("common.cancel")}
             minimal
             onClick={ctrl.handleRequestClose}
             disabled={isSubmitting}
@@ -156,7 +156,7 @@ const EditSpResultForm: React.FC<EditSpResultFormProps> = ({
           />
           <Button
             minimal
-            text={isSubmitting ? "Menyimpan..." : "Simpan Perubahan"}
+            text={isSubmitting ? t("m03.common.saving") : t("m03.common.saveChanges")}
             type="submit"
             loading={isSubmitting}
             disabled={isSaveDisabled}
@@ -192,13 +192,14 @@ export const EditSpResultModal: React.FC<EditSpResultModalProps> = ({
   onLoadDetail,
   isSubmitting = false,
 }) => {
+  const { t } = useI18n();
   if (!isOpen || !item) return null;
 
   return (
     <Dialog
       isOpen={isOpen}
       onClose={onClose}
-      title={`Edit Layer Hasil Analisis: ${item.layer_name || item.id}`}
+      title={t("m03.sp.editTitle", { name: item.layer_name || item.id })}
       style={{ width: "720px", maxWidth: "94vw", borderRadius: "16px" }}
     >
       <EditSpResultForm

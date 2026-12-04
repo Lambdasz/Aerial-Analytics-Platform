@@ -1,4 +1,5 @@
 import React from "react";
+import { useI18n } from "../../../lib/i18n";
 
 interface Props {
   activeBasemap: string;
@@ -11,13 +12,14 @@ export const MapTypeThumbnail: React.FC<Props> = ({
   onToggle,
   isSidebarCollapsed,
 }) => {
+  const { t } = useI18n();
   const isOsm = activeBasemap === "osm";
   // Gunakan tile yang lebih reliable untuk preview
   const bgImage = isOsm
     ? "url(https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/4/8/12)" // Satellite
     : "url(https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/4/8/12)"; // Street Map
 
-  const label = isOsm ? "Satelit" : "Peta";
+  const label = isOsm ? t("m03.basemap.satellite") : t("m03.basemap.map");
 
   return (
     <div

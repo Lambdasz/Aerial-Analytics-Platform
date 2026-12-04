@@ -24,6 +24,7 @@ import "@geoman-io/leaflet-geoman-free";
 import { saveNewAoi } from "../services/api";
 import type { AoiFeature, Polygon } from "../types/aoi";
 import { latLngsToPolygon } from "../lib/geoJson";
+import { translate } from "../../../lib/i18n";
 
 /** Public API surface returned by {@link useAOI}. */
 export interface UseAOIReturn {
@@ -188,9 +189,7 @@ export function useAOI(): UseAOIReturn {
           : draftPolygon;
 
       if (!currentPolygon || currentPolygon.length === 0 || currentPolygon[0].length < 4) {
-        throw new Error(
-          "Poligon tidak valid atau belum selesai digambar (minimal membutuhkan 3 titik sudut).",
-        );
+        throw new Error(translate("m03.aoi.invalidPolygon"));
       }
 
       setIsSaving(true);

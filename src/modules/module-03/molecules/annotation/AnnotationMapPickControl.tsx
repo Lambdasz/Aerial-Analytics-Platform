@@ -1,6 +1,8 @@
 import React from "react";
 import { Button, Icon, Tooltip } from "@blueprintjs/core";
 import type { AnnotationGeomType } from "../../types/layer";
+import { useI18n } from "../../../../lib/i18n";
+import { Rich } from "../../../../lib/i18n/Rich";
 
 export interface AnnotationMapPickControlProps {
   geomType: AnnotationGeomType;
@@ -25,6 +27,7 @@ export const AnnotationMapPickControl: React.FC<AnnotationMapPickControlProps> =
   onTogglePickLocation,
   onClearGeometry,
 }) => {
+  const { t } = useI18n();
   return (
     <div style={{ marginBottom: "14px" }}>
       <div style={{ display: "flex", gap: "8px" }}>
@@ -34,21 +37,21 @@ export const AnnotationMapPickControl: React.FC<AnnotationMapPickControlProps> =
           text={
             isPickingLocation
               ? geomType === "Point"
-                ? "Batal Pilih Titik"
+                ? t("m03.ann.pick.cancelPoint")
                 : geomType === "LineString"
-                  ? "Batal Gambar Garis"
-                  : "Batal Gambar Poligon"
+                  ? t("m03.ann.pick.cancelLine")
+                  : t("m03.ann.pick.cancelPolygon")
               : hasGeometry
                 ? geomType === "Point"
-                  ? "Pilih Ulang Titik di Peta"
+                  ? t("m03.ann.pick.repickPoint")
                   : geomType === "LineString"
-                    ? "Gambar Ulang Garis di Peta"
-                    : "Gambar Ulang Poligon di Peta"
+                    ? t("m03.ann.pick.redrawLine")
+                    : t("m03.ann.pick.redrawPolygon")
                 : geomType === "Point"
-                  ? "Pilih Titik di Peta"
+                  ? t("m03.ann.pick.point")
                   : geomType === "LineString"
-                    ? "Mulai Gambar Garis di Peta"
-                    : "Mulai Gambar Poligon di Peta"
+                    ? t("m03.ann.pick.line")
+                    : t("m03.ann.pick.polygon")
           }
           fill
           onClick={onTogglePickLocation}
@@ -89,20 +92,26 @@ export const AnnotationMapPickControl: React.FC<AnnotationMapPickControlProps> =
           <div>
             {geomType === "Point" && (
               <span>
-                Arahkan kursor dan <strong>klik pada titik di peta</strong> untuk menentukan posisi
-                anotasi.
+                <Rich
+                  text={t("m03.ann.hint.point")}
+                  values={{ action: <strong>{t("m03.ann.hint.pointAction")}</strong> }}
+                />
               </span>
             )}
             {geomType === "LineString" && (
               <span>
-                Klik di peta untuk membuat titik garis. <strong>Klik dua kali</strong> pada titik
-                terakhir untuk menyelesaikan garis.
+                <Rich
+                  text={t("m03.ann.hint.line")}
+                  values={{ action: <strong>{t("m03.ann.hint.lineAction")}</strong> }}
+                />
               </span>
             )}
             {geomType === "Polygon" && (
               <span>
-                Klik di peta untuk membuat titik poligon. <strong>Klik titik awal</strong> untuk
-                menutup poligon.
+                <Rich
+                  text={t("m03.ann.hint.polygon")}
+                  values={{ action: <strong>{t("m03.ann.hint.polygonAction")}</strong> }}
+                />
               </span>
             )}
           </div>
@@ -127,15 +136,13 @@ export const AnnotationMapPickControl: React.FC<AnnotationMapPickControlProps> =
           <span>
             {geomType === "Point" && (
               <>
-                Koordinat: <strong>{latitude}</strong>, <strong>{longitude}</strong>
+                {t("m03.ann.coordinates")} <strong>{latitude}</strong>, <strong>{longitude}</strong>
               </>
             )}
-            {geomType !== "Point" && (
-              <strong>{geometrySummary || "Bentuk spasial siap disimpan"}</strong>
-            )}
+            {geomType !== "Point" && <strong>{geometrySummary || t("m03.ann.shapeReady")}</strong>}
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            <Tooltip content="Hapus bentuk sementara" placement="top">
+            <Tooltip content={t("m03.ann.clearShape")} placement="top">
               <Icon
                 icon="cross"
                 size={13}
@@ -143,7 +150,7 @@ export const AnnotationMapPickControl: React.FC<AnnotationMapPickControlProps> =
                 onClick={onClearGeometry}
               />
             </Tooltip>
-            <Tooltip content="Bentuk ini siap disimpan" placement="top">
+            <Tooltip content={t("m03.ann.shapeReadyTip")} placement="top">
               <Icon icon="tick-circle" color="#16a34a" size={14} />
             </Tooltip>
           </div>

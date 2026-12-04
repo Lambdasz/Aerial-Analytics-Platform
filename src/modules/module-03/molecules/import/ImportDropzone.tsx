@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Icon } from "@blueprintjs/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { translate } from "../../../../lib/i18n";
 
 export interface FileSelectionResult {
   path: string;
@@ -52,7 +53,10 @@ export const ImportDropzone: React.FC<ImportDropzoneProps> = ({
     const ext = filename.split(".").pop()?.toLowerCase() || "";
 
     if (!allowedExtensions.map((e) => e.toLowerCase()).includes(ext)) {
-      const err = `Format berkas tidak valid (.${ext}). Harap pilih berkas dengan ekstensi: ${allowedExtensions.map((e) => `.${e}`).join(", ")}.`;
+      const err = translate("m03.imp.invalidExt", {
+        ext,
+        allowed: allowedExtensions.map((e) => `.${e}`).join(", "),
+      });
       if (onError) onError(err);
       return;
     }
@@ -87,7 +91,7 @@ export const ImportDropzone: React.FC<ImportDropzoneProps> = ({
       processPath(selected);
     } catch (err) {
       console.error("Gagal membuka file dialog:", err);
-      if (onError) onError("Gagal membuka dialog pemilihan berkas.");
+      if (onError) onError(translate("m03.imp.dialogFailed"));
     }
   };
 
@@ -124,16 +128,16 @@ export const ImportDropzone: React.FC<ImportDropzoneProps> = ({
         if (!allowedExtensions.map((e) => e.toLowerCase()).includes(ext)) {
           if (onError) {
             onError(
-              `Format berkas tidak valid. Harap pilih: ${allowedExtensions.map((e) => `.${e}`).join(", ")}`,
+              translate("m03.imp.invalidFormat", {
+                allowed: allowedExtensions.map((e) => `.${e}`).join(", "),
+              }),
             );
           }
           return;
         }
         // If no absolute path from drop, instruct user to use file picker
         if (onError) {
-          onError(
-            "Untuk keamanan akses lokal, silakan klik tombol di bawah untuk memilih file melalui dialog sistem.",
-          );
+          onError(translate("m03.imp.usePicker"));
         }
       }
     }

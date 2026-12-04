@@ -4,6 +4,9 @@ import type { GeotiffInspectionResult } from "../../types/storage";
 import { ImportDropzone, type FileSelectionResult } from "./ImportDropzone";
 import { ImportMetadataCard } from "./ImportMetadataCard";
 import { OrthoBoundingBoxInputs } from "../ortho/OrthoBoundingBoxInputs";
+import { useI18n, type MessageKey } from "../../../../lib/i18n";
+import { errorKeyFor } from "../../../../lib/i18n/errors";
+import { Rich } from "../../../../lib/i18n/Rich";
 
 export interface ImportOptionBTabProps {
   selectedTiffFile: FileSelectionResult | null;
@@ -66,6 +69,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
   onError,
   disabled = false,
 }) => {
+  const { t } = useI18n();
   return (
     <div
       style={{
@@ -84,7 +88,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
             marginBottom: "6px",
           }}
         >
-          1. Berkas GeoTIFF (Hingga 250 MB / 500 Megapiksel)
+          {t("m03.imp.b.step1")}
         </div>
 
         {isInspectingTiff ? (
@@ -99,9 +103,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
             }}
           >
             <Spinner size={20} intent="primary" />
-            <span style={{ fontSize: "12px", color: "#64748b" }}>
-              Membaca header GeoTIFF dan mengekstrak georeferensi...
-            </span>
+            <span style={{ fontSize: "12px", color: "#64748b" }}>{t("m03.imp.b.reading")}</span>
           </div>
         ) : selectedTiffFile ? (
           <ImportMetadataCard
@@ -118,10 +120,10 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
           />
         ) : (
           <ImportDropzone
-            label="Pilih Berkas GeoTIFF (.tif, .tiff, .geotiff)"
-            sublabel="Drag & drop berkas atau klik untuk membuka dialog pemilihan berkas GeoTIFF"
+            label={t("m03.imp.b.pick")}
+            sublabel={t("m03.imp.b.pickSub")}
             allowedExtensions={["tif", "tiff", "geotiff"]}
-            filterName="Citra GeoTIFF (TIF, TIFF, GEOTIFF)"
+            filterName={t("m03.imp.b.filter")}
             onFileSelect={onSelectTiffFile}
             onError={onError}
             disabled={disabled}
@@ -139,12 +141,12 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
             marginBottom: "6px",
           }}
         >
-          Nama Layer
+          {t("m03.imp.layerName")}
         </div>
         <input
           type="text"
           value={customNameTiff}
-          placeholder="Masukkan nama layer..."
+          placeholder={t("m03.imp.layerNamePlaceholder")}
           onChange={(e) => onCustomNameTiffChange(e.target.value)}
           disabled={disabled}
           style={{
@@ -172,7 +174,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
         <Checkbox
           checked={saveOriginalTiff}
           onChange={(e) => onSaveOriginalTiffChange(e.currentTarget.checked)}
-          label="Simpan file TIFF asli di penyimpanan aplikasi"
+          label={t("m03.imp.b.keepOriginal")}
           disabled={disabled}
           style={{ marginBottom: "2px", fontWeight: 600 }}
         />
@@ -186,15 +188,11 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
         >
           {saveOriginalTiff ? (
             <span>
-              ⚠️ <strong>Peringatan Ruang Disk:</strong> Berkas TIFF asli berukuran penuh (dapat
-              mencapai puluhan hingga ratusan MB) akan disalin ke direktori penyimpanan. Gunakan
-              hanya jika Anda memerlukan re-ekspor atau analisis piksel asli.
+              ⚠️ <strong>{t("m03.imp.b.diskWarnTitle")}</strong> {t("m03.imp.b.diskWarn")}
             </span>
           ) : (
             <span>
-              <strong>Rekomendasi (Default Nonaktif):</strong> Berkas TIFF asli tidak disimpan di
-              storage aplikasi untuk menghemat ruang disk. Sistem hanya menyimpan pratinjau display
-              teroptimasi (≤ 10 MiB / ≤ 5 MiB) yang cukup untuk navigasi visual peta.
+              <strong>{t("m03.imp.b.recommendTitle")}</strong> {t("m03.imp.b.recommend")}
             </span>
           )}
         </div>
@@ -213,16 +211,16 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
           >
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <span style={{ fontSize: "12px", fontWeight: 600, color: "#64748b" }}>
-                2. Batas Koordinat WGS84
+                {t("m03.imp.b.step2")}
               </span>
               {tiffInspection?.is_crs_supported && (
                 <Tag minimal intent="success" round style={{ fontSize: "10px" }}>
-                  {tiffInspection.crs_name || "CRS Terdeteksi"}
+                  {tiffInspection.crs_name || t("m03.imp.b.crsDetected")}
                 </Tag>
               )}
               {isBboxEdited && (
                 <Tag minimal intent="warning" round style={{ fontSize: "10px" }}>
-                  Telah Disesuaikan
+                  {t("m03.imp.b.adjusted")}
                 </Tag>
               )}
             </div>
@@ -233,7 +231,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
                   type="button"
                   disabled={disabled}
                   onClick={onResetToDetectedBbox}
-                  title="Kembalikan koordinat ke hasil ekstraksi GeoTIFF awal"
+                  title={t("m03.imp.b.resetTitle")}
                   style={{
                     padding: "4px 10px",
                     fontSize: "11px",
@@ -249,7 +247,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
                   }}
                 >
                   <Icon icon="reset" size={12} color="#0f172a" />
-                  <span>Deteksi Awal</span>
+                  <span>{t("m03.imp.b.reset")}</span>
                 </button>
               )}
               {hasMap && (
@@ -272,7 +270,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
                   }}
                 >
                   <Icon icon="locate" size={12} color="#0f172a" />
-                  <span>Isi dari Viewport Peta</span>
+                  <span>{t("m03.imp.fromViewport")}</span>
                 </button>
               )}
             </div>
@@ -284,14 +282,18 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
               <Callout
                 intent={Intent.WARNING}
                 icon="warning-sign"
-                title="Sistem Koordinat Citra Belum Didukung Otomatis"
+                title={t("m03.imp.b.crsUnsupportedTitle")}
                 style={{ fontSize: "11px", padding: "8px 12px" }}
               >
-                {tiffInspection.error_message ||
-                  "Sistem koordinat citra belum didukung otomatis oleh converter pure Rust."}{" "}
-                Silakan masukkan batas koordinat WGS84 secara manual di bawah ini (atau gunakan
-                tombol <strong>Isi dari Viewport Peta</strong>) agar citra dapat ditampilkan pada
-                posisi yang tepat.
+                {(tiffInspection.error_code && errorKeyFor(tiffInspection.error_code)
+                  ? t(errorKeyFor(tiffInspection.error_code) as MessageKey, {
+                      detail: tiffInspection.error_message ?? "",
+                    })
+                  : tiffInspection.error_message) || t("m03.imp.b.crsUnsupported")}{" "}
+                <Rich
+                  text={t("m03.imp.b.crsManualHint")}
+                  values={{ button: <strong>{t("m03.imp.fromViewport")}</strong> }}
+                />
               </Callout>
             </div>
           )}
@@ -306,8 +308,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
                 lineHeight: 1.35,
               }}
             >
-              Koordinat di bawah ini diekstrak otomatis dari GeoTIFF. Anda dapat mengoreksi atau
-              menyesuaikan batas koordinat jika diperlukan.
+              {t("m03.imp.b.extracted")}
             </div>
           )}
 

@@ -4,6 +4,8 @@ import { startImportOrthoJob, getOrthoImage, inspectGeotiffHeader } from "../ser
 import type { StoredImageMetadata, GeotiffInspectionResult } from "../types/storage";
 import type { FileSelectionResult } from "../molecules/import/ImportDropzone";
 import { showToast } from "../lib/toaster";
+import { translate, useI18n } from "../../../lib/i18n";
+import { localizeError } from "../../../lib/i18n/errors";
 
 export interface UseImportWorkflowOptions {
   map?: L.Map | null;
@@ -12,6 +14,7 @@ export interface UseImportWorkflowOptions {
 }
 
 export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWorkflowOptions) {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<"A" | "B">("A");
 
   // ── State Tab A (Citra Ringan JPG / PNG) ──────────────────────────────────
@@ -142,10 +145,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
         setIsBboxEdited(false);
       }
     } catch (err: unknown) {
-      const msg =
-        typeof err === "string"
-          ? err
-          : (err as Error)?.message || "Gagal memeriksa header GeoTIFF.";
+      const msg = localizeError(err) || translate("m03.imp.err.header");
       setTiffError(msg);
       setTiffInspection(null);
     } finally {
@@ -196,43 +196,43 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
   // ── Validasi Koordinat Tab A ─────────────────────────────────────────────
   const southError = useMemo(() => {
     if (!useManualBounds || south.trim() === "") return null;
-    if (numSouth === undefined || isNaN(numSouth)) return "Wajib berupa angka desimal.";
-    if (numSouth < -90 || numSouth > 90) return "Harus berada dalam rentang -90° s/d 90°.";
+    if (numSouth === undefined || isNaN(numSouth)) return t("m03.imp.v.decimal");
+    if (numSouth < -90 || numSouth > 90) return t("m03.imp.v.latRange");
     if (numNorth !== undefined && !isNaN(numNorth) && numSouth >= numNorth) {
-      return "Harus lebih kecil dari North (Lat Max).";
+      return t("m03.imp.v.ltNorthMax");
     }
     return null;
-  }, [useManualBounds, south, numSouth, numNorth]);
+  }, [useManualBounds, south, numSouth, numNorth, t]);
 
   const northError = useMemo(() => {
     if (!useManualBounds || north.trim() === "") return null;
-    if (numNorth === undefined || isNaN(numNorth)) return "Wajib berupa angka desimal.";
-    if (numNorth < -90 || numNorth > 90) return "Harus berada dalam rentang -90° s/d 90°.";
+    if (numNorth === undefined || isNaN(numNorth)) return t("m03.imp.v.decimal");
+    if (numNorth < -90 || numNorth > 90) return t("m03.imp.v.latRange");
     if (numSouth !== undefined && !isNaN(numSouth) && numNorth <= numSouth) {
-      return "Harus lebih besar dari South (Lat Min).";
+      return t("m03.imp.v.gtSouthMin");
     }
     return null;
-  }, [useManualBounds, north, numSouth, numNorth]);
+  }, [useManualBounds, north, numSouth, numNorth, t]);
 
   const westError = useMemo(() => {
     if (!useManualBounds || west.trim() === "") return null;
-    if (numWest === undefined || isNaN(numWest)) return "Wajib berupa angka desimal.";
-    if (numWest < -180 || numWest > 180) return "Harus berada dalam rentang -180° s/d 180°.";
+    if (numWest === undefined || isNaN(numWest)) return t("m03.imp.v.decimal");
+    if (numWest < -180 || numWest > 180) return t("m03.imp.v.lonRange");
     if (numEast !== undefined && !isNaN(numEast) && numWest >= numEast) {
-      return "Harus lebih kecil dari East (Lon Max).";
+      return t("m03.imp.v.ltEastMax");
     }
     return null;
-  }, [useManualBounds, west, numWest, numEast]);
+  }, [useManualBounds, west, numWest, numEast, t]);
 
   const eastError = useMemo(() => {
     if (!useManualBounds || east.trim() === "") return null;
-    if (numEast === undefined || isNaN(numEast)) return "Wajib berupa angka desimal.";
-    if (numEast < -180 || numEast > 180) return "Harus berada dalam rentang -180° s/d 180°.";
+    if (numEast === undefined || isNaN(numEast)) return t("m03.imp.v.decimal");
+    if (numEast < -180 || numEast > 180) return t("m03.imp.v.lonRange");
     if (numWest !== undefined && !isNaN(numWest) && numEast <= numWest) {
-      return "Harus lebih besar dari West (Lon Min).";
+      return t("m03.imp.v.gtWestMin");
     }
     return null;
-  }, [useManualBounds, east, numWest, numEast]);
+  }, [useManualBounds, east, numWest, numEast, t]);
 
   const aspectRatioWarning = useMemo(() => {
     if (
@@ -267,10 +267,14 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
 
     if (discrepancy > 0.05) {
       const pctDiff = (discrepancy * 100).toFixed(1);
-      return `Peringatan: Rasio aspek batas koordinat (${bboxAspect.toFixed(2)}) berbeda ${pctDiff}% (>5%) dari rasio aspek citra (${imgAspect.toFixed(2)}). Citra mungkin tampak terdistorsi atau terenggang.`;
+      return t("m03.imp.aspectWarning", {
+        bbox: bboxAspect.toFixed(2),
+        pct: String(pctDiff),
+        img: imgAspect.toFixed(2),
+      });
     }
     return null;
-  }, [useManualBounds, imgDimensions, numWest, numSouth, numEast, numNorth]);
+  }, [useManualBounds, imgDimensions, numWest, numSouth, numEast, numNorth, t]);
 
   const isFormValid = useMemo(() => {
     if (!selectedFile) return false;
@@ -305,46 +309,44 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
 
   // ── Validasi Koordinat Tab B ─────────────────────────────────────────────
   const tiffSouthError = useMemo(() => {
-    if (tiffSouth.trim() === "") return "Wajib diisi.";
-    if (numTiffSouth === undefined || isNaN(numTiffSouth)) return "Wajib berupa angka desimal.";
-    if (numTiffSouth < -90 || numTiffSouth > 90) return "Harus berada dalam rentang -90° s/d 90°.";
+    if (tiffSouth.trim() === "") return t("m03.imp.v.required");
+    if (numTiffSouth === undefined || isNaN(numTiffSouth)) return t("m03.imp.v.decimal");
+    if (numTiffSouth < -90 || numTiffSouth > 90) return t("m03.imp.v.latRange");
     if (numTiffNorth !== undefined && !isNaN(numTiffNorth) && numTiffSouth >= numTiffNorth) {
-      return "Harus lebih kecil dari North.";
+      return t("m03.imp.v.ltNorth");
     }
     return null;
-  }, [tiffSouth, numTiffSouth, numTiffNorth]);
+  }, [tiffSouth, numTiffSouth, numTiffNorth, t]);
 
   const tiffNorthError = useMemo(() => {
-    if (tiffNorth.trim() === "") return "Wajib diisi.";
-    if (numTiffNorth === undefined || isNaN(numTiffNorth)) return "Wajib berupa angka desimal.";
-    if (numTiffNorth < -90 || numTiffNorth > 90) return "Harus berada dalam rentang -90° s/d 90°.";
+    if (tiffNorth.trim() === "") return t("m03.imp.v.required");
+    if (numTiffNorth === undefined || isNaN(numTiffNorth)) return t("m03.imp.v.decimal");
+    if (numTiffNorth < -90 || numTiffNorth > 90) return t("m03.imp.v.latRange");
     if (numTiffSouth !== undefined && !isNaN(numTiffSouth) && numTiffNorth <= numTiffSouth) {
-      return "Harus lebih besar dari South.";
+      return t("m03.imp.v.gtSouth");
     }
     return null;
-  }, [tiffNorth, numTiffSouth, numTiffNorth]);
+  }, [tiffNorth, numTiffSouth, numTiffNorth, t]);
 
   const tiffWestError = useMemo(() => {
-    if (tiffWest.trim() === "") return "Wajib diisi.";
-    if (numTiffWest === undefined || isNaN(numTiffWest)) return "Wajib berupa angka desimal.";
-    if (numTiffWest < -180 || numTiffWest > 180)
-      return "Harus berada dalam rentang -180° s/d 180°.";
+    if (tiffWest.trim() === "") return t("m03.imp.v.required");
+    if (numTiffWest === undefined || isNaN(numTiffWest)) return t("m03.imp.v.decimal");
+    if (numTiffWest < -180 || numTiffWest > 180) return t("m03.imp.v.lonRange");
     if (numTiffEast !== undefined && !isNaN(numTiffEast) && numTiffWest >= numTiffEast) {
-      return "Harus lebih kecil dari East.";
+      return t("m03.imp.v.ltEast");
     }
     return null;
-  }, [tiffWest, numTiffWest, numTiffEast]);
+  }, [tiffWest, numTiffWest, numTiffEast, t]);
 
   const tiffEastError = useMemo(() => {
-    if (tiffEast.trim() === "") return "Wajib diisi.";
-    if (numTiffEast === undefined || isNaN(numTiffEast)) return "Wajib berupa angka desimal.";
-    if (numTiffEast < -180 || numTiffEast > 180)
-      return "Harus berada dalam rentang -180° s/d 180°.";
+    if (tiffEast.trim() === "") return t("m03.imp.v.required");
+    if (numTiffEast === undefined || isNaN(numTiffEast)) return t("m03.imp.v.decimal");
+    if (numTiffEast < -180 || numTiffEast > 180) return t("m03.imp.v.lonRange");
     if (numTiffWest !== undefined && !isNaN(numTiffWest) && numTiffEast <= numTiffWest) {
-      return "Harus lebih besar dari West.";
+      return t("m03.imp.v.gtWest");
     }
     return null;
-  }, [tiffEast, numTiffWest, numTiffEast]);
+  }, [tiffEast, numTiffWest, numTiffEast, t]);
 
   const isTiffFormValid = useMemo(() => {
     if (!selectedTiffFile || isInspectingTiff) return false;
@@ -400,8 +402,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
       setActiveJobId(jobId);
     } catch (err: unknown) {
       console.error("Gagal memulai job impor Tab A:", err);
-      const msg =
-        typeof err === "string" ? err : (err as Error)?.message || "Gagal memulai job impor.";
+      const msg = localizeError(err) || translate("m03.imp.err.start");
       setErrorMessage(msg);
     } finally {
       setIsStartingJob(false);
@@ -432,10 +433,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
       setActiveJobId(jobId);
     } catch (err: unknown) {
       console.error("Gagal memulai job impor GeoTIFF Tab B:", err);
-      const msg =
-        typeof err === "string"
-          ? err
-          : (err as Error)?.message || "Gagal memulai job impor GeoTIFF.";
+      const msg = localizeError(err) || translate("m03.imp.err.startTiff");
       setTiffError(msg);
     } finally {
       setIsStartingJob(false);
@@ -452,10 +450,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
       if (meta.display_dimensions) {
         const [w, h] = meta.display_dimensions;
         if (Math.max(w, h) < 2048) {
-          void showToast(
-            `Peringatan: Resolusi display dibatasi ke ${w}×${h} px (< 2.048 px) untuk mematuhi batas ukuran memori (≤ 10 MiB). Detail pada zoom tinggi mungkin berkurang.`,
-            "warning",
-          );
+          void showToast(translate("m03.imp.lowResWarning", { w, h }), "warning");
         }
       }
     } catch (e) {

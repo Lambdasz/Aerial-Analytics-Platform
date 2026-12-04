@@ -1,3 +1,5 @@
+import type { TFunction } from "../../lib/i18n";
+
 /**
  * Mirrors `src-tauri/src/models/image.rs`'s `ImageMetadata` struct. Every field is optional because
  * EXIF/XMP tags are frequently absent depending on camera/drone make and shooting conditions.
@@ -73,44 +75,49 @@ export function hasAnyDjiTelemetry(meta: ImageMetadata): boolean {
   return DJI_TELEMETRY_FIELDS.some((field) => meta[field] !== null && meta[field] !== undefined);
 }
 
-/** Indonesian display labels for every tracked field. */
-export const METADATA_FIELD_LABELS: Record<keyof ImageMetadata, string> = {
-  gpsLatitude: "Lintang GPS",
-  gpsLongitude: "Bujur GPS",
-  gpsAltitudeM: "Altitude GPS",
-  absoluteAltitudeM: "Altitude absolut",
-  dateTimeOriginal: "Waktu pengambilan",
-  width: "Lebar",
-  height: "Tinggi",
-  format: "Format berkas",
-  make: "Merek kamera",
-  cameraModelName: "Model kamera",
-  exposureTimeS: "Waktu eksposur",
-  fNumber: "Bukaan (f-number)",
-  iso: "ISO",
-  focalLengthMm: "Panjang fokus",
-  focalLength35mm: "Panjang fokus (35mm)",
-  flash: "Flash",
-  whiteBalance: "White balance",
-  meteringMode: "Mode metering",
-  exposureMode: "Mode eksposur",
-  digitalZoomRatio: "Rasio zoom digital",
-  colorSpace: "Color space",
-  orientation: "Orientasi",
-  relativeAltitudeM: "Altitude relatif",
-  gimbalRollDegree: "Gimbal roll",
-  gimbalYawDegree: "Gimbal yaw",
-  gimbalPitchDegree: "Gimbal pitch",
-  flightRollDegree: "Roll pesawat",
-  flightYawDegree: "Yaw pesawat",
-  flightPitchDegree: "Pitch pesawat",
-  flightXSpeed: "Kecepatan X",
-  flightYSpeed: "Kecepatan Y",
-  flightZSpeed: "Kecepatan Z",
+/** Every tracked field, in display order. Labels come from `m01.meta.field.<name>`. */
+const TRACKED_FIELD_FLAGS: Record<keyof ImageMetadata, true> = {
+  gpsLatitude: true,
+  gpsLongitude: true,
+  gpsAltitudeM: true,
+  absoluteAltitudeM: true,
+  dateTimeOriginal: true,
+  width: true,
+  height: true,
+  format: true,
+  make: true,
+  cameraModelName: true,
+  exposureTimeS: true,
+  fNumber: true,
+  iso: true,
+  focalLengthMm: true,
+  focalLength35mm: true,
+  flash: true,
+  whiteBalance: true,
+  meteringMode: true,
+  exposureMode: true,
+  digitalZoomRatio: true,
+  colorSpace: true,
+  orientation: true,
+  relativeAltitudeM: true,
+  gimbalRollDegree: true,
+  gimbalYawDegree: true,
+  gimbalPitchDegree: true,
+  flightRollDegree: true,
+  flightYawDegree: true,
+  flightPitchDegree: true,
+  flightXSpeed: true,
+  flightYSpeed: true,
+  flightZSpeed: true,
 };
 
+/** Display label of a metadata field in the current UI language. */
+export function metadataFieldLabel(field: keyof ImageMetadata, t: TFunction): string {
+  return t(`m01.meta.field.${field}`);
+}
+
 const ALL_TRACKED_FIELDS: (keyof ImageMetadata)[] = Object.keys(
-  METADATA_FIELD_LABELS,
+  TRACKED_FIELD_FLAGS,
 ) as (keyof ImageMetadata)[];
 
 /** Fields the image row actually stores. Exposure and XMP are not among them. */

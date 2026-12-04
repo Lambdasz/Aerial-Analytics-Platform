@@ -1,4 +1,5 @@
 import { importImages, type ImportOptions, type ImportReport } from "../../lib/imageImport";
+import { translate } from "../../lib/i18n";
 import { commandErrorMessage } from "./sessionCommands";
 
 export type ImportCompletion = {
@@ -41,16 +42,20 @@ export async function importPickedSources(
       return { report, laterBatchError: { sourcePath: path, message: commandErrorMessage(error) } };
     }
   }
-  if (!report) throw new Error("Pilih berkas atau folder untuk diimpor.");
+  if (!report) throw new Error(translate("m01.import.noSources"));
   return { report };
 }
 
 export function reportSummary(report: ImportReport): string {
-  const parts = [`${report.imported_image_ids.length} citra ditambahkan`];
-  if (report.duplicates.length > 0) parts.push(`${report.duplicates.length} duplikat`);
-  if (report.rejected.length > 0) parts.push(`${report.rejected.length} ditolak`);
+  const parts = [translate("m01.import.added", { count: report.imported_image_ids.length })];
+  if (report.duplicates.length > 0) {
+    parts.push(translate("m01.import.duplicates", { count: report.duplicates.length }));
+  }
+  if (report.rejected.length > 0) {
+    parts.push(translate("m01.import.rejected", { count: report.rejected.length }));
+  }
   if (report.not_analysis_ready.length > 0) {
-    parts.push(`${report.not_analysis_ready.length} belum siap analisis`);
+    parts.push(translate("m01.import.notReady", { count: report.not_analysis_ready.length }));
   }
   return parts.join(", ");
 }

@@ -693,7 +693,8 @@
 //!   export is tracked as a `DashboardExport` background task, and every
 //!   export command has a `preview_only` mode that returns the text instead.
 //! - `modules::module_11::report` — self-contained printable HTML report
-//!   ([`modules::module_11::report::write_report`]).
+//!   ([`modules::module_11::report::write_report`]); its fixed wording comes from
+//!   `modules::module_11::report_text` in the UI language (`en` default, `id`).
 //! - `reporting` — compatibility layer for the original contract; its two
 //!   commands delegate to the implementation above.
 //!
@@ -706,14 +707,15 @@
 //! | `export_dashboard_plot_csv` | Plot indicators as CSV |
 //! | `export_dashboard_plots_geojson` | Plots as GeoJSON |
 //! | `export_dashboard_json` | Dashboard plus explorer rows as JSON |
-//! | `generate_dashboard_report` | Printable HTML report for a project |
+//! | `generate_dashboard_report` | Printable HTML report for a project, in the UI language (`lang`) |
 //! | `generate_report` / `export_data` | Original reporting contract, delegating to the commands above (XLSX rejected) |
 //!
 //! **Status**: Implemented. The Module 11 page follows the global project
 //! switcher and shows summary cards, per-session statistics, indicator and
 //! plugin charts, a plot comparison card, an interactive result explorer with
 //! image preview and a link into the map gallery, and an export preview modal.
-//! The page and the HTML report (which includes a plot map) are in Indonesian.
+//! The page follows the app's UI language (English or Indonesian), and the
+//! HTML report (which includes a plot map) is generated in the same language.
 //! Figures are empty
 //! when the underlying modules have no data (e.g. a project with a single
 //! observation date produces no temporal comparison).

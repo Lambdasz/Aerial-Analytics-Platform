@@ -9,6 +9,7 @@ import {
   LuPlug2,
 } from "react-icons/lu";
 
+import type { MessageKey } from "../lib/i18n";
 import { Module01Page } from "../modules/module-01/Module01Page";
 import { Module02Page } from "../modules/module-02/Module02Page";
 import { Module03Page } from "../modules/module-03";
@@ -20,7 +21,8 @@ export interface ModuleEntry {
   readonly id: string;
   readonly moduleNumber: number;
   readonly slug: string;
-  readonly label: string;
+  /** i18n key of the sidebar label. */
+  readonly labelKey: MessageKey;
   readonly icon: IconType;
   readonly Page: ComponentType;
 }
@@ -30,7 +32,7 @@ export const MODULES: readonly ModuleEntry[] = [
     id: "module-01",
     moduleNumber: 1,
     slug: "image-project-manager",
-    label: "Image & Project Manager",
+    labelKey: "shell.module.imageProjectManager",
     icon: LuImages,
     Page: Module01Page,
   },
@@ -38,7 +40,7 @@ export const MODULES: readonly ModuleEntry[] = [
     id: "module-02",
     moduleNumber: 2,
     slug: "plugin-system",
-    label: "Plugin System",
+    labelKey: "shell.module.pluginSystem",
     icon: LuPlug2,
     Page: Module02Page,
   },
@@ -46,7 +48,7 @@ export const MODULES: readonly ModuleEntry[] = [
     id: "module-03",
     moduleNumber: 3,
     slug: "map-explorer",
-    label: "Map Explorer",
+    labelKey: "shell.module.mapExplorer",
     icon: LuMap,
     Page: Module03Page,
   },
@@ -54,7 +56,7 @@ export const MODULES: readonly ModuleEntry[] = [
     id: "module-10",
     moduleNumber: 10,
     slug: "temporal-change",
-    label: "Temporal Change",
+    labelKey: "shell.module.temporalChange",
     icon: LuHistory,
     Page: Module10Page,
   },
@@ -62,7 +64,7 @@ export const MODULES: readonly ModuleEntry[] = [
     id: "module-11",
     moduleNumber: 11,
     slug: "dashboard-reporting",
-    label: "Dashboard & Reporting",
+    labelKey: "shell.module.dashboardReporting",
     icon: LuLayoutDashboard,
     Page: Module11Page,
   },
@@ -70,7 +72,7 @@ export const MODULES: readonly ModuleEntry[] = [
     id: "example",
     moduleNumber: 7,
     slug: "examples",
-    label: "Examples",
+    labelKey: "shell.module.examples",
     icon: LuFlaskConical,
     Page: Example,
   },

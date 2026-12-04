@@ -9,12 +9,19 @@
 import type { StoredImage } from "../module-01/sessionCommands";
 import { estimatePhotoBounds } from "../module-03/lib/photoFootprint";
 import type { PlotIndicator, PlotRecord } from "./plotCommands";
+import { translate } from "../../lib/i18n";
+import { localizeError } from "../../lib/i18n/errors";
 
 // ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
 
 const ERROR_READERS: ReadonlyArray<(error: unknown) => string | undefined> = [
+  // Backend `CommandError`s ({ code, message }) are translated by code.
+  (error) =>
+    error !== null && typeof error === "object" && "code" in error && "message" in error
+      ? localizeError(error)
+      : undefined,
   (error) => (typeof error === "string" ? error : undefined),
   (error) => (error instanceof Error ? error.message : undefined),
   (error) =>
@@ -26,7 +33,7 @@ const ERROR_READERS: ReadonlyArray<(error: unknown) => string | undefined> = [
 /** Human-readable message from anything thrown by a Tauri command. */
 export const errorMessage = (error: unknown): string =>
   ERROR_READERS.map((read) => read(error)).find((text) => text !== undefined) ??
-  "Unexpected error.";
+  translate("plugins.error.unexpected");
 
 // filter + reduce (Week 3): baris terakhir yang berisi teks, mis. akhir traceback Python
 // "ModuleNotFoundError: No module named 'numpy'"; teks satu baris kembali apa adanya.

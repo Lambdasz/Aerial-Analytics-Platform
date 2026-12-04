@@ -17,6 +17,8 @@ import type { DroneImageMetadata } from "../types/marker";
 import { isValidWgs84Bounds, resolveImageOverlayUrl } from "../lib/leaflet/spatialLayerBuilder";
 import type { GalleryFilterMode } from "../molecules/gallery/GalleryFilterBar";
 import { showToast } from "../lib/toaster";
+import { translate } from "../../../lib/i18n";
+import { localizeError } from "../../../lib/i18n/errors";
 
 export interface UseGalleryImagesOptions {
   map?: L.Map | null;
@@ -114,7 +116,7 @@ export function useGalleryImages({ map, markers = [] }: UseGalleryImagesOptions 
           detail: { id: img.id },
         }),
       );
-      void showToast(`Membuka hasil analisis spasial '${img.filename}'`, "success");
+      void showToast(translate("m03.gallery.openingResult", { name: img.filename }), "success");
       return;
     }
 
@@ -125,10 +127,7 @@ export function useGalleryImages({ map, markers = [] }: UseGalleryImagesOptions 
         duration: 1.2,
       });
     } else {
-      void showToast(
-        `Citra '${img.filename}' adalah foto raster tanpa koordinat geografis (non-spasial di peta).`,
-        "warning",
-      );
+      void showToast(translate("m03.gallery.nonSpatialToast", { name: img.filename }), "warning");
     }
   };
 
@@ -194,12 +193,12 @@ export function useGalleryImages({ map, markers = [] }: UseGalleryImagesOptions 
           detail: { id: targetId },
         }),
       );
-      await showToast(`Citra '${targetName}' beserta layer terkait berhasil dihapus.`, "success");
+      await showToast(translate("m03.gallery.deleted", { name: targetName }), "success");
       setDeletingImage(null);
       setCascadeSummary(null);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      await showToast(`Gagal menghapus citra: ${msg}`, "danger");
+      const msg = localizeError(err);
+      await showToast(translate("m03.gallery.deleteFailed", { error: msg }), "danger");
     } finally {
       setIsActionProcessing(false);
     }
@@ -215,11 +214,11 @@ export function useGalleryImages({ map, markers = [] }: UseGalleryImagesOptions 
           detail: updated,
         }),
       );
-      await showToast(`Metadata citra '${updated.filename}' berhasil diperbarui.`, "success");
+      await showToast(translate("m03.gallery.updated", { name: updated.filename }), "success");
       setEditingImage(null);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      await showToast(`Gagal memperbarui citra: ${msg}`, "danger");
+      const msg = localizeError(err);
+      await showToast(translate("m03.gallery.updateFailed", { error: msg }), "danger");
       throw err;
     } finally {
       setIsActionProcessing(false);

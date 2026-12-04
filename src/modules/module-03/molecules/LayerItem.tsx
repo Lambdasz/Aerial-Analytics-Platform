@@ -2,6 +2,9 @@ import React from "react";
 import type { LayerState } from "../types/layer";
 import { TactileToggle } from "../atoms/TactileToggle";
 import { LayerOpacitySlider } from "./LayerOpacitySlider";
+import { FLIGHT_PHOTOS_LAYER_ID } from "../config/mapConfig";
+import { formatCategoryLabel } from "../lib/layerCategory";
+import { useI18n } from "../../../lib/i18n";
 
 export interface LayerItemProps {
   layer: LayerState;
@@ -14,6 +17,7 @@ export const LayerItem: React.FC<LayerItemProps> = ({
   onToggleVisibility,
   onOpacityChange,
 }) => {
+  const { t } = useI18n();
   if (
     layer?.category === "Base Maps" ||
     layer?.layer_id === "base_osm" ||
@@ -24,7 +28,12 @@ export const LayerItem: React.FC<LayerItemProps> = ({
 
   // Format layer name: shorten raw hexadecimal IDs (e.g. 5d2bcc3ff416f40006cffca8 -> Raster 5d2bcc...)
   const isHexId = /^[a-f0-9]{20,}$/i.test(layer.layer_name);
-  const displayName = isHexId ? `Raster (${layer.layer_name.slice(0, 8)}...)` : layer.layer_name;
+  const displayName =
+    layer.layer_id === FLIGHT_PHOTOS_LAYER_ID
+      ? t("m03.layer.flightPhotos")
+      : isHexId
+        ? `Raster (${layer.layer_name.slice(0, 8)}...)`
+        : layer.layer_name;
 
   return (
     <div
@@ -70,7 +79,7 @@ export const LayerItem: React.FC<LayerItemProps> = ({
                 color: "#64748b",
               }}
             >
-              {layer.category}
+              {formatCategoryLabel(layer.category, t)}
             </span>
           </div>
         </div>

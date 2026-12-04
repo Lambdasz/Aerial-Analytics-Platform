@@ -1,5 +1,6 @@
 import React from "react";
 import { Button, Icon } from "@blueprintjs/core";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface AoiInteractiveBannerProps {
   isDrawing: boolean;
@@ -16,6 +17,7 @@ export const AoiInteractiveBanner: React.FC<AoiInteractiveBannerProps> = ({
   onCancelModifyPolygon,
   onFinishModifyPolygon,
 }) => {
+  const { t } = useI18n();
   if (isDrawing) {
     return (
       <div
@@ -40,15 +42,15 @@ export const AoiInteractiveBanner: React.FC<AoiInteractiveBannerProps> = ({
           }}
         >
           <Icon icon="locate" color="#38bdf8" size={16} />
-          <span>Sedang Menggambar di Peta...</span>
+          <span>{t("m03.aoi.banner.drawing")}</span>
         </div>
         <p style={{ fontSize: "11px", color: "#cbd5e1", margin: 0, lineHeight: 1.4 }}>
-          Klik titik-titik sudut area di atas peta. Klik titik awal untuk menutup poligon.
+          {t("m03.aoi.banner.drawingHint")}
         </p>
         <Button
           minimal
           small
-          text="Batal Gambar"
+          text={t("m03.aoi.banner.cancelDraw")}
           icon="cross"
           onClick={onCancelDrawing}
           style={{
@@ -88,16 +90,16 @@ export const AoiInteractiveBanner: React.FC<AoiInteractiveBannerProps> = ({
           }}
         >
           <Icon icon="polygon-filter" color="#f59e0b" size={16} />
-          <span>Ubah Bentuk Poligon di Peta</span>
+          <span>{t("m03.aoi.banner.modifying")}</span>
         </div>
         <p style={{ fontSize: "11px", color: "#cbd5e1", margin: 0, lineHeight: 1.4 }}>
-          Geser titik-titik sudut poligon di atas peta untuk menyesuaikan batas area.
+          {t("m03.aoi.banner.modifyingHint")}
         </p>
         <div style={{ display: "flex", gap: "8px" }}>
           <Button
             minimal
             small
-            text="Batal"
+            text={t("common.cancel")}
             icon="cross"
             onClick={onCancelModifyPolygon}
             style={{
@@ -112,7 +114,7 @@ export const AoiInteractiveBanner: React.FC<AoiInteractiveBannerProps> = ({
           <Button
             minimal
             small
-            text="Selesai & Buka Form"
+            text={t("m03.aoi.banner.finish")}
             icon="tick"
             onClick={onFinishModifyPolygon}
             style={{

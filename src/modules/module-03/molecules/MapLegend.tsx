@@ -7,12 +7,14 @@ import {
   resolveLayerLegendColor,
 } from "../lib/legendUtils";
 import "../styles/MapLegend.css";
+import { useI18n } from "../../../lib/i18n";
 
 interface MapLegendProps {
   layers: LayerPayload[];
 }
 
 export const MapLegend: React.FC<MapLegendProps> = ({ layers }) => {
+  const { t } = useI18n();
   const [isOpen, setIsOpen] = React.useState(false);
 
   // Group by sector
@@ -35,7 +37,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ layers }) => {
           letterSpacing: "-0.3px",
         }}
       >
-        Legenda Peta
+        {t("m03.legend.title")}
       </div>
 
       <div className="map-legend-scroll-area">
@@ -53,7 +55,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ layers }) => {
                 borderBottom: "1px solid var(--color-hairline-silver)",
               }}
             >
-              Sektor {sector}
+              {t("m03.legend.sector", { sector: sector || t("m03.ctx.general") })}
             </div>
             <ul className="map-legend-list">
               {items.map((layer) => {
@@ -142,7 +144,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ layers }) => {
         }}
       >
         <Icon icon="properties" size={16} />
-        <span>Legenda</span>
+        <span>{t("m03.legend.button")}</span>
       </div>
     </div>
   );

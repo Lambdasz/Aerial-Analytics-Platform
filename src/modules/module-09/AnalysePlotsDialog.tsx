@@ -44,6 +44,7 @@ import {
   type PlotAnalysisProgressEvent,
   type PlotRecord,
 } from "./plotCommands";
+import { translate, useI18n, type MessageKey } from "../../lib/i18n";
 
 interface JobStatusPayload {
   state?: string;
@@ -60,16 +61,15 @@ interface JobOutcome {
 }
 
 /** Callout title and colour per kind of run message. */
-const RUN_ISSUE_VIEWS: Record<RunIssueKind, { title: string; intent: Intent }> = {
-  skipped: { title: "Plots outside the photo were skipped", intent: Intent.PRIMARY },
-  failed: { title: "Some plots could not be analysed", intent: Intent.WARNING },
+const RUN_ISSUE_VIEWS: Record<RunIssueKind, { title: MessageKey; intent: Intent }> = {
+  skipped: { title: "m09.analyse.issueSkipped", intent: Intent.PRIMARY },
+  failed: { title: "m09.analyse.issueFailed", intent: Intent.WARNING },
 };
 
 /** Note under the form: what each source does with the selected plots. */
-const SOURCE_NOTES: Record<SourceType, string> = {
-  ortho: "The orthomosaic is clipped to each selected plot and the plugin runs per slice.",
-  session:
-    "The photo is placed at its GPS footprint and each plot is sent as the AOI; plots outside the photo are skipped.",
+const SOURCE_NOTES: Record<SourceType, MessageKey> = {
+  ortho: "m09.analyse.noteOrtho",
+  session: "m09.analyse.noteSession",
 };
 
 /**
@@ -129,6 +129,7 @@ export function AnalysePlotsDialog({
   /** Called after a run with the number of plots whose indicators were stored. */
   onFinished: (successfulPlots: number) => void;
 }) {
+  const { t } = useI18n();
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -237,7 +238,7 @@ export function AnalysePlotsDialog({
 
   // Orthomosaic processing is handled by the native raster pipeline.
   const runOrtho = (ortho: StoredImageMetadata & { id: string }): Promise<void> => {
-    setProgressMessage("Memulai pemotongan georeferenced raster...");
+    setProgressMessage(translate("m09.analyse.startingClip"));
     setProgressPercent(0);
     return listen<PlotAnalysisProgressEvent>("plot-analysis-progress", (event) => {
       setProgressMessage(event.payload.message);
@@ -354,11 +355,7 @@ export function AnalysePlotsDialog({
   const runSession = (image: StoredImage): Promise<void> => {
     const bounds = photoBounds(image);
     return bounds === null
-      ? Promise.resolve(
-          finishSession([
-            "This photo has no GPS position or altitude, so its footprint is unknown. Use an orthomosaic instead.",
-          ]),
-        )
+      ? Promise.resolve(finishSession([translate("m09.analyse.noFootprint")]))
       : runSessionPlots(image, bounds);
   };
 
@@ -406,7 +403,7 @@ export function AnalysePlotsDialog({
     <Dialog
       isOpen={isOpen}
       onClose={closeDialog}
-      title={`Analyse ${plots.length} plot${plots.length === 1 ? "" : "s"}`}
+      title={t("m09.analyse.title", { count: plots.length })}
       style={{ width: 560, borderRadius: "16px" }}
       canEscapeKeyClose={!isRunning}
     >
@@ -442,7 +439,9 @@ export function AnalysePlotsDialog({
                 disabled={plugins.length === 0 || isRunning}
                 onChange={(event) => setPluginId(event.currentTarget.value)}
                 options={[
-                  ...(plugins.length === 0 ? [{ label: "No enabled plugins", value: "" }] : []),
+                  ...(plugins.length === 0
+                    ? [{ label: t("m09.analyse.noPlugins"), value: "" }]
+                    : []),
                   ...plugins.map((plugin) => ({
                     label: `${plugin.name} (${plugin.runtime_type})`,
                     value: plugin.id,
@@ -452,23 +451,19 @@ export function AnalysePlotsDialog({
             </div>
 
             <div className="bp6-label" style={{ marginTop: 12 }}>
-              Source Image Mode
+              {t("m09.analyse.sourceMode")}
             </div>
 
             <ButtonGroup fill style={{ marginBottom: 12 }}>
               <Button
-                text="Flight Session"
-                title={
-                  SESSION_SOURCE_ENABLED
-                    ? undefined
-                    : "Temporarily disabled: a session photo is not clipped per plot yet"
-                }
+                text={t("m09.analyse.flightSession")}
+                title={SESSION_SOURCE_ENABLED ? undefined : t("m09.analyse.sessionDisabled")}
                 intent={sourceType === "session" ? Intent.PRIMARY : Intent.NONE}
                 onClick={() => setSourceType("session")}
                 disabled={isRunning || !SESSION_SOURCE_ENABLED}
               />
               <Button
-                text="Map Orthomosaic"
+                text={t("m09.analyse.mapOrtho")}
                 intent={sourceType === "ortho" ? Intent.PRIMARY : Intent.NONE}
                 onClick={() => setSourceType("ortho")}
                 disabled={isRunning}
@@ -481,23 +476,21 @@ export function AnalysePlotsDialog({
                 icon="warning-sign"
                 style={{ marginBottom: 12, borderRadius: 10, fontSize: 12 }}
               >
-                Analisis per plot sementara hanya dari orthomosaic. Sumber Flight Session
-                dinonaktifkan karena foto belum dipotong mengikuti batas plot, sehingga semua plot
-                bisa mendapat nilai yang hampir sama.
+                {t("m09.analyse.orthoOnly")}
               </Callout>
             )}
 
             {sourceType === "ortho" && (
               <>
-                <div className="bp6-label">Orthomosaic ({orthos.length} available)</div>
+                <div className="bp6-label">
+                  {t("m09.analyse.orthoCount", { count: orthos.length })}
+                </div>
                 <HTMLSelect
                   fill
                   value={orthoId}
                   disabled={orthos.length === 0 || isRunning}
                   placeholder={
-                    orthos.length === 0
-                      ? "No georeferenced orthomosaic in storage"
-                      : "Select an orthomosaic"
+                    orthos.length === 0 ? t("m09.analyse.noOrtho") : t("m09.analyse.selectOrtho")
                   }
                   onChange={(event) => setOrthoId(event.currentTarget.value)}
                   options={orthos.map((ortho) => ({
@@ -516,16 +509,14 @@ export function AnalysePlotsDialog({
                     lineHeight: 1.4,
                   }}
                 >
-                  Sub-citra plot akan dipotong (<i>clipped</i>) dan dibagi menjadi ubin (
-                  <i>sliced</i>, maks. 1024×1024 px) secara otomatis dari orthomosaic untuk mencegah
-                  lonjakan memori RAM (OOM).
+                  {t("m09.analyse.clipNote")}
                 </div>
               </>
             )}
 
             {sourceType === "session" && (
               <>
-                <div className="bp6-label">Project</div>
+                <div className="bp6-label">{t("plugins.target.project")}</div>
                 <HTMLSelect
                   fill
                   value={projectId}
@@ -544,32 +535,32 @@ export function AnalysePlotsDialog({
                 />
 
                 <div className="bp6-label" style={{ marginTop: 12 }}>
-                  Session
+                  {t("plugins.target.session")}
                 </div>
                 <HTMLSelect
                   fill
                   value={sessionId}
                   disabled={sessions.length === 0 || isRunning}
-                  placeholder="No sessions in this project"
+                  placeholder={t("m09.analyse.noSessions")}
                   onChange={(event) => {
                     setSessionId(event.currentTarget.value);
                     setImages([]);
                     setImageId("");
                   }}
                   options={sessions.map((session) => ({
-                    label: `${session.name} (${session.dateStart?.slice(0, 10) || "no date"})`,
+                    label: `${session.name} (${session.dateStart?.slice(0, 10) || t("plugins.target.noDate")})`,
                     value: session.id,
                   }))}
                 />
 
                 <div className="bp6-label" style={{ marginTop: 12 }}>
-                  Image ({images.length} available)
+                  {t("m09.analyse.image", { count: images.length })}
                 </div>
                 <HTMLSelect
                   fill
                   value={imageId}
                   disabled={images.length === 0 || isRunning}
-                  placeholder="No analysis-ready image"
+                  placeholder={t("m09.analyse.noImage")}
                   onChange={(event) => setImageId(event.currentTarget.value)}
                   options={images.map((image) => ({
                     label: image.filePath.split(/[/\\]/).pop() ?? image.filePath,
@@ -590,7 +581,11 @@ export function AnalysePlotsDialog({
                   }}
                 >
                   {progressMessage ??
-                    `${done}/${plots.length} plots · ${currentPlot ?? "starting"}`}
+                    t("m09.analyse.progress", {
+                      done,
+                      total: plots.length,
+                      current: currentPlot ?? t("m09.analyse.starting"),
+                    })}
                 </div>
               </div>
             )}
@@ -604,7 +599,7 @@ export function AnalysePlotsDialog({
             {errors.length > 0 && (
               <Callout
                 intent={RUN_ISSUE_VIEWS[runIssueKind(errors)].intent}
-                title={RUN_ISSUE_VIEWS[runIssueKind(errors)].title}
+                title={t(RUN_ISSUE_VIEWS[runIssueKind(errors)].title)}
                 style={{ marginTop: 16, borderRadius: 10 }}
               >
                 <ul style={{ margin: 0, paddingLeft: 18 }}>
@@ -624,7 +619,7 @@ export function AnalysePlotsDialog({
                 color: "#64748b",
               }}
             >
-              {SOURCE_NOTES[sourceType]} Existing indicator values for the same plugin are replaced.
+              {t(SOURCE_NOTES[sourceType])} {t("m09.analyse.replaced")}
             </p>
           </>
         )}
@@ -635,7 +630,7 @@ export function AnalysePlotsDialog({
           {isRunning && (
             <Button
               intent={Intent.DANGER}
-              text="Stop"
+              text={t("m09.analyse.stop")}
               minimal
               onClick={() => void cancel()}
               style={{
@@ -651,7 +646,7 @@ export function AnalysePlotsDialog({
           {!isRunning && (
             <>
               <Button
-                text="Close"
+                text={t("common.close")}
                 minimal
                 onClick={onClose}
                 style={{
@@ -666,7 +661,7 @@ export function AnalysePlotsDialog({
               <Button
                 minimal
                 icon="play"
-                text={finished ? "Run again" : "Run analysis"}
+                text={finished ? t("m09.analyse.runAgain") : t("m09.analyse.run")}
                 disabled={!canRun}
                 onClick={() => void (canRun ? run() : undefined)}
                 style={{

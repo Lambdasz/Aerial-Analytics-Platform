@@ -32,8 +32,8 @@ describe("calculateSessionStats", () => {
       totalSessions: 2,
       activeCount: 1,
       archivedCount: 1,
-      durationLabel: "1 hari",
-      periodLabel: "10 Okt 2026",
+      durationLabel: "1 day",
+      periodLabel: "10 Oct 2026",
     });
     expect(after).toEqual(before);
   });
@@ -42,8 +42,8 @@ describe("calculateSessionStats", () => {
     const empty = calculateSessionStats([archivedSession], { archived: 0 });
     const undated = calculateSessionStats([archivedSession], { archived: 1 });
 
-    expect(empty.periodLabel).toBe("Belum ada citra");
-    expect(undated.periodLabel).toBe(unknownCaptureDate);
+    expect(empty.periodLabel).toBe("No images yet");
+    expect(undated.periodLabel).toBe(unknownCaptureDate());
     expect(undated.overallMinEpoch).toBe(0);
     expect(undated.overallMaxEpoch).toBe(0);
   });

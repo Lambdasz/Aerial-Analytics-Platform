@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import "../style.css";
 import { ChartFrame, type ChartSize } from "./frame";
 import { Legend, type LegendItem } from "./legend";
+import { translate } from "../../../lib/i18n";
 
 export interface ChartProps {
   readonly empty?: boolean;
@@ -16,7 +17,7 @@ export function Chart({ empty, legend, children }: ChartProps) {
   if (empty) {
     return (
       <div className="chart">
-        <div className="chart_empty">No data</div>
+        <div className="chart_empty">{translate("common.noData")}</div>
       </div>
     );
   }

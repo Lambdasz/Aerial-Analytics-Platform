@@ -23,6 +23,8 @@ import {
   type PlotIndicator,
   type PlotRecord,
 } from "./plotCommands";
+import { translate, useI18n, type TFunction } from "../../lib/i18n";
+import { Rich } from "../../lib/i18n/Rich";
 
 /** Everything the tab shows, loaded together. */
 interface PanelData {
@@ -39,9 +41,9 @@ const fetchPanelData = (projectId: string | null): Promise<PanelData> =>
   ]).then(([plots, indicators, aois]) => ({ plots, indicators, aois }));
 
 /** First two indicators of a plot, plus how many more the summary holds. */
-const latestFor = (indicators: readonly PlotIndicator[], plotId: string): string => {
+const latestFor = (indicators: readonly PlotIndicator[], plotId: string, t: TFunction): string => {
   const rows = indicators.filter((row) => row.plotId === plotId);
-  const extra = rows.length > 2 ? [`+${rows.length - 2} more`] : [];
+  const extra = rows.length > 2 ? [t("m09.panel.more", { count: rows.length - 2 })] : [];
   return [
     ...rows
       .slice(0, 2)
@@ -52,7 +54,9 @@ const latestFor = (indicators: readonly PlotIndicator[], plotId: string): string
 
 const ACTIVATION_KEYS: ReadonlySet<string> = new Set(["Enter", " "]);
 
-const GEOJSON_FILTERS = [{ name: "GeoJSON plots", extensions: ["geojson", "json"] }];
+const geojsonFilters = () => [
+  { name: translate("m09.panel.geojsonFilter"), extensions: ["geojson", "json"] },
+];
 
 const primaryButton = (enabled: boolean, color: string): CSSProperties => ({
   flex: 1,
@@ -89,6 +93,7 @@ const secondaryButton = (enabled: boolean): CSSProperties => ({
  * helpers live in `plotAnalytics.ts`.
  */
 export function PlotAnalyticsPanel() {
+  const { t } = useI18n();
   const [plots, setPlots] = useState<PlotRecord[]>([]);
   const [indicators, setIndicators] = useState<PlotIndicator[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -149,7 +154,7 @@ export function PlotAnalyticsPanel() {
   // A failed map update is reported but never undoes the change to the plots.
   const syncLayer = (createIfMissing: boolean) =>
     syncPlotsLayer(currentProjectId(), createIfMissing).catch((err) => {
-      setError(`Map layer not updated: ${errorMessage(err)}`);
+      setError(translate("m09.panel.layerNotUpdated", { error: errorMessage(err) }));
       return null;
     });
 
@@ -160,7 +165,8 @@ export function PlotAnalyticsPanel() {
   // the new indicators show up in Map Explorer → Hasil Analisis right away.
   const refreshAfterAnalysis = (successfulPlots: number) =>
     Promise.all([load(), successfulPlots > 0 ? syncLayer(true) : Promise.resolve(null)]).then(
-      ([, layer]) => layer && setNotice(`Layer "${layer.layer_name}" updated on the map`),
+      ([, layer]) =>
+        layer && setNotice(translate("m09.panel.layerUpdated", { name: layer.layer_name })),
     );
 
   const openAoiPicker = () => {
@@ -192,7 +198,7 @@ export function PlotAnalyticsPanel() {
     return importPlots(path, currentProjectId())
       .then((outcome) => {
         setSkipped(outcome.skipped);
-        setNotice(`${outcome.plots.length} plot${outcome.plots.length === 1 ? "" : "s"} imported`);
+        setNotice(translate("m09.panel.imported", { count: outcome.plots.length }));
         return refreshAfterChange();
       })
       .catch((err) => setError(errorMessage(err)))
@@ -202,7 +208,7 @@ export function PlotAnalyticsPanel() {
   const importGeoJson = () => {
     setError(null);
     setSkipped([]);
-    open({ multiple: false, directory: false, filters: GEOJSON_FILTERS })
+    open({ multiple: false, directory: false, filters: geojsonFilters() })
       .then((chosen) => (typeof chosen === "string" ? importFile(chosen) : undefined))
       .catch((err) => setError(errorMessage(err)));
   };
@@ -219,7 +225,9 @@ export function PlotAnalyticsPanel() {
 
   const showOnMap = () =>
     syncPlotsLayer(currentProjectId(), true)
-      .then((layer) => layer && setNotice(`Layer "${layer.layer_name}" published`))
+      .then(
+        (layer) => layer && setNotice(translate("m09.panel.published", { name: layer.layer_name })),
+      )
       .catch((err) => setError(errorMessage(err)));
 
   const toggleAoi = (aoiId: string) => setCheckedAois((previous) => toggleMember(previous, aoiId));
@@ -251,16 +259,18 @@ export function PlotAnalyticsPanel() {
           marginBottom: "2px",
         }}
       >
-        <span style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>Analisis Plot</span>
+        <span style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+          {t("m09.panel.title")}
+        </span>
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <span style={{ fontSize: "11px", color: "#64748b", fontWeight: 500 }}>
-            {plots.length} Plot
+            {t("m09.panel.count", { count: plots.length })}
           </span>
           <Button
             minimal
             small
             icon="refresh"
-            title="Refresh plots"
+            title={t("m09.panel.refresh")}
             loading={isLoading}
             onClick={() => void reload()}
             style={{ color: "#64748b", borderRadius: 6, outline: "none" }}
@@ -273,7 +283,7 @@ export function PlotAnalyticsPanel() {
           minimal
           small
           icon="selection"
-          text="From AOI"
+          text={t("m09.panel.fromAoi")}
           onClick={openAoiPicker}
           style={primaryButton(true, "#0f172a")}
         />
@@ -281,7 +291,7 @@ export function PlotAnalyticsPanel() {
           minimal
           small
           icon="import"
-          text="Import GeoJSON"
+          text={t("m09.panel.importGeojson")}
           loading={isImportingFile}
           onClick={importGeoJson}
           style={secondaryButton(true)}
@@ -292,7 +302,7 @@ export function PlotAnalyticsPanel() {
           minimal
           small
           icon="chart"
-          text={`Analyse (${selectedPlots.length})`}
+          text={t("m09.panel.analyse", { count: selectedPlots.length })}
           disabled={!hasSelection}
           onClick={() => setIsAnalyseOpen(true)}
           style={primaryButton(hasSelection, "#2563eb")}
@@ -301,7 +311,7 @@ export function PlotAnalyticsPanel() {
           minimal
           small
           icon="map"
-          text="On map"
+          text={t("m09.panel.onMap")}
           disabled={plots.length === 0}
           onClick={() => void showOnMap()}
           style={secondaryButton(plots.length > 0)}
@@ -330,20 +340,16 @@ export function PlotAnalyticsPanel() {
             }}
           >
             <Icon icon="info-sign" size={14} color="#2563eb" />
-            <span>
-              {`${pendingAois.length} saved AOI${pendingAois.length === 1 ? "" : "s"} not added as plot${
-                pendingAois.length === 1 ? "" : "s"
-              }`}
-            </span>
+            <span>{t("m09.panel.pendingAois", { count: pendingAois.length })}</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
             <span style={{ flex: 1, fontSize: 11, color: "#3b82f6" }}>
-              AOIs come from the AOI tab; add them here to analyse and rank them.
+              {t("m09.panel.pendingHint")}
             </span>
             <Button
               minimal
               small
-              text="Add all"
+              text={t("m09.panel.addAll")}
               loading={isImportingAois}
               onClick={() => void createFromAois(pendingAois)}
               style={{
@@ -403,9 +409,7 @@ export function PlotAnalyticsPanel() {
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
             <Icon icon="warning-sign" size={14} color="#d97706" />
-            <span style={{ flex: 1 }}>
-              {skipped.length} feature{skipped.length === 1 ? "" : "s"} skipped
-            </span>
+            <span style={{ flex: 1 }}>{t("m09.panel.skipped", { count: skipped.length })}</span>
             <Button
               minimal
               small
@@ -461,9 +465,11 @@ export function PlotAnalyticsPanel() {
       {!isLoading && plots.length === 0 && (
         <NonIdealState
           icon="polygon-filter"
-          title="No plots"
-          description="Draw and save an AOI on the map, then add it here with From AOI — or import a GeoJSON file."
-          action={<Button small icon="selection" text="From AOI" onClick={openAoiPicker} />}
+          title={t("m09.panel.emptyTitle")}
+          description={t("m09.panel.emptyDescription")}
+          action={
+            <Button small icon="selection" text={t("m09.panel.fromAoi")} onClick={openAoiPicker} />
+          }
         />
       )}
 
@@ -472,7 +478,7 @@ export function PlotAnalyticsPanel() {
           <Checkbox
             checked={allSelected}
             indeterminate={hasSelection && !allSelected}
-            label="Select all"
+            label={t("m09.panel.selectAll")}
             onChange={(event) => selectAll(event.currentTarget.checked)}
             style={{ marginBottom: 0, paddingLeft: 42, fontSize: 12, color: "#64748b" }}
           />
@@ -499,7 +505,7 @@ export function PlotAnalyticsPanel() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <button
                     type="button"
-                    title="Show plot summary"
+                    title={t("m09.panel.showSummary")}
                     onClick={() => setSummaryPlot(plot)}
                     style={{
                       display: "block",
@@ -528,7 +534,7 @@ export function PlotAnalyticsPanel() {
                   small
                   icon="document"
                   style={{ color: "var(--color-slate, #64748b)", borderRadius: 6 }}
-                  title="Plot summary"
+                  title={t("m09.panel.summary")}
                   onClick={() => setSummaryPlot(plot)}
                 />
                 <Button
@@ -536,7 +542,7 @@ export function PlotAnalyticsPanel() {
                   small
                   icon="edit"
                   style={{ color: "var(--color-slate, #64748b)", borderRadius: 6 }}
-                  title="Rename plot"
+                  title={t("m09.rename.title")}
                   onClick={() => setRenameTarget(plot)}
                 />
                 <Button
@@ -547,7 +553,7 @@ export function PlotAnalyticsPanel() {
                     color: "var(--color-slate, #64748b)",
                     borderRadius: 6,
                   }}
-                  title="Delete plot"
+                  title={t("m09.panel.delete")}
                   onClick={() => setDeleteTarget(plot)}
                 />
               </div>
@@ -559,7 +565,7 @@ export function PlotAnalyticsPanel() {
                   paddingLeft: 24,
                 }}
               >
-                {latestFor(indicators, plot.id) || "no indicators yet"}
+                {latestFor(indicators, plot.id, t) || t("m09.panel.noIndicators")}
               </div>
             </div>
           ))}
@@ -571,7 +577,7 @@ export function PlotAnalyticsPanel() {
       <Dialog
         isOpen={isAoiOpen}
         onClose={() => setIsAoiOpen(false)}
-        title="Add plots from saved AOIs"
+        title={t("m09.panel.addFromAois")}
         style={{ width: 480, borderRadius: 16, background: "#ffffff" }}
       >
         <div
@@ -588,7 +594,7 @@ export function PlotAnalyticsPanel() {
                 color: "#64748b",
               }}
             >
-              No AOIs saved yet. Draw an area in the AOI tab, save it, then return here.
+              {t("m09.panel.noAois")}
             </div>
           )}
           {savedAois.map((aoi) => {
@@ -639,7 +645,7 @@ export function PlotAnalyticsPanel() {
           <div className="bp6-dialog-footer-actions">
             <Button
               minimal
-              text="Cancel"
+              text={t("common.cancel")}
               onClick={() => setIsAoiOpen(false)}
               style={{
                 borderRadius: 10,
@@ -651,7 +657,7 @@ export function PlotAnalyticsPanel() {
             />
             <Button
               minimal
-              text={`Add ${checkedAois.size}`}
+              text={t("m09.panel.add", { count: checkedAois.size })}
               loading={isImportingAois}
               disabled={checkedAois.size === 0}
               onClick={() => void createFromAois()}
@@ -680,23 +686,26 @@ export function PlotAnalyticsPanel() {
       <Dialog
         isOpen={deleteTarget !== null}
         onClose={() => setDeleteTarget(null)}
-        title="Delete plot"
+        title={t("m09.panel.delete")}
         style={{ width: 420, borderRadius: 16, background: "#ffffff" }}
       >
         <div className="bp6-dialog-body" style={{ padding: "16px 20px", fontSize: 13 }}>
-          Delete <strong>{deleteTarget?.name}</strong>? Indicators computed for it are discarded.
+          <Rich
+            text={t("m09.panel.deleteConfirm")}
+            values={{ name: <strong>{deleteTarget?.name}</strong> }}
+          />
         </div>
         <div className="bp6-dialog-footer">
           <div className="bp6-dialog-footer-actions">
             <Button
               minimal
-              text="Cancel"
+              text={t("common.cancel")}
               onClick={() => setDeleteTarget(null)}
               style={{ borderRadius: 10, background: "#f1f5f9", color: "#475569", fontWeight: 600 }}
             />
             <Button
               minimal
-              text="Delete"
+              text={t("common.delete")}
               onClick={() => void (deleteTarget && removePlot(deleteTarget))}
               style={{ borderRadius: 10, background: "#dc2626", color: "#ffffff", fontWeight: 600 }}
             />

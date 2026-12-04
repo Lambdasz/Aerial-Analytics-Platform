@@ -1,4 +1,5 @@
 import { useEffect, useState, type FC } from "react";
+import { useI18n } from "../../../lib/i18n";
 import type { ProjectImageStats } from "../projectCommands";
 import type { SessionStats } from "../sessionStats";
 import { formatRelativeDays, formatTimestamp } from "../sessionStats";
@@ -12,8 +13,6 @@ interface SummaryBoxesProps {
   sessionStatus: "loading" | "unavailable" | "ready";
   imageStats: ProjectImageStats | undefined;
 }
-
-const sharpnessFormatter = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 });
 
 interface SummaryTileProps {
   label: string;
@@ -39,7 +38,8 @@ export const SummaryBoxes: FC<SummaryBoxesProps> = ({
   sessionStatus,
   imageStats,
 }) => {
-  // Held in state (refreshed every minute) so "Hari ini" / "N hari yang lalu" stay correct
+  const { t, formatNumber } = useI18n();
+  // Held in state (refreshed every minute) so "Today" / "N days ago" stay correct
   // across midnight while render stays pure.
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -48,7 +48,9 @@ export const SummaryBoxes: FC<SummaryBoxesProps> = ({
   }, []);
   const hasSessions = stats.totalSessions > 0;
   const sessionStatusLabel =
-    sessionStatus === "loading" ? "Memuat sesi…" : "Data sesi belum tersedia";
+    sessionStatus === "loading"
+      ? t("m01.summary.sessionsLoading")
+      : t("m01.summary.sessionsUnavailable");
   const imageCount = imageStats?.imageCount;
   const averageSharpness = imageStats?.averageSharpness;
 
@@ -57,66 +59,73 @@ export const SummaryBoxes: FC<SummaryBoxesProps> = ({
       <div className="m1-summary-head">
         <h2 className="m1-summary-head__name">{projectName}</h2>
         <span className="m1-summary-head__desc">
-          {projectDescription?.trim() ? projectDescription : "Belum ada deskripsi proyek"}
+          {projectDescription?.trim() ? projectDescription : t("m01.summary.noDescription")}
         </span>
       </div>
 
-      <div className="m1-summary-grid" role="region" aria-label="Ringkasan data sesi">
+      <div className="m1-summary-grid" role="region" aria-label={t("m01.summary.ariaLabel")}>
         <SummaryTile
-          label="Total sesi"
+          label={t("m01.summary.totalSessions")}
           value={sessionStatus !== "ready" ? "—" : String(stats.totalSessions)}
           subtext={
             sessionStatus !== "ready"
               ? sessionStatusLabel
               : hasSessions
-                ? `${stats.activeCount} aktif · ${stats.archivedCount} diarsipkan`
-                : "Belum ada sesi tercatat"
+                ? t("m01.summary.activeArchived", {
+                    active: stats.activeCount,
+                    archived: stats.archivedCount,
+                  })
+                : t("m01.summary.noSessionsRecorded")
           }
         />
         <SummaryTile
-          label="Total citra"
+          label={t("m01.summary.totalImages")}
           value={imageCount === undefined ? "—" : String(imageCount)}
           subtext={
             imageCount === undefined
-              ? "Jumlah citra belum tersedia"
-              : `${imageCount} berkas citra terhubung`
+              ? t("m01.summary.imageCountUnavailable")
+              : t("m01.summary.imagesLinked", { count: imageCount })
           }
         />
         <SummaryTile
-          label="Ketajaman rata-rata"
-          value={averageSharpness == null ? "—" : sharpnessFormatter.format(averageSharpness)}
+          label={t("m01.summary.averageSharpness")}
+          value={
+            averageSharpness == null
+              ? "—"
+              : formatNumber(averageSharpness, { maximumFractionDigits: 2 })
+          }
           subtext={
             imageStats === undefined
-              ? "Ketajaman belum tersedia"
+              ? t("m01.summary.sharpnessUnavailable")
               : averageSharpness === null
-                ? "Belum ada skor ketajaman"
-                : "Rata-rata skor citra yang telah dinilai"
+                ? t("m01.summary.noSharpnessScores")
+                : t("m01.summary.sharpnessAverageHint")
           }
         />
         <SummaryTile
-          label="Rentang waktu"
+          label={t("m01.summary.timeRange")}
           value={hasSessions && sessionStatus === "ready" ? stats.durationLabel : "—"}
           subtext={
             sessionStatus !== "ready"
               ? sessionStatusLabel
               : hasSessions
                 ? stats.periodLabel
-                : "Belum ada sesi"
+                : t("m01.stats.noSessions")
           }
         />
         <SummaryTile
-          label="Aktivitas terakhir"
+          label={t("m01.summary.lastActivity")}
           value={sessionStatus !== "ready" ? "—" : stats.latestActivityDateLabel}
           subtext={
             sessionStatus !== "ready"
               ? sessionStatusLabel
               : stats.latestSession
                 ? `${stats.latestActivityTimeLabel} · ${stats.latestSession.name}`
-                : "Belum ada aktivitas"
+                : t("m01.summary.noActivity")
           }
         />
         <SummaryTile
-          label="Dibuat pada"
+          label={t("m01.fact.createdAt")}
           value={formatTimestamp(projectCreatedAt)}
           subtext={formatRelativeDays(projectCreatedAt, nowMs)}
         />

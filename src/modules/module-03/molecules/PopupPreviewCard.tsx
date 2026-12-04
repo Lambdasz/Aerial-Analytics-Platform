@@ -3,6 +3,7 @@ import { Icon } from "@blueprintjs/core";
 import type { SpatialResult } from "../types/map";
 import type { FieldDef } from "../types/spatialResult";
 import { formatFieldValue, resolveFeaturePhoto } from "../lib/fieldResolution";
+import { useI18n } from "../../../lib/i18n";
 
 export interface PopupPreviewCardProps {
   layerName: string;
@@ -20,6 +21,7 @@ export const PopupPreviewCard: React.FC<PopupPreviewCardProps> = ({
   fields,
   draftValues = {},
 }) => {
+  const { t } = useI18n();
   const props: Record<string, unknown> = {
     ...(feature?.properties || {}),
     ...draftValues,
@@ -66,7 +68,7 @@ export const PopupPreviewCard: React.FC<PopupPreviewCardProps> = ({
             wordBreak: "break-word",
           }}
         >
-          {layerName || "Nama Layer"}
+          {layerName || t("m03.imp.layerName")}
         </div>
         <span
           style={{
@@ -96,7 +98,7 @@ export const PopupPreviewCard: React.FC<PopupPreviewCardProps> = ({
         >
           <img
             src={resolvedPhoto}
-            alt="Pratinjau"
+            alt={t("m03.pop.preview")}
             style={{
               width: "100%",
               height: "140px",
@@ -123,7 +125,7 @@ export const PopupPreviewCard: React.FC<PopupPreviewCardProps> = ({
               letterSpacing: "0.5px",
             }}
           >
-            Foto Udara
+            {t("m03.pop.aerialPhoto")}
           </div>
         </div>
       ) : (
@@ -146,7 +148,7 @@ export const PopupPreviewCard: React.FC<PopupPreviewCardProps> = ({
           }}
         >
           <Icon icon="media" size={18} style={{ marginBottom: "2px", opacity: 0.6 }} />
-          <span>No Image</span>
+          <span>{t("m03.thumb.noImage")}</span>
         </div>
       )}
 
@@ -167,7 +169,7 @@ export const PopupPreviewCard: React.FC<PopupPreviewCardProps> = ({
                   fontStyle: "italic",
                 }}
               >
-                Tidak ada field yang ditampilkan
+                {t("m03.pop.noFields")}
               </td>
             </tr>
           ) : (

@@ -1,5 +1,6 @@
 import { useRef, useState, type FC, type FormEvent } from "react";
 import { Button, Dialog, FormGroup, InputGroup, Intent } from "@blueprintjs/core";
+import { useI18n } from "../../../lib/i18n";
 import { commandErrorMessage } from "../sessionCommands";
 import { type Project, createProject } from "../projectCommands";
 
@@ -16,6 +17,7 @@ export const CreateProjectDialog: FC<CreateProjectDialogProps> = ({
   onCreated,
   onError,
 }) => {
+  const { t } = useI18n();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
@@ -49,7 +51,7 @@ export const CreateProjectDialog: FC<CreateProjectDialogProps> = ({
         setDescription("");
       }}
       onOpened={() => nameInputRef.current?.focus()}
-      title="Proyek baru"
+      title={t("shell.picker.newProject")}
       className="m1-custom-dialog"
       portalClassName="m1-dialog-portal"
       canEscapeKeyClose={!busy}
@@ -57,33 +59,37 @@ export const CreateProjectDialog: FC<CreateProjectDialogProps> = ({
     >
       <form onSubmit={(e) => void handleSubmit(e)}>
         <div className="m1-dialog-content">
-          <FormGroup label="Nama proyek" labelFor="m1-pp-create-name">
+          <FormGroup label={t("m01.project.nameLabel")} labelFor="m1-pp-create-name">
             <InputGroup
               id="m1-pp-create-name"
               inputRef={nameInputRef}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="cth: Blok A Perkebunan Sawit"
+              placeholder={t("m01.project.namePlaceholder")}
               disabled={busy}
               required
             />
           </FormGroup>
-          <FormGroup label="Deskripsi" labelInfo="(opsional)" labelFor="m1-pp-create-desc">
+          <FormGroup
+            label={t("m01.project.descriptionLabel")}
+            labelInfo={t("m01.optional")}
+            labelFor="m1-pp-create-desc"
+          >
             <InputGroup
               id="m1-pp-create-desc"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Deskripsi singkat"
+              placeholder={t("m01.project.descriptionPlaceholder")}
               disabled={busy}
             />
           </FormGroup>
         </div>
         <div className="m1-dialog-footer">
-          <Button text="Batal" onClick={requestClose} disabled={busy} />
+          <Button text={t("common.cancel")} onClick={requestClose} disabled={busy} />
           <Button
             type="submit"
             intent={Intent.PRIMARY}
-            text="Buat proyek"
+            text={t("m01.project.create")}
             loading={busy}
             disabled={!name.trim() || busy}
           />

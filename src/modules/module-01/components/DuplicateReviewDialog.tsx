@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Callout, Dialog, Intent } from "@blueprintjs/core";
+import { useI18n } from "../../../lib/i18n";
 import { importErrorCode } from "../../../lib/imageImport";
 import { fileNameOf, reportSummary, type ImportCompletion } from "../importCompletion";
 import { getDuplicateMatches, type DuplicateMatch } from "../projectCommands";
@@ -19,6 +20,7 @@ function DuplicateReviewContent({
   onRetry: () => void;
   onOpenSession: (match: DuplicateMatch) => void;
 }) {
+  const { t } = useI18n();
   const { report, laterBatchError } = review;
   const failed = result && "failed" in result;
 
@@ -26,12 +28,12 @@ function DuplicateReviewContent({
     <div className="m1-dialog-content m1-duplicate-review">
       <p>{reportSummary(report)}</p>
       {laterBatchError && (
-        <Callout intent={Intent.WARNING} title="Impor folder berikutnya gagal">
+        <Callout intent={Intent.WARNING} title={t("m01.dup.laterBatchFailed")}>
           {laterBatchError.sourcePath} · {laterBatchError.message}
         </Callout>
       )}
       {report.warnings.length > 0 && (
-        <Callout intent={Intent.WARNING} title="Peringatan impor">
+        <Callout intent={Intent.WARNING} title={t("m01.dup.warnings")}>
           <ul>
             {report.warnings.map(({ source_path, reason }, index) => (
               <li key={index}>
@@ -42,7 +44,7 @@ function DuplicateReviewContent({
         </Callout>
       )}
       {report.rejected.length > 0 && (
-        <Callout intent={Intent.WARNING} title="Berkas ditolak">
+        <Callout intent={Intent.WARNING} title={t("m01.dup.rejected")}>
           <ul>
             {report.rejected.map(({ source_path, reason }, index) => (
               <li key={index}>
@@ -53,46 +55,45 @@ function DuplicateReviewContent({
         </Callout>
       )}
       {failed && (
-        <Callout intent={Intent.WARNING} title="Citra tersimpan gagal dimuat">
-          <Button text="Muat ulang kecocokan" onClick={onRetry} />
+        <Callout intent={Intent.WARNING} title={t("m01.dup.lookupFailed")}>
+          <Button text={t("m01.dup.retry")} onClick={onRetry} />
         </Callout>
       )}
-      {!result && <p role="status">Memuat citra tersimpan…</p>}
-      <ul className="m1-duplicate-review__list" aria-label="Citra duplikat">
+      {!result && <p role="status">{t("m01.dup.loading")}</p>}
+      <ul className="m1-duplicate-review__list" aria-label={t("m01.dup.listLabel")}>
         {report.duplicates.map(({ source_path, existing_image_id }, index) => {
           const match =
             result && "matches" in result ? result.matches.get(existing_image_id) : null;
           return (
             <li key={index} className="m1-duplicate-review__row">
               <dl>
-                <dt>Dilewati</dt>
+                <dt>{t("m01.dup.skipped")}</dt>
                 <dd>
                   <strong>{fileNameOf(source_path)}</strong>
                   <span>{source_path}</span>
                 </dd>
                 {match && (
                   <>
-                    <dt>Tersimpan</dt>
+                    <dt>{t("m01.dup.stored")}</dt>
                     <dd>{match.fileName}</dd>
-                    <dt>Sesi</dt>
+                    <dt>{t("m01.dup.session")}</dt>
                     <dd>{match.sessionName}</dd>
                   </>
                 )}
               </dl>
               {match && (
                 <Button
-                  text="Buka sesi"
+                  text={t("m01.dup.openSession")}
                   icon="folder-open"
-                  aria-label={`Buka sesi ${match.sessionName} untuk ${fileNameOf(source_path)}`}
+                  aria-label={t("m01.dup.openSessionFor", {
+                    session: match.sessionName,
+                    name: fileNameOf(source_path),
+                  })}
                   onClick={() => onOpenSession(match)}
                 />
               )}
               {result && !match && (
-                <p>
-                  {failed
-                    ? "Kecocokan gagal dimuat."
-                    : "Citra tersimpan tidak ditemukan di proyek ini."}
-                </p>
+                <p>{failed ? t("m01.dup.matchFailed") : t("m01.dup.notFound")}</p>
               )}
             </li>
           );
@@ -117,6 +118,7 @@ export function DuplicateReviewDialog({
     null,
   );
   const [attempt, setAttempt] = useState(0);
+  const { t } = useI18n();
 
   const activeReview = useRef<DuplicateReview | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -158,7 +160,7 @@ export function DuplicateReviewDialog({
       onClose={close}
       onClosed={onClosed}
       shouldReturnFocusOnClose={false}
-      title="Tinjau Citra Duplikat"
+      title={t("m01.dup.title")}
       className="m1-custom-dialog m1-duplicate-review-dialog"
       portalClassName="m1-dialog-portal"
     >
@@ -180,7 +182,7 @@ export function DuplicateReviewDialog({
         />
       )}
       <div className="m1-dialog-footer">
-        <Button ref={closeButton} text="Tutup" onClick={close} />
+        <Button ref={closeButton} text={t("common.close")} onClick={close} />
       </div>
     </Dialog>
   );

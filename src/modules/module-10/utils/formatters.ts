@@ -1,5 +1,7 @@
 import { Intent } from "@blueprintjs/core";
 
+import { getLocale, INTL_TAG, translate, type MessageKey } from "../../../lib/i18n";
+
 import type {
   ImageObservation,
   MagnitudeDirection,
@@ -24,22 +26,23 @@ export const LEVEL_INTENT: Record<MagnitudeLevel, Intent> = {
   tinggi: Intent.DANGER,
 };
 
-export const LEVEL_LABEL: Record<MagnitudeLevel, string> = {
-  rendah: "Low",
-  sedang: "Medium",
-  tinggi: "High",
+/** Message keys; render with `t(LEVEL_LABEL[level])`. */
+export const LEVEL_LABEL: Record<MagnitudeLevel, MessageKey> = {
+  rendah: "m10.level.low",
+  sedang: "m10.level.medium",
+  tinggi: "m10.level.high",
 };
 
-export const DIRECTION_LABEL: Record<MagnitudeDirection, string> = {
-  meningkat: "Increase",
-  menurun: "Decrease",
-  tetap: "Stable",
+export const DIRECTION_LABEL: Record<MagnitudeDirection, MessageKey> = {
+  meningkat: "m10.direction.increase",
+  menurun: "m10.direction.decrease",
+  tetap: "m10.direction.stable",
 };
 
-export const TREE_DIRECTION_LABEL: Record<TreeCountDirection, string> = {
-  bertambah: "Gain",
-  berkurang: "Loss",
-  tetap: "Unchanged",
+export const TREE_DIRECTION_LABEL: Record<TreeCountDirection, MessageKey> = {
+  bertambah: "m10.tree.gain",
+  berkurang: "m10.tree.loss",
+  tetap: "m10.tree.unchanged",
 };
 
 export function formatSignedPp(value: number, digits = 2): string {
@@ -49,12 +52,12 @@ export function formatSignedPp(value: number, digits = 2): string {
 
 export function formatTreeDelta(delta: number): string {
   const prefix = delta > 0 ? "+" : "";
-  return `${prefix}${delta} trees`;
+  return translate("m10.fmt.treeDelta", { count: delta, value: `${prefix}${delta}` });
 }
 
 export function formatDensityUnit(unit: string): string {
-  if (unit === "per_ha") return "trees/ha";
-  if (unit === "per_m2") return "trees/m²";
+  if (unit === "per_ha") return translate("m10.fmt.perHa");
+  if (unit === "per_m2") return translate("m10.fmt.perM2");
   return unit;
 }
 
@@ -67,7 +70,7 @@ export function formatDateLabel(isoOrDate: string): string {
   const raw = isoOrDate.slice(0, 10);
   const parsed = new Date(`${raw}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) return raw;
-  return parsed.toLocaleDateString("en-US", {
+  return parsed.toLocaleDateString(INTL_TAG[getLocale()], {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -88,23 +91,23 @@ export function formatCaptureMeta(obs: ImageObservation): string {
   if (obs.width !== null && obs.height !== null) {
     parts.push(`${obs.width}×${obs.height}`);
   }
-  return parts.join(" · ") || "Metadata recorded";
+  return parts.join(" · ") || translate("m10.fmt.metadataRecorded");
 }
 
 export function formatSourceBadge(source: string): string {
   if (source.startsWith("plugin:")) {
-    return "Vegetation Plugin";
+    return translate("m10.source.plugin");
   }
   if (source.startsWith("indicator:")) {
-    return "Plot Indicator";
+    return translate("m10.source.indicator");
   }
-  return "ExG Canopy Index";
+  return translate("m10.source.exg");
 }
 
 export function skipReasonText(reason: ObservationSkipReason): string {
   return reason === "missing_capture_time"
-    ? "missing EXIF capture timestamp"
-    : "marked not ready for analysis";
+    ? translate("m10.skip.noTimestamp")
+    : translate("m10.skip.notReady");
 }
 
 export function comparabilityBadge(status: SpatialComparability): {
@@ -113,18 +116,18 @@ export function comparabilityBadge(status: SpatialComparability): {
 } {
   if (status.status === "comparable") {
     return {
-      label: `Co-located (${status.distanceM.toFixed(0)} m offset)`,
+      label: translate("m10.cmp.colocated", { m: status.distanceM.toFixed(0) }),
       intent: Intent.SUCCESS,
     };
   }
   if (status.status === "disjoint") {
     return {
-      label: `Offset ${(status.distanceM / 1000).toFixed(2)} km`,
+      label: translate("m10.cmp.offset", { km: (status.distanceM / 1000).toFixed(2) }),
       intent: Intent.WARNING,
     };
   }
   return {
-    label: "GPS overlap unverified",
+    label: translate("m10.cmp.unverified"),
     intent: Intent.NONE,
   };
 }

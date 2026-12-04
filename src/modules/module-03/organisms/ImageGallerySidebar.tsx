@@ -11,6 +11,7 @@ import { GalleryFilterBar } from "../molecules/gallery/GalleryFilterBar";
 import { GalleryPhotoCard } from "../molecules/gallery/GalleryPhotoCard";
 import { useGalleryImages } from "../hooks/useGalleryImages";
 import "../styles/ImageGallerySidebar.css";
+import { useI18n } from "../../../lib/i18n";
 
 export interface ImageGallerySidebarProps {
   map?: L.Map | null;
@@ -19,6 +20,7 @@ export interface ImageGallerySidebarProps {
 }
 
 export const ImageGallerySidebar: React.FC<ImageGallerySidebarProps> = ({ map, markers = [] }) => {
+  const { t } = useI18n();
   const gallery = useGalleryImages({ map, markers });
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -45,14 +47,16 @@ export const ImageGallerySidebar: React.FC<ImageGallerySidebarProps> = ({ map, m
         }}
       >
         <div>
-          <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>Project Gallery</div>
+          <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+            {t("m03.gallery.title")}
+          </div>
           <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 500 }}>
-            {gallery.totalCount} Citra Tersimpan
+            {t("m03.gallery.storedCount", { count: gallery.totalCount })}
           </div>
         </div>
         <Button
           icon="import"
-          text="Impor"
+          text={t("m03.gallery.import")}
           small
           minimal
           onClick={() => gallery.setIsImportModalOpen(true)}
@@ -87,13 +91,13 @@ export const ImageGallerySidebar: React.FC<ImageGallerySidebarProps> = ({ map, m
           <div style={{ padding: "40px 16px" }}>
             <NonIdealState
               icon="media"
-              title="Belum Ada Citra Tersimpan"
-              description="Penyimpanan masih kosong. Impor citra orthomosaic (JPG/PNG) dengan koordinat area WGS84 untuk memulai eksplorasi peta."
+              title={t("m03.gallery.emptyTitle")}
+              description={t("m03.gallery.emptyDescription")}
               action={
                 <Button
                   intent="primary"
                   icon="import"
-                  text="Impor Citra Ortho (JPG/PNG)"
+                  text={t("m03.gallery.importOrtho")}
                   onClick={() => gallery.setIsImportModalOpen(true)}
                 />
               }
@@ -106,7 +110,7 @@ export const ImageGallerySidebar: React.FC<ImageGallerySidebarProps> = ({ map, m
               gallery.orthoImages.length > 0 && (
                 <div className="gallery-section">
                   <div className="gallery-section-header">
-                    <div className="gallery-section-title">Foto Orthomosaic Drone</div>
+                    <div className="gallery-section-title">{t("m03.gallery.orthoSection")}</div>
                     <span className="gallery-section-badge">{gallery.orthoImages.length}</span>
                   </div>
 
@@ -134,7 +138,7 @@ export const ImageGallerySidebar: React.FC<ImageGallerySidebarProps> = ({ map, m
             {(gallery.activeFilter === "all" || gallery.activeFilter === "raster") && (
               <div className="gallery-section">
                 <div className="gallery-section-header">
-                  <div className="gallery-section-title">Foto Raster (Hasil Analisis)</div>
+                  <div className="gallery-section-title">{t("m03.gallery.rasterSection")}</div>
                   <span className="gallery-section-badge">
                     {gallery.rasterImages.length + markers.length}
                   </span>

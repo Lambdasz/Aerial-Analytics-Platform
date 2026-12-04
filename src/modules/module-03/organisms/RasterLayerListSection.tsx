@@ -4,6 +4,7 @@ import type { LayerState } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
 import { LayerItem } from "../molecules/LayerItem";
 import { FLIGHT_PHOTOS_LAYER_ID } from "../config/mapConfig";
+import { useI18n } from "../../../lib/i18n";
 
 export interface RasterLayerListSectionProps {
   visibleLayers: LayerState[];
@@ -22,6 +23,7 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
   hiddenPhotoIds,
   onTogglePhotoHidden,
 }) => {
+  const { t } = useI18n();
   const [isPhotoListOpen, setIsPhotoListOpen] = useState(false);
   const [photoFilter, setPhotoFilter] = useState("");
 
@@ -40,8 +42,8 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
       {visibleLayers.length === 0 ? (
         <NonIdealState
           icon="layers"
-          title="Tidak ada layer"
-          description="Tidak ada layer dalam kategori ini"
+          title={t("m03.raster.noLayers")}
+          description={t("m03.raster.noLayersInCategory")}
         />
       ) : (
         visibleLayers.map((layer) => (
@@ -77,7 +79,7 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
               minimal
               small
               icon={isPhotoListOpen ? "chevron-down" : "chevron-right"}
-              text={`Foto Penerbangan (${photoList.length})`}
+              text={t("m03.raster.flightPhotos", { count: photoList.length })}
               style={{ fontWeight: 600, paddingLeft: 0 }}
               onClick={() => setIsPhotoListOpen((open) => !open)}
             />
@@ -92,7 +94,7 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
                   fontWeight: 600,
                 }}
               >
-                {hiddenPhotoCount} disembunyikan
+                {t("m03.raster.hidden", { count: hiddenPhotoCount })}
               </Tag>
             )}
           </div>
@@ -103,7 +105,7 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
                 small
                 fill
                 leftIcon="search"
-                placeholder="Filter nama file…"
+                placeholder={t("m03.raster.filterPlaceholder")}
                 value={photoFilter}
                 onChange={(event) => setPhotoFilter(event.target.value)}
                 style={{ margin: "8px 0" }}
@@ -112,7 +114,7 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
                 <Button
                   minimal
                   small
-                  text="Tampilkan semua"
+                  text={t("m03.raster.showAll")}
                   onClick={() => {
                     for (const photo of photoList) {
                       if (hiddenPhotoIds?.has(photo.image_id)) {
@@ -126,7 +128,7 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
               <div style={{ maxHeight: "280px", overflowY: "auto" }}>
                 {filteredPhotoList.length === 0 ? (
                   <div style={{ fontSize: "11px", color: "var(--color-slate)" }}>
-                    Tidak ada foto yang cocok.
+                    {t("m03.raster.noMatch")}
                   </div>
                 ) : (
                   filteredPhotoList.map((photo) => {
@@ -158,9 +160,7 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
                           {photo.file_name}
                         </span>
                         <Tooltip
-                          content={
-                            isHidden ? "Tampilkan foto di peta" : "Sembunyikan foto dari peta"
-                          }
+                          content={isHidden ? t("m03.raster.showPhoto") : t("m03.raster.hidePhoto")}
                           placement="top"
                         >
                           <Button

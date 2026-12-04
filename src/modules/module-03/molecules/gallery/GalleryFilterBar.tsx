@@ -1,4 +1,5 @@
 import React from "react";
+import { useI18n } from "../../../../lib/i18n";
 
 export type GalleryFilterMode = "all" | "ortho" | "raster";
 
@@ -17,6 +18,7 @@ export const GalleryFilterBar: React.FC<GalleryFilterBarProps> = ({
   orthoCount,
   rasterCount,
 }) => {
+  const { t } = useI18n();
   return (
     <div className="gallery-filter-bar">
       <button
@@ -24,21 +26,21 @@ export const GalleryFilterBar: React.FC<GalleryFilterBarProps> = ({
         className={`gallery-filter-pill ${activeFilter === "all" ? "active" : ""}`}
         onClick={() => onSelectFilter("all")}
       >
-        Semua ({totalCount})
+        {t("m03.gallery.filterAll", { count: totalCount })}
       </button>
       <button
         type="button"
         className={`gallery-filter-pill ${activeFilter === "ortho" ? "active" : ""}`}
         onClick={() => onSelectFilter("ortho")}
       >
-        Orthomosaic ({orthoCount})
+        {t("m03.gallery.filterOrtho", { count: orthoCount })}
       </button>
       <button
         type="button"
         className={`gallery-filter-pill ${activeFilter === "raster" ? "active" : ""}`}
         onClick={() => onSelectFilter("raster")}
       >
-        Foto Raster ({rasterCount})
+        {t("m03.gallery.filterRaster", { count: rasterCount })}
       </button>
     </div>
   );

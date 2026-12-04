@@ -25,6 +25,8 @@ import {
   openPlatformModule,
   skipReasonText,
 } from "./utils/formatters";
+import { useI18n } from "../../lib/i18n";
+import { Rich } from "../../lib/i18n/Rich";
 
 export function TemporalComparePanel({
   projectId,
@@ -33,6 +35,7 @@ export function TemporalComparePanel({
   projectId: string;
   sessions: Session[];
 }) {
+  const { t } = useI18n();
   const {
     selectableSessions,
     beforeId,
@@ -74,22 +77,19 @@ export function TemporalComparePanel({
       <section className="m10-panel">
         <div className="m10-panel__head">
           <div>
-            <h2 className="m10-panel__title">Before &amp; After Session Comparison</h2>
-            <p className="m10-panel__subtitle">
-              Compare aerial survey sessions from two distinct observation dates to quantify
-              vegetation, land cover, and tree count changes.
-            </p>
+            <h2 className="m10-panel__title">{t("m10.cmp.sessionTitle")}</h2>
+            <p className="m10-panel__subtitle">{t("m10.cmp.sessionSubtitle")}</p>
           </div>
         </div>
         <NonIdealState
           icon="comparison"
-          title="At least two flight sessions required"
-          description="Create at least two dated flight sessions with imported aerial imagery to run cross-period change analysis, or inspect intra-session observation dates below."
+          title={t("m10.cmp.needTwoTitle")}
+          description={t("m10.cmp.needTwoDescription")}
           action={
             <Button
               intent={Intent.PRIMARY}
               icon="folder-open"
-              text="Open Image & Project Manager"
+              text={t("m10.page.openManager")}
               onClick={() => openPlatformModule("module-01")}
             />
           }
@@ -103,11 +103,8 @@ export function TemporalComparePanel({
       <section className="m10-panel">
         <div className="m10-panel__head">
           <div>
-            <h2 className="m10-panel__title">Before &amp; After Comparison</h2>
-            <p className="m10-panel__subtitle">
-              Select baseline and target survey sessions to evaluate vegetation change, land cover
-              transitions, tree count deltas, and affected spatial zones.
-            </p>
+            <h2 className="m10-panel__title">{t("m10.cmp.title")}</h2>
+            <p className="m10-panel__subtitle">{t("m10.cmp.subtitle")}</p>
           </div>
           {report && (
             <div className="m10-badge-cluster">
@@ -120,7 +117,7 @@ export function TemporalComparePanel({
                 {comparabilityBadge(report.spatialComparability).label}
               </Tag>
               <Tag minimal round icon="calendar">
-                {report.intervalDays} day span
+                {t("m10.cmp.daySpan", { count: report.intervalDays })}
               </Tag>
             </div>
           )}
@@ -128,52 +125,52 @@ export function TemporalComparePanel({
 
         <div className="m10-controls-bar">
           <div className="m10-field">
-            <span className="m10-field__label">Baseline Session (Before)</span>
+            <span className="m10-field__label">{t("m10.cmp.baseline")}</span>
             <HTMLSelect
               fill
-              aria-label="Baseline session"
+              aria-label={t("m10.cmp.baselineLabel")}
               value={beforeId}
               onChange={(event) => {
                 setBeforeOverride(event.currentTarget.value);
                 clearExportNotice();
               }}
               options={selectableSessions.map((session) => ({
-                label: `${session.name} (${session.dateStart?.slice(0, 10) ?? "Undated"})`,
+                label: `${session.name} (${session.dateStart?.slice(0, 10) ?? t("m10.cmp.undated")})`,
                 value: session.id,
               }))}
             />
           </div>
 
           <div className="m10-field">
-            <span className="m10-field__label">Target Session (After)</span>
+            <span className="m10-field__label">{t("m10.cmp.target")}</span>
             <HTMLSelect
               fill
-              aria-label="Target session"
+              aria-label={t("m10.cmp.targetLabel")}
               value={afterId}
               onChange={(event) => {
                 setAfterOverride(event.currentTarget.value);
                 clearExportNotice();
               }}
               options={selectableSessions.map((session) => ({
-                label: `${session.name} (${session.dateStart?.slice(0, 10) ?? "Undated"})`,
+                label: `${session.name} (${session.dateStart?.slice(0, 10) ?? t("m10.cmp.undated")})`,
                 value: session.id,
               }))}
             />
           </div>
 
           <div className="m10-field m10-field--compact">
-            <span className="m10-field__label">Significance Threshold</span>
+            <span className="m10-field__label">{t("m10.cmp.threshold")}</span>
             <HTMLSelect
               fill
-              aria-label="Significance threshold"
+              aria-label={t("m10.cmp.threshold")}
               value={String(threshold)}
               onChange={(event) => setThreshold(Number(event.currentTarget.value))}
               options={[
-                { label: "5 pp (Sensitive)", value: "5" },
-                { label: "10 pp (Moderate)", value: "10" },
-                { label: "15 pp (Standard)", value: "15" },
-                { label: "20 pp (Strict)", value: "20" },
-                { label: "25 pp (Major only)", value: "25" },
+                { label: t("m10.cmp.th5"), value: "5" },
+                { label: t("m10.cmp.th10"), value: "10" },
+                { label: t("m10.cmp.th15"), value: "15" },
+                { label: t("m10.cmp.th20"), value: "20" },
+                { label: t("m10.cmp.th25"), value: "25" },
               ]}
             />
           </div>
@@ -182,7 +179,7 @@ export function TemporalComparePanel({
             <Button
               intent={Intent.PRIMARY}
               icon="comparison"
-              text="Analyze Change"
+              text={t("m10.cmp.analyze")}
               loading={isRunning}
               disabled={!hasDistinctPair}
               onClick={triggerAnalyze}
@@ -194,10 +191,10 @@ export function TemporalComparePanel({
           <Callout
             intent={Intent.WARNING}
             icon="info-sign"
-            title="Distinct sessions required"
+            title={t("m10.cmp.distinctTitle")}
             className="m10-callout-spaced"
           >
-            Select two different flight sessions for the Baseline and Target periods.
+            {t("m10.cmp.distinctBody")}
           </Callout>
         )}
 
@@ -205,7 +202,7 @@ export function TemporalComparePanel({
           <Callout
             intent={Intent.DANGER}
             icon="error"
-            title="Unable to complete temporal comparison"
+            title={t("m10.cmp.failedTitle")}
             className="m10-callout-spaced"
           >
             {compareError}
@@ -215,7 +212,7 @@ export function TemporalComparePanel({
         {isRunning && !report && (
           <div className="m10-loading">
             <Spinner size={20} />
-            <span>Evaluating temporal change across sessions...</span>
+            <span>{t("m10.cmp.evaluating")}</span>
           </div>
         )}
 
@@ -225,12 +222,18 @@ export function TemporalComparePanel({
               <Callout
                 intent={Intent.WARNING}
                 icon="warning-sign"
-                title="Spatial Footprint Mismatch"
+                title={t("m10.cmp.mismatchTitle")}
               >
-                The selected baseline and target images were captured{" "}
-                <strong>{(report.spatialComparability.distanceM / 1000).toFixed(2)} km</strong>{" "}
-                apart. Verify that both sessions cover the same survey area before interpreting
-                change metrics.
+                <Rich
+                  text={t("m10.cmp.mismatchBody")}
+                  values={{
+                    distance: (
+                      <strong>
+                        {(report.spatialComparability.distanceM / 1000).toFixed(2)} km
+                      </strong>
+                    ),
+                  }}
+                />
               </Callout>
             )}
 
@@ -238,10 +241,9 @@ export function TemporalComparePanel({
               <Callout
                 intent={Intent.WARNING}
                 icon="warning-sign"
-                title={`${report.skippedImages.length} frame(s) excluded from period grouping`}
+                title={t("m10.cmp.skippedTitle", { count: report.skippedImages.length })}
               >
-                Frames without a valid EXIF capture timestamp or readiness flag are skipped rather
-                than assigned a fallback file date:{" "}
+                {t("m10.cmp.skippedBody")}{" "}
                 {report.skippedImages
                   .slice(0, 4)
                   .map((item) => `${fileName(item.filePath)} (${skipReasonText(item.reason)})`)
@@ -269,18 +271,15 @@ export function TemporalComparePanel({
       <section className="m10-panel">
         <div className="m10-panel__head">
           <div>
-            <h2 className="m10-panel__title">Affected Areas &amp; Spatial Layer</h2>
-            <p className="m10-panel__subtitle">
-              Compare georeferenced vegetation masks across both sessions to extract contiguous gain
-              and loss polygons and publish them to Map Explorer.
-            </p>
+            <h2 className="m10-panel__title">{t("m10.sp.title")}</h2>
+            <p className="m10-panel__subtitle">{t("m10.sp.subtitle")}</p>
           </div>
           {spatial && (
             <Button
               small
               intent={Intent.PRIMARY}
               icon="map"
-              text="Open in Map Explorer"
+              text={t("m10.sp.openMap")}
               onClick={() => openPlatformModule("module-03")}
             />
           )}
@@ -288,17 +287,17 @@ export function TemporalComparePanel({
 
         <div className="m10-controls-bar">
           <div className="m10-field m10-field--compact">
-            <span className="m10-field__label">Minimum Polygon Area</span>
+            <span className="m10-field__label">{t("m10.sp.minArea")}</span>
             <HTMLSelect
               fill
-              aria-label="Minimum polygon area in square meters"
+              aria-label={t("m10.sp.minAreaLabel")}
               value={String(minAreaM2)}
               onChange={(event) => setMinAreaM2(Number(event.currentTarget.value))}
               options={[
-                { label: "5 m² (Fine detail)", value: "5" },
-                { label: "10 m² (Standard)", value: "10" },
-                { label: "25 m² (Medium patches)", value: "25" },
-                { label: "50 m² (Large zones)", value: "50" },
+                { label: t("m10.sp.a5"), value: "5" },
+                { label: t("m10.sp.a10"), value: "10" },
+                { label: t("m10.sp.a25"), value: "25" },
+                { label: t("m10.sp.a50"), value: "50" },
               ]}
             />
           </div>
@@ -307,7 +306,7 @@ export function TemporalComparePanel({
             <Button
               icon="map-marker"
               intent={Intent.PRIMARY}
-              text="Detect Affected Areas"
+              text={t("m10.sp.detect")}
               loading={isDetecting}
               disabled={!hasDistinctPair}
               onClick={() => void handleDetectSpatial()}
@@ -319,7 +318,7 @@ export function TemporalComparePanel({
           <Callout
             intent={Intent.DANGER}
             icon="error"
-            title="Spatial area detection could not run"
+            title={t("m10.sp.failedTitle")}
             className="m10-callout-spaced"
           >
             {spatialError}
@@ -330,45 +329,52 @@ export function TemporalComparePanel({
           <div className="m10-spatial-results">
             <div className="m10-kpi-grid m10-kpi-grid--three">
               <div className="m10-kpi-card">
-                <span className="m10-kpi-card__label">Vegetation Gain Area</span>
+                <span className="m10-kpi-card__label">{t("m10.sp.gainArea")}</span>
                 <div className="m10-kpi-card__value m10-text-gain">
                   {spatial.gainAreaM2.toFixed(1)} m²
                 </div>
                 <div className="m10-kpi-card__sub">
-                  {spatial.features.filter((f) => f.changeType === "gain").length} gain polygon(s)
+                  {t("m10.sp.gainPolygons", {
+                    count: spatial.features.filter((f) => f.changeType === "gain").length,
+                  })}
                 </div>
               </div>
 
               <div className="m10-kpi-card">
-                <span className="m10-kpi-card__label">Vegetation Loss Area</span>
+                <span className="m10-kpi-card__label">{t("m10.sp.lossArea")}</span>
                 <div className="m10-kpi-card__value m10-text-loss">
                   {spatial.lossAreaM2.toFixed(1)} m²
                 </div>
                 <div className="m10-kpi-card__sub">
-                  {spatial.features.filter((f) => f.changeType === "loss").length} loss polygon(s)
+                  {t("m10.sp.lossPolygons", {
+                    count: spatial.features.filter((f) => f.changeType === "loss").length,
+                  })}
                 </div>
               </div>
 
               <div className="m10-kpi-card">
                 <div className="m10-kpi-card__head">
-                  <span className="m10-kpi-card__label">Affected Footprint</span>
+                  <span className="m10-kpi-card__label">{t("m10.sp.footprint")}</span>
                   <Tag minimal round intent={LEVEL_INTENT[spatial.magnitudeLevel]}>
-                    {LEVEL_LABEL[spatial.magnitudeLevel]}
+                    {t(LEVEL_LABEL[spatial.magnitudeLevel])}
                   </Tag>
                 </div>
                 <div className="m10-kpi-card__value">
                   {spatial.changedFractionPercent.toFixed(1)}%
                 </div>
                 <div className="m10-kpi-card__sub">
-                  Published layer: <strong>{spatial.layerName}</strong>
+                  {t("m10.sp.published")} <strong>{spatial.layerName}</strong>
                 </div>
               </div>
             </div>
 
             {spatial.geojson.features.length === 0 && (
-              <Callout intent={Intent.SUCCESS} icon="tick-circle" title="No patches above minimum">
-                No contiguous gain or loss regions exceeded {minAreaM2} m² across the overlapping
-                footprint.
+              <Callout
+                intent={Intent.SUCCESS}
+                icon="tick-circle"
+                title={t("m10.sp.noPatchesTitle")}
+              >
+                {t("m10.sp.noPatches", { area: minAreaM2 })}
               </Callout>
             )}
           </div>

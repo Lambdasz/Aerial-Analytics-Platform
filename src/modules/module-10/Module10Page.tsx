@@ -7,7 +7,6 @@ import {
   type Session,
   commandErrorMessage,
   getSessionsByProject,
-  isCommandError,
 } from "../module-01/sessionCommands";
 import { ObservationPeriodsGrid } from "./components/ObservationPeriodsGrid";
 import { TemporalComparePanel } from "./TemporalComparePanel";
@@ -16,11 +15,9 @@ import type { SessionObservationPeriods, VegetationChangeReport } from "./types/
 import { openPlatformModule } from "./utils/formatters";
 
 import "./Module10Page.css";
+import { useI18n } from "../../lib/i18n";
 
 function describeError(err: unknown): string {
-  if (isCommandError(err)) {
-    return `${err.message} (${err.code})`;
-  }
   return commandErrorMessage(err);
 }
 
@@ -37,6 +34,7 @@ type SessionsState = {
 };
 
 export function Module10Page() {
+  const { t } = useI18n();
   const { currentProjectId, setCurrentProject } = useCurrentProject();
 
   const [projects, setProjects] = useState<Project[]>([]);
@@ -190,27 +188,24 @@ export function Module10Page() {
         <div className="m10-header__info">
           <div className="m10-header__tag-row">
             <Tag minimal round intent={Intent.PRIMARY}>
-              Temporal Analytics
+              {t("m10.page.tag")}
             </Tag>
           </div>
-          <h1 className="m10-header__title">Temporal Change Analysis</h1>
-          <p className="m10-header__subtitle">
-            Track vegetation dynamics, land cover transitions, tree crown counts, and affected
-            spatial zones across multi-date aerial surveys.
-          </p>
+          <h1 className="m10-header__title">{t("m10.page.title")}</h1>
+          <p className="m10-header__subtitle">{t("m10.page.subtitle")}</p>
         </div>
 
         <div className="m10-header__controls">
           <div className="m10-field">
-            <span className="m10-field__label">Active Project</span>
+            <span className="m10-field__label">{t("m10.page.activeProject")}</span>
             <HTMLSelect
               fill
-              aria-label="Active project"
+              aria-label={t("m10.page.activeProject")}
               value={activeProjectId}
               onChange={(event) => handleProjectChange(event.currentTarget.value)}
               disabled={loadingProjects || projects.length === 0}
             >
-              {projects.length === 0 && <option value="">No projects available</option>}
+              {projects.length === 0 && <option value="">{t("m10.page.noProjectsOption")}</option>}
               {projects.map((project) => (
                 <option key={project.id} value={project.id}>
                   {project.name}
@@ -220,19 +215,19 @@ export function Module10Page() {
           </div>
 
           <div className="m10-field">
-            <span className="m10-field__label">Session Inspector</span>
+            <span className="m10-field__label">{t("m10.page.sessionInspector")}</span>
             <HTMLSelect
               fill
-              aria-label="Flight session inspector"
+              aria-label={t("m10.page.sessionInspectorLabel")}
               value={selectedSessionId}
               onChange={(event) => setSessionId(event.currentTarget.value)}
               disabled={loadingSessions || sessions.length === 0}
             >
-              {sessions.length === 0 && <option value="">No flight sessions</option>}
+              {sessions.length === 0 && <option value="">{t("m10.page.noSessionsOption")}</option>}
               {sessions.map((session) => (
                 <option key={session.id} value={session.id}>
                   {session.name}
-                  {session.status === "archived" ? " (archived)" : ""}
+                  {session.status === "archived" ? ` (${t("shell.picker.archived")})` : ""}
                 </option>
               ))}
             </HTMLSelect>
@@ -240,7 +235,7 @@ export function Module10Page() {
 
           <Button
             icon="refresh"
-            text="Refresh"
+            text={t("common.refresh")}
             onClick={() => setReloadToken((token) => token + 1)}
             disabled={loadingProjects}
           />
@@ -248,7 +243,7 @@ export function Module10Page() {
       </header>
 
       {pageError && (
-        <Callout intent={Intent.DANGER} icon="error" title="Unable to load project data">
+        <Callout intent={Intent.DANGER} icon="error" title={t("m10.page.loadError")}>
           {pageError}
         </Callout>
       )}
@@ -257,13 +252,13 @@ export function Module10Page() {
         <Card className="m10-panel m10-state">
           <NonIdealState
             icon="folder-open"
-            title="No aerial projects found"
-            description="Create a project and import timestamped aerial survey frames in Image & Project Manager to begin temporal change analysis."
+            title={t("m10.page.noProjectsTitle")}
+            description={t("m10.page.noProjectsDescription")}
             action={
               <Button
                 intent={Intent.PRIMARY}
                 icon="folder-new"
-                text="Open Image & Project Manager"
+                text={t("m10.page.openManager")}
                 onClick={() => openPlatformModule("module-01")}
               />
             }
@@ -279,13 +274,13 @@ export function Module10Page() {
         <Card className="m10-panel m10-state">
           <NonIdealState
             icon="timeline-events"
-            title="No flight sessions in this project"
-            description="Add flight sessions with timestamped aerial frames to organize observation dates and compare survey periods."
+            title={t("m10.page.noSessionsTitle")}
+            description={t("m10.page.noSessionsDescription")}
             action={
               <Button
                 intent={Intent.PRIMARY}
                 icon="plus"
-                text="Manage Flight Sessions"
+                text={t("m10.page.manageSessions")}
                 onClick={() => openPlatformModule("module-01")}
               />
             }

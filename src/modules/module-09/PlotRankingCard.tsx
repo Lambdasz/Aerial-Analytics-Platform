@@ -10,10 +10,12 @@ import {
   type SortDirection,
 } from "./plotAnalytics";
 import type { PlotIndicator, PlotRecord } from "./plotCommands";
+import { useI18n, type MessageKey } from "../../lib/i18n";
+import { Rich } from "../../lib/i18n/Rich";
 
-const DIRECTION_LABELS: Record<SortDirection, string> = {
-  desc: "Highest first",
-  asc: "Lowest first",
+const DIRECTION_LABELS: Record<SortDirection, MessageKey> = {
+  desc: "m09.rank.desc",
+  asc: "m09.rank.asc",
 };
 
 const formatNumber = (value: number, unit: string | null): string =>
@@ -32,6 +34,7 @@ export function PlotRankingCard({
   plots: readonly PlotRecord[];
   indicators: readonly PlotIndicator[];
 }) {
+  const { t } = useI18n();
   const options = indicatorOptions(indicators);
   const [chosenKey, setChosenKey] = useState("");
   const [directionOverride, setDirectionOverride] = useState<SortDirection | null>(null);
@@ -45,11 +48,11 @@ export function PlotRankingCard({
 
   const statCells: ReadonlyArray<[string, string]> = stats
     ? [
-        ["Plots", String(stats.count)],
-        ["Mean", formatNumber(stats.mean, unit)],
-        ["Min", formatNumber(stats.min, unit)],
-        ["Max", formatNumber(stats.max, unit)],
-        ["Std dev", formatNumber(stats.stdDev, unit)],
+        [t("m09.rank.plots"), String(stats.count)],
+        [t("m09.rank.mean"), formatNumber(stats.mean, unit)],
+        [t("m09.rank.min"), formatNumber(stats.min, unit)],
+        [t("m09.rank.max"), formatNumber(stats.max, unit)],
+        [t("m09.rank.stdDev"), formatNumber(stats.stdDev, unit)],
       ]
     : [];
 
@@ -63,21 +66,23 @@ export function PlotRankingCard({
       }}
     >
       <div style={{ fontSize: 11, fontWeight: 600, color: "#64748b", marginBottom: 6 }}>
-        COMPARISON &amp; RANKING
+        {t("m09.rank.title")}
       </div>
       {options.length === 0 && (
         <div style={{ fontSize: 12, color: "#64748b", lineHeight: 1.5 }}>
-          Belum ada indikator untuk dibandingkan. Langkahnya:
+          {t("m09.rank.emptyIntro")}
           <ol style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-            <li>Centang plot yang ingin dibandingkan (minimal 2).</li>
+            <li>{t("m09.rank.step1")}</li>
             <li>
-              Klik <strong>Analyse</strong>, pilih plugin dan orthomosaic, lalu{" "}
-              <strong>Run analysis</strong>.
+              <Rich
+                text={t("m09.rank.step2")}
+                values={{
+                  analyse: <strong>{t("m09.panel.analyseLabel")}</strong>,
+                  run: <strong>{t("m09.analyse.run")}</strong>,
+                }}
+              />
             </li>
-            <li>
-              Setelah selesai, perbandingan, statistik (rata-rata, min, maks, simpangan baku) dan
-              ranking muncul di sini.
-            </li>
+            <li>{t("m09.rank.step3")}</li>
           </ol>
         </div>
       )}
@@ -113,7 +118,7 @@ export function PlotRankingCard({
               <Button
                 key={value}
                 small
-                text={DIRECTION_LABELS[value]}
+                text={t(DIRECTION_LABELS[value])}
                 active={direction === value}
                 onClick={() => setDirectionOverride(value)}
                 style={{ fontSize: 11 }}

@@ -115,6 +115,8 @@ export function listDashboardPluginResults(
 export interface ExportOptions {
   outputPath?: string | null;
   previewOnly?: boolean;
+  /** UI language for generated text (only the HTML report has any). */
+  lang?: "en" | "id";
 }
 
 export function exportDashboardCsv(
@@ -167,5 +169,6 @@ export function generateDashboardReport(
     projectId,
     outputPath: options.outputPath ?? null,
     previewOnly: options.previewOnly ?? false,
+    lang: options.lang ?? null,
   });
 }

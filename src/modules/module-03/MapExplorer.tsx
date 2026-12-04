@@ -41,6 +41,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
 import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
+import { translate, useI18n } from "../../lib/i18n";
 
 delete (Leaflet.Icon.Default.prototype as { _getIconUrl?: unknown })._getIconUrl;
 Leaflet.Icon.Default.mergeOptions({
@@ -76,12 +77,12 @@ class ExplorerErrorBoundary extends Component<{ children: ReactNode }, ExplorerB
             fontFamily: "var(--font-sf-pro-text, sans-serif)",
           }}
         >
-          <strong>Map Explorer hit an error</strong>
+          <strong>{translate("m03.crash.title")}</strong>
           <p style={{ margin: "8px 0", fontSize: 13, color: "var(--color-slate, #707070)" }}>
             {this.state.error.message}
           </p>
           <button type="button" onClick={() => this.setState({ error: null })}>
-            Try again
+            {translate("common.retry")}
           </button>
         </div>
       );
@@ -120,6 +121,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
   onLayersChange,
   onAnnotationsChange,
 }) => {
+  const { t } = useI18n();
   const [activeBasemap, setActiveBasemap] = useState<BasemapKey>("osm");
   const [activeLayers, setActiveLayers] = useState<LayerPayload[]>([]);
   const [layers, setLayers] = useState<LayerState[]>([]);
@@ -179,7 +181,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
         const [w, h] = meta.display_dimensions;
         if (Math.max(w, h) < 2048) {
           setResolutionWarning(
-            `Resolusi tampilan citra "${meta.filename}" dibatasi ke ${w}×${h} px (< 2.048 px) untuk mematuhi batas ukuran memori. Detail pada zoom tinggi mungkin berkurang.`,
+            translate("m03.explorer.resolutionLimited", { name: meta.filename, w, h }),
           );
         }
       }
@@ -264,8 +266,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
           }}
         >
           <span>
-            ⚠️ <strong>Mode Hanya-Baca:</strong> Aplikasi dibuka sebagai instansi sekunder.
-            Modifikasi data storage dinonaktifkan demi perlindungan file.
+            ⚠️ <strong>{t("m03.explorer.readOnlyTitle")}</strong> {t("m03.explorer.readOnlyBody")}
           </span>
         </div>
       )}
@@ -306,7 +307,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
               padding: 0,
               lineHeight: 1,
             }}
-            title="Tutup peringatan"
+            title={t("m03.explorer.closeWarning")}
           >
             ×
           </button>
@@ -372,7 +373,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
               boxShadow: "0 8px 24px rgba(15, 23, 42, 0.25)",
             }}
           >
-            Menyiapkan potongan sub-citra orthomosaic untuk AOI...
+            {t("m03.explorer.preparingClip")}
           </div>
         )}
 
