@@ -48,3 +48,23 @@ only real User accounts, so the co-author trailers resolve to actual profiles.
 | Qwen               | Real user account (unverified)    |
 
 Still no humans. The humans were not consulted.
+
+Expansion 1 of 10: the void blinked back.
+
+Expansion 2 of 10: the void blinked back.
+
+Expansion 3 of 10: the void blinked back.
+
+Expansion 4 of 10: the void blinked back.
+
+Expansion 5 of 10: the void blinked back.
+
+Expansion 6 of 10: the void blinked back.
+
+Expansion 7 of 10: the void blinked back.
+
+Expansion 8 of 10: the void blinked back.
+
+Expansion 9 of 10: the void blinked back.
+
+Expansion 10 of 10: the void blinked back.
