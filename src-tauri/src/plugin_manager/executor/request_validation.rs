@@ -12,8 +12,8 @@
 //! Parameters the manifest does not declare are passed through untouched:
 //! callers inject contextual values such as `image_bounds` (Modules 3 and 9),
 //! and the plugin owns their format. `string` parameters are passed through
-//! for the same reason. A `null` value is dropped so the plugin applies its
-//! own default.
+//! for the same reason. A `null` value, or `"auto"` for a `number`
+//! parameter, is dropped so the plugin applies its own default.
 //!
 //! ## Purity Boundary
 //!
@@ -100,6 +100,9 @@ pub(super) fn validate_parameters(
             normalised.insert(name.clone(), value.clone());
             continue;
         };
+        if is_auto_number(def, value) {
+            continue;
+        }
         match check_value(name, def, value) {
             Ok(v) => {
                 normalised.insert(name.clone(), v);
@@ -114,6 +117,15 @@ pub(super) fn validate_parameters(
         problems.sort();
         Err(PluginError::InvalidParameters(problems.join("; ")))
     }
+}
+
+/// `"auto"` for a `number` parameter means "use the default", like `null`
+/// (Module 4 picks the default threshold of the chosen method). Pure.
+fn is_auto_number(def: &Value, value: &Value) -> bool {
+    def["type"].as_str() == Some("number")
+        && value
+            .as_str()
+            .is_some_and(|s| s.trim().eq_ignore_ascii_case("auto"))
 }
 
 /// Accepts both the bare array and a `{ parameters: [...] }` wrapper.

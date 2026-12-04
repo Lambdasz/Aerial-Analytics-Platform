@@ -114,6 +114,14 @@ fn drops_null_so_the_plugin_default_applies() {
 }
 
 #[test]
+fn drops_auto_for_numbers_but_not_for_selects() {
+    let given = params(&[("threshold", json!("auto")), ("grid_size", json!(" AUTO "))]);
+    assert!(validate_parameters(&defs(), &given).unwrap().is_empty());
+    let select = params(&[("method", json!("auto"))]);
+    assert!(validate_parameters(&defs(), &select).is_err());
+}
+
+#[test]
 fn accepts_wrapped_definitions_and_missing_definitions() {
     let wrapped = json!({"parameters": defs()});
     let bad = params(&[("threshold", json!(9))]);

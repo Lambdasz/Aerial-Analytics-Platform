@@ -26,9 +26,9 @@ pub const MANIFEST_YAML: &str = include_str!("../plugin.yaml");
 ///
 /// `parameters` must be an object (the payload schema requires it). Declared
 /// `number` values must be numbers (or numeric strings) within `min`/`max`,
-/// `select` values one of `options`, `boolean` values true/false. `null`
-/// means "use the default"; undeclared keys and `string` parameters are left
-/// to the plugin. All problems are reported together. Pure.
+/// `select` values one of `options`, `boolean` values true/false. `null`,
+/// or `"auto"` for a `number`, means "use the default"; undeclared keys and
+/// `string` parameters are left to the plugin. All problems are reported together. Pure.
 pub fn validate_parameters(manifest_yaml: &str, parameters: &Value) -> Result<(), String> {
     let Some(given) = parameters.as_object() else {
         return Err("payload 'parameters' must be an object".to_string());
@@ -58,6 +58,12 @@ pub fn validate_parameters(manifest_yaml: &str, parameters: &Value) -> Result<()
 fn check_value(name: &str, def: &Value, value: &Value) -> Result<(), String> {
     match def["type"].as_str().unwrap_or("string") {
         "number" => {
+            if value
+                .as_str()
+                .is_some_and(|s| s.trim().eq_ignore_ascii_case("auto"))
+            {
+                return Ok(());
+            }
             let number = match value {
                 Value::Number(n) => n.as_f64(),
                 Value::String(s) => s.trim().parse::<f64>().ok(),
@@ -871,6 +877,8 @@ parameters:
                        "mask_path": "", "image_bounds": [1, 2, 3, 4], "x": null});
         assert!(validate_parameters(MANIFEST, &p).is_ok());
         assert!(validate_parameters(MANIFEST, &json!({"threshold_value": 1.0})).is_ok());
+        // "auto" means the default for a number, as Module 4 has always read it.
+        assert!(validate_parameters(MANIFEST, &json!({"threshold_value": "auto"})).is_ok());
     }
 
     #[test]

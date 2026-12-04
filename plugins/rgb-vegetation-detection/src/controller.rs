@@ -1,4 +1,4 @@
-//! Alur CLI dari file payload sampai JSON hasil dan artefak PNG.
+//! Alur CLI dari file payload sampai YAML hasil dan artefak PNG.
 
 use std::{
     fs,
@@ -22,7 +22,7 @@ pub fn run_analysis(input_path: &str, output_path: &str) -> i32 {
 
     if !Path::new(input_path).exists() {
         let message = format!("Input payload file not found: {input_path}");
-        let _ = write_json(output, &failure_result("unknown", 0, &message));
+        let _ = write_yaml(output, &failure_result("unknown", 0, &message));
         return 1;
     }
 
@@ -36,7 +36,7 @@ pub fn run_analysis(input_path: &str, output_path: &str) -> i32 {
         });
 
     match outcome {
-        Ok(result) => match write_json(output, &result) {
+        Ok(result) => match write_yaml(output, &result) {
             Ok(()) => {
                 println!(
                     "Analysis completed successfully in {}ms",
@@ -55,7 +55,7 @@ pub fn run_analysis(input_path: &str, output_path: &str) -> i32 {
                 .ok()
                 .and_then(execution_id)
                 .unwrap_or("unknown");
-            let _ = write_json(output, &failure_result(id, elapsed_ms(start), &message));
+            let _ = write_yaml(output, &failure_result(id, elapsed_ms(start), &message));
             eprintln!("Analysis failed: {message}");
             1
         }
@@ -141,12 +141,19 @@ fn failure_result(execution_id: &str, duration_ms: u64, error: &str) -> Value {
 
 fn read_payload(path: &str) -> Result<Value> {
     let text = fs::read_to_string(path).map_err(|error| AnalysisError::Io(error.to_string()))?;
-    serde_json::from_str(&text).map_err(|error| AnalysisError::Value(error.to_string()))
+    let payload: Value =
+        serde_yaml::from_str(&text).map_err(|error| AnalysisError::Value(error.to_string()))?;
+    if !payload.is_object() {
+        return Err(AnalysisError::Value(
+            "Input YAML payload must be a mapping".into(),
+        ));
+    }
+    Ok(payload)
 }
 
-fn write_json(path: &Path, value: &Value) -> Result<()> {
-    let text = serde_json::to_string_pretty(value)
-        .map_err(|error| AnalysisError::Io(error.to_string()))?;
+fn write_yaml(path: &Path, value: &Value) -> Result<()> {
+    let text =
+        serde_yaml::to_string(value).map_err(|error| AnalysisError::Io(error.to_string()))?;
     fs::write(path, text).map_err(|error| AnalysisError::Io(error.to_string()))
 }
 
