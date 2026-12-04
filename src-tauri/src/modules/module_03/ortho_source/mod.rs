@@ -2,25 +2,34 @@
 
 // Modul dari main
 pub mod clipper;
+pub mod clipper_struct;
 
 // Modul dari feat
 pub mod exif_metadata_io;
 pub mod geotiff_reader_io;
+pub mod geotiff_struct;
 
 pub mod image_pipeline;
 pub mod job_lifecycle_io;
+pub mod jpeg_decoder_struct;
 pub mod jpeg_decoder_wrapper_io;
 pub mod ortho_classification_logic;
 pub mod ortho_constants;
 pub mod ortho_import_ipc_cmd;
 pub mod ortho_import_ipc_struct;
+pub mod ortho_layer_sync_io;
+#[cfg(test)]
+mod ortho_layer_sync_tests;
 pub mod ortho_metadata_struct;
 pub mod ortho_storage_io;
 pub mod pipeline;
 pub mod process_instance_lock_io;
+pub mod resampler_struct;
 pub mod sidecar_json_io;
 pub mod streaming_resampler_logic;
+pub mod world_file_io;
 pub mod world_file_parser_logic;
+pub mod world_file_struct;
 
 // Alias kompatibilitas mundur
 pub use exif_metadata_io as exif_reader;
@@ -37,7 +46,7 @@ pub use ortho_storage_io as store;
 pub use process_instance_lock_io as instance_lock;
 pub use sidecar_json_io as sidecar_reader;
 pub use streaming_resampler_logic as streaming_resampler;
-pub use world_file_parser_logic as world_file_reader;
+pub use world_file_io as world_file_reader;
 
 // Re-export
 pub use clipper::*;
@@ -54,4 +63,5 @@ pub use ortho_metadata_struct::*;
 pub use process_instance_lock_io::*;
 pub use sidecar_json_io::*;
 pub use streaming_resampler_logic::*;
+pub use world_file_io::*;
 pub use world_file_parser_logic::*;

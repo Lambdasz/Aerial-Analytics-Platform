@@ -24,7 +24,7 @@
       "assetProtocol": {
         "enable": true,
         "scope": [
-          "**/map_storage/**"
+          "$APPDATA/map_storage/**"
         ]
       }
     }

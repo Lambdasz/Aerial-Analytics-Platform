@@ -20,8 +20,10 @@ import { MapExplorerLayout } from "./templates/MapExplorerLayout";
 // Organisms, molecules, atoms
 import { MapLeftPanel } from "./organisms/MapLeftPanel";
 import { MapCanvas } from "./organisms/MapCanvas";
+import { AoiContextMenu } from "./organisms/AoiContextMenu";
 import { MapLegend } from "./molecules/MapLegend";
 import { MapTypeThumbnail } from "./atoms/MapTypeThumbnail";
+import { PluginExecutionModal } from "../../component_plugin_manager/PluginExecutionModal";
 
 // Types and config
 import type { BasemapKey } from "./config/mapConfig";
@@ -31,6 +33,8 @@ import type { StoredImageMetadata } from "./types/storage";
 import { getStorageRootPath, getInstanceStatus } from "./services/api";
 import { setCachedStorageRoot } from "./lib/fieldResolution";
 import { useSessionImageMarkers } from "./hooks/useSessionImageMarkers";
+import { useOrthoImages } from "./hooks/useOrthoImages";
+import { useAoiPluginWorkflow } from "./hooks/useAoiPluginWorkflow";
 import { isTauri } from "@tauri-apps/api/core";
 
 // Leaflet default icon fix for Vite bundler
@@ -124,10 +128,36 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [isReadOnly, setIsReadOnly] = useState<boolean>(false);
   const [resolutionWarning, setResolutionWarning] = useState<string | null>(null);
-  // Session photo markers: one fetch, shared by map + gallery.
-  const { markers } = useSessionImageMarkers();
-  // Per-photo visibility, toggled from the Layers panel.
+  // Session photo markers: unified via get_photos, shared by map + gallery + layers.
+  const { markers, scopeKey } = useSessionImageMarkers();
+  // Saved orthomosaics: shared between SavedOrthoImageLayer and AOI right-click matching.
+  const orthoImages = useOrthoImages();
+  // Per-photo visibility, toggled from the Layers panel (resets when project/session changes).
   const [hiddenPhotoIds, setHiddenPhotoIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [prevScopeKey, setPrevScopeKey] = useState(scopeKey);
+  if (prevScopeKey !== scopeKey) {
+    setPrevScopeKey(scopeKey);
+    setHiddenPhotoIds(new Set());
+  }
+
+  const {
+    contextMenuRequest,
+    isPreparingClip,
+    executionSession,
+    handleOpenContextMenu,
+    handleDismissContextMenu,
+    handleAnalyzeAoiFromCard,
+    handleSelectPlugin,
+    handleExecutionClose,
+    handleExecutionSuccess,
+    handleFocusAoi,
+    handleOpenAoiTab,
+  } = useAoiPluginWorkflow({
+    map: mapInstance,
+    markers,
+    hiddenPhotoIds,
+    orthoImages,
+  });
 
   const handleTogglePhotoHidden = useCallback((imageId: string) => {
     setHiddenPhotoIds((prev) => {
@@ -294,6 +324,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
               onTogglePhotoHidden={handleTogglePhotoHidden}
               onAnnotationsChange={handleAnnotationsChange}
               onLayersChange={handleLayersChange}
+              onAnalyzeAoi={handleAnalyzeAoiFromCard}
               isCollapsed={isSidebarCollapsed}
               setIsCollapsed={setIsSidebarCollapsed}
             />
@@ -312,12 +343,60 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
               layers={layers}
               annotations={annotations}
               markers={markers}
+              orthoImages={orthoImages}
+              markerScopeKey={scopeKey}
               hiddenPhotoIds={hiddenPhotoIds}
               onMapReady={setMapInstance}
               onActiveLayersChange={setActiveLayers}
+              onAoiContextMenu={handleOpenContextMenu}
+              onDismissAoiContextMenu={handleDismissContextMenu}
             />
           }
         />
+
+        {isPreparingClip && (
+          <div
+            role="status"
+            style={{
+              position: "fixed",
+              bottom: 24,
+              left: "50%",
+              transform: "translateX(-50%)",
+              zIndex: 2600,
+              background: "#0f172a",
+              color: "#ffffff",
+              padding: "10px 18px",
+              borderRadius: 999,
+              fontSize: 12.5,
+              fontWeight: 600,
+              boxShadow: "0 8px 24px rgba(15, 23, 42, 0.25)",
+            }}
+          >
+            Menyiapkan potongan sub-citra orthomosaic untuk AOI...
+          </div>
+        )}
+
+        <AoiContextMenu
+          request={contextMenuRequest}
+          onClose={handleDismissContextMenu}
+          onSelectPlugin={(aoi, imagery, plugin) => {
+            void handleSelectPlugin(aoi, imagery, plugin);
+          }}
+          onFocusAoi={handleFocusAoi}
+          onOpenAoiTab={handleOpenAoiTab}
+        />
+
+        {executionSession && (
+          <PluginExecutionModal
+            isOpen={true}
+            pluginId={executionSession.plugin.id}
+            target={executionSession.target}
+            onClose={handleExecutionClose}
+            onSuccess={(result) => {
+              void handleExecutionSuccess(result);
+            }}
+          />
+        )}
       </ExplorerErrorBoundary>
     </ImageSyncProvider>
   );

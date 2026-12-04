@@ -7,6 +7,7 @@ import { PlotAnalyticsPanel } from "../../module-09/PlotAnalyticsPanel";
 import { MapSearchBar } from "../molecules/MapSearchBar";
 import L from "leaflet";
 
+import type { AoiFeature } from "../types/aoi";
 import type { LayerState, AnnotationFeature } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
 
@@ -18,6 +19,7 @@ interface MapLeftPanelProps {
   onTogglePhotoHidden?: (imageId: string) => void;
   onAnnotationsChange?: (annotations: AnnotationFeature[]) => void;
   onLayersChange?: (layers: LayerState[]) => void;
+  onAnalyzeAoi?: (aoi: AoiFeature, anchorRect?: DOMRect) => void;
   isCollapsed: boolean;
   setIsCollapsed: (collapsed: boolean) => void;
 }
@@ -29,6 +31,7 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
   onTogglePhotoHidden,
   onAnnotationsChange,
   onLayersChange,
+  onAnalyzeAoi,
   isCollapsed,
   setIsCollapsed,
 }) => {
@@ -43,11 +46,17 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
       setActiveTab("results");
       setIsCollapsed(false);
     };
+    const handleOpenAoi = () => {
+      setActiveTab("aoi");
+      setIsCollapsed(false);
+    };
     window.addEventListener("open-gallery-tab", handleOpenGallery);
     window.addEventListener("open-results-tab", handleOpenResults);
+    window.addEventListener("open-aoi-tab", handleOpenAoi);
     return () => {
       window.removeEventListener("open-gallery-tab", handleOpenGallery);
       window.removeEventListener("open-results-tab", handleOpenResults);
+      window.removeEventListener("open-aoi-tab", handleOpenAoi);
     };
   }, [setIsCollapsed]);
 
@@ -193,7 +202,7 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
               padding: "15px",
             }}
           >
-            <AoiToolbar map={map} />
+            <AoiToolbar map={map} onAnalyzeAoi={onAnalyzeAoi} />
           </div>
           <div
             className="no-scrollbar"

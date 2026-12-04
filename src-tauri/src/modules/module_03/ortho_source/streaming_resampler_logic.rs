@@ -1,5 +1,9 @@
 //! Berkas ini berisi logika streaming resampler murni dengan algoritma Box Filter (Area Averaging).
 //!
+//! Catatan fungsi bawaan Rust: antrean baris streaming memakai `std::collections::VecDeque`;
+//! perhitungan bobot dan clamping piksel memanfaatkan `f64::{floor, ceil, round, clamp, min, max}`
+//! serta iterator `enumerate`, `filter_map`, dan `zip`.
+//!
 //! Daftar Struktur & Logika Resampling:
 //! - `ChannelCount`: Enum penentu jumlah kanal format citra (Gray, Rgb, Rgba).
 //! - `HorizContribution`: Struktur bobot kontribusi horizontal piksel input terhadap piksel target.
@@ -8,94 +12,149 @@
 
 use std::collections::VecDeque;
 
+use rayon::prelude::*;
+
 use super::job_lifecycle_io::CancellationToken;
+pub(crate) use super::resampler_struct::ActiveRowAccumulator;
+pub use super::resampler_struct::{
+    ChannelCount, ColMapping, HorizContribution, ResampledImage, StreamingResampler,
+};
 use crate::modules::module_03::error::OrthoImportError;
 
-/// Konfigurasi kanal format citra.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChannelCount {
-    Gray = 1,
-    Rgb = 3,
-    Rgba = 4,
+/// Menghitung tabel kontribusi box-filter horizontal untuk setiap kolom output.
+pub(crate) fn precompute_horiz_mappings(src_width: u32, dst_width: u32) -> Vec<ColMapping> {
+    let scale_x = src_width as f64 / dst_width as f64;
+    (0..dst_width)
+        .map(|x_out| {
+            let left_in = x_out as f64 * scale_x;
+            let right_in = (x_out + 1) as f64 * scale_x;
+            let in_x_start = left_in.floor() as usize;
+            let in_x_end = (right_in.ceil() as usize).min(src_width as usize);
+
+            let contributions = (in_x_start..in_x_end)
+                .filter_map(|in_x| {
+                    let overlap_left = (in_x as f64).max(left_in);
+                    let overlap_right = ((in_x + 1) as f64).min(right_in);
+                    let weight = (overlap_right - overlap_left).max(0.0);
+                    (weight > 0.0).then_some(HorizContribution { in_x, weight })
+                })
+                .collect();
+
+            ColMapping { contributions }
+        })
+        .collect()
 }
 
-impl ChannelCount {
-    /// Returns the integer number of channels.
-    pub fn channels(self) -> usize {
-        self as usize
-    }
-
-    /// Converts an integer channel count (1, 3, or 4) into a `ChannelCount` enum variant.
-    pub fn from_usize(n: usize) -> Result<Self, OrthoImportError> {
-        match n {
-            1 => Ok(ChannelCount::Gray),
-            3 => Ok(ChannelCount::Rgb),
-            4 => Ok(ChannelCount::Rgba),
-            other => Err(OrthoImportError::FormatTidakDidukung(format!(
-                "Jumlah kanal {} tidak didukung oleh streaming resampler (hanya 1, 3, atau 4).",
-                other
-            ))),
-        }
-    }
-}
-
-/// Kontribusi horizontal sebuah piksel input terhadap piksel output tertentu.
-#[derive(Debug, Clone, Copy)]
-pub struct HorizContribution {
-    pub in_x: usize,
-    pub weight: f64,
-}
-
-/// Pemetaan horizontal untuk satu kolom output.
-#[derive(Debug, Clone)]
-pub struct ColMapping {
-    pub contributions: Vec<HorizContribution>,
-}
-
-/// Akumulator untuk satu baris output yang sedang aktif dikumpulkan.
-#[derive(Debug, Clone)]
-struct ActiveRowAccumulator {
-    y_out: u32,
-    /// Akumulator nilai kanal: panjang = `dst_width * channels`
-    channel_sums: Vec<f64>,
-    /// Akumulator bobot per kolom output: panjang = `dst_width`
-    weight_sums: Vec<f64>,
-}
-
-impl ActiveRowAccumulator {
-    /// Constructs a new row accumulator for output row `y_out`.
-    fn new(y_out: u32, dst_width: usize, channels: usize) -> Self {
-        Self {
-            y_out,
-            channel_sums: vec![0.0; dst_width * channels],
-            weight_sums: vec![0.0; dst_width],
-        }
-    }
-}
-
-/// Hasil akhir citra yang di-resample.
-#[derive(Debug, Clone)]
-pub struct ResampledImage {
-    pub width: u32,
-    pub height: u32,
-    pub channels: usize,
-    pub data: Vec<u8>,
-}
-
-/// Streaming resampler berbasis Area Averaging (Box Filter).
-pub struct StreamingResampler {
+/// Menghitung dimensi output agar sisi terpanjang tidak melebihi `max_target_dim` tanpa upscale.
+pub(crate) fn compute_resampled_dimensions(
     src_width: u32,
     src_height: u32,
-    dst_width: u32,
-    dst_height: u32,
+    max_target_dim: u32,
+) -> (u32, u32) {
+    let longest = src_width.max(src_height);
+    if longest > max_target_dim && max_target_dim > 0 {
+        let scale = max_target_dim as f64 / longest as f64;
+        let dw = ((src_width as f64 * scale).round() as u32).max(1);
+        let dh = ((src_height as f64 * scale).round() as u32).max(1);
+        (dw, dh)
+    } else {
+        (src_width, src_height)
+    }
+}
+
+/// Melakukan box-filter resampling secara paralel per baris output menggunakan Rayon (`par_chunks_mut`)
+/// ketika seluruh buffer sumber `u8` sudah berada di memori.
+pub fn resample_buffer_parallel(
+    src: &[u8],
+    src_width: u32,
+    src_height: u32,
+    max_target_dim: u32,
     channel_type: ChannelCount,
-    scale_y: f64,
-    horiz_mappings: Vec<ColMapping>,
-    active_rows: VecDeque<ActiveRowAccumulator>,
-    final_output: Vec<u8>,
-    next_expected_y_in: u32,
-    u16_range_min: f64,
-    u16_range_max: f64,
+) -> Result<ResampledImage, OrthoImportError> {
+    if src_width == 0 || src_height == 0 {
+        return Err(OrthoImportError::FileKorup(
+            "Dimensi citra tidak boleh nol".to_string(),
+        ));
+    }
+
+    let channels = channel_type.channels();
+    let expected_len = src_width as usize * src_height as usize * channels;
+    if src.len() < expected_len {
+        return Err(OrthoImportError::FileKorup(format!(
+            "Buffer piksel sumber tidak lengkap ({} < {})",
+            src.len(),
+            expected_len
+        )));
+    }
+
+    let (dst_width, dst_height) =
+        compute_resampled_dimensions(src_width, src_height, max_target_dim);
+    let scale_y = src_height as f64 / dst_height as f64;
+    let horiz_mappings = precompute_horiz_mappings(src_width, dst_width);
+    let src_stride = src_width as usize * channels;
+    let dst_stride = dst_width as usize * channels;
+
+    let mut out_buf = vec![0u8; dst_stride * dst_height as usize];
+
+    out_buf
+        .par_chunks_mut(dst_stride)
+        .enumerate()
+        .for_each(|(y_out, out_row)| {
+            let out_top = y_out as f64 * scale_y;
+            let out_bottom = (y_out + 1) as f64 * scale_y;
+            let y_start = out_top.floor() as usize;
+            let y_end = (out_bottom.ceil() as usize).min(src_height as usize);
+
+            for (x_out, mapping) in horiz_mappings.iter().enumerate() {
+                let mut sums = [0.0f64; 4];
+                let mut total_w = 0.0f64;
+
+                for in_y in y_start..y_end {
+                    let wy = ((in_y + 1) as f64).min(out_bottom) - (in_y as f64).max(out_top);
+                    if wy <= 0.0 {
+                        continue;
+                    }
+                    let row_offset = in_y * src_stride;
+                    for contrib in &mapping.contributions {
+                        let w = contrib.weight * wy;
+                        total_w += w;
+                        let src_px = row_offset + contrib.in_x * channels;
+                        for c in 0..channels {
+                            sums[c] += src[src_px + c] as f64 * w;
+                        }
+                    }
+                }
+
+                let dst_px = x_out * channels;
+                if total_w > 0.0 {
+                    if channels == 4 {
+                        let alpha_weight = sums[3] / 255.0;
+                        if alpha_weight > 0.001 {
+                            for c in 0..3 {
+                                out_row[dst_px + c] =
+                                    (sums[c] / alpha_weight).round().clamp(0.0, 255.0) as u8;
+                            }
+                            out_row[dst_px + 3] =
+                                (sums[3] / total_w).round().clamp(0.0, 255.0) as u8;
+                        } else {
+                            out_row[dst_px..dst_px + 4].fill(0);
+                        }
+                    } else {
+                        for c in 0..channels {
+                            out_row[dst_px + c] =
+                                (sums[c] / total_w).round().clamp(0.0, 255.0) as u8;
+                        }
+                    }
+                }
+            }
+        });
+
+    Ok(ResampledImage {
+        width: dst_width,
+        height: dst_height,
+        channels,
+        data: out_buf,
+    })
 }
 
 impl StreamingResampler {
@@ -115,44 +174,10 @@ impl StreamingResampler {
             ));
         }
 
-        let longest = src_width.max(src_height);
-        let (dst_width, dst_height) = if longest > max_target_dim && max_target_dim > 0 {
-            let scale = max_target_dim as f64 / longest as f64;
-            let dw = ((src_width as f64 * scale).round() as u32).max(1);
-            let dh = ((src_height as f64 * scale).round() as u32).max(1);
-            (dw, dh)
-        } else {
-            // Tanpa upscale: dimensi tetap sama dengan sumber
-            (src_width, src_height)
-        };
-
-        let scale_x = src_width as f64 / dst_width as f64;
+        let (dst_width, dst_height) =
+            compute_resampled_dimensions(src_width, src_height, max_target_dim);
         let scale_y = src_height as f64 / dst_height as f64;
-
-        // Precompute horizontal box-filter contributions
-        let mut horiz_mappings = Vec::with_capacity(dst_width as usize);
-        for x_out in 0..dst_width {
-            let left_in = x_out as f64 * scale_x;
-            let right_in = (x_out + 1) as f64 * scale_x;
-
-            let in_x_start = left_in.floor() as usize;
-            let in_x_end = (right_in.ceil() as usize).min(src_width as usize);
-
-            let mut contributions = Vec::with_capacity(in_x_end.saturating_sub(in_x_start));
-            for in_x in in_x_start..in_x_end {
-                let pixel_left = in_x as f64;
-                let pixel_right = (in_x + 1) as f64;
-
-                let overlap_left = pixel_left.max(left_in);
-                let overlap_right = pixel_right.min(right_in);
-
-                let weight = (overlap_right - overlap_left).max(0.0);
-                if weight > 0.0 {
-                    contributions.push(HorizContribution { in_x, weight });
-                }
-            }
-            horiz_mappings.push(ColMapping { contributions });
-        }
+        let horiz_mappings = precompute_horiz_mappings(src_width, dst_width);
 
         let total_output_bytes = dst_width as usize * dst_height as usize * channel_type.channels();
         let final_output = vec![0u8; total_output_bytes];
@@ -639,5 +664,53 @@ mod tests {
         // Px (0,1) & Px (1,1) [Bottom row] di output 2x2 menggabungkan baris transparan -> harus (0,0,0,0)
         assert_eq!(&res.data[8..12], &[0, 0, 0, 0]);
         assert_eq!(&res.data[12..16], &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn test_parallel_buffer_resample_matches_naive_and_alpha() {
+        let src_w = 103u32;
+        let src_h = 77u32;
+        let dst_w = 31u32;
+        let channels = 3usize;
+        let mut src_data = vec![0u8; src_w as usize * src_h as usize * channels];
+        for y in 0..src_h {
+            for x in 0..src_w {
+                let idx = (y as usize * src_w as usize + x as usize) * channels;
+                src_data[idx] = ((x * 255) / src_w) as u8;
+                src_data[idx + 1] = ((y * 255) / src_h) as u8;
+                src_data[idx + 2] = if (x + y) % 2 == 0 { 255 } else { 0 };
+            }
+        }
+
+        let resampled =
+            resample_buffer_parallel(&src_data, src_w, src_h, dst_w, ChannelCount::Rgb).unwrap();
+        let naive = naive_box_filter(
+            &src_data,
+            src_w,
+            src_h,
+            resampled.width,
+            resampled.height,
+            channels,
+        );
+        assert_eq!(resampled.data.len(), naive.len());
+        let max_diff = resampled
+            .data
+            .iter()
+            .zip(naive.iter())
+            .map(|(&a, &e)| (a as i32 - e as i32).abs())
+            .max()
+            .unwrap_or(0);
+        assert!(max_diff <= 1);
+
+        // Verifikasi RGBA straight alpha
+        let rgba_src = [
+            0u8, 0, 0, 0, 0, 0, 0, 0, 100, 150, 200, 255, 100, 150, 200, 255, 0, 0, 0, 0, 0, 0, 0,
+            0, 100, 150, 200, 255, 100, 150, 200, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        let rgba_res = resample_buffer_parallel(&rgba_src, 4, 4, 2, ChannelCount::Rgba).unwrap();
+        assert_eq!(&rgba_res.data[0..4], &[0, 0, 0, 0]);
+        assert_eq!(&rgba_res.data[4..8], &[100, 150, 200, 255]);
+        assert_eq!(&rgba_res.data[8..16], &[0; 8]);
     }
 }

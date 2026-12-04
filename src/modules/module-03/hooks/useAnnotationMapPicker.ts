@@ -92,6 +92,7 @@ export function useAnnotationMapPicker({
     const container = map.getContainer();
     const prevCursor = container.style.cursor;
     container.style.cursor = "crosshair";
+    container.classList.add("map-drawing-passthrough");
 
     const handleMapClick = (e: L.LeafletMouseEvent) => {
       const lat = Number(e.latlng.lat.toFixed(6));
@@ -107,6 +108,7 @@ export function useAnnotationMapPicker({
 
     return () => {
       container.style.cursor = prevCursor;
+      container.classList.remove("map-drawing-passthrough");
       map.off("click", handleMapClick);
     };
   }, [map, isPickingLocation, geomType, onDrawingStateChange, onGeometryPicked, onError]);

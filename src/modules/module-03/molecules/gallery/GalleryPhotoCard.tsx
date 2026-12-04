@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { StoredImageMetadata } from "../../types/storage";
 import type { DroneImageMetadata } from "../../types/marker";
 import { SafeThumbnail } from "../../atoms/SafeThumbnail";
+import { loadImageThumbnail } from "../../../../lib/imagePreview";
 
 const formatBytes = (bytes: number): string => {
   if (bytes >= 1024 * 1024) {
@@ -28,39 +29,85 @@ export interface DroneMarkerPhotoCardProps {
 
 export type GalleryPhotoCardProps = RasterPhotoCardProps | DroneMarkerPhotoCardProps;
 
+const MarkerPhotoCard: React.FC<DroneMarkerPhotoCardProps> = ({ marker, isSelected, onFocus }) => {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [inView, setInView] = useState(
+    () => typeof window === "undefined" || typeof IntersectionObserver === "undefined",
+  );
+  const [lazyThumbUrl, setLazyThumbUrl] = useState<string>("");
+
+  useEffect(() => {
+    if (inView || marker.thumbnail_url || !marker.file_path) return;
+    const el = cardRef.current;
+    if (!el) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "120px" },
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [inView, marker.thumbnail_url, marker.file_path]);
+
+  useEffect(() => {
+    if (!inView || marker.thumbnail_url || !marker.file_path) return;
+    let alive = true;
+    loadImageThumbnail(marker.file_path, marker.file_size)
+      .then((url) => {
+        if (alive) setLazyThumbUrl(url);
+      })
+      .catch(() => {
+        // SafeThumbnail falls back to placeholder when thumbnail is unavailable.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [inView, marker.thumbnail_url, marker.file_path, marker.file_size]);
+
+  const resolvedThumb = marker.thumbnail_url || lazyThumbUrl;
+
+  return (
+    <div
+      ref={cardRef}
+      id={`gallery-item-${marker.image_id}`}
+      className={`gallery-card ${isSelected ? "active" : ""}`}
+      role="button"
+      tabIndex={0}
+      onClick={() => onFocus(marker.image_id, marker.latitude, marker.longitude)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onFocus(marker.image_id, marker.latitude, marker.longitude);
+        }
+      }}
+    >
+      <div className="gallery-thumb-container">
+        <SafeThumbnail src={resolvedThumb} filename={marker.file_name} format="DRONE" />
+      </div>
+      <div className="gallery-card-info">
+        <div className="gallery-card-title" title={marker.file_name}>
+          {marker.file_name}
+        </div>
+        <div className="gallery-card-sub">
+          <span>Alt: {marker.altitude_agl.toFixed(0)}m</span>
+          <span>•</span>
+          <span>Heading: {marker.heading_deg}°</span>
+        </div>
+        <div className="gallery-focus-hint">Fokus ke titik foto ↗</div>
+      </div>
+    </div>
+  );
+};
+
 export const GalleryPhotoCard: React.FC<GalleryPhotoCardProps> = (props) => {
   if (props.type === "marker") {
-    const { marker, isSelected, onFocus } = props;
-    return (
-      <div
-        id={`gallery-item-${marker.image_id}`}
-        className={`gallery-card ${isSelected ? "active" : ""}`}
-        role="button"
-        tabIndex={0}
-        onClick={() => onFocus(marker.image_id, marker.latitude, marker.longitude)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onFocus(marker.image_id, marker.latitude, marker.longitude);
-          }
-        }}
-      >
-        <div className="gallery-thumb-container">
-          <SafeThumbnail src={marker.thumbnail_url} filename={marker.file_name} format="DRONE" />
-        </div>
-        <div className="gallery-card-info">
-          <div className="gallery-card-title" title={marker.file_name}>
-            {marker.file_name}
-          </div>
-          <div className="gallery-card-sub">
-            <span>Alt: {marker.altitude_agl.toFixed(0)}m</span>
-            <span>•</span>
-            <span>Heading: {marker.heading_deg}°</span>
-          </div>
-          <div className="gallery-focus-hint">Fokus ke titik foto ↗</div>
-        </div>
-      </div>
-    );
+    return <MarkerPhotoCard {...props} />;
   }
 
   const { image, thumbnailUrl, isSelected, hasValidBounds = false, onFocus } = props;

@@ -15,6 +15,7 @@ const FULL_FRAME_WIDTH_MM: f64 = 36.0;
 /// Altitudes above this are taken as GPS height above sea level, not above ground.
 const MAX_AGL_ALTITUDE_M: f64 = 400.0;
 const GSD_M_LIMITS: (f64, f64) = (0.005, 0.50);
+const GSD_CM_LIMITS: (f64, f64) = (0.1, 100.0);
 const SUPPORTED_EXTENSIONS: [&str; 5] = ["jpg", "jpeg", "png", "tif", "tiff"];
 
 /// User parameters from `plugin.yaml`; unknown keys are ignored.
@@ -57,10 +58,10 @@ impl RunParameters {
                 self.iou_threshold
             )));
         }
-        if self.gsd_cm <= 0.0 {
+        if !(GSD_CM_LIMITS.0..=GSD_CM_LIMITS.1).contains(&self.gsd_cm) {
             return Err(invalid(format!(
-                "gsd_cm must be positive, got {}",
-                self.gsd_cm
+                "gsd_cm must be within {}-{}, got {}",
+                GSD_CM_LIMITS.0, GSD_CM_LIMITS.1, self.gsd_cm
             )));
         }
         Ok(self)
@@ -240,12 +241,11 @@ pub fn parse_payload(payload: &Value) -> Result<RunRequest> {
         "Target 'metadata' must be a mapping",
     )?
     .unwrap_or(&empty);
-    let raw_parameters = optional_mapping(
+    let raw_parameters = mapping(
         payload_map.get("parameters"),
-        "Payload 'parameters' must be a mapping",
+        "Execution payload must contain a 'parameters' mapping",
     )?
-    .cloned()
-    .unwrap_or_default();
+    .clone();
     let parameters = RunParameters::deserialize(Value::Object(raw_parameters))
         .map_err(|e| invalid(format!("Invalid parameters: {e}")))?
         .validated()?;
@@ -392,5 +392,35 @@ mod tests {
             parse_payload(&p),
             Err(PluginError::InvalidGeometry(_))
         ));
+    }
+
+    #[test]
+    fn missing_parameters_mapping_is_rejected() {
+        let mut p = payload();
+        p.as_object_mut().unwrap().remove("parameters");
+        assert!(matches!(
+            parse_payload(&p),
+            Err(PluginError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn gsd_cm_enforces_manifest_bounds() {
+        for bad in [0.0, 0.05, 100.1, 1001.0] {
+            let mut p = payload();
+            p["parameters"]["gsd_cm"] = json!(bad);
+            assert!(
+                matches!(parse_payload(&p), Err(PluginError::InvalidInput(_))),
+                "gsd_cm={bad} should be rejected"
+            );
+        }
+        for good in [0.1, 2.0, 100.0] {
+            let mut p = payload();
+            p["parameters"]["gsd_cm"] = json!(good);
+            assert!(
+                parse_payload(&p).is_ok(),
+                "gsd_cm={good} should be accepted"
+            );
+        }
     }
 }

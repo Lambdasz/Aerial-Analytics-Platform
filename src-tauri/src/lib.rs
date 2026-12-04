@@ -399,12 +399,17 @@
 //! | `create_annotation_cmd` / `get_saved_annotations` / `update_annotation_cmd` / `delete_annotation_cmd` | Annotation CRUD |
 //! | `save_spatial_result` / `get_saved_spatial_results` / `delete_saved_spatial_result` | Spatial result integration |
 //! | `list_ortho_images` / `import_ortho_image` / `start_import_ortho_job` / `delete_ortho_image` | Ortho image management |
+//! | `prepare_aoi_ortho_clip` | AOI-scoped orthomosaic single-image clipping for plugin execution |
 //! | `get_photos` / `import_photo` | Geotagged photo markers |
 //! | `get_storage_root_path` | Storage root resolution |
 //!
 //! **Status**: Fully implemented. AOI, annotations, geometry, layers, ortho
-//! images, photos, and spatial results are complete with disk-backed
-//! persistence under `map_storage/`.
+//! images, photos, and spatial results persist in SQLite through Diesel
+//! (`modules::module_03::db_io`, `modules::module_03::orm_schema`); raster and
+//! photo files live under `<app-data-dir>/map_storage/` (override:
+//! `AAP_STORAGE_DIR`). The AOI context menu can clip an orthomosaic to an AOI
+//! (`prepare_aoi_ortho_clip`, in `commands::aoi_analysis`) and run a plugin on
+//! the clip.
 //!
 //! ---
 //!
@@ -480,12 +485,12 @@
 //!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Rust binary plugin (`plugins/vegetation_condition_analysis/`) |
+//! | Architecture | Pure Functional MVC Rust binary plugin (`plugins/vegetation_condition_analysis/`) |
 //! | Interface | `plugin.yaml` |
-//! | Entrypoint | `bin/main` built from `src/main.rs` |
+//! | Entrypoint | `bin/main` built from `src/main.rs` (plus optional `src/bin/experiment.rs`) |
 //! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
 //! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, YAML result and GeoJSON/PNG artefacts on disk |
+//! | Progress | `PROGRESS:` JSON/YAML stream + completion line on stdout; YAML result and GeoJSON/PNG artefacts on disk |
 //!
 //! Entrypoint:
 //!
@@ -493,10 +498,12 @@
 //! fn main() -> ExitCode { /* --healthcheck | --input / --output */ }
 //! ```
 //!
-//! **Status**: Implemented (`vegetation-condition-analysis`), ported from the
-//! Module 6 research implementation: canopy isolation, VARI, colour statistics,
-//! condition classes, yellowing/necrosis masks (tinted RGBA), zonation and plot
-//! summaries, unit tests.
+//! **Status**: Implemented (`vegetation-condition-analysis`) with a 100% non-mutable
+//! MVC architecture (`models`, `utils`, `domain`, `views`, `controllers`, external
+//! `tests/`) and fixed arity (`<= 2` parameters): integrates directly with Module 4
+//! (`rgb-vegetation-detection`) across `mask_source` modes (`auto`, `module4`, `file`),
+//! computing VARI greenness, RGB/HSL colour statistics, 3-tier condition classes,
+//! yellowing/browning tinted RGBA masks, grid zonation, and ranked plot summaries.
 //!
 //! ---
 //!
@@ -540,28 +547,29 @@
 //!
 //! ### Plugin Contract
 //!
-//! Uses the Module 2 plugin template architecture (`plugins/template/`).
-//! No Rust backend code — the platform side is entirely Module 2.
+//! No platform-side Rust code — the core app reaches it only through Module 2.
 //!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Python plugin (`plugins/rgb-landcover-classification/`) |
-//! | Interface | `plugin.yaml` (plus internal `model.json`) |
-//! | Entrypoint | `plugins/rgb-landcover-classification/main.py` — `def main() -> int` (Python) |
-//! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` |
-//! | Execution | isolated subprocess via Module 2 supervisor: `payload.yaml` in → `result.yaml` out |
+//! | Architecture | Rust binary plugin (`plugins/rgb-landcover-classification/`): functional core in `src/lib.rs`, imperative shell in `src/main.rs`; DeepLabV3+ inference through ONNX Runtime (`ort`) behind the optional `onnx` cargo feature |
+//! | Interface | `plugin.yaml` |
+//! | Entrypoint | `bin/rgb-landcover-classification` built from `src/main.rs` |
+//! | CLI | `--healthcheck` \| `--validate-parameters <yaml>` \| `--input <payload.yaml> --output <result.yaml>` |
+//! | Execution | isolated subprocess via the Module 2 supervisor: `payload.yaml` in → `result.yaml` out |
 //! | Progress | stdout `PROGRESS:{json}` lines parsed by Module 2 |
 //!
-//! Entrypoint (`main.py`, Python):
+//! Entrypoint:
 //!
-//! ```python
-//! def main() -> int:
-//!     # --healthcheck
-//!     # --input <payload.yaml> --output <result.yaml>
+//! ```rust,ignore
+//! fn main() -> ExitCode { /* --healthcheck | --validate-parameters | --input / --output */ }
 //! ```
 //!
-//! **Status**: Python plugin at `plugins/rgb-landcover-classification/` with
-//! DeepLabV3+ classifier. Model weights not yet trained.
+//! **Status**: Implemented in Rust (tiled inference, AOI masking, GSD
+//! resolution, per-class statistics, boundary vectors, per-plot analysis).
+//! Model weights are not trained yet: the binary needs `.onnx` weights at
+//! `weights_path` and a build with `--features onnx`, otherwise it writes a
+//! structured failure. `main.py`, `train.py` and `export_onnx.py` are the
+//! earlier Python implementation and the training/ONNX-export tooling.
 //!
 //! ---
 //!
@@ -660,8 +668,11 @@
 //!   images, plots and area, indicator aggregates, plugin usage, latest
 //!   comparison) and flattened plugin result rows for the explorer
 //!   ([`modules::module_11::dashboard::build_project_dashboard`]).
-//! - `modules::module_11::exports` — plot indicator CSV, plots GeoJSON and a
-//!   JSON dashboard snapshot written under `map_storage/exports/`.
+//! - `modules::module_11::exports` — plugin-result CSV (grouped by execution),
+//!   plots GeoJSON and a JSON dashboard snapshot, written to the Save As path
+//!   or the OS Downloads folder (fallback `<map_storage>/exports/`). Each
+//!   export is tracked as a `DashboardExport` background task, and every
+//!   export command has a `preview_only` mode that returns the text instead.
 //! - `modules::module_11::report` — self-contained printable HTML report
 //!   ([`modules::module_11::report::write_report`]).
 //! - `reporting` — compatibility layer for the original contract; its two
@@ -679,9 +690,12 @@
 //! | `generate_dashboard_report` | Printable HTML report for a project |
 //! | `generate_report` / `export_data` | Original reporting contract, delegating to the commands above (XLSX rejected) |
 //!
-//! **Status**: Implemented. The Module 11 page shows summary cards, indicator
-//! and plugin charts, an interactive result explorer with image preview and a
-//! link into the map gallery, and the export/report actions. Figures are empty
+//! **Status**: Implemented. The Module 11 page follows the global project
+//! switcher and shows summary cards, per-session statistics, indicator and
+//! plugin charts, a plot comparison card, an interactive result explorer with
+//! image preview and a link into the map gallery, and an export preview modal.
+//! The page and the HTML report (which includes a plot map) are in Indonesian.
+//! Figures are empty
 //! when the underlying modules have no data (e.g. a project with a single
 //! observation date produces no temporal comparison).
 
@@ -936,15 +950,22 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
-            // Penguncian single instance aplikasi pada map_storage/.app.lock
+            // Resolved here, not in the command, so every import in this
+            // process writes below the same root. There is no silent cwd
+            // fallback: an import that later cannot be found again is worse
+            // than a startup error naming the real problem.
+            let app_data = app
+                .path()
+                .app_data_dir()
+                .map_err(|err| format!("cannot resolve the app-data directory: {err}"))?;
+            modules::module_03::storage_utils::init_storage_root(app_data.join("map_storage"));
+
+            // Penguncian single instance aplikasi pada <app-data-dir>/map_storage/.app.lock
             let is_primary_instance = match map_controller::ortho_source::instance_lock::acquire_global_instance_lock() {
                 Ok(()) => {
                     // Hanya instansi primer pemegang kunci yang boleh menjalankan pembersihan startup & rekonsiliasi
                     if let Err(e) = map_controller::ortho_source::job_manager::cleanup_stale_import_jobs() {
                         eprintln!("[WARN] cleanup_stale_import_jobs error: {}", e);
-                    }
-                    if let Err(e) = map_controller::ortho_source::store::reconcile_storage_layers() {
-                        eprintln!("[WARN] reconcile_storage_layers error: {}", e);
                     }
                     true
                 }
@@ -957,14 +978,6 @@ pub fn run() {
                     false
                 }
             };
-            // Resolved here, not in the command, so every import in this
-            // process writes below the same root. There is no silent cwd
-            // fallback: an import that later cannot be found again is worse
-            // than a startup error naming the real problem.
-            let app_data = app
-                .path()
-                .app_data_dir()
-                .map_err(|err| format!("cannot resolve the app-data directory: {err}"))?;
             // Absolute, never `aerial.db` in whatever directory the process
             // was started from. A relative database plus a sweep that deletes
             // unreferenced files is how the library gets wiped.
@@ -1006,24 +1019,35 @@ pub fn run() {
             {
                 eprintln!("warning: could not initialize the plugin result schema: {err}");
             }
-            if let Err(err) = modules::module_03::migrate_map_schema(&db_conn) {
-                eprintln!("warning: could not initialize the map schema: {err}");
-            } else {
-                eprintln!("info: module 03 map schema initialized successfully");
-            }
-            let map_storage_root = modules::module_03::storage_utils::get_storage_root();
-            if let Err(err) =
-                modules::module_03::migrate_legacy_json_to_sqlite(&db_conn, &map_storage_root)
-            {
-                eprintln!("warning: could not migrate legacy map json to sqlite: {err}");
-            } else {
-                eprintln!("info: module 03 legacy json migration completed");
+            match modules::module_03::db_io::init_orm_db(&db_path) {
+                Ok(orm_db) => {
+                    let migrate_result = orm_db
+                        .lock()
+                        .map_err(|e| format!("failed to lock module 03 orm db: {e}"))
+                        .and_then(|mut orm_conn| {
+                            modules::module_03::migrate_map_schema(&mut orm_conn)
+                                .map_err(|e| e.to_string())
+                        });
+                    if let Err(err) = migrate_result {
+                        eprintln!("warning: could not initialize the map schema: {err}");
+                    } else {
+                        eprintln!("info: module 03 map schema initialized successfully (Diesel ORM)");
+                    }
+                }
+                Err(err) => {
+                    eprintln!("warning: could not initialize module 03 ORM database: {err}");
+                }
             }
             let library_root = match std::env::var_os("AAP_LIBRARY_ROOT") {
                 Some(value) => absolute_path(PathBuf::from(value))?,
                 None => app_data.join("library"),
             };
             let db = Arc::new(Mutex::new(db_conn));
+            if is_primary_instance {
+                if let Err(e) = map_controller::ortho_source::store::reconcile_storage_layers() {
+                    eprintln!("[WARN] reconcile_storage_layers error: {}", e);
+                }
+            }
             let library_root = Arc::new(library_root);
             let sweep_db = Arc::clone(&db);
             let sweep_root = Arc::clone(&library_root);
@@ -1110,6 +1134,7 @@ pub fn run() {
             map_controller::annotations::commands::delete_annotation_cmd,
             // Module 3 — Spatial Results
             map_controller::sp_result::commands::save_spatial_result,
+            commands::aoi_analysis::prepare_aoi_ortho_clip,
             commands::publish::publish_plugin_run,
             commands::plots::create_plot,
             commands::plots::list_plots,

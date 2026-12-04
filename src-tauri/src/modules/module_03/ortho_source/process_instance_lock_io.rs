@@ -1,5 +1,9 @@
 //! Berkas ini berisi logika penguncian instansi tunggal (Single-Instance File Lock) pada `map_storage/.app.lock`.
 //!
+//! Catatan fungsi bawaan Rust: memanfaatkan `std::fs::{OpenOptions, File, TryLockError}`,
+//! `std::os::windows::fs::OpenOptionsExt` (`share_mode(0)` di Windows), `std::sync::{Mutex,
+//! OnceLock, atomic::{AtomicBool, Ordering}}`, serta `std::process::id` untuk PID lock.
+//!
 //! Daftar Struktur & Fungsi:
 //! - `AppInstanceLock`: RAII guard file lock eksklusif di level OS/kernel untuk mencegah konkurensi antar proses.
 //! - `init_instance_lock`: Inisialisasi penguncian instansi saat aplikasi pertama kali boot.

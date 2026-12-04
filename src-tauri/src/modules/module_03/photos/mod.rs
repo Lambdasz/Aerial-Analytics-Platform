@@ -8,7 +8,10 @@
 
 pub mod drone_exif_logic;
 pub mod drone_photo_ipc_cmd;
+pub mod drone_photo_orm_struct;
 pub mod drone_photo_storage_io;
+#[cfg(test)]
+mod drone_photo_storage_tests;
 pub mod drone_photo_struct;
 
 pub use drone_exif_logic::*;

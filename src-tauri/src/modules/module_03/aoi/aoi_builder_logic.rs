@@ -3,14 +3,14 @@
 //! Komponen dan fungsi yang didefinisikan dalam berkas ini:
 //! - `create_aoi`: Membentuk struct GeoJSON AOI Feature secara deterministik dan murni (zero I/O).
 
-use super::aoi_entity_struct::{AoiFeature, AoiGeometry, AoiProperties, Polygon};
+use super::aoi_entity_struct::{AoiFeature, AoiGeometry, AoiProperties, CreateAoiInput};
 
-/// Membentuk polygon yang valid menjadi objek GeoJSON AOI standar.
+/// Membentuk polygon yang valid menjadi objek GeoJSON AOI standar dari input terstruktur.
 ///
 /// # Example
 ///
 /// ```
-/// use aerial_analytics_platform_lib::map_controller::aoi::create_aoi;
+/// use aerial_analytics_platform_lib::map_controller::aoi::{create_aoi, CreateAoiInput};
 ///
 /// let polygon = vec![vec![
 ///     [116.833, -1.270],
@@ -19,40 +19,36 @@ use super::aoi_entity_struct::{AoiFeature, AoiGeometry, AoiProperties, Polygon};
 ///     [116.833, -1.271],
 ///     [116.833, -1.270],
 /// ]];
-/// let aoi = create_aoi(
-///     "aoi_001".into(),
-///     "Area Analisis".into(),
-///     Some("Analisis".into()),
+/// let aoi = create_aoi(CreateAoiInput {
+///     aoi_id: "aoi_001".into(),
+///     project_id: None,
+///     session_id: None,
+///     name: "Area Analisis".into(),
+///     aoi_type: Some("Analisis".into()),
 ///     polygon,
-///     "2026-09-14T19:00:15Z".into(),
-///     12500.5,
-///     500.0,
-/// );
+///     created_at: "2026-09-14T19:00:15Z".into(),
+///     area_sq_m: 12500.5,
+///     perimeter_m: 500.0,
+/// });
 /// assert_eq!(aoi.r#type, "Feature");
 /// assert_eq!(aoi.geometry.r#type, "Polygon");
 /// ```
-pub fn create_aoi(
-    aoi_id: String,
-    name: String,
-    aoi_type: Option<String>,
-    polygon: Polygon,
-    created_at: String,
-    area_sq_m: f64,
-    perimeter_m: f64,
-) -> AoiFeature {
+pub fn create_aoi(input: CreateAoiInput) -> AoiFeature {
     AoiFeature {
         r#type: "Feature".to_string(),
         properties: AoiProperties {
-            aoi_id,
-            name,
-            aoi_type,
-            calculated_area_sq_m: area_sq_m,
-            perimeter_m,
-            created_at,
+            aoi_id: input.aoi_id,
+            project_id: input.project_id,
+            session_id: input.session_id,
+            name: input.name,
+            aoi_type: input.aoi_type,
+            calculated_area_sq_m: input.area_sq_m,
+            perimeter_m: input.perimeter_m,
+            created_at: input.created_at,
         },
         geometry: AoiGeometry {
             r#type: "Polygon".to_string(),
-            coordinates: polygon,
+            coordinates: input.polygon,
         },
     }
 }

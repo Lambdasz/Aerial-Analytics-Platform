@@ -1,21 +1,28 @@
+import { isTauri } from "@tauri-apps/api/core";
 import * as L from "leaflet";
 import type { LayerPayload, SpatialResult, LayerDisplayMode } from "../../types/map";
+import { getCachedStorageRoot, resolveFeaturePhoto } from "../fieldResolution";
 import { buildPopupHtml } from "../popupHtml";
-import { estimatePolygonArea } from "../geoJson";
+import { estimatePolygonArea, isValidWgs84Bounds } from "../geoJson";
+export { isValidWgs84Bounds };
+import {
+  resolveFeatureLineStyle,
+  resolveFeaturePointColor,
+  resolveFeaturePolygonStyle,
+} from "../featureStyle";
 
 /**
  * Mengubah path / URL citra overlay agar dapat ditampilkan secara reliabel oleh browser / Leaflet.
  */
-export function resolveImageOverlayUrl(rawUrl: string): string {
+export function resolveImageOverlayUrl(rawUrl: string, storageRoot?: string | null): string {
   if (!rawUrl) return rawUrl;
+  const resolved = resolveFeaturePhoto(rawUrl, null, storageRoot);
+  if (resolved) return resolved;
+
   const trimmed = rawUrl.trim().replace(/\\/g, "/");
-
-  // Jika memuat map_storage path, ekstrak menjadi path web '/map_storage/...'
-  const idx = trimmed.indexOf("map_storage/");
-  if (idx !== -1) {
-    return `/${trimmed.substring(idx)}`;
+  if (isTauri() && trimmed.includes("map_storage/") && !(storageRoot ?? getCachedStorageRoot())) {
+    return "";
   }
-
   if (!/^(https?:\/\/|data:|\/|asset:)/i.test(trimmed)) {
     return `/${trimmed}`;
   }
@@ -29,14 +36,17 @@ export function resolveImageOverlayUrl(rawUrl: string): string {
  * fungsi ini TIDAK akan menyusun 'display.tif' (karena browser tidak bisa merender TIFF),
  * melainkan mengarahkannya secara presisi ke 'display.jpg' atau 'display.png' pada direktori yang sama.
  */
-export function resolveOrthoDisplayUrl(img: {
-  id?: string;
-  thumbnail_url?: string;
-  file_path?: string;
-  extension?: string;
-}): string | null {
+export function resolveOrthoDisplayUrl(
+  img: {
+    id?: string;
+    thumbnail_url?: string;
+    file_path?: string;
+    extension?: string;
+  },
+  storageRoot?: string | null,
+): string | null {
   if (img.thumbnail_url && !/\.(tif|tiff)$/i.test(img.thumbnail_url)) {
-    return resolveImageOverlayUrl(img.thumbnail_url);
+    return resolveImageOverlayUrl(img.thumbnail_url, storageRoot) || null;
   }
 
   if (img.file_path) {
@@ -46,54 +56,20 @@ export function resolveOrthoDisplayUrl(img: {
       const baseDir = lastSlash !== -1 ? raw.substring(0, lastSlash) : "";
       // Gunakan display.png jika ekstensi citra png, selain itu default ke display.jpg
       const displayExt = img.extension?.toLowerCase() === "png" ? "png" : "jpg";
-      return resolveImageOverlayUrl(`${baseDir}/display.${displayExt}`);
+      return resolveImageOverlayUrl(`${baseDir}/display.${displayExt}`, storageRoot) || null;
     }
-    return resolveImageOverlayUrl(raw);
+    return resolveImageOverlayUrl(raw, storageRoot) || null;
   }
 
   if (img.id) {
     const displayExt = img.extension?.toLowerCase() === "png" ? "png" : "jpg";
-    return resolveImageOverlayUrl(`/map_storage/images/${img.id}/display.${displayExt}`);
+    return (
+      resolveImageOverlayUrl(`/map_storage/images/${img.id}/display.${displayExt}`, storageRoot) ||
+      null
+    );
   }
 
   return null;
-}
-
-/**
- * Memvalidasi apakah koordinat bounding box berada dalam rentang WGS84 derajat sah (-90..90, -180..180).
- * Mencegah browser / Leaflet membeku bila menerima koordinat proyeksi UTM (dalam meter).
- */
-export function isValidWgs84Bounds(
-  bounds?: [[number, number], [number, number]] | number[][],
-): boolean {
-  if (!bounds || bounds.length !== 2) return false;
-  const [sw, ne] = bounds;
-  if (!sw || !ne || sw.length !== 2 || ne.length !== 2) return false;
-  const [south, west] = sw;
-  const [north, east] = ne;
-  if (
-    typeof south !== "number" ||
-    typeof west !== "number" ||
-    typeof north !== "number" ||
-    typeof east !== "number" ||
-    isNaN(south) ||
-    isNaN(west) ||
-    isNaN(north) ||
-    isNaN(east)
-  ) {
-    return false;
-  }
-  return (
-    south >= -90 &&
-    south <= 90 &&
-    north >= -90 &&
-    north <= 90 &&
-    west >= -180 &&
-    west <= 180 &&
-    east >= -180 &&
-    east <= 180 &&
-    south <= north
-  );
 }
 
 /**
@@ -174,10 +150,11 @@ export function buildFeatureLayer(
     case "Point": {
       const [lng, lat] = result.geometry.coordinates;
       if (display.type === "point") {
+        const pointColor = resolveFeaturePointColor(result.properties, display);
         if (display.icon === "tree_marker") {
           const icon = L.divIcon({
             className: "aap-tree-marker",
-            html: `<svg width="24" height="24" viewBox="0 0 24 24" fill="${display.color}" stroke="#ffffff" stroke-width="1.5"><path d="M12 2L4 12h5v8h6v-8h5z"/></svg>`,
+            html: `<svg width="24" height="24" viewBox="0 0 24 24" fill="${pointColor}" stroke="#ffffff" stroke-width="1.5"><path d="M12 2L4 12h5v8h6v-8h5z"/></svg>`,
             iconSize: [24, 24],
             iconAnchor: [12, 24],
             popupAnchor: [0, -24],
@@ -189,7 +166,7 @@ export function buildFeatureLayer(
           pane: "markerPane",
           color: "#ffffff",
           weight: 2,
-          fillColor: display.color,
+          fillColor: pointColor,
           fillOpacity: 0.9,
           radius: 9,
         });
@@ -210,9 +187,8 @@ export function buildFeatureLayer(
       const latlngs = result.geometry.coordinates.map(
         ([lng, lat]) => [lat, lng] as [number, number],
       );
-      const color = "color" in display ? display.color : "#E74C3C";
-      const weight = display.type === "line" ? display.weight || 3 : 3;
-      const polyline = L.polyline(latlngs, { color, weight });
+      const lineStyle = resolveFeatureLineStyle(result.properties, display);
+      const polyline = L.polyline(latlngs, lineStyle);
       (polyline as unknown as { _isLine: boolean })._isLine = true;
       return polyline;
     }
@@ -220,9 +196,8 @@ export function buildFeatureLayer(
       const lines = result.geometry.coordinates.map((line) =>
         line.map(([lng, lat]) => [lat, lng] as [number, number]),
       );
-      const color = "color" in display ? display.color : "#E74C3C";
-      const weight = display.type === "line" ? display.weight || 3 : 3;
-      const polyline = L.polyline(lines, { color, weight });
+      const lineStyle = resolveFeatureLineStyle(result.properties, display);
+      const polyline = L.polyline(lines, lineStyle);
       (polyline as unknown as { _isLine: boolean })._isLine = true;
       return polyline;
     }
@@ -230,30 +205,24 @@ export function buildFeatureLayer(
       const rings = result.geometry.coordinates.map((ring) =>
         ring.map(([lng, lat]) => [lat, lng] as [number, number]),
       );
-      const color = "color" in display ? display.color : "#3388ff";
-      const opacity = "opacity" in display ? display.opacity : 0.25;
-      const poly = L.polygon(rings, {
-        color,
-        weight: 2,
-        fillOpacity: opacity,
-      });
+      const style = resolveFeaturePolygonStyle(result.properties, display);
+      const poly = L.polygon(rings, style);
       const area = resolveFeatureArea(result.properties, result.geometry.coordinates);
-      (poly as unknown as { _calculatedArea: number })._calculatedArea = area;
+      (poly as unknown as { _calculatedArea: number; _baseFillOpacity: number })._calculatedArea =
+        area;
+      (poly as unknown as { _baseFillOpacity: number })._baseFillOpacity = style.fillOpacity;
       return poly;
     }
     case "MultiPolygon": {
       const polys = result.geometry.coordinates.map((poly) =>
         poly.map((ring) => ring.map(([lng, lat]) => [lat, lng] as [number, number])),
       );
-      const color = "color" in display ? display.color : "#3388ff";
-      const opacity = "opacity" in display ? display.opacity : 0.25;
-      const poly = L.polygon(polys, {
-        color,
-        weight: 2,
-        fillOpacity: opacity,
-      });
+      const style = resolveFeaturePolygonStyle(result.properties, display);
+      const poly = L.polygon(polys, style);
       const area = resolveMultiPolygonArea(result.properties, result.geometry.coordinates);
-      (poly as unknown as { _calculatedArea: number })._calculatedArea = area;
+      (poly as unknown as { _calculatedArea: number; _baseFillOpacity: number })._calculatedArea =
+        area;
+      (poly as unknown as { _baseFillOpacity: number })._baseFillOpacity = style.fillOpacity;
       return poly;
     }
     default:
