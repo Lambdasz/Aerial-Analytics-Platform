@@ -309,6 +309,7 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │       │   ├── project.rs        # Project CRUD
 │       │   ├── publish.rs        # Publish plugin runs to the map
 │       │   ├── plots.rs          # Plot CRUD, indicators, plot layer
+│       │   ├── temporal.rs       # Module 10 temporal change analysis commands
 │       │   ├── dashboard.rs      # Module 11 dashboard + exports
 │       │   ├── plugins.rs        # Module 2 plugin jobs, registry and lifecycle
 │       │   ├── background_tasks.rs # List/cancel/retry background tasks
