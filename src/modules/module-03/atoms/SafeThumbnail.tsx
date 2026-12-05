@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Icon } from "@blueprintjs/core";
+import { useI18n } from "../../../lib/i18n";
 
 export interface SafeThumbnailProps {
   src?: string;
@@ -14,6 +15,7 @@ export const SafeThumbnail: React.FC<SafeThumbnailProps> = ({
   format,
   extension,
 }) => {
+  const { t } = useI18n();
   const [hasError, setHasError] = useState(false);
 
   if (!src || hasError) {
@@ -29,10 +31,12 @@ export const SafeThumbnail: React.FC<SafeThumbnailProps> = ({
           background: "rgba(143, 153, 168, 0.12)",
           color: "#8a9ba8",
         }}
-        title="Tidak ada pratinjau citra"
+        title={t("m03.thumb.noPreview")}
       >
         <Icon icon="media" size={22} />
-        <span style={{ fontSize: "9px", marginTop: "2px", fontWeight: 500 }}>No Image</span>
+        <span style={{ fontSize: "9px", marginTop: "2px", fontWeight: 500 }}>
+          {t("m03.thumb.noImage")}
+        </span>
       </div>
     );
   }

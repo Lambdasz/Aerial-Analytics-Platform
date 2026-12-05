@@ -7,6 +7,7 @@ import {
   validateFieldLabel,
   validateFieldUnit,
 } from "../../lib/fieldValidation";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface AddCustomFieldDialogProps {
   isOpen: boolean;
@@ -21,6 +22,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
   existingFields,
   onAddField,
 }) => {
+  const { t } = useI18n();
   const [newLabel, setNewLabel] = useState("");
   const [newKey, setNewKey] = useState("");
   const [newUnit, setNewUnit] = useState("");
@@ -94,7 +96,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
       if (newKind === "number") {
         const num = Number(newInitialVal.trim());
         if (!Number.isFinite(num)) {
-          setAddError("Nilai awal harus berupa angka yang valid");
+          setAddError(t("m03.fv.initialNumber"));
           return;
         }
         parsedInitial = num;
@@ -122,7 +124,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
     <Dialog
       isOpen={isOpen}
       onClose={handleResetAndClose}
-      title="Tambah Field Baru"
+      title={t("m03.af.title")}
       style={{ width: "420px", borderRadius: "16px" }}
     >
       <div style={{ padding: "16px 20px" }}>
@@ -150,14 +152,14 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
               marginBottom: "4px",
             }}
           >
-            Label Field (Judul Tampil)
+            {t("m03.af.label")}
           </div>
           <input
             id="new-field-label"
             type="text"
             value={newLabel}
             onChange={(e) => handleLabelChange(e.target.value)}
-            placeholder="Contoh: Kondisi Daun"
+            placeholder={t("m03.af.labelPlaceholder")}
             style={{
               width: "100%",
               padding: "9px 12px",
@@ -181,7 +183,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
               marginBottom: "4px",
             }}
           >
-            Key Teknis (Huruf kecil, angka, underscore)
+            {t("m03.af.key")}
           </div>
           <input
             id="new-field-key"
@@ -202,7 +204,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
             }}
           />
           <div style={{ fontSize: "11px", color: "#64748b", marginTop: "3px" }}>
-            Digunakan secara unik di dalam data GeoJSON properties
+            {t("m03.af.keyHelp")}
           </div>
         </div>
 
@@ -216,7 +218,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
                 marginBottom: "4px",
               }}
             >
-              Tipe Data
+              {t("m03.af.dataType")}
             </div>
             <select
               id="new-field-kind"
@@ -235,9 +237,9 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
                 cursor: "pointer",
               }}
             >
-              <option value="text">Teks</option>
-              <option value="number">Angka (Number)</option>
-              <option value="boolean">Boolean (Ya / Tidak)</option>
+              <option value="text">{t("m03.af.kindText")}</option>
+              <option value="number">{t("m03.af.kindNumber")}</option>
+              <option value="boolean">{t("m03.af.kindBoolean")}</option>
             </select>
           </div>
 
@@ -250,14 +252,14 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
                 marginBottom: "4px",
               }}
             >
-              Satuan (Opsional)
+              {t("m03.af.unit")}
             </div>
             <input
               id="new-field-unit"
               type="text"
               value={newUnit}
               onChange={(e) => setNewUnit(e.target.value)}
-              placeholder="m, m², %, dll."
+              placeholder={t("m03.af.unitPlaceholder")}
               style={{
                 width: "100%",
                 padding: "9px 12px",
@@ -282,7 +284,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
               marginBottom: "4px",
             }}
           >
-            Nilai Awal Seluruh Fitur (Opsional)
+            {t("m03.af.initial")}
           </div>
           {newKind === "boolean" ? (
             <select
@@ -302,9 +304,9 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
                 cursor: "pointer",
               }}
             >
-              <option value="">(Kosong / Belum Diisi)</option>
-              <option value="true">Ya (True)</option>
-              <option value="false">Tidak (False)</option>
+              <option value="">{t("m03.af.empty")}</option>
+              <option value="true">{t("m03.fve.true")}</option>
+              <option value="false">{t("m03.fve.false")}</option>
             </select>
           ) : (
             <input
@@ -312,7 +314,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
               type={newKind === "number" ? "number" : "text"}
               value={newInitialVal}
               onChange={(e) => setNewInitialVal(e.target.value)}
-              placeholder={newKind === "number" ? "0" : "Isi nilai default..."}
+              placeholder={newKind === "number" ? "0" : t("m03.af.defaultPlaceholder")}
               style={{
                 width: "100%",
                 padding: "9px 12px",
@@ -327,7 +329,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
             />
           )}
           <div style={{ fontSize: "11px", color: "#64748b", marginTop: "3px" }}>
-            Akan diset ke setiap fitur saat disimpan
+            {t("m03.af.initialHelp")}
           </div>
         </div>
 
@@ -341,7 +343,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
         >
           <Button
             minimal
-            text="Batal"
+            text={t("common.cancel")}
             onClick={handleResetAndClose}
             style={{
               borderRadius: "8px",
@@ -353,7 +355,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
           />
           <Button
             minimal
-            text="Tambah Field"
+            text={t("m03.fm.addField")}
             onClick={handleSave}
             style={{
               borderRadius: "8px",

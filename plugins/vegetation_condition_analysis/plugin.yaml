@@ -82,7 +82,9 @@ parameters:
     min: 0.0
     max: 1.0
     step: 0.01
-    description: Luminance below this is treated as shadow, not canopy (auto mask only).
+    description:
+      "Luminance below this is treated as shadow, not canopy (auto mask only). Must be below
+      Maximum Brightness."
   - name: max_brightness
     label: Maximum Brightness
     type: number
@@ -90,7 +92,9 @@ parameters:
     min: 0.0
     max: 1.0
     step: 0.01
-    description: Luminance above this is treated as glare or cloud, not canopy (auto mask only).
+    description:
+      "Luminance above this is treated as glare or cloud, not canopy (auto mask only). Must be
+      above Minimum Brightness."
   - name: threshold_vigorous
     label: Vigorous VARI Threshold
     type: number
@@ -108,7 +112,7 @@ parameters:
     step: 0.01
     description:
       "Canopy pixels at or above this (but below vigorous) are moderate stress; lower values are
-      severe stress."
+      severe stress. Must not exceed the Vigorous VARI Threshold."
   - name: yellowing_hue_min
     label: Yellowing Hue Min
     type: number
@@ -116,7 +120,9 @@ parameters:
     min: 0.0
     max: 360.0
     step: 1.0
-    description: Lower bound of the HSL hue window that marks chlorosis.
+    description:
+      "Lower bound of the HSL hue window that marks chlorosis. Must not exceed Yellowing Hue
+      Max."
   - name: yellowing_hue_max
     label: Yellowing Hue Max
     type: number
@@ -124,7 +130,7 @@ parameters:
     min: 0.0
     max: 360.0
     step: 1.0
-    description: Upper bound of the chlorosis hue window.
+    description: Upper bound of the chlorosis hue window. Must be at least Yellowing Hue Min.
   - name: yellowing_sat_min
     label: Yellowing Saturation Min
     type: number

@@ -2,6 +2,7 @@ import React from "react";
 import { Button, Tooltip } from "@blueprintjs/core";
 import type { SpatialResultSummary } from "../types/spatialResult";
 import { ResultPhoto } from "./ResultPhoto";
+import { useI18n } from "../../../lib/i18n";
 
 export interface SpResultCardItemProps {
   item: SpatialResultSummary;
@@ -20,6 +21,7 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
   onEdit,
   onDelete,
 }) => {
+  const { t } = useI18n();
   const isCorrupted = Boolean(item.is_corrupted);
 
   return (
@@ -71,7 +73,7 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
           <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
             {isCorrupted ? (
               <span style={{ fontSize: "11px", color: "#ef4444", fontWeight: 500 }}>
-                Metadata rusak
+                {t("m03.ortho.corrupted")}
               </span>
             ) : (
               <>
@@ -83,16 +85,16 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
                   }}
                 >
                   {item.geom_type === "Point"
-                    ? "Titik"
+                    ? t("m03.geom.point")
                     : item.geom_type === "Polygon"
-                      ? "Poligon"
+                      ? t("m03.geom.polygon")
                       : item.geom_type === "Line" || item.geom_type === "LineString"
-                        ? "Garis"
+                        ? t("m03.geom.line")
                         : item.geom_type}
                 </span>
                 <span style={{ fontSize: "11px", color: "#cbd5e1" }}>•</span>
                 <span style={{ fontSize: "11px", color: "#94a3b8" }}>
-                  {item.feature_count} fitur
+                  {t("m03.sp.features", { count: item.feature_count })}
                 </span>
                 {item.has_manual_edits && (
                   <span
@@ -104,9 +106,9 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
                       padding: "1px 5px",
                       borderRadius: "4px",
                     }}
-                    title="Memiliki atribut kustom atau nilai hasil edit manual"
+                    title={t("m03.sp.editedTitle")}
                   >
-                    Diedit
+                    {t("m03.sp.edited")}
                   </span>
                 )}
               </>
@@ -117,7 +119,7 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
 
       {/* Kanan: Tombol Aksi */}
       <div style={{ display: "flex", gap: "4px", alignItems: "center", flexShrink: 0 }}>
-        <Tooltip content="Fokus ke Geometri di Peta">
+        <Tooltip content={t("m03.sp.focusTip")}>
           <Button
             icon="locate"
             minimal
@@ -128,7 +130,7 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
           />
         </Tooltip>
 
-        <Tooltip content="Edit Nama & Tampilan">
+        <Tooltip content={t("m03.sp.editTip")}>
           <Button
             icon="edit"
             minimal
@@ -139,7 +141,7 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
           />
         </Tooltip>
 
-        <Tooltip content="Hapus Layer Hasil Analisis">
+        <Tooltip content={t("m03.sp.deleteTip")}>
           <Button
             icon="trash"
             minimal

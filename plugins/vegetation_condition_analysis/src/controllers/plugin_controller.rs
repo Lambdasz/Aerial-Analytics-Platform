@@ -5,12 +5,13 @@ use std::time::Instant;
 
 use serde_json::Value;
 
+use crate::contract_check::{validate_parameters, MANIFEST_YAML};
 use crate::controllers::io_adapter::{
     load_manifest_metadata, load_raw_image, read_yaml_payload, resolve_canopy_from_source,
     resolve_output_dir, write_plugin_artifacts, write_yaml_file, ArtifactWriteContext,
 };
 use crate::domain::{analyze_vegetation_scene, resolve_bounds};
-use crate::models::{AnalysisInput, PipelineConfig, Result, VegetationAnalysisOutput};
+use crate::models::{AnalysisInput, PipelineConfig, PluginError, Result, VegetationAnalysisOutput};
 use crate::utils::{aoi_ring, parse_canopy_source, parse_pipeline_config, parse_plot_requests};
 use crate::views::{
     build_execution_result_value, failure_result, format_progress_line, healthcheck_payload,
@@ -58,6 +59,7 @@ pub fn execute_payload(payload: &Value, out_and_start: (&Path, Instant)) -> Resu
     let image_path_str = payload["target"]["image_path"].as_str().unwrap_or("");
     let image_path = Path::new(image_path_str);
     let parameters = &payload["parameters"];
+    validate_parameters(MANIFEST_YAML, parameters).map_err(PluginError::Value)?;
 
     emit_progress(exec_id, (10, "loading_image"));
     let raw_rgb = load_raw_image(image_path)?;

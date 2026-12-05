@@ -153,6 +153,11 @@ pub enum ImportError {
     UnsupportedFormat { path: String, extension: String },
     /// Extension is jpeg/dng but `header` magic does not match.
     MagicMismatch { path: String },
+    /// The file has a JPEG signature but its data stops before the
+    /// end-of-image marker (an interrupted copy or download), so decoding it
+    /// would analyse grey padding instead of the photo. `reason` says where
+    /// the structure breaks.
+    DamagedImage { path: String, reason: String },
     /// The picked path is not a regular file: a folder, a FIFO, or a device
     /// node. Reported separately from [`ImportError::CopyFailed`] because
     /// nothing was copied — the user picked the wrong kind of path.
@@ -201,6 +206,9 @@ impl std::fmt::Display for ImportError {
             Self::MagicMismatch { path } => {
                 write!(f, "'{path}' does not contain a valid JPEG or DNG signature")
             }
+            Self::DamagedImage { path, reason } => {
+                write!(f, "'{path}' is damaged: {reason}")
+            }
             Self::NotAFile { path } => {
                 write!(f, "'{path}' is not a file")
             }
@@ -233,6 +241,7 @@ impl ImportError {
             Self::MissingContentHash { .. } => "MISSING_CONTENT_HASH",
             Self::UnsupportedFormat { .. } => "UNSUPPORTED_FORMAT",
             Self::MagicMismatch { .. } => "MAGIC_MISMATCH",
+            Self::DamagedImage { .. } => "DAMAGED_IMAGE",
             Self::NotAFile { .. } => "NOT_A_FILE",
             Self::CopyFailed { .. } => "COPY_FAILED",
             Self::RecordFailed { .. } => "RECORD_FAILED",

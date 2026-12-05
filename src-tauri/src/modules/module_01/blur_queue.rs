@@ -208,6 +208,14 @@ pub(crate) fn prune_orphaned(conn: &Connection) -> Result<(), SessionError> {
 pub(crate) fn finalize_session(conn: &Connection, session_id: Uuid) -> Result<(), SessionError> {
     super::flight_session::with_immediate_transaction(conn, |conn| {
         copy_paired_dng_scores(conn, session_id)?;
+        conn.execute(
+            "UPDATE image SET exposure_status =
+                 (SELECT j.exposure_status FROM image j WHERE j.id = image.raw_sibling_id)
+             WHERE session_id = ?1 AND format = 'dng'
+               AND (SELECT j.exposure_status FROM image j WHERE j.id = image.raw_sibling_id)
+                   IS NOT NULL",
+            params![session_id.to_string()],
+        )?;
         super::flight_session::reclassify_session_blur_in_transaction(
             conn,
             session_id,
@@ -238,6 +246,19 @@ pub(crate) fn finalization_pending(
         params![session_id.to_string()],
         |row| row.get(0),
     )?)
+}
+
+/// Stores the exposure verdict of `image_id`.
+pub(crate) fn record_exposure(
+    conn: &Connection,
+    image_id: Uuid,
+    exposure: Option<&str>,
+) -> Result<(), SessionError> {
+    conn.execute(
+        "UPDATE image SET exposure_status = ?1 WHERE id = ?2",
+        params![exposure, image_id.to_string()],
+    )?;
+    Ok(())
 }
 
 /// Stores `score` (`None` = unscorable) for `image_id` and dequeues it.

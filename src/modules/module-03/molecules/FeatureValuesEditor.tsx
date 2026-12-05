@@ -4,6 +4,7 @@ import type { SpatialResult } from "../types/map";
 import type { FieldDef } from "../types/spatialResult";
 import { validatePropertyValueType } from "../lib/fieldValidation";
 import { getFeatureDisplayName } from "../lib/fieldResolution";
+import { useI18n } from "../../../lib/i18n";
 
 export interface FeatureValuesEditorProps {
   features: SpatialResult[];
@@ -22,6 +23,7 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
   draftSets,
   onUpdateValue,
 }) => {
+  const { t } = useI18n();
   const [page, setPage] = useState(0);
   const PAGE_SIZE = 20;
   const isPaginated = features.length > 50;
@@ -44,7 +46,7 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
   if (!currentFeature) {
     return (
       <div style={{ color: "#64748b", fontStyle: "italic", fontSize: "12px", padding: "10px" }}>
-        Tidak ada data fitur untuk diedit.
+        {t("m03.fve.noFeatures")}
       </div>
     );
   }
@@ -72,7 +74,7 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
               marginBottom: 2,
             }}
           >
-            Pilih Fitur yang Diedit ({features.length} total)
+            {t("m03.fve.pickFeature", { count: features.length })}
           </label>
           <select
             id="feature-picker"
@@ -118,7 +120,7 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
                 onClick={() => setPage((p) => Math.max(0, p - 1))}
               />
               <span style={{ fontSize: "11px", color: "#64748b", padding: "0 4px" }}>
-                Hal {page + 1} / {totalPages}
+                {t("m03.fve.page", { page: page + 1, total: totalPages })}
               </span>
               <Button
                 icon="chevron-right"
@@ -174,7 +176,7 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
                         fontWeight: 600,
                       }}
                     >
-                      diedit manual
+                      {t("m03.fve.manuallyEdited")}
                     </span>
                   )}
                   {!f.visible && (
@@ -228,9 +230,9 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
                     boxSizing: "border-box",
                   }}
                 >
-                  <option value="">(Belum Diatur)</option>
-                  <option value="true">Ya (True)</option>
-                  <option value="false">Tidak (False)</option>
+                  <option value="">{t("m03.fve.notSet")}</option>
+                  <option value="true">{t("m03.fve.true")}</option>
+                  <option value="false">{t("m03.fve.false")}</option>
                 </select>
               ) : f.kind === "number" ? (
                 <input
@@ -277,7 +279,7 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
                   onChange={(e) => {
                     onUpdateValue(selectedIndex, f.key, e.target.value);
                   }}
-                  placeholder={`Isi ${f.label.toLowerCase()}...`}
+                  placeholder={t("m03.fve.fillPlaceholder", { label: f.label.toLowerCase() })}
                   style={{
                     width: "100%",
                     padding: "9px 12px",

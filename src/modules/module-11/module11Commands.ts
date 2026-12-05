@@ -12,7 +12,10 @@ export interface IndicatorAggregate {
 
 export interface PluginUsage {
   pluginId: string;
+  /** Images with a stored full-image result from this plugin. */
   images: number;
+  /** Plots with stored indicators from this plugin. */
+  plots: number;
   lastRunAt: string | null;
 }
 
@@ -56,7 +59,10 @@ export interface ProjectDashboard {
   geotaggedImages: number;
   plots: number;
   plotAreaHa: number;
+  /** All stored plugin outputs: `imagePluginResults + plotPluginRuns`. */
   pluginResults: number;
+  imagePluginResults: number;
+  plotPluginRuns: number;
   indicatorAggregates: IndicatorAggregate[];
   plugins: PluginUsage[];
   latestComparison: ComparisonRecord | null;
@@ -109,6 +115,8 @@ export function listDashboardPluginResults(
 export interface ExportOptions {
   outputPath?: string | null;
   previewOnly?: boolean;
+  /** UI language for generated text (only the HTML report has any). */
+  lang?: "en" | "id";
 }
 
 export function exportDashboardCsv(
@@ -161,5 +169,6 @@ export function generateDashboardReport(
     projectId,
     outputPath: options.outputPath ?? null,
     previewOnly: options.previewOnly ?? false,
+    lang: options.lang ?? null,
   });
 }

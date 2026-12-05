@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { Dialog, Button, ProgressBar, Callout, Intent, Spinner } from "@blueprintjs/core";
 import { listen } from "@tauri-apps/api/event";
+import { translate, useI18n } from "../lib/i18n";
 import { DynamicParamForm } from "./DynamicParamForm";
 import { validateParams } from "./validation";
 import {
@@ -48,6 +49,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  const { t } = useI18n();
   const [paramsDef, setParamsDef] = useState<ParameterDefinition[]>([]);
   const [paramValues, setParamValues] = useState<Record<string, unknown>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -166,7 +168,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
         if (finalResult.status === "failure") {
           activeJobIdRef.current = null;
           if (isMountedRef.current) {
-            setExecutionError(finalResult.error ?? "Plugin execution failed.");
+            setExecutionError(finalResult.error ?? translate("plugins.exec.failed"));
             setProgress(null);
             setActiveJobId(null);
           }
@@ -211,7 +213,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
               isFinished = true;
               if (pollInterval) clearInterval(pollInterval);
               if (isMountedRef.current) {
-                setExecutionError(event.payload.error ?? "Plugin execution failed.");
+                setExecutionError(event.payload.error ?? translate("plugins.exec.failed"));
                 setProgress(null);
                 setActiveJobId(null);
               }
@@ -244,7 +246,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
                   const errMsg =
                     statusDto.data && typeof statusDto.data.error === "string"
                       ? statusDto.data.error
-                      : "Plugin execution failed.";
+                      : translate("plugins.exec.failed");
                   setExecutionError(errMsg);
                   setProgress(null);
                   setActiveJobId(null);
@@ -254,7 +256,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
                 isFinished = true;
                 if (pollInterval) clearInterval(pollInterval);
                 if (isMountedRef.current && !isDisposed) {
-                  setExecutionError("Analysis was aborted.");
+                  setExecutionError(translate("plugins.exec.aborted"));
                   setProgress(null);
                   setActiveJobId(null);
                 }
@@ -349,7 +351,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
 
     try {
       await updatePluginConfig(pluginId, validation.data);
-      setSaveSuccessNotice("Default parameters saved successfully.");
+      setSaveSuccessNotice(translate("plugins.config.saved"));
       setTimeout(() => {
         setSaveSuccessNotice(null);
       }, 4000);
@@ -370,7 +372,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
       if (isMountedRef.current) {
         setActiveJobId(null);
         setProgress(null);
-        setExecutionError("Analysis was cancelled by user.");
+        setExecutionError(translate("plugins.exec.cancelled"));
       }
     } catch (err) {
       if (isMountedRef.current) {
@@ -396,7 +398,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
     <Dialog
       isOpen={isOpen}
       onClose={handleClose}
-      title={`Run Analysis: ${pluginId}`}
+      title={t("plugins.exec.title", { id: pluginId })}
       canEscapeKeyClose={!activeJobId}
       canOutsideClickClose={!activeJobId}
       style={{ width: 560 }}
@@ -409,11 +411,13 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
             style={{ marginBottom: 14, borderRadius: 8, fontSize: 12 }}
           >
             <div>
-              <strong>AOI:</strong> {target.contextSummary.aoiName}
+              <strong>{t("plugins.exec.aoi")}</strong> {target.contextSummary.aoiName}
             </div>
             <div style={{ marginTop: 2, opacity: 0.9 }}>
               <strong>
-                {target.contextSummary.sourceType === "orthomosaic" ? "Orthomosaic:" : "Foto Sesi:"}
+                {target.contextSummary.sourceType === "orthomosaic"
+                  ? t("plugins.exec.orthomosaic")
+                  : t("plugins.exec.sessionPhoto")}
               </strong>{" "}
               {target.contextSummary.imageName}
             </div>
@@ -427,7 +431,11 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
         )}
 
         {executionError && (
-          <Callout intent={Intent.DANGER} title="Execution Notice" style={{ marginBottom: 16 }}>
+          <Callout
+            intent={Intent.DANGER}
+            title={t("plugins.exec.notice")}
+            style={{ marginBottom: 16 }}
+          >
             {executionError}
           </Callout>
         )}
@@ -436,7 +444,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
           <div style={{ textAlign: "center", padding: "32px 0" }}>
             <Spinner size={32} />
             <p className="bp6-text-muted" style={{ marginTop: 8 }}>
-              Loading plugin parameters...
+              {t("plugins.exec.loadingParams")}
             </p>
           </div>
         ) : !activeJobId ? (
@@ -449,7 +457,8 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
         ) : (
           <div style={{ padding: "16px 0" }}>
             <p>
-              <strong>Stage:</strong> {progress?.stage ?? "Initializing job..."}
+              <strong>{t("plugins.exec.stage")}</strong>{" "}
+              {progress?.stage ?? t("plugins.exec.initializing")}
             </p>
             <ProgressBar
               value={progress ? progress.percent / 100 : undefined}
@@ -460,7 +469,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
                 className="bp6-text-muted"
                 style={{ textAlign: "right", marginTop: 4, fontSize: "0.85em" }}
               >
-                {progress.percent}% complete
+                {t("plugins.exec.percent", { percent: progress.percent })}
               </p>
             )}
           </div>
@@ -472,7 +481,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
           {activeJobId ? (
             <Button
               intent={Intent.DANGER}
-              text="Abort Job"
+              text={t("plugins.exec.abort")}
               onClick={() => {
                 void handleAbort();
               }}
@@ -491,7 +500,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
                 {paramsDef.length > 0 && (
                   <Button
                     icon="floppy-disk"
-                    text="Save as Default"
+                    text={t("plugins.config.saveDefault")}
                     onClick={() => {
                       void handleSaveAsDefault();
                     }}
@@ -501,10 +510,10 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
                 )}
               </div>
               <div style={{ display: "flex", gap: 8 }}>
-                <Button onClick={onClose} text="Cancel" disabled={isSavingDefault} />
+                <Button onClick={onClose} text={t("common.cancel")} disabled={isSavingDefault} />
                 <Button
                   intent={Intent.PRIMARY}
-                  text="Execute Analysis"
+                  text={t("plugins.exec.execute")}
                   onClick={() => {
                     void handleLaunch();
                   }}

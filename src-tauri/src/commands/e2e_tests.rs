@@ -228,6 +228,60 @@ fn e2e_reimport_reports_duplicates_and_copies_nothing() {
     );
 }
 
+#[test]
+fn e2e_same_batch_duplicates_resolve_to_the_retained_image_in_that_project() {
+    let env = test_env();
+    let session_id = env_session(&env);
+    let project_id = env.store.get_session(session_id).unwrap().project_id;
+    let other_session_id = env_other_project_session(&env);
+    let other_project_id = env.store.get_session(other_session_id).unwrap().project_id;
+    let directory = env.source_dir.path();
+    let original = write_jpeg(directory, "original.jpg", 1);
+    let renamed = directory.join("renamed.jpg");
+    std::fs::copy(&original, &renamed).unwrap();
+    let same_bytes = sources(&[original, renamed]);
+
+    let report = import_images_impl(&env.state, session_id, &same_bytes, false, |_, _, _| {})
+        .expect("same batch import");
+    assert_eq!(report.imported_image_ids.len(), 1);
+    assert!(report.rejected.is_empty());
+    assert_eq!(report.duplicates.len(), 1);
+    let skipped = &report.duplicates[0];
+    assert_eq!(skipped.existing_image_id, report.imported_image_ids[0]);
+    let retained_id = Uuid::parse_str(&skipped.existing_image_id).unwrap();
+    let matches = env
+        .store
+        .get_duplicate_matches(project_id, vec![retained_id])
+        .unwrap();
+    assert_eq!(matches.len(), 1);
+    let matched = &matches[0];
+    assert_eq!(matched.image_id, skipped.existing_image_id);
+    assert_eq!(matched.session_id, session_id.to_string());
+    assert_eq!(matched.session_name, "e2e");
+    assert_ne!(
+        std::path::Path::new(&skipped.source_path)
+            .file_name()
+            .unwrap(),
+        matched.file_name.as_str()
+    );
+
+    let other = import_images_impl(
+        &env.state,
+        other_session_id,
+        &same_bytes[..1],
+        false,
+        |_, _, _| {},
+    )
+    .expect("other project import");
+    assert_eq!(other.imported_image_ids.len(), 1);
+    assert!(other.duplicates.is_empty());
+    assert!(env
+        .store
+        .get_duplicate_matches(other_project_id, vec![retained_id])
+        .unwrap()
+        .is_empty());
+}
+
 fn env_session_project(env: &TestEnv, session_id: Uuid) -> String {
     let conn = env.state.db.lock().expect("db lock");
     flight_session::get_session(&conn, session_id)
@@ -584,6 +638,36 @@ fn e2e_import_rejects_unknown_session() {
     )
     .expect_err("unknown session is rejected");
     assert_eq!(error.code, "SESSION_NOT_FOUND");
+}
+
+#[test]
+fn e2e_import_rejects_truncated_jpeg_and_copies_nothing() {
+    let env = test_env();
+    let session_id = env_session(&env);
+    let good = write_jpeg(env.source_dir.path(), "DJI_0001.JPG", 1);
+    let bytes = std::fs::read(&good).expect("read jpeg");
+    let cut = env.source_dir.path().join("DJI_0002.JPG");
+    std::fs::write(&cut, &bytes[..bytes.len() / 2]).expect("write truncated jpeg");
+
+    let report = import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[good, cut.clone()]),
+        false,
+        |_, _, _| {},
+    )
+    .expect("import runs");
+
+    assert_eq!(report.imported_image_ids.len(), 1);
+    assert_eq!(report.rejected.len(), 1);
+    assert_eq!(report.rejected[0].source_path, cut.display().to_string());
+    assert_eq!(report.rejected[0].reason.code(), "DAMAGED_IMAGE");
+    let copies = files_under(&env.state.library_root.join("projects"));
+    assert_eq!(
+        copies.len(),
+        1,
+        "only the complete JPEG is copied: {copies:?}"
+    );
 }
 
 #[test]

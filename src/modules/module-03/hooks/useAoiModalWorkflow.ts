@@ -3,6 +3,8 @@ import * as L from "leaflet";
 import { useAOI } from "./useAOI";
 import { deleteSavedAoi, saveAoi as saveAoiToStorage } from "../services/api";
 import type { AoiFeature, Polygon } from "../types/aoi";
+import { translate } from "../../../lib/i18n";
+import { localizeError } from "../../../lib/i18n/errors";
 
 function generateAoiId(): string {
   return "aoi-" + Date.now();
@@ -69,8 +71,8 @@ export function useAoiModalWorkflow({
 
   // State Form
   const [aoiId, setAoiId] = useState(generateAoiId);
-  const [aoiName, setAoiName] = useState("Area Demo");
-  const [aoiType, setAoiType] = useState("Area Analisis");
+  const [aoiName, setAoiName] = useState(() => translate("m03.aoi.defaultName"));
+  const [aoiType, setAoiType] = useState(() => translate("m03.aoi.defaultType"));
   const [isModifyingPolygon, setIsModifyingPolygon] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,8 +94,8 @@ export function useAoiModalWorkflow({
     setEditingAoi(null);
     setIsModifyingPolygon(false);
     setAoiId(generateAoiId());
-    setAoiName("Area Demo");
-    setAoiType("Area Analisis");
+    setAoiName(translate("m03.aoi.defaultName"));
+    setAoiType(translate("m03.aoi.defaultType"));
     setIsModalOpen(true);
   };
 
@@ -159,7 +161,7 @@ export function useAoiModalWorkflow({
 
   const handleSave = async () => {
     if (!aoiName.trim()) {
-      setError("Nama area tidak boleh kosong");
+      setError(translate("m03.aoi.nameRequired"));
       return;
     }
     setError(null);
@@ -184,14 +186,14 @@ export function useAoiModalWorkflow({
         setEditingAoi(null);
         setIsModifyingPolygon(false);
         setAoiId(generateAoiId());
-        setAoiName("Area Demo");
-        setAoiType("Area Analisis");
+        setAoiName(translate("m03.aoi.defaultName"));
+        setAoiType(translate("m03.aoi.defaultType"));
       } else {
         await saveAoi(aoiId.trim(), aoiName.trim(), aoiType.trim());
         setIsModalOpen(false);
         setAoiId(generateAoiId());
-        setAoiName("Area Demo");
-        setAoiType("Area Analisis");
+        setAoiName(translate("m03.aoi.defaultName"));
+        setAoiType(translate("m03.aoi.defaultType"));
       }
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -199,14 +201,14 @@ export function useAoiModalWorkflow({
       } else if (typeof err === "object" && err !== null && "message" in err) {
         setError(String(err.message));
       } else {
-        setError("Terjadi kesalahan yang tidak diketahui");
+        setError(translate("m03.common.unknownError"));
       }
     }
   };
 
   const handleDeleteAoi = async (targetAoi: AoiFeature) => {
     const name = targetAoi.properties.name || targetAoi.properties.aoi_id;
-    if (!window.confirm(`Hapus AOI "${name}" dari peta dan penyimpanan?`)) {
+    if (!window.confirm(translate("m03.aoi.deleteConfirm", { name }))) {
       return;
     }
     try {
@@ -221,7 +223,11 @@ export function useAoiModalWorkflow({
       }
     } catch (err: unknown) {
       console.error("Gagal menghapus AOI:", err);
-      setError(`Gagal menghapus AOI: ${err instanceof Error ? err.message : String(err)}`);
+      setError(
+        translate("m03.aoi.deleteFailed", {
+          error: localizeError(err),
+        }),
+      );
     }
   };
 

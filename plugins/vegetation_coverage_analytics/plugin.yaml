@@ -88,7 +88,9 @@ parameters:
     min: 0.0
     max: 100.0
     step: 1.0
-    description: Coverage percentage at or below this value is classified as 'low'.
+    description:
+      "Coverage percentage at or below this value is classified as 'low'. Must not exceed the
+      Medium Coverage Limit."
   - name: medium_threshold
     label: Medium Coverage Limit
     type: number

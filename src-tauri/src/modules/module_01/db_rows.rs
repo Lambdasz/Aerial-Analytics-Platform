@@ -257,6 +257,8 @@ pub(super) struct StoredImage {
     is_blurry: Option<i64>,
     #[diesel(deserialize_as = Checked<Option<f64>>)]
     heading_deg: Option<f64>,
+    #[diesel(deserialize_as = Checked<Option<String>>)]
+    exposure_status: Option<String>,
 }
 
 impl StoredImage {
@@ -282,6 +284,7 @@ impl StoredImage {
             blur_score: row.get(17)?,
             is_blurry: row.get(18)?,
             heading_deg: row.get(19)?,
+            exposure_status: row.get(20)?,
         })
     }
 
@@ -307,6 +310,7 @@ impl StoredImage {
             blur_score,
             is_blurry,
             heading_deg,
+            exposure_status,
         } = self;
 
         let captured_at = captured_at
@@ -392,6 +396,7 @@ impl StoredImage {
             blur_score,
             heading_deg,
             is_blurry,
+            exposure_status,
         })
     }
 }

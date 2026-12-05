@@ -7,6 +7,7 @@ import { AoiInteractiveBanner } from "../molecules/aoi/AoiInteractiveBanner";
 import { AoiListSection } from "./AoiListSection";
 import { AoiModal } from "./dialogs/AoiModal";
 import type { AoiFeature } from "../types/aoi";
+import { useI18n } from "../../../lib/i18n";
 
 export interface AoiToolbarProps {
   map: L.Map | null;
@@ -19,6 +20,7 @@ export interface AoiToolbarProps {
  * AoiInteractiveBanner, dan rendering daftar kartu ke AoiListSection.
  */
 export const AoiToolbar: React.FC<AoiToolbarProps> = ({ map, onAnalyzeAoi }) => {
+  const { t } = useI18n();
   const { savedAois, isLoadingAois } = useSavedAois();
   const {
     isDrawing,
@@ -48,10 +50,10 @@ export const AoiToolbar: React.FC<AoiToolbarProps> = ({ map, onAnalyzeAoi }) => 
         }}
       >
         <span style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
-          Area of Interest (AOI)
+          {t("m03.aoi.title")}
         </span>
         <span style={{ fontSize: "11px", color: "#64748b", fontWeight: 500 }}>
-          {savedAois.length} Tersimpan
+          {t("m03.aoi.savedCount", { count: savedAois.length })}
         </span>
       </div>
 
@@ -59,7 +61,7 @@ export const AoiToolbar: React.FC<AoiToolbarProps> = ({ map, onAnalyzeAoi }) => 
       <Button
         minimal
         icon="add"
-        text="Buat Batas Area (AOI)"
+        text={t("m03.aoi.create")}
         onClick={handleOpenCreateModal}
         style={{
           width: "100%",

@@ -11,6 +11,8 @@ import { formatArea } from "../lib/geoJson";
 import type { AoiFeature } from "../types/aoi";
 import type { AoiContextMenuRequest } from "./SavedAoiLayer";
 import "../styles/AoiContextMenu.css";
+import { useI18n } from "../../../lib/i18n";
+import { Rich } from "../../../lib/i18n/Rich";
 
 export interface AoiContextMenuProps {
   request: AoiContextMenuRequest | null;
@@ -35,6 +37,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
   onFocusAoi,
   onOpenAoiTab,
 }) => {
+  const { t } = useI18n();
   const menuRef = useRef<HTMLDivElement>(null);
   const [prevRequest, setPrevRequest] = useState<AoiContextMenuRequest | null>(request);
   const [selectedImageryId, setSelectedImageryId] = useState<string>(
@@ -70,7 +73,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
   const plugins = queryState.key === queryKey ? queryState.plugins : [];
   const pluginError =
     queryKey && !tauriAvailable
-      ? "Plugin Registry hanya tersedia pada aplikasi desktop Tauri."
+      ? t("m03.ctx.registryDesktopOnly")
       : queryState.key === queryKey
         ? queryState.error
         : null;
@@ -143,17 +146,17 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
   const orthoCount = matchedImagery.filter((m) => m.kind === "orthomosaic").length;
   const photoCount = matchedImagery.filter((m) => m.kind === "session_photo").length;
   const imagerySummaryParts: string[] = [];
-  if (orthoCount > 0) imagerySummaryParts.push(`${orthoCount} Ortho`);
-  if (photoCount > 0) imagerySummaryParts.push(`${photoCount} Foto`);
+  if (orthoCount > 0) imagerySummaryParts.push(t("m03.ctx.orthoCount", { count: orthoCount }));
+  if (photoCount > 0) imagerySummaryParts.push(t("m03.ctx.photoCount", { count: photoCount }));
   const imagerySummary =
-    imagerySummaryParts.length > 0 ? imagerySummaryParts.join(" · ") : "Tanpa Foto";
+    imagerySummaryParts.length > 0 ? imagerySummaryParts.join(" · ") : t("m03.ctx.noPhotos");
 
   return (
     <div
       ref={menuRef}
       role="menu"
       tabIndex={-1}
-      aria-label={`Opsi analisis untuk AOI ${aoi.properties.name}`}
+      aria-label={t("m03.ctx.ariaLabel", { name: aoi.properties.name })}
       className="aoi-context-menu"
       style={{ left: position.left, top: position.top }}
       onContextMenu={(ev) => ev.preventDefault()}
@@ -163,15 +166,17 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
         <div className="aoi-context-menu__badge-row">
           <span className="aoi-context-menu__badge">
             <Icon icon="polygon-filter" size={10} />
-            AOI · {aoi.properties.aoi_type || "Umum"}
+            AOI · {aoi.properties.aoi_type || t("m03.ctx.general")}
           </span>
           <span className="aoi-context-menu__meta-pill">{imagerySummary}</span>
         </div>
         <div className="aoi-context-menu__title" title={aoi.properties.name}>
-          {aoi.properties.name || "Area of Interest"}
+          {aoi.properties.name || t("m03.ctx.aoiFallback")}
         </div>
         <div className="aoi-context-menu__subtitle">
-          <span>Luas: {formatArea(aoi.properties.calculated_area_sq_m)}</span>
+          <span>
+            {t("m03.ctx.area", { value: formatArea(aoi.properties.calculated_area_sq_m) })}
+          </span>
           <span>•</span>
           <span style={{ fontFamily: "monospace", fontSize: 10.5 }}>{aoi.properties.aoi_id}</span>
         </div>
@@ -182,11 +187,8 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
         <div className="aoi-context-menu__section">
           <div className="aoi-context-menu__empty">
             <Icon icon="media" size={18} color="#94a3b8" style={{ marginBottom: 6 }} />
-            <div style={{ fontWeight: 600, color: "#334155" }}>Tidak ada foto di dalam AOI ini</div>
-            <div style={{ marginTop: 3, fontSize: 11 }}>
-              Pastikan sesi foto penerbangan atau citra orthomosaic mencakup area AOI dan tidak
-              disembunyikan di panel Layers.
-            </div>
+            <div style={{ fontWeight: 600, color: "#334155" }}>{t("m03.ctx.noImagery")}</div>
+            <div style={{ marginTop: 3, fontSize: 11 }}>{t("m03.ctx.noImageryHint")}</div>
           </div>
         </div>
       ) : (
@@ -194,9 +196,13 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
           {/* Sumber Citra Target */}
           <div className="aoi-context-menu__section">
             <div className="aoi-context-menu__section-label">
-              <span>Sumber Citra Target</span>
+              <span>{t("m03.ctx.targetSource")}</span>
               {selectedImagery && (
-                <span>~{Math.round(selectedImagery.overlapRatio * 100)}% cakupan</span>
+                <span>
+                  {t("m03.ctx.coverage", {
+                    percent: Math.round(selectedImagery.overlapRatio * 100),
+                  })}
+                </span>
               )}
             </div>
 
@@ -212,7 +218,9 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
                       : ""
                   }`}
                 >
-                  {selectedImagery.kind === "orthomosaic" ? "Ortho" : "Foto Sesi"}
+                  {selectedImagery.kind === "orthomosaic"
+                    ? t("m03.ctx.ortho")
+                    : t("m03.ctx.sessionPhoto")}
                 </span>
               </div>
             ) : (
@@ -222,7 +230,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
                 onChange={(ev) => setSelectedImageryId(ev.currentTarget.value)}
                 options={matchedImagery.map((item) => ({
                   value: item.id,
-                  label: `[${item.kind === "orthomosaic" ? "Ortho" : "Foto"}] ${item.label} (${Math.round(
+                  label: `[${item.kind === "orthomosaic" ? t("m03.ctx.ortho") : t("m03.ctx.photo")}] ${item.label} (${Math.round(
                     item.overlapRatio * 100,
                   )}%)`,
                 }))}
@@ -233,8 +241,10 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
           {/* Daftar Plugin Analitik */}
           <div style={{ padding: "8px 14px 2px" }}>
             <div className="aoi-context-menu__section-label" style={{ marginBottom: 2 }}>
-              <span>Jalankan Plugin Analisis</span>
-              {!isLoadingPlugins && <span>{plugins.length} tersedia</span>}
+              <span>{t("m03.ctx.runPlugin")}</span>
+              {!isLoadingPlugins && (
+                <span>{t("m03.ctx.available", { count: plugins.length })}</span>
+              )}
             </div>
           </div>
 
@@ -242,7 +252,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
             {isLoadingPlugins && (
               <div className="aoi-context-menu__empty">
                 <Spinner size={18} />
-                <div style={{ marginTop: 6 }}>Memuat plugin yang kompatibel...</div>
+                <div style={{ marginTop: 6 }}>{t("m03.ctx.loadingPlugins")}</div>
               </div>
             )}
 
@@ -254,8 +264,10 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
 
             {!isLoadingPlugins && !pluginError && plugins.length === 0 && (
               <div className="aoi-context-menu__empty">
-                Belum ada plugin aktif yang kompatibel dengan citra ini. Aktifkan plugin di halaman{" "}
-                <strong>Plugin Manager</strong>.
+                <Rich
+                  text={t("m03.ctx.noPlugins")}
+                  values={{ page: <strong>{t("plugins.page.title")}</strong> }}
+                />
               </div>
             )}
 
@@ -278,9 +290,9 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
                       {plugin.health_status === "unhealthy" && (
                         <span
                           className="aoi-context-menu__health-warn"
-                          title="Healthcheck plugin bermasalah — periksa dependensi di Plugin Manager"
+                          title={t("m03.ctx.healthWarnTitle")}
                         >
-                          Perlu Cek
+                          {t("m03.ctx.needsCheck")}
                         </span>
                       )}
                       <span className="aoi-context-menu__runtime-badge">
@@ -307,7 +319,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
             }}
           >
             <Icon icon="locate" size={12} />
-            <span>Fokus AOI</span>
+            <span>{t("m03.ctx.focusAoi")}</span>
           </button>
         )}
         {onOpenAoiTab && (
@@ -320,7 +332,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
             }}
           >
             <Icon icon="layers" size={12} />
-            <span>Panel AOI</span>
+            <span>{t("m03.ctx.aoiPanel")}</span>
           </button>
         )}
       </div>

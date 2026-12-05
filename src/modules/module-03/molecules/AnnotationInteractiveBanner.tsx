@@ -1,6 +1,7 @@
 import React from "react";
 import { Button, Icon } from "@blueprintjs/core";
 import type { AnnotationGeomType } from "./AnnotationForm";
+import { useI18n } from "../../../lib/i18n";
 
 export interface AnnotationInteractiveBannerProps {
   pickingGeomType: AnnotationGeomType;
@@ -13,6 +14,7 @@ export const AnnotationInteractiveBanner: React.FC<AnnotationInteractiveBannerPr
   onCancel,
   onFinish,
 }) => {
+  const { t } = useI18n();
   const handleCancel = () => {
     if (onCancel) {
       onCancel();
@@ -45,19 +47,19 @@ export const AnnotationInteractiveBanner: React.FC<AnnotationInteractiveBannerPr
     >
       <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
         <Icon icon="locate" color="#38bdf8" size={16} />
-        <span style={{ fontSize: "12px", fontWeight: 600 }}>Mode Menentukan Lokasi Anotasi</span>
+        <span style={{ fontSize: "12px", fontWeight: 600 }}>{t("m03.ann.banner.title")}</span>
       </div>
       <p style={{ fontSize: "11px", color: "#94a3b8", margin: 0, lineHeight: 1.4 }}>
         {pickingGeomType === "Point"
-          ? "Klik salah satu titik di atas kanvas peta untuk mencatat koordinat anotasi."
+          ? t("m03.ann.banner.point")
           : pickingGeomType === "LineString"
-            ? "Klik titik-titik di atas kanvas peta untuk menggambar garis anotasi."
-            : "Klik titik-titik sudut di atas kanvas peta untuk menggambar poligon anotasi."}
+            ? t("m03.ann.banner.line")
+            : t("m03.ann.banner.polygon")}
       </p>
       <div style={{ display: "flex", gap: "6px", marginTop: "2px" }}>
         <Button
           small
-          text="Batal"
+          text={t("common.cancel")}
           onClick={handleCancel}
           style={{
             flex: 1,
@@ -70,7 +72,7 @@ export const AnnotationInteractiveBanner: React.FC<AnnotationInteractiveBannerPr
         />
         <Button
           small
-          text="Selesai & Buka Form"
+          text={t("m03.aoi.banner.finish")}
           onClick={handleFinish}
           style={{
             flex: 1,

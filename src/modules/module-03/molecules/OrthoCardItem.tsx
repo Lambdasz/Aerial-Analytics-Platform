@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Button, Icon, Tag } from "@blueprintjs/core";
 import type { StoredImageMetadata } from "../types/storage";
 import { MAX_DISPLAY_FILE_SIZE_BYTES } from "../config/mapConfig";
+import { useI18n } from "../../../lib/i18n";
 
 export interface OrthoCardItemProps {
   img: StoredImageMetadata;
@@ -22,6 +23,7 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
   onEdit,
   onDelete,
 }) => {
+  const { t } = useI18n();
   const itemKey = img.id || img.filename;
   const isCorrupted = Boolean(img.is_corrupted);
   const [hasImgError, setHasImgError] = useState(false);
@@ -100,10 +102,12 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
                 background: "rgba(143, 153, 168, 0.12)",
                 color: "#8a9ba8",
               }}
-              title="Tidak ada pratinjau citra"
+              title={t("m03.thumb.noPreview")}
             >
               <Icon icon="media" size={22} />
-              <span style={{ fontSize: "9px", marginTop: "2px", fontWeight: 500 }}>No Image</span>
+              <span style={{ fontSize: "9px", marginTop: "2px", fontWeight: 500 }}>
+                {t("m03.thumb.noImage")}
+              </span>
             </div>
           ) : (
             <>
@@ -133,7 +137,7 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
           <div className="gallery-card-sub" style={{ flexWrap: "wrap", gap: "6px" }}>
             {isCorrupted ? (
               <Tag intent="danger" minimal round style={{ fontSize: "10px", fontWeight: 700 }}>
-                Metadata rusak
+                {t("m03.ortho.corrupted")}
               </Tag>
             ) : (
               <>
@@ -160,7 +164,7 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
                 fontWeight: 600,
               }}
             >
-              ⚠️ Display &gt; 10 MB (Pratinjau nonaktif)
+              ⚠️ {t("m03.ortho.oversized")}
             </div>
           )}
 
@@ -180,11 +184,17 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
                   alignItems: "center",
                   gap: "4px",
                 }}
-                title={`Resolusi display dibatasi ke ${img.display_dimensions[0]}×${img.display_dimensions[1]} px (< 2.048 px) untuk mematuhi batas ukuran memori (≤ 10 MiB). Detail pada level zoom tinggi mungkin berkurang.`}
+                title={t("m03.ortho.lowResTitle", {
+                  w: img.display_dimensions[0],
+                  h: img.display_dimensions[1],
+                })}
               >
                 <Icon icon="warning-sign" size={11} intent="warning" />
                 <span>
-                  Display &lt; 2.048 px ({img.display_dimensions[0]}×{img.display_dimensions[1]} px)
+                  {t("m03.ortho.lowRes", {
+                    w: img.display_dimensions[0],
+                    h: img.display_dimensions[1],
+                  })}
                 </span>
               </div>
             )}
@@ -210,7 +220,7 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
             e.stopPropagation();
             onFocus(img);
           }}
-          title="Fokus ke area peta"
+          title={t("m03.ortho.focus")}
         />
         <Button
           icon="edit"
@@ -221,7 +231,7 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
             e.stopPropagation();
             onEdit(img);
           }}
-          title="Edit nama & koordinat bounding box"
+          title={t("m03.ortho.edit")}
         />
         <Button
           icon="trash"
@@ -233,7 +243,7 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
             e.stopPropagation();
             onDelete(img);
           }}
-          title="Hapus citra orthomosaic"
+          title={t("m03.ortho.delete")}
         />
       </div>
     </div>

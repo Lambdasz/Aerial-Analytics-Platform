@@ -38,7 +38,7 @@ parameters:
       - ExR
       - VARI
     default: ExG
-    description: Rumus index vegetasi yang dipakai untuk menghitung nilai index per-pixel.
+    description: Vegetation index formula used to compute the per-pixel index value.
   - name: threshold_value
     label: Detection Threshold
     type: number
@@ -46,8 +46,8 @@ parameters:
     min: 0.0
     max: 1.0
     step: 0.01
-    description: "Nilai batas index: pixel dengan index di atas nilai ini dianggap vegetasi.
-      Rentang 0.0-1.0. Nilai awal yang disarankan per method: ExG 0.10, ExR 0.00, VARI
+    description: "Index cutoff: pixels with an index above this value count as vegetation.
+      Range 0.0-1.0. Suggested starting values per method: ExG 0.10, ExR 0.00, VARI
       0.03."
 inputs:
   granularity: single_image
@@ -69,36 +69,35 @@ outputs:
       label: Green Pixel Count
       type: integer
       unit: pixels
-      description: Jumlah mentah (raw count) pixel yang terdeteksi sebagai vegetasi.
-        Bukan persentase - perhitungan persentase yang telah diolah lebih lanjut adalah
-        tanggung jawab Module 5.
+      description: Raw count of pixels detected as vegetation. Not a percentage - further
+        processed percentage figures are the responsibility of Module 5.
     - key: mean_green
       label: Mean Green Value
       type: float
       unit: ""
-      description: Rata-rata nilai channel hijau dari seluruh citra.
+      description: Mean green-channel value across the whole image.
     - key: std_green
       label: Green Value Std Dev
       type: float
       unit: ""
-      description: Standar deviasi nilai channel hijau dari seluruh citra.
+      description: Standard deviation of the green-channel value across the whole image.
     - key: max_green
       label: Max Green Value
       type: float
       unit: ""
-      description: Nilai maksimum channel hijau dari seluruh citra.
+      description: Maximum green-channel value across the whole image.
     - key: method_used
       label: Vegetation Index Method Used
       type: string
       unit: ""
-      description: Index yang dipakai pada eksekusi ini (ExG/ExR/VARI), echo dari Plugin
-        Configuration untuk traceability.
+      description: Index used in this run (ExG/ExR/VARI), echoed from the plugin configuration
+        for traceability.
     - key: threshold_used
       label: Threshold Value Used
       type: float
       unit: ""
-      description: Nilai threshold yang dipakai pada eksekusi ini, echo dari Plugin
-        Configuration untuk traceability.
+      description: Threshold value used in this run, echoed from the plugin configuration
+        for traceability.
   artifacts:
     - key: vegetation_mask
       label: Vegetation Binary Mask

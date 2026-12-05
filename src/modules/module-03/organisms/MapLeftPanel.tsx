@@ -10,6 +10,7 @@ import L from "leaflet";
 import type { AoiFeature } from "../types/aoi";
 import type { LayerState, AnnotationFeature } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
+import { useI18n } from "../../../lib/i18n";
 
 interface MapLeftPanelProps {
   map: L.Map | null;
@@ -35,6 +36,7 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
   isCollapsed,
   setIsCollapsed,
 }) => {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = React.useState<string>("layers");
 
   React.useEffect(() => {
@@ -123,11 +125,11 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
             }}
           >
             {[
-              { id: "layers", label: "Layers" },
-              { id: "aoi", label: "AOI" },
-              { id: "results", label: "Hasil Analisis" },
-              { id: "plots", label: "Plots" },
-              { id: "gallery", label: "Gallery" },
+              { id: "layers", label: t("m03.tab.layers") },
+              { id: "aoi", label: t("m03.tab.aoi") },
+              { id: "results", label: t("m03.category.spatialResult") },
+              { id: "plots", label: t("m03.tab.plots") },
+              { id: "gallery", label: t("m03.tab.gallery") },
             ].map((tab) => (
               <div
                 key={tab.id}

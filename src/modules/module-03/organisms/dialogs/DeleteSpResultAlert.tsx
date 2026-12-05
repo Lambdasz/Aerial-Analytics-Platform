@@ -1,6 +1,8 @@
 import React from "react";
 import { Dialog, Button, Spinner, Classes } from "@blueprintjs/core";
 import type { DeleteSpatialResultSummary, SpatialResultSummary } from "../../types/spatialResult";
+import { useI18n } from "../../../../lib/i18n";
+import { Rich } from "../../../../lib/i18n/Rich";
 
 export interface DeleteSpResultAlertProps {
   isOpen: boolean;
@@ -21,6 +23,7 @@ export const DeleteSpResultAlert: React.FC<DeleteSpResultAlertProps> = ({
   onClose,
   onConfirm,
 }) => {
+  const { t } = useI18n();
   if (!item) return null;
 
   return (
@@ -35,13 +38,15 @@ export const DeleteSpResultAlert: React.FC<DeleteSpResultAlertProps> = ({
         {/* Judul Dialog */}
         <div style={{ marginBottom: "12px" }}>
           <div style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a" }}>
-            Hapus Layer Analisis?
+            {t("m03.sp.deleteTitle")}
           </div>
         </div>
 
         <p style={{ fontSize: "13px", color: "#334155", lineHeight: "1.5", margin: "0 0 14px 0" }}>
-          Apakah Anda yakin ingin menghapus layer <strong>"{item.layer_name || item.id}"</strong>?
-          Tindakan ini bersifat permanen dan tidak dapat dibatalkan.
+          <Rich
+            text={t("m03.sp.deleteConfirm")}
+            values={{ name: <strong>"{item.layer_name || item.id}"</strong> }}
+          />
         </p>
 
         {isLoadingCount ? (
@@ -58,7 +63,9 @@ export const DeleteSpResultAlert: React.FC<DeleteSpResultAlertProps> = ({
             }}
           >
             <Spinner size={16} />
-            <span style={{ fontSize: "12px", color: "#64748b" }}>Memeriksa dependensi...</span>
+            <span style={{ fontSize: "12px", color: "#64748b" }}>
+              {t("m03.sp.checkingDependents")}
+            </span>
           </div>
         ) : item.is_corrupted ? (
           <div
@@ -72,7 +79,7 @@ export const DeleteSpResultAlert: React.FC<DeleteSpResultAlertProps> = ({
               marginBottom: "14px",
             }}
           >
-            Menghapus berkas dan folder hasil analisis yang rusak secara tuntas dari penyimpanan.
+            {t("m03.sp.cleanupCorrupted")}
           </div>
         ) : (
           <div
@@ -86,13 +93,15 @@ export const DeleteSpResultAlert: React.FC<DeleteSpResultAlertProps> = ({
             }}
           >
             <div style={{ fontWeight: 600, color: "#0f172a", marginBottom: "6px" }}>
-              Data yang akan dibersihkan:
+              {t("m03.sp.cleanupTitle")}
             </div>
             <ul style={{ margin: 0, paddingLeft: "18px", color: "#475569", lineHeight: "1.6" }}>
               <li>
-                Berkas spasial dan fitur ({dependents?.feature_count ?? item.feature_count} fitur)
+                {t("m03.sp.cleanupFeatures", {
+                  count: dependents?.feature_count ?? item.feature_count,
+                })}
               </li>
-              <li>Registrasi layer tampilan pada peta ({dependents?.layers_removed ?? 1} layer)</li>
+              <li>{t("m03.sp.cleanupLayers", { count: dependents?.layers_removed ?? 1 })}</li>
             </ul>
           </div>
         )}
@@ -109,11 +118,16 @@ export const DeleteSpResultAlert: React.FC<DeleteSpResultAlertProps> = ({
               overflowWrap: "anywhere",
             }}
           >
-            Catatan: Berkas citra/foto bersama yang dirujuk (
-            <code style={{ wordBreak: "break-all", overflowWrap: "anywhere" }}>
-              {item.thumbnail_url}
-            </code>
-            ) tidak akan dihapus dari penyimpanan.
+            <Rich
+              text={t("m03.sp.sharedPhotoNote")}
+              values={{
+                path: (
+                  <code style={{ wordBreak: "break-all", overflowWrap: "anywhere" }}>
+                    {item.thumbnail_url}
+                  </code>
+                ),
+              }}
+            />
           </p>
         )}
       </div>
@@ -122,7 +136,7 @@ export const DeleteSpResultAlert: React.FC<DeleteSpResultAlertProps> = ({
         <div className={Classes.DIALOG_FOOTER_ACTIONS} style={{ gap: "8px" }}>
           <Button
             minimal
-            text="Batal"
+            text={t("common.cancel")}
             disabled={isDeleting}
             onClick={onClose}
             style={{
@@ -136,7 +150,7 @@ export const DeleteSpResultAlert: React.FC<DeleteSpResultAlertProps> = ({
           />
           <Button
             minimal
-            text={isDeleting ? "Menghapus..." : "Hapus Permanen"}
+            text={isDeleting ? t("m03.common.deleting") : t("m03.common.deletePermanently")}
             loading={isDeleting}
             onClick={onConfirm}
             style={{

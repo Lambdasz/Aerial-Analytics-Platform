@@ -32,6 +32,7 @@ fn image_row(session_id: Uuid, file_path: &str) -> Image {
         blur_score: None,
         is_blurry: None,
         heading_deg: None,
+        exposure_status: None,
     }
 }
 

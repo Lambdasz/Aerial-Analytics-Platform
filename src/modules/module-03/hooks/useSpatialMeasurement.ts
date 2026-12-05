@@ -3,6 +3,7 @@ import * as L from "leaflet";
 import { measureArea, measureDistance, measurePerimeter } from "../services/api";
 import type { Coordinate, Polygon } from "../types/aoi";
 import type { LatLngPoint, MeasurementMetrics, MeasurementMode } from "../types/map";
+import { translate } from "../../../lib/i18n";
 
 const EMPTY_METRICS: MeasurementMetrics = {
   distanceMeters: null,
@@ -227,7 +228,7 @@ export function useSpatialMeasurement(map: L.Map, mode: MeasurementMode, onClose
       const message =
         err && typeof err === "object" && "message" in err
           ? String(err.message)
-          : "Gagal menghitung pengukuran spasial.";
+          : translate("m03.measure.failed");
       setError(message);
       setIsCalculating(false);
     });

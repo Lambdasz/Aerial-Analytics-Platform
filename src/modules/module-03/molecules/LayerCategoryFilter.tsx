@@ -1,4 +1,6 @@
 import React from "react";
+import { useI18n } from "../../../lib/i18n";
+import { formatCategoryLabel } from "../lib/layerCategory";
 
 export interface LayerCategoryFilterProps {
   categories: string[];
@@ -6,28 +8,12 @@ export interface LayerCategoryFilterProps {
   onSelectCategory: (category: string) => void;
 }
 
-function formatCategoryLabel(category: string): string {
-  switch (category.toLowerCase()) {
-    case "all":
-      return "Semua";
-    case "image_overlay":
-      return "Citra";
-    case "raster":
-      return "Raster";
-    case "polygon":
-      return "Poligon";
-    case "spatial_result":
-      return "Hasil Analisis";
-    default:
-      return category.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  }
-}
-
 export const LayerCategoryFilter: React.FC<LayerCategoryFilterProps> = ({
   categories,
   selectedCategory,
   onSelectCategory,
 }) => {
+  const { t } = useI18n();
   return (
     <div
       style={{
@@ -41,7 +27,7 @@ export const LayerCategoryFilter: React.FC<LayerCategoryFilterProps> = ({
     >
       {categories.map((category) => {
         const isActive = selectedCategory === category;
-        const label = formatCategoryLabel(category);
+        const label = formatCategoryLabel(category, t);
         return (
           <button
             key={category}

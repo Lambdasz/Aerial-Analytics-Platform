@@ -2,6 +2,7 @@ import React from "react";
 import { Button, Tooltip } from "@blueprintjs/core";
 import type { AnnotationFeature } from "../../types/layer";
 import { GeomTypePill } from "../../atoms/GeomTypePill";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface AnnotationCardItemProps {
   annotation: AnnotationFeature;
@@ -20,6 +21,7 @@ export const AnnotationCardItem: React.FC<AnnotationCardItemProps> = ({
   onEdit,
   onDelete,
 }) => {
+  const { t } = useI18n();
   const { geometry, annotation_id, id, text } = annotation;
   const targetId = id || annotation_id || "";
 
@@ -30,12 +32,12 @@ export const AnnotationCardItem: React.FC<AnnotationCardItemProps> = ({
   } else if (geometry.type === "LineString") {
     const len = annotation.calculated_length_m ?? 0;
     const lenStr = len >= 1000 ? `${(len / 1000).toFixed(2)} km` : `${len.toFixed(0)} m`;
-    metaText = `${geometry.coordinates.length} titik • ${lenStr}`;
+    metaText = `${t("m03.ann.points", { count: geometry.coordinates.length })} • ${lenStr}`;
   } else if (geometry.type === "Polygon") {
     const ring = (geometry.coordinates[0] || []) as [number, number][];
     const area = annotation.calculated_area_sq_m ?? 0;
     const areaStr = area >= 10000 ? `${(area / 10000).toFixed(2)} ha` : `${area.toFixed(0)} m²`;
-    metaText = `${ring.length} sudut • ${areaStr}`;
+    metaText = `${t("m03.ann.corners", { count: ring.length })} • ${areaStr}`;
   }
 
   return (
@@ -97,7 +99,7 @@ export const AnnotationCardItem: React.FC<AnnotationCardItemProps> = ({
 
         <div style={{ display: "flex", gap: "4px", flexShrink: 0 }}>
           {hasMap && (
-            <Tooltip content="Fokuskan peta ke anotasi ini" placement="top">
+            <Tooltip content={t("m03.ann.focusTip")} placement="top">
               <Button
                 minimal
                 small
@@ -107,7 +109,7 @@ export const AnnotationCardItem: React.FC<AnnotationCardItemProps> = ({
               />
             </Tooltip>
           )}
-          <Tooltip content="Edit anotasi" placement="top">
+          <Tooltip content={t("m03.ann.editTip")} placement="top">
             <Button
               minimal
               small
@@ -120,7 +122,7 @@ export const AnnotationCardItem: React.FC<AnnotationCardItemProps> = ({
               onClick={() => onEdit(annotation)}
             />
           </Tooltip>
-          <Tooltip content="Hapus anotasi" placement="top">
+          <Tooltip content={t("m03.ann.deleteTip")} placement="top">
             <Button
               minimal
               small

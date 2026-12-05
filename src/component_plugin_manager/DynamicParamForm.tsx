@@ -1,5 +1,6 @@
 import React from "react";
 import { FormGroup, NumericInput, HTMLSelect, Switch, InputGroup, Intent } from "@blueprintjs/core";
+import { useI18n } from "../lib/i18n";
 import type { ParameterDefinition } from "../types/plugin";
 
 export interface RenderDynamicInputProps {
@@ -125,8 +126,9 @@ export const DynamicParamForm: React.FC<DynamicParamFormProps> = ({
   errors = {},
   onChange,
 }) => {
+  const { t } = useI18n();
   if (parameters.length === 0) {
-    return <p className="bp6-text-muted">No configurable parameters required for this plugin.</p>;
+    return <p className="bp6-text-muted">{t("plugins.form.noParameters")}</p>;
   }
 
   return (

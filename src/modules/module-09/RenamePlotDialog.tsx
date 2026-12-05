@@ -3,6 +3,7 @@ import { Button, Dialog, InputGroup } from "@blueprintjs/core";
 
 import { errorMessage } from "./plotAnalytics";
 import { renamePlot, type PlotRecord } from "./plotCommands";
+import { useI18n } from "../../lib/i18n";
 
 /**
  * Rename dialog for the Plots tab (FR-9.1.3). Empty names are rejected both
@@ -18,6 +19,7 @@ export function RenamePlotDialog({
   onClose: () => void;
   onRenamed: (plot: PlotRecord) => void;
 }) {
+  const { t } = useI18n();
   const [value, setValue] = useState(plot?.name ?? "");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -38,7 +40,7 @@ export function RenamePlotDialog({
     <Dialog
       isOpen={plot !== null}
       onClose={onClose}
-      title="Rename plot"
+      title={t("m09.rename.title")}
       style={{ width: 420, borderRadius: 16, background: "#ffffff" }}
     >
       <div className="bp6-dialog-body" style={{ padding: "16px 20px" }}>
@@ -48,11 +50,11 @@ export function RenamePlotDialog({
           onKeyDown={(event) =>
             event.key === "Enter" && plot !== null && !isEmpty && !isSaving && save(plot)
           }
-          placeholder="Plot name"
+          placeholder={t("m09.rename.placeholder")}
         />
         {isEmpty && (
           <div style={{ marginTop: 6, fontSize: 11, color: "#b42318" }}>
-            Plot name must not be empty.
+            {t("m09.rename.empty")}
           </div>
         )}
         {error && <div style={{ marginTop: 6, fontSize: 11, color: "#b42318" }}>{error}</div>}
@@ -61,13 +63,13 @@ export function RenamePlotDialog({
         <div className="bp6-dialog-footer-actions">
           <Button
             minimal
-            text="Cancel"
+            text={t("common.cancel")}
             onClick={onClose}
             style={{ borderRadius: 10, background: "#f1f5f9", color: "#475569", fontWeight: 600 }}
           />
           <Button
             minimal
-            text="Save"
+            text={t("common.save")}
             loading={isSaving}
             disabled={isEmpty || plot === null}
             onClick={() => plot !== null && save(plot)}

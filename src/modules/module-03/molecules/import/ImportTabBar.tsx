@@ -1,4 +1,5 @@
 import React from "react";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface ImportTabBarProps {
   activeTab: "A" | "B";
@@ -11,6 +12,7 @@ export const ImportTabBar: React.FC<ImportTabBarProps> = ({
   onTabChange,
   disabled = false,
 }) => {
+  const { t } = useI18n();
   return (
     <div
       style={{
@@ -41,7 +43,7 @@ export const ImportTabBar: React.FC<ImportTabBarProps> = ({
           outline: "none",
         }}
       >
-        Opsi A: Citra Ringan (JPG / PNG)
+        {t("m03.imp.tabA")}
       </button>
       <button
         type="button"
@@ -62,7 +64,7 @@ export const ImportTabBar: React.FC<ImportTabBarProps> = ({
           outline: "none",
         }}
       >
-        Opsi B: GeoTIFF (.tif, .tiff)
+        {t("m03.imp.tabB")}
       </button>
     </div>
   );

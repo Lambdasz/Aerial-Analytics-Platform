@@ -1,4 +1,5 @@
 import React from "react";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface AoiTypeSelectorProps {
   aoiName: string;
@@ -15,6 +16,7 @@ export const AoiTypeSelector: React.FC<AoiTypeSelectorProps> = ({
   setAoiType,
   disabled = false,
 }) => {
+  const { t } = useI18n();
   return (
     <>
       {/* Input Nama Area */}
@@ -27,12 +29,12 @@ export const AoiTypeSelector: React.FC<AoiTypeSelectorProps> = ({
             marginBottom: "6px",
           }}
         >
-          Nama Area <span style={{ color: "#ef4444" }}>*</span>
+          {t("m03.aoi.form.name")} <span style={{ color: "#ef4444" }}>*</span>
         </div>
         <input
           value={aoiName}
           onChange={(e) => setAoiName(e.target.value)}
-          placeholder="Contoh: Lahan Blok A"
+          placeholder={t("m03.aoi.form.namePlaceholder")}
           disabled={disabled}
           style={{
             width: "100%",
@@ -58,12 +60,13 @@ export const AoiTypeSelector: React.FC<AoiTypeSelectorProps> = ({
             marginBottom: "6px",
           }}
         >
-          Tipe Area <span style={{ fontWeight: 400, color: "#94a3b8" }}>(opsional)</span>
+          {t("m03.aoi.form.type")}{" "}
+          <span style={{ fontWeight: 400, color: "#94a3b8" }}>{t("m01.optional")}</span>
         </div>
         <input
           value={aoiType}
           onChange={(e) => setAoiType(e.target.value)}
-          placeholder="Contoh: Kebun / Sektor / Analisis"
+          placeholder={t("m03.aoi.form.typePlaceholder")}
           disabled={disabled}
           style={{
             width: "100%",

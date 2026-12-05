@@ -1,6 +1,8 @@
 import React from "react";
 import { Button, Dialog } from "@blueprintjs/core";
 import type { FieldDef } from "../../types/spatialResult";
+import { useI18n } from "../../../../lib/i18n";
+import { Rich } from "../../../../lib/i18n/Rich";
 
 export interface DeleteCustomFieldDialogProps {
   field: FieldDef | null;
@@ -13,25 +15,26 @@ export const DeleteCustomFieldDialog: React.FC<DeleteCustomFieldDialogProps> = (
   onClose,
   onConfirm,
 }) => {
+  const { t } = useI18n();
   return (
     <Dialog
       isOpen={Boolean(field)}
       onClose={onClose}
-      title="Konfirmasi Hapus Field Custom"
+      title={t("m03.df.title")}
       style={{ width: "420px", borderRadius: "16px" }}
     >
       <div style={{ padding: "16px 20px" }}>
         <p style={{ fontSize: "13px", lineHeight: "1.5" }}>
-          Hapus field custom <strong>{field?.label}</strong> (key: <code>{field?.key}</code>)?
+          <Rich
+            text={t("m03.df.confirm")}
+            values={{ label: <strong>{field?.label}</strong>, key: <code>{field?.key}</code> }}
+          />
         </p>
-        <p style={{ fontSize: "12px", color: "#64748b" }}>
-          Key ini akan dihapus dari seluruh fitur pada layer ini saat disimpan. Aksi ini tidak dapat
-          dibatalkan.
-        </p>
+        <p style={{ fontSize: "12px", color: "#64748b" }}>{t("m03.df.warning")}</p>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "16px" }}>
           <Button
             minimal
-            text="Batal"
+            text={t("common.cancel")}
             onClick={onClose}
             style={{
               borderRadius: "8px",
@@ -43,7 +46,7 @@ export const DeleteCustomFieldDialog: React.FC<DeleteCustomFieldDialogProps> = (
           />
           <Button
             minimal
-            text="Hapus Field"
+            text={t("m03.df.delete")}
             style={{
               borderRadius: "8px",
               background: "#ef4444",

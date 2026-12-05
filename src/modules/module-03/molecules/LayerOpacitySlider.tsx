@@ -1,4 +1,5 @@
 import React from "react";
+import { useI18n } from "../../../lib/i18n";
 
 export interface LayerOpacitySliderProps {
   opacity: number;
@@ -11,6 +12,7 @@ export const LayerOpacitySlider: React.FC<LayerOpacitySliderProps> = ({
   isVisible,
   onChange,
 }) => {
+  const { t } = useI18n();
   return (
     <div
       style={{
@@ -31,7 +33,7 @@ export const LayerOpacitySlider: React.FC<LayerOpacitySliderProps> = ({
           color: "#64748b",
         }}
       >
-        <span style={{ fontWeight: 500 }}>Opacity</span>
+        <span style={{ fontWeight: 500 }}>{t("m03.layer.opacity")}</span>
         <span
           style={{
             fontSize: "11px",

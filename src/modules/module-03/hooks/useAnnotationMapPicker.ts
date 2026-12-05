@@ -4,6 +4,7 @@ import "../leaflet-setup";
 import "@geoman-io/leaflet-geoman-free";
 import type { AnnotationGeomType, SpatialGeometry } from "../types/layer";
 import { latLngsToLineString, latLngsToPolygon } from "../lib/geoJson";
+import { translate } from "../../../lib/i18n";
 
 export type { AnnotationGeomType };
 
@@ -212,7 +213,7 @@ export function useAnnotationMapPicker({
         zIndexOffset: 1000,
       }).addTo(map);
 
-      marker.bindTooltip("Titik Anotasi Baru", {
+      marker.bindTooltip(translate("m03.ann.newPoint"), {
         permanent: false,
         direction: "top",
         offset: [0, -12],
@@ -277,7 +278,7 @@ export function useAnnotationMapPicker({
 
   const togglePickLocation = () => {
     if (!map) {
-      onError?.("Peta belum siap untuk menggambar atau memilih lokasi.");
+      onError?.(translate("m03.ann.err.mapNotReady"));
       return;
     }
     onError?.(null);

@@ -52,6 +52,14 @@ pub struct Project {
     pub updated_at: DateTime<Utc>,
 }
 
+/// Aggregate over the persisted images of every session in a project.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectImageStats {
+    pub image_count: i64,
+    pub average_sharpness: Option<f64>,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum SessionStatus {
@@ -180,4 +188,7 @@ pub struct Image {
     /// net). Finalization recomputes this flag from the current score set.
     /// A paired DNG mirrors its JPEG. Unscored and standalone DNGs have no flag.
     pub is_blurry: Option<bool>,
+    /// Exposure verdict: `"over"`, `"under"` or `"normal"`. `None` until the
+    /// image is scored, and for standalone DNGs.
+    pub exposure_status: Option<String>,
 }

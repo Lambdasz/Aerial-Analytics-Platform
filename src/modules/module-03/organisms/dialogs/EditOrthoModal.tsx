@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { Button, Callout, Classes, Dialog } from "@blueprintjs/core";
 import type { StoredImageMetadata, UpdateOrthoImageParams } from "../../types/storage";
 import { OrthoBoundingBoxInputs } from "../../molecules/ortho/OrthoBoundingBoxInputs";
+import { useI18n } from "../../../../lib/i18n";
+import { localizeError } from "../../../../lib/i18n/errors";
 
 export interface CurrentMapBounds {
   west: number;
@@ -27,6 +29,7 @@ export const EditOrthoModal: React.FC<EditOrthoModalProps> = ({
   onSave,
   isSubmitting = false,
 }) => {
+  const { t, formatDateTime } = useI18n();
   const [filename, setFilename] = useState("");
   const [southStr, setSouthStr] = useState("");
   const [westStr, setWestStr] = useState("");
@@ -58,16 +61,13 @@ export const EditOrthoModal: React.FC<EditOrthoModalProps> = ({
   };
 
   const validate = (): string | null => {
-    if (!filename.trim()) return "Nama citra wajib diisi.";
+    if (!filename.trim()) return t("m03.ortho.err.nameRequired");
     const [w, s, e, n] = [Number(westStr), Number(southStr), Number(eastStr), Number(northStr)];
-    if ([w, s, e, n].some((v) => Number.isNaN(v)))
-      return "Seluruh 4 koordinat bounding box wajib diisi angka valid.";
-    if (w < -180 || w > 180 || e < -180 || e > 180)
-      return "Bujur (West/East) harus dalam rentang [-180, 180].";
-    if (s < -90 || s > 90 || n < -90 || n > 90)
-      return "Lintang (South/North) harus dalam rentang [-90, 90].";
-    if (w >= e) return "Koordinat West harus lebih kecil daripada East.";
-    if (s >= n) return "Koordinat South harus lebih kecil daripada North.";
+    if ([w, s, e, n].some((v) => Number.isNaN(v))) return t("m03.ortho.err.bboxNumbers");
+    if (w < -180 || w > 180 || e < -180 || e > 180) return t("m03.ortho.err.lonRange");
+    if (s < -90 || s > 90 || n < -90 || n > 90) return t("m03.ortho.err.latRange");
+    if (w >= e) return t("m03.ortho.err.westEast");
+    if (s >= n) return t("m03.ortho.err.southNorth");
     return null;
   };
 
@@ -88,7 +88,7 @@ export const EditOrthoModal: React.FC<EditOrthoModalProps> = ({
       east: Number(eastStr.trim()),
       north: Number(northStr.trim()),
     }).catch((err: unknown) => {
-      setErrorMessage(err instanceof Error ? err.message : String(err));
+      setErrorMessage(localizeError(err));
     });
   };
 
@@ -96,7 +96,7 @@ export const EditOrthoModal: React.FC<EditOrthoModalProps> = ({
     <Dialog
       isOpen={isOpen && Boolean(image)}
       onClose={isSubmitting ? undefined : onClose}
-      title="Edit Citra Orthomosaic"
+      title={t("m03.ortho.editTitle")}
       icon="edit"
       style={{ width: "480px", borderRadius: "16px" }}
     >
@@ -124,9 +124,9 @@ export const EditOrthoModal: React.FC<EditOrthoModalProps> = ({
                 ID: <code style={{ fontSize: "11px", color: "#0f172a" }}>{image.id}</code>
               </div>
               <div>
-                Diimpor:{" "}
+                {t("m03.ortho.imported")}{" "}
                 <strong style={{ color: "#0f172a" }}>
-                  {image.imported_at ? new Date(image.imported_at).toLocaleString() : "-"}
+                  {image.imported_at ? formatDateTime(image.imported_at) : "-"}
                 </strong>
               </div>
             </div>
@@ -134,12 +134,12 @@ export const EditOrthoModal: React.FC<EditOrthoModalProps> = ({
               <div
                 style={{ fontSize: "12px", fontWeight: 600, color: "#64748b", marginBottom: "6px" }}
               >
-                Nama Tampilan Citra <span style={{ color: "#ef4444" }}>*</span>
+                {t("m03.ortho.displayName")} <span style={{ color: "#ef4444" }}>*</span>
               </div>
               <input
                 id="ortho-filename"
                 type="text"
-                placeholder="Contoh: Kariangau_Inspection_Area.jpg"
+                placeholder={t("m03.ortho.displayNamePlaceholder")}
                 value={filename}
                 disabled={isSubmitting}
                 onChange={(e) => setFilename(e.target.value)}
@@ -172,7 +172,7 @@ export const EditOrthoModal: React.FC<EditOrthoModalProps> = ({
           <div className={Classes.DIALOG_FOOTER}>
             <div className={Classes.DIALOG_FOOTER_ACTIONS}>
               <Button
-                text="Batal"
+                text={t("common.cancel")}
                 minimal
                 disabled={isSubmitting}
                 onClick={onClose}
@@ -188,7 +188,7 @@ export const EditOrthoModal: React.FC<EditOrthoModalProps> = ({
                 minimal
                 type="submit"
                 icon="saved"
-                text="Simpan Perubahan"
+                text={t("m03.common.saveChanges")}
                 loading={isSubmitting}
                 style={{
                   borderRadius: "999px",

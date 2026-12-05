@@ -17,6 +17,8 @@ pub mod project;
 pub mod publish;
 #[allow(unused_imports)]
 pub mod session;
+#[allow(unused_imports)]
+pub mod temporal;
 
 #[allow(unused_imports)]
 pub use dashboard::*;
@@ -32,3 +34,5 @@ pub use project::*;
 pub use publish::*;
 #[allow(unused_imports)]
 pub use session::*;
+#[allow(unused_imports)]
+pub use temporal::*;

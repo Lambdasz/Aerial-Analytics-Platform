@@ -2,6 +2,8 @@ import { useCallback, useMemo, useState } from "react";
 import type * as L from "leaflet";
 import type { AnnotationFeature, SpatialGeometry } from "../types/layer";
 import { useAnnotationMapPicker, type AnnotationGeomType } from "./useAnnotationMapPicker";
+import { useI18n } from "../../../lib/i18n";
+import { localizeError } from "../../../lib/i18n/errors";
 
 export interface UseAnnotationModalFormOptions {
   map: L.Map | null;
@@ -24,6 +26,7 @@ export function useAnnotationModalForm({
   onDrawingStateChange,
   onClose,
 }: UseAnnotationModalFormOptions) {
+  const { t } = useI18n();
   const [annotationText, setAnnotationText] = useState("");
   const [geomType, setGeomType] = useState<AnnotationGeomType>("Point");
   const [latitude, setLatitude] = useState("");
@@ -238,25 +241,25 @@ export function useAnnotationModalForm({
     if (!draftGeometry) return undefined;
     if (draftGeometry.type === "Point") {
       const [lng, lat] = draftGeometry.coordinates;
-      return `Titik: ${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+      return t("m03.ann.summary.point", { lat: lat.toFixed(6), lng: lng.toFixed(6) });
     }
     if (draftGeometry.type === "LineString") {
-      return `Garis: ${draftGeometry.coordinates.length} titik koordinat`;
+      return t("m03.ann.summary.line", { count: draftGeometry.coordinates.length });
     }
     if (draftGeometry.type === "Polygon") {
       const ring = draftGeometry.coordinates[0] || [];
-      return `Poligon: ${ring.length} titik sudut (tertutup)`;
+      return t("m03.ann.summary.polygon", { count: ring.length });
     }
     return undefined;
-  }, [draftGeometry]);
+  }, [draftGeometry, t]);
 
   const handleSubmit = async () => {
     if (!annotationText.trim()) {
-      setError("Catatan teks anotasi tidak boleh kosong.");
+      setError(t("m03.ann.err.textRequired"));
       return;
     }
     if (!draftGeometry) {
-      setError("Silakan tentukan koordinat atau gambar geometri di peta terlebih dahulu.");
+      setError(t("m03.ann.err.geometryRequired"));
       return;
     }
 
@@ -266,8 +269,8 @@ export function useAnnotationModalForm({
       await onSaveAnnotation({ text: annotationText.trim(), geometry: draftGeometry });
       onClose();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setError(`Gagal menyimpan anotasi: ${msg}`);
+      const msg = localizeError(err);
+      setError(t("m03.ann.err.saveFailed", { error: msg }));
     } finally {
       setIsSubmitting(false);
     }

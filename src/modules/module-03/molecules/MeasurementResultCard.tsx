@@ -1,6 +1,7 @@
 import React from "react";
 import { Button, Spinner } from "@blueprintjs/core";
 import type { MeasurementMetrics, MeasurementMode } from "../types/map";
+import { useI18n, type MessageKey } from "../../../lib/i18n";
 
 export type ActiveMeasurementMode = Exclude<MeasurementMode, "off">;
 
@@ -18,23 +19,23 @@ export interface MeasurementResultCardProps {
   onClose: () => void;
 }
 
-const formatMeters = (meters: number): string =>
+const formatMeters = (meters: number, tag: string): string =>
   meters >= 1000
-    ? `${(meters / 1000).toLocaleString("id-ID", { maximumFractionDigits: 3 })} km`
-    : `${meters.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m`;
+    ? `${(meters / 1000).toLocaleString(tag, { maximumFractionDigits: 3 })} km`
+    : `${meters.toLocaleString(tag, { maximumFractionDigits: 2 })} m`;
 
-const formatSquareMeters = (sqMeters: number): string => {
-  const base = `${sqMeters.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m²`;
+const formatSquareMeters = (sqMeters: number, tag: string): string => {
+  const base = `${sqMeters.toLocaleString(tag, { maximumFractionDigits: 2 })} m²`;
   if (sqMeters >= 10_000) {
-    return `${base} (${(sqMeters / 10_000).toLocaleString("id-ID", { maximumFractionDigits: 3 })} ha)`;
+    return `${base} (${(sqMeters / 10_000).toLocaleString(tag, { maximumFractionDigits: 3 })} ha)`;
   }
   return base;
 };
 
-const MODE_TABS: ReadonlyArray<{ id: ActiveMeasurementMode; label: string }> = [
-  { id: "distance", label: "Jarak" },
-  { id: "area", label: "Poligon" },
-  { id: "rectangle", label: "Kotak" },
+const MODE_TABS: ReadonlyArray<{ id: ActiveMeasurementMode; label: MessageKey }> = [
+  { id: "distance", label: "m03.measure.distance" },
+  { id: "area", label: "m03.geom.polygon" },
+  { id: "rectangle", label: "m03.measure.rectangle" },
 ];
 
 /**
@@ -54,23 +55,24 @@ export const MeasurementResultCard: React.FC<MeasurementResultCardProps> = ({
   onClear,
   onClose,
 }) => {
+  const { t, intlTag } = useI18n();
   const minRequired = mode === "area" ? 3 : 2;
   const needsMorePoints = pointCount < minRequired;
 
   const hintText =
     mode === "distance"
-      ? `Klik titik di peta (${pointCount}/2). Garis & titik akan mengikuti kursor; klik ganda untuk mengunci.`
+      ? t("m03.measure.hintDistance", { count: pointCount })
       : mode === "rectangle"
         ? pointCount === 0
-          ? "Klik sudut pertama kotak di peta, lalu gerakkan mouse untuk membentuk kotak."
-          : "Gerakkan mouse untuk mengatur ukuran kotak, lalu klik sudut kedua."
-        : `Klik titik sudut di peta (${pointCount}/3). Garis & area mengikuti kursor; klik ganda untuk mengunci.`;
+          ? t("m03.measure.hintRectStart")
+          : t("m03.measure.hintRectSize")
+        : t("m03.measure.hintArea", { count: pointCount });
 
   return (
-    <div className="spatial-measure-card" role="region" aria-label="Alat Ukur Spasial">
+    <div className="spatial-measure-card" role="region" aria-label={t("m03.measure.ariaLabel")}>
       <div className="spatial-measure-header">
-        <span className="spatial-measure-title">Ukur Spasial</span>
-        <Button minimal small icon="cross" title="Tutup (Esc)" onClick={onClose} />
+        <span className="spatial-measure-title">{t("m03.measure.title")}</span>
+        <Button minimal small icon="cross" title={t("m03.measure.close")} onClick={onClose} />
       </div>
 
       <div className="spatial-measure-tabs" role="tablist">
@@ -83,7 +85,7 @@ export const MeasurementResultCard: React.FC<MeasurementResultCardProps> = ({
             className={`spatial-measure-tab ${mode === tab.id ? "active" : ""}`}
             onClick={() => onSelectMode(tab.id)}
           >
-            {tab.label}
+            {t(tab.label)}
           </button>
         ))}
       </div>
@@ -94,37 +96,42 @@ export const MeasurementResultCard: React.FC<MeasurementResultCardProps> = ({
         ) : isCalculating ? (
           <div className="spatial-measure-loading">
             <Spinner size={14} />
-            <span>Menghitung geodesik…</span>
+            <span>{t("m03.measure.calculating")}</span>
           </div>
         ) : needsMorePoints ? (
           <div className="spatial-measure-hint">{hintText}</div>
         ) : mode === "distance" && metrics.distanceMeters !== null ? (
           <div className="spatial-measure-metrics">
             <div className="spatial-measure-row">
-              <span className="spatial-measure-label">Total Jarak</span>
-              <span className="spatial-measure-value">{formatMeters(metrics.distanceMeters)}</span>
+              <span className="spatial-measure-label">{t("m03.measure.totalDistance")}</span>
+              <span className="spatial-measure-value">
+                {formatMeters(metrics.distanceMeters, intlTag)}
+              </span>
             </div>
             <div className="spatial-measure-sub">
-              {pointCount} titik • {pointCount - 1} segmen{" "}
-              {isLocked ? "(Terkunci)" : "(Klik lanjut / 2× klik kunci)"}
+              {t("m03.ann.points", { count: pointCount })} •{" "}
+              {t("m03.measure.segments", { count: pointCount - 1 })}{" "}
+              {isLocked ? t("m03.measure.locked") : t("m03.measure.lockHint")}
             </div>
           </div>
         ) : metrics.areaSquareMeters !== null && metrics.perimeterMeters !== null ? (
           <div className="spatial-measure-metrics">
             <div className="spatial-measure-row">
-              <span className="spatial-measure-label">Luas Area</span>
+              <span className="spatial-measure-label">{t("m03.measure.area")}</span>
               <span className="spatial-measure-value">
-                {formatSquareMeters(metrics.areaSquareMeters)}
+                {formatSquareMeters(metrics.areaSquareMeters, intlTag)}
               </span>
             </div>
             <div className="spatial-measure-row">
-              <span className="spatial-measure-label">Keliling</span>
-              <span className="spatial-measure-value">{formatMeters(metrics.perimeterMeters)}</span>
+              <span className="spatial-measure-label">{t("m03.measure.perimeter")}</span>
+              <span className="spatial-measure-value">
+                {formatMeters(metrics.perimeterMeters, intlTag)}
+              </span>
             </div>
             <div className="spatial-measure-sub">
               {mode === "rectangle"
-                ? "Kotak 4 sudut (Klik peta untuk kotak baru)"
-                : `${pointCount} titik ${isLocked ? "(Terkunci)" : "(Klik lanjut / 2× klik kunci)"}`}
+                ? t("m03.measure.rectInfo")
+                : `${t("m03.ann.points", { count: pointCount })} ${isLocked ? t("m03.measure.locked") : t("m03.measure.lockHint")}`}
             </div>
           </div>
         ) : null}
@@ -136,7 +143,7 @@ export const MeasurementResultCard: React.FC<MeasurementResultCardProps> = ({
             minimal
             small
             icon={isLocked ? "edit" : "tick"}
-            text={isLocked ? "Lanjut" : "Selesai"}
+            text={isLocked ? t("m03.measure.continue") : t("m03.measure.done")}
             onClick={onToggleLock}
           />
         )}
@@ -144,7 +151,7 @@ export const MeasurementResultCard: React.FC<MeasurementResultCardProps> = ({
           minimal
           small
           icon="undo"
-          text="Undo"
+          text={t("m03.measure.undo")}
           disabled={pointCount === 0}
           onClick={onUndo}
         />
@@ -152,7 +159,7 @@ export const MeasurementResultCard: React.FC<MeasurementResultCardProps> = ({
           minimal
           small
           icon="trash"
-          text="Reset"
+          text={t("m03.measure.reset")}
           disabled={pointCount === 0}
           onClick={onClear}
         />

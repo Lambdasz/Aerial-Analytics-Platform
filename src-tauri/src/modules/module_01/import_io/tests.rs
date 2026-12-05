@@ -83,6 +83,7 @@ fn image_row(session_id: Uuid, file_path: &str, hash: &str) -> Image {
         blur_score: None,
         is_blurry: None,
         heading_deg: None,
+        exposure_status: None,
     }
 }
 
@@ -692,7 +693,10 @@ fn a_panicking_scorer_counts_as_unscorable_and_does_not_end_the_run() {
             if path.file_name().is_some_and(|name| name == "bad.jpg") {
                 panic!("simulated decoder bug");
             }
-            Some(1.0)
+            super::super::blur_detection::ImageScores {
+                blur: Some(1.0),
+                exposure: None,
+            }
         },
         |_| {},
     )
@@ -981,6 +985,7 @@ fn failed_insert_deletes_the_copy() {
         blur_score: None,
         is_blurry: None,
         heading_deg: None,
+        exposure_status: None,
     };
     {
         let conn = db.lock().expect("db lock");
@@ -2542,6 +2547,7 @@ fn legacy_dng_row_is_not_analysis_ready() {
         blur_score: None,
         is_blurry: None,
         heading_deg: None,
+        exposure_status: None,
     };
     insert_image(&conn, &legacy).expect("legacy row");
     assert!(matches!(

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { localizeError } from "../../lib/i18n/errors";
 import type { ImageMetadata } from "./imageMetadata";
 
 export type SessionStatus = "active" | "archived";
@@ -27,9 +28,7 @@ export function isCommandError(err: unknown): err is CommandError {
 
 /** Extracts a human-readable message from whatever `invoke()` rejected with. */
 export function commandErrorMessage(err: unknown): string {
-  if (isCommandError(err)) return `${err.message} (${err.code})`;
-  if (err instanceof Error) return err.message;
-  return String(err);
+  return localizeError(err);
 }
 
 export function createSession(projectId: string, name: string | null) {
@@ -64,6 +63,7 @@ export interface StoredImage {
   locationLat: number | null;
   locationLon: number | null;
   capturedAt: string | null;
+  exposureStatus: "over" | "under" | "normal" | null;
   gpsAltitudeM: number | null;
   headingDeg: number | null;
   width: number | null;

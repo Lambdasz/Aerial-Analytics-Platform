@@ -6,6 +6,7 @@ import {
   getSavedAnnotations,
   updateAnnotation,
 } from "../services/api";
+import { localizeError } from "../../../lib/i18n/errors";
 
 export interface UseAnnotationsResult {
   annotations: AnnotationFeature[];
@@ -37,7 +38,7 @@ export function useAnnotations(): UseAnnotationsResult {
       const data = await getSavedAnnotations();
       setAnnotations(data || []);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = localizeError(err);
       setError(msg);
     } finally {
       setIsLoading(false);
@@ -101,7 +102,7 @@ export function useAnnotations(): UseAnnotationsResult {
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : String(err));
+          setError(localizeError(err));
           setIsLoading(false);
         }
       });

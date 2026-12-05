@@ -8,6 +8,7 @@ import {
 import { AnnotationManualCoordInputs } from "./annotation/AnnotationManualCoordInputs";
 import { AnnotationMapPickControl } from "./annotation/AnnotationMapPickControl";
 import type { AnnotationGeomType } from "../types/layer";
+import { useI18n } from "../../../lib/i18n";
 
 export type { AnnotationGeomType };
 
@@ -64,23 +65,24 @@ export const AnnotationForm: React.FC<AnnotationFormProps> = ({
   onSubmit,
   onCancel,
 }) => {
+  const { t } = useI18n();
   const isSubmitDisabled = isSubmitting || !annotationText.trim() || !hasGeometry;
 
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", marginBottom: "14px" }}>
         <span style={{ fontWeight: 700, fontSize: "14px", color: "#0f172a" }}>
-          {isEditing ? "Edit Anotasi Spasial" : "Buat Anotasi Spasial"}
+          {isEditing ? t("m03.ann.editTitle") : t("m03.ann.createTitle")}
         </span>
       </div>
 
       <div style={{ marginBottom: "14px" }}>
         <div style={{ fontSize: "12px", fontWeight: 600, color: "#64748b", marginBottom: "6px" }}>
-          Catatan / Keterangan Lokasi <span style={{ color: "#ef4444" }}>*</span>
+          {t("m03.ann.noteLabel")} <span style={{ color: "#ef4444" }}>*</span>
         </div>
         <div style={{ background: "#f8fafc", borderRadius: "10px", padding: "10px 12px" }}>
           <textarea
-            placeholder="Tulis catatan (misal: Patok batas lahan, jalur kabel, area genangan air, dll)..."
+            placeholder={t("m03.ann.notePlaceholder")}
             value={annotationText}
             onChange={(e) => onTextChange(e.target.value)}
             disabled={isSubmitting}
@@ -157,7 +159,7 @@ export const AnnotationForm: React.FC<AnnotationFormProps> = ({
         {onCancel && (
           <Button
             minimal
-            text="Batal"
+            text={t("common.cancel")}
             onClick={onCancel}
             disabled={isSubmitting}
             style={{
@@ -176,11 +178,11 @@ export const AnnotationForm: React.FC<AnnotationFormProps> = ({
           text={
             isSubmitting
               ? isEditing
-                ? "Menyimpan Perubahan..."
-                : "Menyimpan Anotasi..."
+                ? t("m03.ann.savingChanges")
+                : t("m03.ann.saving")
               : isEditing
-                ? "Simpan Perubahan"
-                : "Simpan Anotasi"
+                ? t("m03.common.saveChanges")
+                : t("m03.ann.save")
           }
           onClick={onSubmit}
           loading={isSubmitting}

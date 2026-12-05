@@ -1,4 +1,5 @@
 import type { Polygon } from "../types/aoi";
+import { getLocale, INTL_TAG } from "../../../lib/i18n";
 
 /**
  * Mengonversi array cincin koordinat (LatLng) menjadi struktur GeoJSON Polygon (RFC 7946).
@@ -160,7 +161,7 @@ export function formatArea(sqm: number): string {
   if (sqm >= 10_000) {
     return `${(sqm / 10_000).toFixed(2)} ha`;
   }
-  return `${sqm.toLocaleString("id-ID", { maximumFractionDigits: 1 })} m²`;
+  return `${sqm.toLocaleString(INTL_TAG[getLocale()], { maximumFractionDigits: 1 })} m²`;
 }
 
 /**
@@ -170,7 +171,7 @@ export function formatPerimeter(meters: number): string {
   if (meters >= 1_000) {
     return `${(meters / 1_000).toFixed(2)} km`;
   }
-  return `${meters.toLocaleString("id-ID", { maximumFractionDigits: 1 })} m`;
+  return `${meters.toLocaleString(INTL_TAG[getLocale()], { maximumFractionDigits: 1 })} m`;
 }
 
 /**

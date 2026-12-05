@@ -55,7 +55,20 @@ pub struct IndicatorAggregate {
 #[serde(rename_all = "camelCase")]
 pub struct PluginUsage {
     pub plugin_id: String,
+    /// Images with a stored full-image result from this plugin.
     pub images: usize,
+    /// Plots with stored indicators from this plugin.
+    #[serde(default)]
+    pub plots: usize,
+    pub last_run_at: Option<String>,
+}
+
+/// One `(plugin, count, last run)` row from a usage query, before image and
+/// plot usage are merged into [`PluginUsage`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageCount {
+    pub plugin_id: String,
+    pub count: usize,
     pub last_run_at: Option<String>,
 }
 
@@ -80,7 +93,14 @@ pub struct ProjectDashboard {
     pub geotagged_images: usize,
     pub plots: usize,
     pub plot_area_ha: f64,
+    /// All stored plugin outputs: `image_plugin_results + plot_plugin_runs`.
     pub plugin_results: usize,
+    /// Stored full-image results (`plugin_image_result` rows).
+    #[serde(default)]
+    pub image_plugin_results: usize,
+    /// Distinct (plot, plugin) pairs with stored indicators.
+    #[serde(default)]
+    pub plot_plugin_runs: usize,
     pub indicator_aggregates: Vec<IndicatorAggregate>,
     pub plugins: Vec<PluginUsage>,
     pub latest_comparison: Option<ComparisonRecord>,
@@ -103,7 +123,8 @@ pub struct DashboardCounts {
     pub images: usize,
     pub geotagged_images: usize,
     pub plots: usize,
-    pub plugin_results: usize,
+    pub image_plugin_results: usize,
+    pub plot_plugin_runs: usize,
     pub plot_area_m2: f64,
 }
 

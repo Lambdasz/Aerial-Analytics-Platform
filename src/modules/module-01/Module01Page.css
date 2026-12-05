@@ -1600,3 +1600,53 @@
   color: #8a93a3 !important;
   cursor: not-allowed !important;
 }
+
+.m1-dialog-portal .m1-duplicate-review-dialog {
+  width: min(640px, calc(100vw - 48px)) !important;
+}
+
+.m1-duplicate-review {
+  max-height: min(60vh, 650px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.m1-duplicate-review p,
+.m1-duplicate-review ul,
+.m1-duplicate-review dl,
+.m1-duplicate-review dd {
+  margin: 0;
+}
+
+.m1-duplicate-review__list {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.m1-duplicate-review__row {
+  padding: 12px;
+  border: 1px solid var(--m1-dlg-border, #e2e8f0);
+  border-radius: 8px;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.m1-duplicate-review__row dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 12px;
+  width: 100%;
+}
+
+.m1-duplicate-review__row dt,
+.m1-duplicate-review__row dd span {
+  color: var(--m1-dlg-muted);
+}
+
+.m1-duplicate-review__row dd span {
+  display: block;
+  font-size: 12px;
+}

@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use super::models::{
     DashboardCounts, IndicatorAggregate, PlotIndicatorRow, PluginResultRow, PluginUsage,
-    ProjectDashboard, RawPluginRun, SessionStat,
+    ProjectDashboard, RawPluginRun, SessionStat, UsageCount,
 };
 use crate::modules::module_09::indicators::default_unit;
 use crate::modules::module_10::comparisons::ComparisonRecord;
@@ -131,20 +131,28 @@ pub fn plot_indicator_to_result_row(row: &PlotIndicatorRow) -> PluginResultRow {
     }
 }
 
-/// Combines per-plugin usage from image runs and plot runs, summing counts and
-/// keeping the latest timestamp per plugin, sorted by plugin id. Pure.
+/// Merges per-plugin image usage and plot usage into one row per plugin,
+/// keeping the two counts apart and the latest run time of either. Pure.
 pub fn merge_plugin_usage(
-    image_usage: &[PluginUsage],
-    plot_usage: &[PluginUsage],
+    image_usage: &[UsageCount],
+    plot_usage: &[UsageCount],
 ) -> Vec<PluginUsage> {
-    let merged = image_usage.iter().chain(plot_usage.iter()).fold(
-        BTreeMap::<&str, (usize, Option<&str>)>::new(),
-        |mut acc, item| {
-            let entry = acc.entry(item.plugin_id.as_str()).or_insert((0, None));
-            entry.0 += item.images;
+    let tagged = image_usage
+        .iter()
+        .map(|item| (item, true))
+        .chain(plot_usage.iter().map(|item| (item, false)));
+    let merged = tagged.fold(
+        BTreeMap::<&str, (usize, usize, Option<&str>)>::new(),
+        |mut acc, (item, is_image)| {
+            let entry = acc.entry(item.plugin_id.as_str()).or_insert((0, 0, None));
+            if is_image {
+                entry.0 += item.count;
+            } else {
+                entry.1 += item.count;
+            }
             if let Some(ts) = item.last_run_at.as_deref() {
-                if entry.1.is_none_or(|prev| ts > prev) {
-                    entry.1 = Some(ts);
+                if entry.2.is_none_or(|prev| ts > prev) {
+                    entry.2 = Some(ts);
                 }
             }
             acc
@@ -152,9 +160,10 @@ pub fn merge_plugin_usage(
     );
     merged
         .into_iter()
-        .map(|(plugin_id, (images, last_run_at))| PluginUsage {
+        .map(|(plugin_id, (images, plots, last_run_at))| PluginUsage {
             plugin_id: plugin_id.to_string(),
             images,
+            plots,
             last_run_at: last_run_at.map(str::to_string),
         })
         .collect()
@@ -206,7 +215,9 @@ pub fn build_dashboard_from_parts(
         geotagged_images: counts.geotagged_images,
         plots: counts.plots,
         plot_area_ha: m2_to_hectares(counts.plot_area_m2),
-        plugin_results: counts.plugin_results,
+        plugin_results: counts.image_plugin_results + counts.plot_plugin_runs,
+        image_plugin_results: counts.image_plugin_results,
+        plot_plugin_runs: counts.plot_plugin_runs,
         indicator_aggregates,
         plugins,
         latest_comparison,
@@ -343,13 +354,53 @@ mod tests {
     }
 
     #[test]
+    fn merge_plugin_usage_keeps_image_and_plot_counts_apart() {
+        let usage = |id: &str, count: usize, at: Option<&str>| UsageCount {
+            plugin_id: id.to_string(),
+            count,
+            last_run_at: at.map(str::to_string),
+        };
+        let merged = merge_plugin_usage(
+            &[usage("a", 2, Some("2026-01-02")), usage("b", 1, None)],
+            &[
+                usage("a", 3, Some("2026-01-05")),
+                usage("c", 4, Some("2026-01-01")),
+            ],
+        );
+        assert_eq!(
+            merged,
+            vec![
+                PluginUsage {
+                    plugin_id: "a".into(),
+                    images: 2,
+                    plots: 3,
+                    last_run_at: Some("2026-01-05".into()),
+                },
+                PluginUsage {
+                    plugin_id: "b".into(),
+                    images: 1,
+                    plots: 0,
+                    last_run_at: None,
+                },
+                PluginUsage {
+                    plugin_id: "c".into(),
+                    images: 0,
+                    plots: 4,
+                    last_run_at: Some("2026-01-01".into()),
+                },
+            ]
+        );
+    }
+
+    #[test]
     fn assembles_dashboard_without_a_database() {
         let counts = DashboardCounts {
             sessions: 2,
             images: 10,
             geotagged_images: 8,
             plots: 3,
-            plugin_results: 4,
+            image_plugin_results: 3,
+            plot_plugin_runs: 1,
             plot_area_m2: 50_000.0,
         };
         let dashboard = build_dashboard_from_parts("p1", counts, Vec::new(), Vec::new(), None);
@@ -357,6 +408,9 @@ mod tests {
         assert_eq!(dashboard.sessions, 2);
         assert_eq!(dashboard.geotagged_images, 8);
         assert_eq!(dashboard.plot_area_ha, 5.0);
+        assert_eq!(dashboard.plugin_results, 4);
+        assert_eq!(dashboard.image_plugin_results, 3);
+        assert_eq!(dashboard.plot_plugin_runs, 1);
         assert!(dashboard.latest_comparison.is_none());
     }
 }

@@ -3,6 +3,7 @@ import { Icon } from "@blueprintjs/core";
 import type { FieldDef } from "../../types/spatialResult";
 import type { LayerPayload, SpatialResult } from "../../types/map";
 import { PopupPreviewCard } from "../PopupPreviewCard";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface SpResultPopupPreviewTabProps {
   layerName: string;
@@ -29,6 +30,7 @@ export const SpResultPopupPreviewTab: React.FC<SpResultPopupPreviewTabProps> = (
   fields,
   draftSets,
 }) => {
+  const { t } = useI18n();
   return (
     <div
       style={{
@@ -69,7 +71,10 @@ export const SpResultPopupPreviewTab: React.FC<SpResultPopupPreviewTabProps> = (
             <Icon icon="chevron-left" size={14} color="#0f172a" />
           </button>
           <span style={{ fontSize: "11px", fontWeight: 600, color: "#334155" }}>
-            Fitur #{selectedFeatureIndex + 1} dari {layerDetail.spatial_results.length}
+            {t("m03.sp.featureOf", {
+              n: selectedFeatureIndex + 1,
+              total: layerDetail.spatial_results.length,
+            })}
           </span>
           <button
             type="button"

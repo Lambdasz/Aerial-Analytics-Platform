@@ -2,6 +2,7 @@ import React from "react";
 import type { FieldDef } from "../../types/spatialResult";
 import type { LayerPayload } from "../../types/map";
 import { FeatureValuesEditor } from "../FeatureValuesEditor";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface SpResultValuesTabProps {
   layerDetail: LayerPayload | null;
@@ -20,6 +21,7 @@ export const SpResultValuesTab: React.FC<SpResultValuesTabProps> = ({
   draftSets,
   onUpdateValue,
 }) => {
+  const { t } = useI18n();
   return (
     <div
       style={{
@@ -48,7 +50,7 @@ export const SpResultValuesTab: React.FC<SpResultValuesTabProps> = ({
             borderRadius: "12px",
           }}
         >
-          Tidak ada fitur spasial untuk diedit.
+          {t("m03.sp.noFeatures")}
         </div>
       )}
     </div>

@@ -8,6 +8,7 @@
 use serde_json::{json, Value};
 
 use super::models::{IndicatorAggregate, PlotIndicatorRow, PluginUsage, ProjectDashboard};
+use super::report_text::ReportText;
 use super::transform::format_signed_delta;
 use crate::modules::module_09::plots::PlotRecord;
 use crate::modules::module_10::comparisons::ComparisonRecord;
@@ -32,9 +33,12 @@ pub fn render_table_row(cells: &[String]) -> String {
 }
 
 /// Horizontal SVG bars for indicator aggregates. Pure, no JS, no external CSS.
-pub fn render_bar_chart(items: &[(String, f64)]) -> String {
+pub fn render_bar_chart(items: &[(String, f64)], text: &ReportText) -> String {
     if items.is_empty() {
-        return "<p class=\"muted\">Belum ada data indikator.</p>".to_string();
+        return format!(
+            "<p class=\"muted\">{}</p>",
+            html_escape(text.no_indicator_data)
+        );
     }
     let max = items
         .iter()
@@ -104,7 +108,7 @@ fn extract_polygon_rings(geometry: &Value) -> Vec<Ring> {
 }
 
 /// Renders an inline SVG overview map of all plot boundaries. Pure, no JS or tiles.
-pub fn render_plots_map_svg(plots: &[PlotRecord]) -> String {
+pub fn render_plots_map_svg(plots: &[PlotRecord], text: &ReportText) -> String {
     let entries: Vec<(&PlotRecord, Vec<Ring>)> = plots
         .iter()
         .map(|plot| (plot, extract_polygon_rings(&plot.geometry)))
@@ -112,7 +116,10 @@ pub fn render_plots_map_svg(plots: &[PlotRecord]) -> String {
         .collect();
 
     if entries.is_empty() {
-        return "<p class=\"muted\">Belum ada batas plot untuk dipetakan.</p>".to_string();
+        return format!(
+            "<p class=\"muted\">{}</p>",
+            html_escape(text.no_plot_boundaries)
+        );
     }
 
     let (min_lon, max_lon, min_lat, max_lat) = entries
@@ -194,8 +201,9 @@ pub fn render_plots_map_svg(plots: &[PlotRecord]) -> String {
 
     format!(
         "<svg width=\"100%\" viewBox=\"0 0 {width} {height}\" role=\"img\" \
-         aria-label=\"Peta batas plot\" style=\"max-width:640px;border:1px solid #e6e6e8;\
-         border-radius:10px;background:#f8fafc;\">{shapes}</svg>"
+         aria-label=\"{map_label}\" style=\"max-width:640px;border:1px solid #e6e6e8;\
+         border-radius:10px;background:#f8fafc;\">{shapes}</svg>",
+        map_label = html_escape(text.plot_map_label),
     )
 }
 
@@ -216,6 +224,7 @@ pub fn render_plugin_usage_row(plugin: &PluginUsage) -> String {
     render_table_row(&[
         plugin.plugin_id.clone(),
         plugin.images.to_string(),
+        plugin.plots.to_string(),
         plugin
             .last_run_at
             .clone()
@@ -235,16 +244,16 @@ pub fn render_plot_indicator_row(row: &PlotIndicatorRow) -> String {
 }
 
 /// One temporal comparison table row. Pure.
-pub fn render_comparison_row(comparison: &ComparisonRecord) -> String {
+pub fn render_comparison_row(comparison: &ComparisonRecord, text: &ReportText) -> String {
     render_table_row(&[
         format!("{} → {}", comparison.before_date, comparison.after_date),
-        format!("{} hari", comparison.interval_days),
+        format!("{} {}", comparison.interval_days, text.days),
         format!(
             "{:.2} → {:.2}",
             comparison.before_value, comparison.after_value
         ),
         format_signed_delta(comparison.delta),
-        comparison.magnitude_level.clone(),
+        text.level(&comparison.magnitude_level).to_string(),
         comparison.metric.clone(),
     ])
 }
@@ -257,7 +266,10 @@ pub fn render_explorer_row(row: &(String, String, String, String)) -> String {
 
 /// Escaped one-line summary of the latest comparison for the header card.
 /// Pure.
-pub fn latest_comparison_summary(comparison: Option<&ComparisonRecord>) -> String {
+pub fn latest_comparison_summary(
+    comparison: Option<&ComparisonRecord>,
+    text: &ReportText,
+) -> String {
     comparison
         .map(|comparison| {
             format!(
@@ -265,15 +277,23 @@ pub fn latest_comparison_summary(comparison: Option<&ComparisonRecord>) -> Strin
                 html_escape(&comparison.before_date),
                 html_escape(&comparison.after_date),
                 format_signed_delta(comparison.delta),
-                html_escape(&comparison.magnitude_level)
+                html_escape(text.level(&comparison.magnitude_level))
             )
         })
-        .unwrap_or_else(|| "belum ada perbandingan".to_string())
+        .unwrap_or_else(|| html_escape(text.no_comparison))
 }
 
 /// Renders every item with `render` and joins the results. Pure.
 fn render_rows<T>(items: &[T], render: impl Fn(&T) -> String) -> String {
     items.iter().map(render).collect()
+}
+
+/// When the report was made and in which language. Groups the last
+/// arguments of [`render_report_html`].
+#[derive(Debug, Clone, Copy)]
+pub struct ReportMeta<'a> {
+    pub generated_at: &'a str,
+    pub text: &'a ReportText,
 }
 
 /// Renders the complete report document. Pure.
@@ -284,8 +304,9 @@ pub fn render_report_html(
     comparisons: &[ComparisonRecord],
     plot_indicators: &[PlotIndicatorRow],
     result_rows: &[(String, String, String, String)],
-    generated_at: &str,
+    meta: ReportMeta<'_>,
 ) -> String {
+    let ReportMeta { generated_at, text } = meta;
     let aggregates: Vec<(String, f64)> = dashboard
         .indicator_aggregates
         .iter()
@@ -293,8 +314,8 @@ pub fn render_report_html(
         .collect();
 
     format!(
-        "<!doctype html>\n<html lang=\"id\"><head><meta charset=\"utf-8\">\
-         <title>Laporan Aerial Analytics: {title}</title>\
+        "<!doctype html>\n<html lang=\"{html_lang}\"><head><meta charset=\"utf-8\">\
+         <title>{t_title}: {title}</title>\
          <style>\
          body{{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1d1d1f;margin:32px;}}\
          h1{{font-size:26px;margin:0 0 4px;}} h2{{font-size:17px;margin:28px 0 8px;}}\
@@ -310,34 +331,71 @@ pub fn render_report_html(
          footer{{margin-top:32px;border-top:1px solid #e6e6e8;padding-top:8px;}}\
          @media print{{body{{margin:12mm;}}}}\
          </style></head><body>\
-         <h1>Laporan Aerial Analytics: {title}</h1>\
-         <p class=\"muted\">Proyek {project_id} · dibuat {generated_at} · ringkasan hasil tersimpan</p>\
+         <h1>{t_title}: {title}</h1>\
+         <p class=\"muted\">{t_project} {project_id} · {t_generated} {generated_at} · {t_summary}</p>\
          <div class=\"cards\">\
-         <div class=\"card\">Sesi<b>{sessions}</b></div>\
-         <div class=\"card\">Citra<b>{images}</b><span class=\"muted\">{geotagged} berkoordinat GPS</span></div>\
-         <div class=\"card\">Plot<b>{plots}</b><span class=\"muted\">{area:.2} ha</span></div>\
-         <div class=\"card\">Hasil plugin<b>{plugin_results}</b></div>\
-         <div class=\"card\">Perbandingan terakhir<b>{latest}</b></div>\
+         <div class=\"card\">{t_sessions}<b>{sessions}</b></div>\
+         <div class=\"card\">{t_images}<b>{images}</b><span class=\"muted\">{geotagged} {t_geotagged}</span></div>\
+         <div class=\"card\">{t_plots}<b>{plots}</b><span class=\"muted\">{area:.2} ha</span></div>\
+         <div class=\"card\">{t_results}<b>{plugin_results}</b><span class=\"muted\">{image_plugin_results} {t_images_short} · {plot_plugin_runs} {t_plots_short}</span></div>\
+         <div class=\"card\">{t_latest}<b>{latest}</b></div>\
          </div>\
-         <h2>Peta batas plot</h2>{plot_map}\
-         <h2>Agregat indikator</h2>{chart}\
-         <table><thead><tr><th>Indikator</th><th>Satuan</th><th>Plot</th><th>Min</th><th>Rata-rata</th><th>Maks</th></tr></thead>\
+         <h2>{s_map}</h2>{plot_map}\
+         <h2>{s_aggregates}</h2>{chart}\
+         <table><thead><tr><th>{c_indicator}</th><th>{c_unit}</th><th>{c_plot}</th><th>{c_min}</th><th>{c_mean}</th><th>{c_max}</th></tr></thead>\
          <tbody>{aggregate_rows}</tbody></table>\
-         <h2>Plot dan indikatornya</h2>\
-         <table><thead><tr><th>Plot</th><th>Plugin</th><th>Indikator</th><th>Nilai</th><th>Tercatat</th></tr></thead>\
+         <h2>{s_plot_indicators}</h2>\
+         <table><thead><tr><th>{c_plot}</th><th>{c_plugin}</th><th>{c_indicator}</th><th>{c_value}</th><th>{c_recorded}</th></tr></thead>\
          <tbody>{indicator_rows}</tbody></table>\
-         <h2>Penggunaan plugin</h2>\
-         <table><thead><tr><th>Plugin</th><th>Eksekusi</th><th>Terakhir dijalankan</th></tr></thead>\
+         <h2>{s_usage}</h2>\
+         <table><thead><tr><th>{c_plugin}</th><th>{c_images}</th><th>{c_plot}</th><th>{c_last_run}</th></tr></thead>\
          <tbody>{plugin_rows}</tbody></table>\
-         <h2>Perbandingan temporal</h2>\
-         <table><thead><tr><th>Periode</th><th>Interval</th><th>Tutupan</th><th>Delta</th><th>Tingkat</th><th>Metrik</th></tr></thead>\
+         <h2>{s_comparisons}</h2>\
+         <table><thead><tr><th>{c_period}</th><th>{c_interval}</th><th>{c_coverage}</th><th>{c_delta}</th><th>{c_level}</th><th>{c_metric}</th></tr></thead>\
          <tbody>{comparison_rows}</tbody></table>\
-         <h2>Hasil plugin</h2>\
-         <table><thead><tr><th>Target</th><th>Plugin</th><th>Metrik</th><th>Nilai</th></tr></thead>\
+         <h2>{s_results}</h2>\
+         <table><thead><tr><th>{c_target}</th><th>{c_plugin}</th><th>{c_metric}</th><th>{c_value}</th></tr></thead>\
          <tbody>{explorer_rows}</tbody></table>\
-         <footer><p class=\"muted\">Dibuat oleh Aerial Analytics Platform (Modul 11). \
-         Data berasal dari sesi Modul 1, hasil plugin Modul 4-8, plot Modul 9, dan perbandingan Modul 10.</p></footer>\
+         <footer><p class=\"muted\">{footer}</p></footer>\
          </body></html>\n",
+        html_lang = text.html_lang,
+        t_title = html_escape(text.title_prefix),
+        t_project = html_escape(text.project),
+        t_generated = html_escape(text.generated),
+        t_summary = html_escape(text.stored_summary),
+        t_sessions = html_escape(text.card_sessions),
+        t_images = html_escape(text.card_images),
+        t_geotagged = html_escape(text.card_geotagged),
+        t_plots = html_escape(text.card_plots),
+        t_results = html_escape(text.card_plugin_results),
+        t_images_short = html_escape(text.card_images_short),
+        t_plots_short = html_escape(text.card_plots_short),
+        t_latest = html_escape(text.card_latest_comparison),
+        s_map = html_escape(text.section_plot_map),
+        s_aggregates = html_escape(text.section_aggregates),
+        s_plot_indicators = html_escape(text.section_plot_indicators),
+        s_usage = html_escape(text.section_plugin_usage),
+        s_comparisons = html_escape(text.section_comparisons),
+        s_results = html_escape(text.section_results),
+        c_indicator = html_escape(text.col_indicator),
+        c_unit = html_escape(text.col_unit),
+        c_plot = html_escape(text.col_plot),
+        c_min = html_escape(text.col_min),
+        c_mean = html_escape(text.col_mean),
+        c_max = html_escape(text.col_max),
+        c_plugin = html_escape(text.col_plugin),
+        c_value = html_escape(text.col_value),
+        c_recorded = html_escape(text.col_recorded),
+        c_images = html_escape(text.col_images),
+        c_last_run = html_escape(text.col_last_run),
+        c_period = html_escape(text.col_period),
+        c_interval = html_escape(text.col_interval),
+        c_coverage = html_escape(text.col_coverage),
+        c_delta = html_escape(text.col_delta),
+        c_level = html_escape(text.col_level),
+        c_metric = html_escape(text.col_metric),
+        c_target = html_escape(text.col_target),
+        footer = html_escape(text.footer),
         title = html_escape(project_name),
         project_id = html_escape(&dashboard.project_id),
         generated_at = html_escape(generated_at),
@@ -347,13 +405,17 @@ pub fn render_report_html(
         plots = dashboard.plots,
         area = dashboard.plot_area_ha,
         plugin_results = dashboard.plugin_results,
-        latest = latest_comparison_summary(dashboard.latest_comparison.as_ref()),
-        plot_map = render_plots_map_svg(plots),
-        chart = render_bar_chart(&aggregates),
+        image_plugin_results = dashboard.image_plugin_results,
+        plot_plugin_runs = dashboard.plot_plugin_runs,
+        latest = latest_comparison_summary(dashboard.latest_comparison.as_ref(), text),
+        plot_map = render_plots_map_svg(plots, text),
+        chart = render_bar_chart(&aggregates, text),
         aggregate_rows = render_rows(&dashboard.indicator_aggregates, render_aggregate_row),
         indicator_rows = render_rows(plot_indicators, render_plot_indicator_row),
         plugin_rows = render_rows(&dashboard.plugins, render_plugin_usage_row),
-        comparison_rows = render_rows(comparisons, render_comparison_row),
+        comparison_rows = render_rows(comparisons, |comparison| {
+            render_comparison_row(comparison, text)
+        }),
         explorer_rows = render_rows(result_rows, render_explorer_row),
     )
 }
@@ -389,6 +451,7 @@ pub fn report_payload(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::module_11::report_text::{EN, ID};
 
     fn comparison(delta: f64) -> ComparisonRecord {
         ComparisonRecord {
@@ -430,37 +493,49 @@ mod tests {
 
     #[test]
     fn chart_renders_labels_and_values() {
-        let svg = render_bar_chart(&[
-            ("coverage_percentage".to_string(), 40.0),
-            ("mean_vari".to_string(), 0.2),
-        ]);
+        let svg = render_bar_chart(
+            &[
+                ("coverage_percentage".to_string(), 40.0),
+                ("mean_vari".to_string(), 0.2),
+            ],
+            &ID,
+        );
         assert!(svg.contains("coverage_percentage"));
         assert!(svg.contains("40.00"));
         assert!(svg.contains("<svg"));
-        assert!(render_bar_chart(&[]).contains("Belum ada data indikator"));
+        assert!(render_bar_chart(&[], &ID).contains("Belum ada data indikator"));
+        assert!(render_bar_chart(&[], &EN).contains("No indicator data yet"));
     }
 
     #[test]
     fn comparison_rows_carry_signed_deltas() {
-        let row = render_comparison_row(&comparison(2.5));
+        let row = render_comparison_row(&comparison(2.5), &ID);
         assert!(row.contains("2026-01-01 → 2026-02-01"));
         assert!(row.contains("<td>31 hari</td>"));
         assert!(row.contains("<td>+2.50</td>"));
-        assert!(render_comparison_row(&comparison(-1.0)).contains("<td>-1.00</td>"));
+        assert!(render_comparison_row(&comparison(-1.0), &ID).contains("<td>-1.00</td>"));
+        let english = render_comparison_row(&comparison(2.5), &EN);
+        assert!(english.contains("<td>31 days</td>"));
+        assert!(english.contains("<td>low</td>"));
     }
 
     #[test]
     fn latest_summary_handles_missing_comparison() {
-        assert_eq!(latest_comparison_summary(None), "belum ada perbandingan");
         assert_eq!(
-            latest_comparison_summary(Some(&comparison(2.5))),
+            latest_comparison_summary(None, &ID),
+            "belum ada perbandingan"
+        );
+        assert_eq!(latest_comparison_summary(None, &EN), "no comparison yet");
+        assert_eq!(
+            latest_comparison_summary(Some(&comparison(2.5)), &ID),
             "2026-01-01 → 2026-02-01 (+2.50 pp, rendah)"
         );
     }
 
     #[test]
     fn plots_map_svg_renders_polygons_and_empty_state() {
-        assert!(render_plots_map_svg(&[]).contains("Belum ada batas plot"));
+        assert!(render_plots_map_svg(&[], &ID).contains("Belum ada batas plot"));
+        assert!(render_plots_map_svg(&[], &EN).contains("No plot boundaries"));
         let plot = PlotRecord {
             id: "plot-1".into(),
             project_id: Some("p1".into()),
@@ -477,7 +552,7 @@ mod tests {
             created_at: "2026-01-01T00:00:00Z".into(),
             updated_at: "2026-01-01T00:00:00Z".into(),
         };
-        let svg = render_plots_map_svg(&[plot]);
+        let svg = render_plots_map_svg(&[plot], &EN);
         assert!(svg.contains("<svg"));
         assert!(svg.contains("<polygon"));
         assert!(svg.contains("Blok &lt;A&gt;"));

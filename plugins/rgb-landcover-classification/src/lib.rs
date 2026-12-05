@@ -1,6 +1,7 @@
 //! Module 8: RGB Land-Cover Classification — Functional Core (Rust) + ONNX Shell.
 
 pub mod geo;
+pub mod health;
 pub mod inference;
 pub mod params;
 pub mod pipeline;

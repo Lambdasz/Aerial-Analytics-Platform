@@ -38,6 +38,7 @@ const IMAGE_SCHEMA: &[(&str, &str)] = &[
     ("blur_score", "REAL"),
     ("is_blurry", "INTEGER"),
     ("heading_deg", "REAL"),
+    ("exposure_status", "TEXT"),
 ];
 
 static IMAGE_COLUMNS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
@@ -444,6 +445,9 @@ fn backfill_legacy_session_dates(conn: &Connection) -> Result<(), SessionError> 
 /// Upgrades a legacy `image` table to the current schema, preserving
 /// every existing row.
 ///
+/// Missing nullable columns are added with `ALTER TABLE`. Other legacy tables
+/// are rebuilt.
+///
 /// A legacy table is detected by introspection (`PRAGMA table_info`):
 /// either a canonical column is absent, or `location_lat`, `location_lon`,
 /// or `captured_at` still carries a `NOT NULL` constraint (SQLite cannot
@@ -477,18 +481,32 @@ pub fn migrate_image_schema(conn: &Connection) -> Result<(), SessionError> {
     let names: Vec<&str> = columns.iter().map(|c| c.name.as_str()).collect();
     // Current means every canonical column is present and the three
     // location columns are nullable. Extra columns do not force a rebuild.
-    let current = IMAGE_SCHEMA.iter().all(|(name, _)| names.contains(name))
-        && columns
+    let nullable_locations = columns
+        .iter()
+        .filter(|c| {
+            matches!(
+                c.name.as_str(),
+                "location_lat" | "location_lon" | "captured_at"
+            )
+        })
+        .all(|c| c.notnull == 0);
+    let missing: Vec<_> = IMAGE_SCHEMA
+        .iter()
+        .filter(|(name, _)| !names.contains(name))
+        .collect();
+    // Plain nullable columns are added in place. A rebuild is refused once
+    // other tables reference `image`, and is not needed for them.
+    if nullable_locations
+        && missing
             .iter()
-            .filter(|c| {
-                matches!(
-                    c.name.as_str(),
-                    "location_lat" | "location_lon" | "captured_at"
-                )
-            })
-            .all(|c| c.notnull == 0);
-    if current {
-        return Ok(());
+            .all(|(_, ddl)| matches!(*ddl, "TEXT" | "REAL" | "INTEGER"))
+    {
+        return with_immediate_transaction(conn, |conn| {
+            for (name, ddl) in missing {
+                conn.execute(&format!("ALTER TABLE image ADD COLUMN {name} {ddl}"), [])?;
+            }
+            Ok(())
+        });
     }
 
     reject_unrebuildable_columns(conn, &columns)?;
@@ -993,6 +1011,7 @@ pub fn image_from_metadata(
         blur_score: None,
         is_blurry: None,
         heading_deg: metadata.heading_deg,
+        exposure_status: None,
     }
 }
 
@@ -1010,8 +1029,8 @@ pub fn insert_image(conn: &Connection, image: &Image) -> Result<(), SessionError
         "INSERT INTO image (id, session_id, file_path, location_lat, location_lon, \
             captured_at, gps_altitude_m, width, height, format, make, camera_model, \
             source_path, content_hash, file_size, raw_sibling_id, analysis_ready, \
-            blur_score, is_blurry, heading_deg)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+            blur_score, is_blurry, heading_deg, exposure_status)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
         params![
             image.id.to_string(),
             image.session_id.to_string(),
@@ -1033,6 +1052,7 @@ pub fn insert_image(conn: &Connection, image: &Image) -> Result<(), SessionError
             image.blur_score,
             image.is_blurry.map(i64::from),
             image.heading_deg,
+            image.exposure_status,
         ],
     )?;
     Ok(())

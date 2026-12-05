@@ -26,51 +26,59 @@ import {
 } from "./module11Commands";
 
 import "./Module11Page.css";
+import { getLocale, useI18n, type MessageKey } from "../../lib/i18n";
 
 type ExportKind = "csv" | "geojson" | "json" | "report";
 
 interface ExportConfig {
   kind: ExportKind;
-  title: string;
+  title: MessageKey;
   defaultStem: string;
   extension: string;
-  filterName: string;
+  filterName: MessageKey;
   action: (projectId: string, options?: ExportOptions) => Promise<string>;
 }
 
 const EXPORT_CONFIGS: Record<ExportKind, ExportConfig> = {
   csv: {
     kind: "csv",
-    title: "Semua hasil plugin (CSV)",
+    title: "m11.export.csvTitle",
     defaultStem: "plugin_results",
     extension: "csv",
-    filterName: "Spreadsheet CSV",
+    filterName: "m11.export.csvFilter",
     action: exportDashboardCsv,
   },
   geojson: {
     kind: "geojson",
-    title: "Plot (GeoJSON)",
+    title: "m11.export.geojsonTitle",
     defaultStem: "plots",
     extension: "geojson",
-    filterName: "GeoJSON",
+    filterName: "m11.export.geojsonFilter",
     action: exportDashboardGeojson,
   },
   json: {
     kind: "json",
-    title: "Ringkasan dasbor (JSON)",
+    title: "m11.export.jsonTitle",
     defaultStem: "dashboard",
     extension: "json",
-    filterName: "JSON",
+    filterName: "m11.export.jsonFilter",
     action: exportDashboardJson,
   },
   report: {
     kind: "report",
-    title: "Laporan siap cetak (HTML)",
+    title: "m11.export.reportTitle",
     defaultStem: "dashboard_report",
     extension: "html",
-    filterName: "Laporan HTML",
+    filterName: "m11.export.reportFilter",
     action: generateDashboardReport,
   },
+};
+
+/** Magnitude levels arrive as stored Indonesian ids (`rendah`/`sedang`/`tinggi`). */
+const LEVEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  rendah: "m10.level.low",
+  sedang: "m10.level.medium",
+  tinggi: "m10.level.high",
 };
 
 function parseCsvLine(line: string): string[] {
@@ -136,6 +144,7 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
 }: {
   dashboard: ProjectDashboard;
 }) {
+  const { t } = useI18n();
   const sessionStacked = useMemo(() => {
     const stats = dashboard.sessionStats ?? [];
     if (stats.length === 0) return null;
@@ -143,18 +152,18 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
       labels: stats.map((session) => session.sessionName),
       series: [
         {
-          name: "Dengan GPS",
+          name: t("m11.chart.withGps"),
           values: stats.map((session) => session.geotaggedImages),
           color: "var(--chart-1)",
         },
         {
-          name: "Tanpa GPS",
+          name: t("m11.chart.withoutGps"),
           values: stats.map((session) => Math.max(0, session.images - session.geotaggedImages)),
           color: "var(--chart-4)",
         },
       ],
     };
-  }, [dashboard.sessionStats]);
+  }, [dashboard.sessionStats, t]);
 
   const gpsSlices = useMemo(() => {
     if (dashboard.images === 0) return [];
@@ -162,19 +171,19 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
     const withoutGps = Math.max(0, dashboard.images - withGps);
     const slices = [];
     if (withGps > 0) {
-      slices.push({ label: "Dengan GPS", value: withGps, color: "var(--chart-1)" });
+      slices.push({ label: t("m11.chart.withGps"), value: withGps, color: "var(--chart-1)" });
     }
     if (withoutGps > 0) {
-      slices.push({ label: "Tanpa GPS", value: withoutGps, color: "var(--chart-4)" });
+      slices.push({ label: t("m11.chart.withoutGps"), value: withoutGps, color: "var(--chart-4)" });
     }
     return slices;
-  }, [dashboard.images, dashboard.geotaggedImages]);
+  }, [dashboard.images, dashboard.geotaggedImages, t]);
 
   const pluginStickData = useMemo(
     () =>
       dashboard.plugins.map((plugin) => ({
         label: plugin.pluginId,
-        value: plugin.images,
+        value: plugin.images + plugin.plots,
       })),
     [dashboard.plugins],
   );
@@ -197,18 +206,18 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
       labels: list.map((item) => item.afterDate),
       series: [
         {
-          name: "Sebelum",
+          name: t("m10.vis.before"),
           values: list.map((item) => Number(item.beforeValue.toFixed(2))),
           color: "var(--chart-4)",
         },
         {
-          name: "Sesudah",
+          name: t("m10.vis.after"),
           values: list.map((item) => Number(item.afterValue.toFixed(2))),
           color: "var(--chart-1)",
         },
       ],
     };
-  }, [dashboard.comparisons]);
+  }, [dashboard.comparisons, t]);
 
   const comparisons = dashboard.comparisons ?? [];
 
@@ -217,16 +226,18 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
       <div className="m11-grid-3">
         <section className="m11-card">
           <div className="m11-card__head">
-            <span className="m11-card__title">Citra per sesi</span>
-            <span className="m11-pill">{(dashboard.sessionStats ?? []).length} sesi</span>
+            <span className="m11-card__title">{t("m11.chart.imagesPerSession")}</span>
+            <span className="m11-pill">
+              {t("m11.pill.sessions", { count: (dashboard.sessionStats ?? []).length })}
+            </span>
           </div>
           <div className="m11-chart-box">
             {sessionStacked ? (
               <StackedBar labels={sessionStacked.labels} series={sessionStacked.series} />
             ) : (
               <div className="m11-empty">
-                <div className="m11-empty__title">Belum ada sesi</div>
-                <div className="m11-empty__sub">Impor citra dari Modul 01.</div>
+                <div className="m11-empty__title">{t("m01.stats.noSessions")}</div>
+                <div className="m11-empty__sub">{t("m11.chart.importHint")}</div>
               </div>
             )}
           </div>
@@ -234,16 +245,16 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
 
         <section className="m11-card">
           <div className="m11-card__head">
-            <span className="m11-card__title">Komposisi koordinat GPS</span>
-            <span className="m11-pill">{dashboard.images} citra</span>
+            <span className="m11-card__title">{t("m11.chart.gpsComposition")}</span>
+            <span className="m11-pill">{t("m11.pill.images", { count: dashboard.images })}</span>
           </div>
           <div className="m11-chart-box">
             {gpsSlices.length > 0 ? (
               <Donut slices={gpsSlices} />
             ) : (
               <div className="m11-empty">
-                <div className="m11-empty__title">Belum ada citra</div>
-                <div className="m11-empty__sub">Proporsi GPS muncul setelah impor.</div>
+                <div className="m11-empty__title">{t("m01.stats.noImages")}</div>
+                <div className="m11-empty__sub">{t("m11.chart.gpsHint")}</div>
               </div>
             )}
           </div>
@@ -251,16 +262,18 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
 
         <section className="m11-card">
           <div className="m11-card__head">
-            <span className="m11-card__title">Eksekusi per plugin</span>
-            <span className="m11-pill">{dashboard.plugins.length} plugin</span>
+            <span className="m11-card__title">{t("m11.chart.runsPerPlugin")}</span>
+            <span className="m11-pill">
+              {t("m11.pill.plugins", { count: dashboard.plugins.length })}
+            </span>
           </div>
           <div className="m11-chart-box">
             {pluginStickData.length > 0 ? (
               <Stick data={pluginStickData} />
             ) : (
               <div className="m11-empty">
-                <div className="m11-empty__title">Belum ada eksekusi</div>
-                <div className="m11-empty__sub">Jalankan plugin dari Modul 02 atau tab Plot.</div>
+                <div className="m11-empty__title">{t("m11.chart.noRuns")}</div>
+                <div className="m11-empty__sub">{t("m11.chart.runsHint")}</div>
               </div>
             )}
           </div>
@@ -270,13 +283,15 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
       <div className="m11-grid-2">
         <section className="m11-card">
           <div className="m11-card__head">
-            <span className="m11-card__title">Rata-rata indikator</span>
-            <span className="m11-pill">{dashboard.indicatorAggregates.length} metrik</span>
+            <span className="m11-card__title">{t("m11.chart.indicatorMeans")}</span>
+            <span className="m11-pill">
+              {t("m11.pill.metrics", { count: dashboard.indicatorAggregates.length })}
+            </span>
           </div>
           {dashboard.indicatorAggregates.length === 0 ? (
             <div className="m11-empty">
-              <div className="m11-empty__title">Belum ada indikator</div>
-              <div className="m11-empty__sub">Jalankan analisis dari tab Plot.</div>
+              <div className="m11-empty__title">{t("m11.chart.noIndicators")}</div>
+              <div className="m11-empty__sub">{t("m11.chart.indicatorsHint")}</div>
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -287,10 +302,10 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
                 <table className="m11-table">
                   <thead>
                     <tr>
-                      <th>Indikator</th>
-                      <th>Min</th>
-                      <th>Rata-rata</th>
-                      <th>Maks</th>
+                      <th>{t("m11.pc.indicator")}</th>
+                      <th>{t("m09.rank.min")}</th>
+                      <th>{t("m09.rank.mean")}</th>
+                      <th>{t("m09.rank.max")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -316,15 +331,15 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
 
         <section className="m11-card">
           <div className="m11-card__head">
-            <span className="m11-card__title">Ringkasan temporal</span>
-            <span className="m11-pill">{comparisons.length} perbandingan</span>
+            <span className="m11-card__title">{t("m11.chart.temporal")}</span>
+            <span className="m11-pill">
+              {t("m11.pill.comparisons", { count: comparisons.length })}
+            </span>
           </div>
           {comparisons.length === 0 ? (
             <div className="m11-empty" style={{ minHeight: 240 }}>
-              <div className="m11-empty__title">Belum ada perbandingan temporal</div>
-              <div className="m11-empty__sub">
-                Jalankan perbandingan antar-tanggal di Modul 10 untuk melihat tren perubahan.
-              </div>
+              <div className="m11-empty__title">{t("m11.chart.noTemporal")}</div>
+              <div className="m11-empty__sub">{t("m11.chart.temporalHint")}</div>
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -337,11 +352,11 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
                 <table className="m11-table">
                   <thead>
                     <tr>
-                      <th>Periode</th>
-                      <th>Interval</th>
-                      <th>Delta</th>
-                      <th>Tingkat</th>
-                      <th>Metrik</th>
+                      <th>{t("m11.col.period")}</th>
+                      <th>{t("m11.col.interval")}</th>
+                      <th>{t("m11.col.delta")}</th>
+                      <th>{t("m10.zone.col.severity")}</th>
+                      <th>{t("m11.col.metric")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -350,7 +365,7 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
                         <td>
                           {comp.beforeDate} → {comp.afterDate}
                         </td>
-                        <td>{comp.intervalDays} hari</td>
+                        <td>{t("m10.hist.days", { count: comp.intervalDays })}</td>
                         <td
                           style={{
                             fontWeight: 600,
@@ -361,7 +376,11 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
                           {comp.delta.toFixed(2)} pp
                         </td>
                         <td>
-                          <span className="m11-pill">{comp.magnitudeLevel}</span>
+                          <span className="m11-pill">
+                            {LEVEL_KEYS[comp.magnitudeLevel]
+                              ? t(LEVEL_KEYS[comp.magnitudeLevel])
+                              : comp.magnitudeLevel}
+                          </span>
                         </td>
                         <td>{comp.metric.replace(/_/g, " ")}</td>
                       </tr>
@@ -387,6 +406,7 @@ const PluginResultExplorer = memo(function PluginResultExplorer({
   onSelectRow: (row: PluginResultRow) => void;
   onOpenExport: () => void;
 }) {
+  const { t, formatDateTime } = useI18n();
   const [query, setQuery] = useState("");
   const [pluginFilter, setPluginFilter] = useState("all");
   const [targetFilter, setTargetFilter] = useState("all");
@@ -467,9 +487,9 @@ const PluginResultExplorer = memo(function PluginResultExplorer({
     <section className="m11-card m11-card--popover">
       <div className="m11-card__head">
         <div className="m11-card__title-group">
-          <span className="m11-card__title">Penjelajah hasil plugin</span>
+          <span className="m11-card__title">{t("m11.explorer.title")}</span>
           <span className="m11-pill">
-            {filtered.length} / {results.length} baris
+            {t("m11.explorer.rows", { shown: filtered.length, count: results.length })}
           </span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -478,65 +498,65 @@ const PluginResultExplorer = memo(function PluginResultExplorer({
               <input
                 type="search"
                 className="m11-input"
-                placeholder="Cari target atau metrik..."
+                placeholder={t("m11.explorer.search")}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
               <M11Select
-                ariaLabel="Filter plugin"
+                ariaLabel={t("m11.explorer.filterPlugin")}
                 icon="cube"
                 value={pluginFilter}
                 onChange={setPluginFilter}
                 options={[
-                  { value: "all", label: "Semua plugin" },
+                  { value: "all", label: t("m11.explorer.allPlugins") },
                   ...plugins.map((pluginId) => ({ value: pluginId, label: pluginId })),
                 ]}
               />
               <M11Select
-                ariaLabel="Filter sumber target"
+                ariaLabel={t("m11.explorer.filterSource")}
                 icon="layers"
                 value={targetFilter}
                 onChange={setTargetFilter}
                 options={[
-                  { value: "all", label: "Semua target" },
-                  { value: "plot", label: "Plot saja" },
-                  { value: "image", label: "Citra saja" },
+                  { value: "all", label: t("m11.explorer.allTargets") },
+                  { value: "plot", label: t("m11.explorer.plotsOnly") },
+                  { value: "image", label: t("m11.explorer.imagesOnly") },
                 ]}
               />
               <M11Select
-                ariaLabel="Filter rentang tanggal"
+                ariaLabel={t("m11.explorer.filterDate")}
                 icon="calendar"
                 value={dateFilter}
                 onChange={handleDateFilterChange}
                 options={[
-                  { value: "all", label: "Semua tanggal" },
-                  { value: "today", label: "Hari ini" },
-                  { value: "7d", label: "7 hari terakhir" },
-                  { value: "30d", label: "30 hari terakhir" },
+                  { value: "all", label: t("m11.explorer.allDates") },
+                  { value: "today", label: t("m01.stats.today") },
+                  { value: "7d", label: t("m11.explorer.last7") },
+                  { value: "30d", label: t("m11.explorer.last30") },
                 ]}
               />
               <M11Select
-                ariaLabel="Urutkan hasil"
+                ariaLabel={t("m11.explorer.sort")}
                 icon="sort"
                 value={sortBy}
                 onChange={setSortBy}
                 options={[
-                  { value: "newest", label: "Terbaru" },
-                  { value: "oldest", label: "Terlama" },
-                  { value: "value_desc", label: "Nilai tertinggi" },
-                  { value: "value_asc", label: "Nilai terendah" },
+                  { value: "newest", label: t("shell.picker.recentHeading") },
+                  { value: "oldest", label: t("m11.explorer.oldest") },
+                  { value: "value_desc", label: t("m11.explorer.highest") },
+                  { value: "value_asc", label: t("m11.explorer.lowest") },
                 ]}
               />
               {hasActiveFilters && (
                 <button type="button" className="m11-btn m11-btn--ghost" onClick={resetFilters}>
-                  Reset
+                  {t("m11.explorer.reset")}
                 </button>
               )}
             </>
           )}
           <button type="button" className="m11-btn m11-btn--primary" onClick={onOpenExport}>
             <Icon icon="export" size={14} />
-            <span>Ekspor</span>
+            <span>{t("m10.hist.col.export")}</span>
           </button>
         </div>
       </div>
@@ -544,12 +564,10 @@ const PluginResultExplorer = memo(function PluginResultExplorer({
       {filtered.length === 0 ? (
         <div className="m11-empty" style={{ minHeight: 165 }}>
           <div className="m11-empty__title">
-            {results.length === 0 ? "Belum ada data tersimpan" : "Tidak ada hasil yang cocok"}
+            {results.length === 0 ? t("m11.explorer.noData") : t("m11.explorer.noMatch")}
           </div>
           <div className="m11-empty__sub">
-            {results.length === 0
-              ? "Jalankan plugin pada citra atau plot agar metriknya muncul di sini."
-              : "Coba ubah kata kunci pencarian atau pilih plugin lain."}
+            {results.length === 0 ? t("m11.explorer.noDataHint") : t("m11.explorer.noMatchHint")}
           </div>
         </div>
       ) : (
@@ -557,11 +575,11 @@ const PluginResultExplorer = memo(function PluginResultExplorer({
           <table className="m11-table m11-table--interactive">
             <thead>
               <tr>
-                <th>Target</th>
-                <th>Plugin</th>
-                <th>Metrik</th>
-                <th>Nilai</th>
-                <th>Tercatat</th>
+                <th>{t("m11.col.target")}</th>
+                <th>{t("m11.col.plugin")}</th>
+                <th>{t("m11.col.metric")}</th>
+                <th>{t("m11.col.value")}</th>
+                <th>{t("m11.col.recorded")}</th>
               </tr>
             </thead>
             <tbody>
@@ -577,7 +595,7 @@ const PluginResultExplorer = memo(function PluginResultExplorer({
                   <td>{row.metric.replace(/_/g, " ")}</td>
                   <td style={{ fontWeight: 500 }}>{formatMetric(row)}</td>
                   <td style={{ fontSize: 11, color: "var(--m11-muted)" }}>
-                    {new Date(row.createdAt).toLocaleString()}
+                    {formatDateTime(row.createdAt)}
                   </td>
                 </tr>
               ))}
@@ -591,6 +609,7 @@ const PluginResultExplorer = memo(function PluginResultExplorer({
 
 /** Image preview + details for one explorer row. */
 function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClose: () => void }) {
+  const { t, formatDateTime } = useI18n();
   const [preview, setPreview] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const isPlotRow = row?.imageId.startsWith("plot:") ?? false;
@@ -617,7 +636,12 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
   };
 
   return (
-    <Dialog isOpen={row !== null} onClose={onClose} title="Detail hasil" style={{ width: 520 }}>
+    <Dialog
+      isOpen={row !== null}
+      onClose={onClose}
+      title={t("m11.detail.title")}
+      style={{ width: 520 }}
+    >
       <div className="bp6-dialog-body">
         {row && (
           <>
@@ -642,7 +666,7 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
                   />
                 ) : failed ? (
                   <span style={{ fontSize: 11, color: "var(--color-slate)" }}>
-                    pratinjau tidak tersedia
+                    {t("m11.detail.noPreview")}
                   </span>
                 ) : (
                   <Spinner size={22} />
@@ -652,24 +676,24 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
             <HTMLTable compact striped style={{ width: "100%" }}>
               <tbody>
                 <tr>
-                  <td>{isPlotRow ? "Plot" : "Citra"}</td>
+                  <td>{isPlotRow ? t("m11.detail.plot") : t("m11.detail.image")}</td>
                   <td style={{ textAlign: "right" }}>
                     {isPlotRow ? row.filePath.replace(/^Plot:\s*/, "") : fileName(row.filePath)}
                   </td>
                 </tr>
                 <tr>
-                  <td>Plugin</td>
+                  <td>{t("m11.col.plugin")}</td>
                   <td style={{ textAlign: "right" }}>{row.pluginId}</td>
                 </tr>
                 <tr>
-                  <td>Metrik</td>
+                  <td>{t("m11.col.metric")}</td>
                   <td style={{ textAlign: "right" }}>
                     {row.metric.replace(/_/g, " ")} = {formatMetric(row)}
                   </td>
                 </tr>
                 <tr>
-                  <td>Tercatat</td>
-                  <td style={{ textAlign: "right" }}>{new Date(row.createdAt).toLocaleString()}</td>
+                  <td>{t("m11.col.recorded")}</td>
+                  <td style={{ textAlign: "right" }}>{formatDateTime(row.createdAt)}</td>
                 </tr>
               </tbody>
             </HTMLTable>
@@ -678,11 +702,11 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
       </div>
       <div className="bp6-dialog-footer">
         <div className="bp6-dialog-footer-actions">
-          <Button text="Tutup" onClick={onClose} />
+          <Button text={t("common.close")} onClick={onClose} />
           <Button
             intent={Intent.PRIMARY}
             icon="map"
-            text="Buka di galeri peta"
+            text={t("m11.detail.openGallery")}
             onClick={openInGallery}
           />
         </div>
@@ -695,6 +719,7 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
  * Module 11: analytics dashboard and reporting.
  */
 export function Module11Page() {
+  const { t, locale } = useI18n();
   const { currentProjectId } = useCurrentProject();
   const projectId = currentProjectId ?? "";
 
@@ -765,7 +790,7 @@ export function Module11Page() {
       setCsvRawMode(false);
       setError(null);
       try {
-        const content = await config.action(projectId, { previewOnly: true });
+        const content = await config.action(projectId, { previewOnly: true, lang: getLocale() });
         setPreviewContent(content);
       } catch (err) {
         setError(commandErrorMessage(err));
@@ -792,12 +817,12 @@ export function Module11Page() {
     setError(null);
     try {
       const chosenPath = await save({
-        title: `Simpan ${config.title}`,
+        title: t("m11.export.saveTitle", { title: t(config.title) }),
         defaultPath: defaultExportFileName(config),
-        filters: [{ name: config.filterName, extensions: [config.extension] }],
+        filters: [{ name: t(config.filterName), extensions: [config.extension] }],
       });
       if (!chosenPath) return;
-      await config.action(projectId, { outputPath: chosenPath });
+      await config.action(projectId, { outputPath: chosenPath, lang: locale });
       setIsExportOpen(false);
     } catch (err) {
       setError(commandErrorMessage(err));
@@ -812,7 +837,7 @@ export function Module11Page() {
     setIsSaving(true);
     setError(null);
     try {
-      await config.action(projectId);
+      await config.action(projectId, { lang: locale });
       setIsExportOpen(false);
     } catch (err) {
       setError(commandErrorMessage(err));
@@ -835,21 +860,18 @@ export function Module11Page() {
     <div className="m11-page">
       <header className="m11-header">
         <div>
-          <span className="m11-header__badge">MODUL 11 · DASBOR &amp; PELAPORAN</span>
-          <h1 className="m11-header__title">Ringkasan analitik</h1>
-          <div className="m11-header__sub">
-            Ringkasan sesi penerbangan, plot, hasil plugin, dan perbandingan temporal yang
-            tersimpan.
-          </div>
+          <span className="m11-header__badge">{t("m11.page.badge")}</span>
+          <h1 className="m11-header__title">{t("m11.page.title")}</h1>
+          <div className="m11-header__sub">{t("m11.page.subtitle")}</div>
         </div>
         <button type="button" className="m11-btn" onClick={load} disabled={!projectId || isLoading}>
           <Icon icon="refresh" size={14} />
-          <span>{isLoading ? "Memuat..." : "Muat ulang"}</span>
+          <span>{isLoading ? t("common.loading") : t("common.refresh")}</span>
         </button>
       </header>
 
       {error && (
-        <Callout intent={Intent.DANGER} title="Kesalahan dasbor">
+        <Callout intent={Intent.DANGER} title={t("m11.page.error")}>
           {error}
         </Callout>
       )}
@@ -861,29 +883,34 @@ export function Module11Page() {
       ) : !dashboard ? (
         <section className="m11-card">
           <div className="m11-empty" style={{ minHeight: 220 }}>
-            <div className="m11-empty__title">Belum ada data dasbor</div>
-            <div className="m11-empty__sub">
-              Pilih proyek yang sudah memiliki citra impor untuk melihat analitiknya.
-            </div>
+            <div className="m11-empty__title">{t("m11.page.emptyTitle")}</div>
+            <div className="m11-empty__sub">{t("m11.page.emptyBody")}</div>
           </div>
         </section>
       ) : (
         <>
           <div className="m11-stats">
-            <StatCard label="Sesi" value={dashboard.sessions} />
+            <StatCard label={t("m11.stat.sessions")} value={dashboard.sessions} />
             <StatCard
-              label="Citra"
+              label={t("m11.stat.images")}
               value={dashboard.images}
-              hint={`${dashboard.geotaggedImages} berkoordinat GPS`}
+              hint={t("m11.stat.geotagged", { count: dashboard.geotaggedImages })}
             />
             <StatCard
-              label="Plot"
+              label={t("m11.stat.plots")}
               value={dashboard.plots}
-              hint={`total ${dashboard.plotAreaHa.toFixed(2)} ha`}
+              hint={t("m11.stat.totalArea", { ha: dashboard.plotAreaHa.toFixed(2) })}
             />
-            <StatCard label="Hasil plugin" value={dashboard.pluginResults} />
             <StatCard
-              label="Perbandingan terakhir"
+              label={t("m11.stat.pluginResults")}
+              value={dashboard.pluginResults}
+              hint={t("m11.stat.resultsSplit", {
+                images: dashboard.imagePluginResults,
+                plots: dashboard.plotPluginRuns,
+              })}
+            />
+            <StatCard
+              label={t("m11.stat.latestComparison")}
               value={
                 dashboard.latestComparison
                   ? `${dashboard.latestComparison.delta > 0 ? "+" : ""}${dashboard.latestComparison.delta.toFixed(2)} pp`
@@ -892,7 +919,7 @@ export function Module11Page() {
               hint={
                 dashboard.latestComparison
                   ? `${dashboard.latestComparison.beforeDate} → ${dashboard.latestComparison.afterDate}`
-                  : "butuh dua tanggal"
+                  : t("m11.stat.needTwoDates")
               }
             />
           </div>
@@ -916,7 +943,7 @@ export function Module11Page() {
       <Dialog
         isOpen={isExportOpen}
         onClose={() => !isSaving && setIsExportOpen(false)}
-        title="Pratinjau ekspor"
+        title={t("m11.export.previewTitle")}
         style={{ width: 880, maxWidth: "92vw" }}
       >
         <div
@@ -933,9 +960,9 @@ export function Module11Page() {
             }}
           >
             <div style={{ fontSize: 12, color: "var(--color-slate)" }}>
-              <strong>{activeExportConfig.title}</strong>
+              <strong>{t(activeExportConfig.title)}</strong>
               {exportKind === "csv" && previewCsvRows
-                ? ` (${previewCsvRows.rows.length} baris dikelompokkan berdasarkan execution_no)`
+                ? ` (${t("m11.export.csvRows", { count: previewCsvRows.rows.length })})`
                 : ""}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -945,20 +972,20 @@ export function Module11Page() {
                   className="m11-btn m11-btn--ghost"
                   onClick={() => setCsvRawMode((prev) => !prev)}
                 >
-                  {csvRawMode ? "Tampilan tabel" : "CSV mentah"}
+                  {csvRawMode ? t("m11.export.tableView") : t("m11.export.rawCsv")}
                 </button>
               )}
               <M11Select
-                ariaLabel="Format ekspor"
+                ariaLabel={t("m11.export.format")}
                 icon="document"
                 value={exportKind}
                 disabled={isSaving}
                 onChange={(next) => void loadExportPreview(next as ExportKind)}
                 options={[
-                  { value: "csv", label: "CSV (Semua hasil plugin)" },
-                  { value: "geojson", label: "GeoJSON (Plot)" },
-                  { value: "json", label: "JSON (Ringkasan dasbor)" },
-                  { value: "report", label: "HTML (Laporan siap cetak)" },
+                  { value: "csv", label: t("m11.export.optCsv") },
+                  { value: "geojson", label: t("m11.export.optGeojson") },
+                  { value: "json", label: t("m11.export.optJson") },
+                  { value: "report", label: t("m11.export.optReport") },
                 ]}
               />
             </div>
@@ -971,7 +998,7 @@ export function Module11Page() {
               </div>
             ) : exportKind === "report" && previewContent !== null ? (
               <iframe
-                title="Pratinjau Laporan HTML"
+                title={t("m11.export.reportPreview")}
                 srcDoc={previewContent}
                 sandbox=""
                 style={{
@@ -1054,7 +1081,7 @@ export function Module11Page() {
               onClick={() => setIsExportOpen(false)}
               disabled={isSaving}
             >
-              Batal
+              {t("common.cancel")}
             </button>
             <button
               type="button"
@@ -1063,7 +1090,7 @@ export function Module11Page() {
               onClick={() => void saveExportAs()}
             >
               <Icon icon="folder-open" size={14} />
-              <span>Simpan Sebagai...</span>
+              <span>{t("m11.export.saveAs")}</span>
             </button>
             <button
               type="button"
@@ -1072,7 +1099,7 @@ export function Module11Page() {
               onClick={() => void quickDownloadExport()}
             >
               <Icon icon="download" size={14} />
-              <span>{isSaving ? "Menyimpan..." : "Unduh"}</span>
+              <span>{isSaving ? t("m03.common.saving") : t("m11.export.download")}</span>
             </button>
           </div>
         </div>
