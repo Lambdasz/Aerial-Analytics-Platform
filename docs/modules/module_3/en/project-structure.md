@@ -41,7 +41,7 @@ src-tauri/src/modules/module_03/
 ├── ortho_source/                 # Orthomosaic GeoTIFF & raster tiling engine
 │   ├── mod.rs                    # Submodule definition and public exports
 │   ├── commands.rs               # Tauri IPC commands for ortho import, listing, and inspection
-│   ├── store.rs                  # Image directory management, meta.json, and cascade delete
+│   ├── ortho_storage_io.rs       # Binary image directory management, SQLite `ortho_image`, and cascade delete
 │   ├── types.rs                  # StoredImageMetadata, ImportDualModePayload, JobRecord
 │   ├── instance_lock.rs          # Process concurrency lock (.app.lock) and single-instance guard
 │   ├── job_manager.rs            # Active background job tracking and CancellationToken registry
@@ -179,54 +179,37 @@ src/modules/module-03/
 
 ---
 
-## 3. Storage Filesystem Tree (`map_storage/`)
+## 3. Storage Architecture (SQLite `aerial.db` + Binary Assets `map_storage/`)
 
-Module 03 relies on a dedicated local storage directory named `map_storage/` at the workspace root. All write operations enforce single-instance locking and atomic write-replace semantics:
+All structured metadata, vectors, layer configurations, and import job records in Module 03 are persisted in **SQLite (`<app-data-dir>/aerial.db`)** via **Diesel ORM** (`WAL` mode, `PRAGMA foreign_keys = ON`). **There is zero JSON file-based persistent storage on disk.**
+
+The `<app-data-dir>/map_storage/` directory (override: `AAP_STORAGE_DIR`) holds only binary raster assets and the single-instance lock file:
 
 ```text
-map_storage/
-├── .app.lock                     # Concurrency control lock file containing instance PID
-├── .jobs/                        # Background import job status records
-│   └── {job_id}.json             # Job progress, status, timestamps, and error logs
-├── aois/                         # Saved Area of Interest definitions
-│   └── {aoi_id}.json             # GeoJSON polygon geometry, properties, and area metrics
-├── annotations/                  # User drawn vector annotations
-│   └── {annotation_id}.json      # GeoJSON feature with notes, tags, and category
-├── images/                       # Orthomosaic raster storage directory
-│   └── {image_id}/               # Directory dedicated to a specific orthomosaic
-│       ├── meta.json             # Image metadata (bounds, resolution, file size, status)
-│       ├── raw.tif               # Original GeoTIFF raster file
-│       └── tiles/                # Deep zoom pyramid tile structure
-│           └── {z}/{x}/{y}.png   # Slippy map raster tiles generated for Web Mercator
-├── layers/                       # Map layer configurations
-│   └── {layer_id}.json           # Layer visibility, opacity, type, and source bindings
-├── photos/                       # Geotagged drone capture photos
-│   └── {photo_id}.json           # Photo metadata, altitude, yaw, pitch, and GPS coords
-├── spatial_results/              # Spatial detection & classification results
-│   └── {result_id}.json          # Single-file or manifest result definition
-│   └── {result_id}/              # Multi-feature spatial result directory
-│       ├── manifest.json         # Result metadata, schema version, and display preference
-│       ├── result_image/         # Extracted or associated result images
-│       │   └── {image_name}.png  # Raster image or overlay thumbnail
-│       └── features/             # Individual detected features
-│           └── {feature_id}.json # GeoJSON feature with bounding boxes, classes, and confidence
-├── .trash_{timestamp}_{id}/      # Quarantined directories awaiting permanent deletion
-└── temp_{uuid}.tmp               # Atomic write buffer files before rename
+<app-data-dir>/
+├── aerial.db                     # Primary SQLite DB (8 Module 03 tables: aoi, annotation, layer,
+│                                 # photo, sp_result, sp_result_feature, ortho_image, import_job)
+└── map_storage/
+    ├── .app.lock                 # Single-instance concurrency lock file (primary PID)
+    └── images/                   # Binary orthomosaic raster directory
+        ├── {image_id}/           # Binary asset folder for a single orthomosaic
+        │   ├── original.{ext}    # Original raster source (optional when save_original = true)
+        │   └── display.{png|jpg} # WebGL/Leaflet-optimized display preview
+        ├── result_image/         # Non-georeferenced analysis result images for gallery
+        ├── .staging_{job_id}/    # Ephemeral RAII staging folders cleaned on failure/crash
+        └── .trash_{id}_{ts}/     # Temporary 2-phase deletion quarantine folders
 ```
 
-### Storage Paths Lifecycle & Ownership Matrix
+### Storage Ownership & Lifecycle Matrix
 
-| Path Pattern                         | Format     | Producer (Writer)       | Consumer (Reader)       | Retention & Lifecycle Rules                                         |
-| :----------------------------------- | :--------- | :---------------------- | :---------------------- | :------------------------------------------------------------------ |
-| `map_storage/.app.lock`              | Text (PID) | `instance_lock.rs`      | All instances           | Created on launch; deleted on clean exit; checked via PID heartbeat |
-| `map_storage/.jobs/{job_id}.json`    | JSON       | `image_pipeline.rs`     | `commands.rs`, UI       | Created at start of import; updated on progress; kept for history   |
-| `map_storage/aois/{id}.json`         | JSON       | `aoi/store.rs`          | `aoi/store.rs`, UI      | Persisted on save; updated on edit; removed on user delete          |
-| `map_storage/annotations/{id}.json`  | JSON       | `annotations/store.rs`  | `annotations/store.rs`  | Persisted on save; size limited to 64 KB; deleted on user action    |
-| `map_storage/images/{id}/meta.json`  | JSON       | `ortho_source/store.rs` | `ortho_source/store.rs` | Created during import; purged on cascade image deletion             |
-| `map_storage/images/{id}/raw.tif`    | GeoTIFF    | `image_pipeline.rs`     | Tile generator          | Ingested on import; retained as original raster source              |
-| `map_storage/images/{id}/tiles/*`    | PNG        | `tiler.rs`              | Leaflet TileLayer       | Generated during deep tiling; cached for offline map viewing        |
-| `map_storage/layers/{id}.json`       | JSON       | `layers/store.rs`       | `layers/store.rs`       | Persisted on layer creation; auto-healed or pruned on startup       |
-| `map_storage/photos/{id}.json`       | JSON       | External / Plugins      | `photos/store.rs`       | Read by photo gallery; read-only during standard exploration        |
-| `map_storage/spatial_results/*.json` | JSON       | Plugins / `writer.rs`   | `reader.rs`, UI         | Ingested from plugins; properties editable via UI patch             |
-| `map_storage/.trash_*`               | Directory  | `ortho_source/store.rs` | `cleanup.rs`            | Quarantine folder; permanently removed after layer sync completes   |
-| `map_storage/temp_*`                 | Temp File  | `storage.rs`            | Target file             | Ephemeral atomic buffer; immediately renamed to final destination   |
+| Storage Target                  | Medium / Format       | Producer (Writer)               | Consumer (Reader)               | Retention & Lifecycle Rules                                                   |
+| :------------------------------ | :-------------------- | :------------------------------ | :------------------------------ | :---------------------------------------------------------------------------- |
+| `aerial.db` → `aoi`             | SQLite (Diesel ORM)   | `aoi_storage_io.rs`             | `aoi_storage_io.rs`, UI         | Upserted on save/edit; deleted on user action                                 |
+| `aerial.db` → `annotation`      | SQLite (Diesel ORM)   | `annotation_storage_io.rs`      | `annotation_storage_io.rs`, UI  | Upserted on save/edit; cascade-deleted with bound orthomosaic                 |
+| `aerial.db` → `layer`           | SQLite (Diesel ORM)   | `layer_storage_io.rs`, `ortho`  | `layer_storage_io.rs`, UI       | Transactionally synced with `ortho_image` & `sp_result`; auto-healed at start |
+| `aerial.db` → `photo` & `image` | SQLite (Diesel ORM)   | `drone_photo_storage_io.rs`, M1 | `drone_photo_storage_io.rs`, UI | Unifies Module 01 geotagged images and standalone Module 03 photos            |
+| `aerial.db` → `sp_result*`      | SQLite (Diesel ORM)   | `sp_result/sqlite_store.rs`     | `sp_result/sqlite_store.rs`, UI | ACID transaction for layer header + features; supports manual attribute edits |
+| `aerial.db` → `ortho_image`     | SQLite (Diesel ORM)   | `ortho_storage_io.rs`, pipeline | `ortho_storage_io.rs`, clipper  | Stores operational metadata, WGS84 bounds, and `technical_metadata` archive   |
+| `aerial.db` → `import_job`      | SQLite (Diesel ORM)   | `job_lifecycle_io.rs`, pipeline | `ortho_import_ipc_cmd.rs`, UI   | Retains latest 20 jobs; marks stale `running` jobs `interrupted` on startup   |
+| `map_storage/.app.lock`         | Text (PID)            | `process_instance_lock_io.rs`   | All instances                   | Created on launch; prevents concurrent write conflicts                        |
+| `map_storage/images/{id}/*`     | Binary (TIFF/PNG/JPG) | `orchestrator_option_{a,b}.rs`  | Leaflet, `clipper.rs`           | Atomic staging rename on import; 2-phase `.trash_*` quarantine on delete      |

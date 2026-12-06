@@ -283,85 +283,43 @@ pub fn crop_raster_region(
 
 /// Menghasilkan potongan-potongan slice citra untuk satu Plot dari direktori orthomosaic.
 ///
+/// Memotong orthomosaic berdasarkan poligon plot menjadi satu atau beberapa berkas PNG di `staging_dir`.
+///
 /// **Strategi Berkas Sumber**:
-/// - Memprioritaskan `original.tif` jika tersimpan di disk.
-/// - Fallback otomatis ke `display.png` atau `display.jpg` jika berkas asli tidak ada.
+/// - Metadata koordinat & dimensi dibaca dari tabel SQLite `ortho_image`.
+/// - Memprioritaskan `original.tif` jika tersimpan di disk, lalu fallback ke `display.png` atau `display.jpg`.
 pub fn clip_orthomosaic_for_plot(
     ortho_id: &str,
     polygon_coords: &[[f64; 2]],
     staging_dir: &Path,
     plot_id: &str,
 ) -> Result<Vec<PathBuf>, ClipperError> {
-    let target_dir = get_images_dir().join(ortho_id);
-    if !target_dir.is_dir() {
-        return Err(ClipperError::OrthoNotFound(ortho_id.to_string()));
-    }
-
-    let meta_file = target_dir.join("meta.json");
-    if !meta_file.is_file() {
-        return Err(ClipperError::MissingBounds);
-    }
-
-    let meta_content = fs::read_to_string(&meta_file)?;
-    let meta: StoredImageMetadata =
-        serde_json::from_str(&meta_content).map_err(|_| ClipperError::MissingBounds)?;
-
-    let bounds = meta.bounds.ok_or(ClipperError::MissingBounds)?;
-
-    // Tentukan berkas sumber citra: original.tif > display.png > display.jpg
-    let original_tif = target_dir.join("original.tif");
-    let display_png = target_dir.join("display.png");
-    let display_jpg = target_dir.join("display.jpg");
-
-    let (src_path, img_w, img_h) = if original_tif.is_file() {
-        let (w, h) = if let Some([w, h]) = meta.dimensions {
-            (w, h)
-        } else {
-            image::image_dimensions(&original_tif)
-                .map_err(|e| ClipperError::ImageError(e.to_string()))?
-        };
-        (original_tif, w, h)
-    } else if display_png.is_file() {
-        let (w, h) = if let Some([w, h]) = meta.display_dimensions {
-            (w, h)
-        } else {
-            image::image_dimensions(&display_png)
-                .map_err(|e| ClipperError::ImageError(e.to_string()))?
-        };
-        (display_png, w, h)
-    } else if display_jpg.is_file() {
-        let (w, h) = if let Some([w, h]) = meta.display_dimensions {
-            (w, h)
-        } else {
-            image::image_dimensions(&display_jpg)
-                .map_err(|e| ClipperError::ImageError(e.to_string()))?
-        };
-        (display_jpg, w, h)
-    } else {
-        return Err(ClipperError::ImageError(
-            "Tidak ditemukan berkas citra orthomosaic (original.tif atau display.png)".to_string(),
-        ));
-    };
-
-    let bbox = polygon_to_pixel_bbox(polygon_coords, bounds, img_w, img_h, 10)?;
+    let source = resolve_ortho_source_image(ortho_id)?;
+    let bbox = polygon_to_pixel_bbox(
+        polygon_coords,
+        source.bounds,
+        source.width,
+        source.height,
+        10,
+    )?;
     let slices = calculate_slices(&bbox, 1024, 32);
 
     fs::create_dir_all(staging_dir)?;
 
-    let mut generated_paths = Vec::with_capacity(slices.len());
-    for slice in &slices {
-        let slice_filename = format!(
-            "clip_{}_slice_{}_of_{}.png",
-            plot_id,
-            slice.slice_index + 1,
-            slice.total_slices
-        );
-        let out_path = staging_dir.join(slice_filename);
-        crop_raster_region(&src_path, slice, &out_path)?;
-        generated_paths.push(out_path);
-    }
-
-    Ok(generated_paths)
+    slices
+        .iter()
+        .map(|slice| {
+            let slice_filename = format!(
+                "clip_{}_slice_{}_of_{}.png",
+                plot_id,
+                slice.slice_index + 1,
+                slice.total_slices
+            );
+            let out_path = staging_dir.join(slice_filename);
+            crop_raster_region(&source.path, slice, &out_path)?;
+            Ok(out_path)
+        })
+        .collect()
 }
 
 struct ResolvedOrthoSource {
@@ -371,56 +329,35 @@ struct ResolvedOrthoSource {
     height: u32,
 }
 
-/// Memuat berkas sumber dan dimensi raster terbaik dari direktori orthomosaic.
-fn resolve_ortho_source_image(ortho_id: &str) -> Result<ResolvedOrthoSource, ClipperError> {
-    let target_dir = get_images_dir().join(ortho_id);
-    if !target_dir.is_dir() {
-        return Err(ClipperError::OrthoNotFound(ortho_id.to_string()));
-    }
-
-    let meta_file = target_dir.join("meta.json");
-    if !meta_file.is_file() {
-        return Err(ClipperError::MissingBounds);
-    }
-
-    let meta_content = fs::read_to_string(&meta_file)?;
-    let meta: StoredImageMetadata =
-        serde_json::from_str(&meta_content).map_err(|_| ClipperError::MissingBounds)?;
-
+/// Memuat berkas sumber biner dan dimensi raster terbaik menggunakan metadata SQLite `ortho_image`.
+fn resolve_ortho_source_from_meta(
+    target_dir: &Path,
+    meta: &StoredImageMetadata,
+) -> Result<ResolvedOrthoSource, ClipperError> {
     let bounds = meta.bounds.ok_or(ClipperError::MissingBounds)?;
 
-    let original_tif = target_dir.join("original.tif");
-    let display_png = target_dir.join("display.png");
-    let display_jpg = target_dir.join("display.jpg");
+    let candidates: [(&str, Option<[u32; 2]>); 3] = [
+        ("original.tif", meta.dimensions),
+        ("display.png", meta.display_dimensions),
+        ("display.jpg", meta.display_dimensions),
+    ];
 
-    let (path, width, height) = if original_tif.is_file() {
-        let (w, h) = if let Some([w, h]) = meta.dimensions {
-            (w, h)
-        } else {
-            image::image_dimensions(&original_tif)
-                .map_err(|e| ClipperError::ImageError(e.to_string()))?
-        };
-        (original_tif, w, h)
-    } else if display_png.is_file() {
-        let (w, h) = if let Some([w, h]) = meta.display_dimensions {
-            (w, h)
-        } else {
-            image::image_dimensions(&display_png)
-                .map_err(|e| ClipperError::ImageError(e.to_string()))?
-        };
-        (display_png, w, h)
-    } else if display_jpg.is_file() {
-        let (w, h) = if let Some([w, h]) = meta.display_dimensions {
-            (w, h)
-        } else {
-            image::image_dimensions(&display_jpg)
-                .map_err(|e| ClipperError::ImageError(e.to_string()))?
-        };
-        (display_jpg, w, h)
-    } else {
-        return Err(ClipperError::ImageError(
-            "Tidak ditemukan berkas citra orthomosaic (original.tif atau display.png)".to_string(),
-        ));
+    let (path, cached_dims) = candidates
+        .into_iter()
+        .map(|(name, dims)| (target_dir.join(name), dims))
+        .find(|(path, _)| path.is_file())
+        .ok_or_else(|| {
+            ClipperError::ImageError(
+                "Tidak ditemukan berkas citra orthomosaic (original.tif atau display.png)"
+                    .to_string(),
+            )
+        })?;
+
+    let (width, height) = match cached_dims {
+        Some([w, h]) => (w, h),
+        None => {
+            image::image_dimensions(&path).map_err(|e| ClipperError::ImageError(e.to_string()))?
+        }
     };
 
     Ok(ResolvedOrthoSource {
@@ -429,6 +366,19 @@ fn resolve_ortho_source_image(ortho_id: &str) -> Result<ResolvedOrthoSource, Cli
         width,
         height,
     })
+}
+
+/// Memuat berkas sumber dan dimensi raster terbaik dari SQLite (`ortho_image`) & direktori biner.
+fn resolve_ortho_source_image(ortho_id: &str) -> Result<ResolvedOrthoSource, ClipperError> {
+    let target_dir = get_images_dir().join(ortho_id);
+    if !target_dir.is_dir() {
+        return Err(ClipperError::OrthoNotFound(ortho_id.to_string()));
+    }
+
+    let meta = super::ortho_storage_io::get_ortho_image(ortho_id)
+        .map_err(|_| ClipperError::MissingBounds)?;
+
+    resolve_ortho_source_from_meta(&target_dir, &meta)
 }
 
 /// Memotong satu sub-citra PNG dari orthomosaic sesuai bounding box poligon AOI.
@@ -627,5 +577,47 @@ mod tests {
         assert!(scaled);
         assert_eq!(w, 2048);
         assert_eq!(h, 1024);
+    }
+
+    #[test]
+    fn test_resolve_ortho_source_from_meta_uses_binary_priority_without_json() {
+        let temp = tempfile::tempdir().unwrap();
+        let target_dir = temp.path();
+
+        let img = image::RgbImage::new(64, 48);
+        img.save(target_dir.join("display.png")).unwrap();
+
+        let meta = StoredImageMetadata {
+            schema_version: 1,
+            id: "ortho_500".to_string(),
+            filename: "ClipTest.tif".to_string(),
+            category: super::super::ortho_metadata_struct::ImageCategory::Ortho,
+            extension: "png".to_string(),
+            file_path: "/map_storage/images/ortho_500/display.png".to_string(),
+            size_bytes: 512,
+            dimensions: Some([128, 96]),
+            thumbnail_url: Some("/map_storage/images/ortho_500/display.png".to_string()),
+            bounds: Some([[-7.5, 110.0], [-7.0, 110.5]]),
+            aspect_ratio: Some(64.0 / 48.0),
+            display_size_bytes: Some(512),
+            display_dimensions: Some([64, 48]),
+            warnings: None,
+            imported_at: Some("2026-12-06T00:00:00Z".to_string()),
+            updated_at: None,
+            is_corrupted: Some(false),
+        };
+
+        let resolved = resolve_ortho_source_from_meta(target_dir, &meta).expect("resolve png");
+        assert!(resolved.path.ends_with("display.png"));
+        assert_eq!((resolved.width, resolved.height), (64, 48));
+
+        let no_bounds_meta = StoredImageMetadata {
+            bounds: None,
+            ..meta
+        };
+        assert!(matches!(
+            resolve_ortho_source_from_meta(target_dir, &no_bounds_meta),
+            Err(ClipperError::MissingBounds)
+        ));
     }
 }

@@ -1,22 +1,22 @@
-//! Utilitas umum untuk penyimpanan atomic Modul 03 di luar folder repositori.
+//! Utilitas umum untuk resolusi direktori penyimpanan biner Modul 03 di luar folder repositori.
 //!
-//! Catatan fungsi bawaan Rust: menggunakan `std::sync::OnceLock` untuk root storage statis,
-//! `std::env::{var, temp_dir}`, `std::path::{Path, PathBuf}`, `std::fs` (penulisan atomik via
-//! `temp -> sync_all -> rename`), serta `std::time::{SystemTime, UNIX_EPOCH}` untuk ID unik.
+//! Seluruh metadata persisten Modul 03 disimpan di database SQLite (`aerial.db`) via Diesel ORM,
+//! sedangkan direktori `<app-data-dir>/map_storage` hanya menampung berkas biner citra
+//! (`images/{id}/original.*`, `display.*`) dan lock file single-instance (`.app.lock`).
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 static APP_STORAGE_ROOT: OnceLock<PathBuf> = OnceLock::new();
 
-/// Menetapkan root penyimpanan runtime Modul 03 (dipanggil sekali saat startup ke `<app-data-dir>/map_storage`).
+/// Menetapkan root penyimpanan biner runtime Modul 03 (dipanggil sekali saat startup ke `<app-data-dir>/map_storage`).
 pub fn init_storage_root(path: PathBuf) {
     let _ = fs::create_dir_all(&path);
     let _ = APP_STORAGE_ROOT.set(path);
 }
 
-/// Mengembalikan path root penyimpanan Modul 03 tanpa pernah membuat folder `map_storage` di root repo.
+/// Mengembalikan path root penyimpanan biner Modul 03 tanpa pernah membuat folder `map_storage` di root repo.
 ///
 /// Hierarki resolusi:
 /// 1. Environment variable `AAP_STORAGE_DIR` (prioritas utama untuk testing / custom).
@@ -63,28 +63,4 @@ pub fn sanitize_filename(id: &str) -> String {
     } else {
         sanitized
     }
-}
-
-/// Menulis konten ke file secara atomik (.tmp lalu rename).
-pub fn write_atomic(target_path: &Path, content: &str) -> Result<(), std::io::Error> {
-    write_atomic_bytes(target_path, content.as_bytes())
-}
-
-/// Menulis bytes ke file secara atomik (.tmp lalu rename).
-pub fn write_atomic_bytes(target_path: &Path, bytes: &[u8]) -> Result<(), std::io::Error> {
-    if let Some(parent) = target_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-
-    let temp_path = target_path.with_extension(format!(
-        "{}.tmp",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
-
-    fs::write(&temp_path, bytes)?;
-    fs::rename(&temp_path, target_path)?;
-    Ok(())
 }

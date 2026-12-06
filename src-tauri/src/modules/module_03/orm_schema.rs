@@ -1,8 +1,8 @@
 //! Skema tabel Diesel ORM (`diesel::table!`) untuk Modul 03 (Map Explorer).
 //!
-//! Mendefinisikan enam tabel milik Modul 03 (`aoi`, `annotation`, `layer`, `photo`,
-//! `sp_result`, `sp_result_feature`) serta tiga tabel baca-saja milik Modul 01
-//! (`project`, `session`, `image`) untuk kebutuhan relasi dan kueri foto drone.
+//! Mendefinisikan delapan tabel milik Modul 03 (`aoi`, `annotation`, `layer`, `photo`,
+//! `sp_result`, `sp_result_feature`, `ortho_image`, `import_job`) serta tiga tabel
+//! baca-saja milik Modul 01 (`project`, `session`, `image`) untuk kebutuhan relasi.
 
 diesel::table! {
     project (id) {
@@ -145,6 +145,49 @@ diesel::table! {
     }
 }
 
+diesel::table! {
+    ortho_image (id) {
+        id -> Text,
+        project_id -> Nullable<Text>,
+        session_id -> Nullable<Text>,
+        schema_version -> Integer,
+        filename -> Text,
+        category -> Text,
+        extension -> Text,
+        file_path -> Text,
+        thumbnail_url -> Nullable<Text>,
+        size_bytes -> BigInt,
+        display_size_bytes -> Nullable<BigInt>,
+        width -> Nullable<BigInt>,
+        height -> Nullable<BigInt>,
+        display_width -> Nullable<BigInt>,
+        display_height -> Nullable<BigInt>,
+        bounds_south -> Nullable<Double>,
+        bounds_west -> Nullable<Double>,
+        bounds_north -> Nullable<Double>,
+        bounds_east -> Nullable<Double>,
+        aspect_ratio -> Nullable<Double>,
+        warnings -> Nullable<Text>,
+        technical_metadata -> Nullable<Text>,
+        imported_at -> Text,
+        updated_at -> Nullable<Text>,
+    }
+}
+
+diesel::table! {
+    import_job (job_id) {
+        job_id -> Text,
+        status -> Text,
+        stage -> Text,
+        progress_percent -> Double,
+        message -> Text,
+        error -> Nullable<Text>,
+        result_image_id -> Nullable<Text>,
+        created_at -> Text,
+        updated_at -> Text,
+    }
+}
+
 diesel::joinable!(session -> project (project_id));
 diesel::joinable!(image -> session (session_id));
 diesel::joinable!(aoi -> project (project_id));
@@ -159,6 +202,9 @@ diesel::joinable!(photo -> image (image_id));
 diesel::joinable!(sp_result -> project (project_id));
 diesel::joinable!(sp_result -> session (session_id));
 diesel::joinable!(sp_result_feature -> sp_result (layer_id));
+diesel::joinable!(ortho_image -> project (project_id));
+diesel::joinable!(ortho_image -> session (session_id));
+diesel::joinable!(import_job -> ortho_image (result_image_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     project,
@@ -170,4 +216,6 @@ diesel::allow_tables_to_appear_in_same_query!(
     photo,
     sp_result,
     sp_result_feature,
+    ortho_image,
+    import_job,
 );

@@ -21,6 +21,7 @@ pub mod ortho_layer_sync_io;
 #[cfg(test)]
 mod ortho_layer_sync_tests;
 pub mod ortho_metadata_struct;
+pub mod ortho_orm_struct;
 pub mod ortho_storage_io;
 pub mod pipeline;
 pub mod process_instance_lock_io;

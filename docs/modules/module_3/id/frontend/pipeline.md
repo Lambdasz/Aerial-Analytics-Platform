@@ -119,5 +119,5 @@ String URL Gambar Mentah
                        |
                        v
 [ API: saveAoi() via invokeMap ]
-  - Backend menulis secara atomik ke map_storage/aois/{id}.json
+  - Backend menyimpan secara atomik ke SQLite `aerial.db` (tabel `aoi`)
 ```

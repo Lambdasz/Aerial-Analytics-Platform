@@ -413,12 +413,12 @@
 //! | `get_storage_root_path` | Storage root resolution |
 //!
 //! **Status**: Fully implemented. AOI, annotations, geometry, layers, ortho
-//! images, photos, and spatial results persist in SQLite through Diesel
-//! (`modules::module_03::db_io`, `modules::module_03::orm_schema`); raster and
-//! photo files live under `<app-data-dir>/map_storage/` (override:
-//! `AAP_STORAGE_DIR`). The AOI context menu can clip an orthomosaic to an AOI
-//! (`prepare_aoi_ortho_clip`, in `commands::aoi_analysis`) and run a plugin on
-//! the clip.
+//! images, import jobs, photos, and spatial results persist in SQLite through
+//! Diesel (`modules::module_03::db_io`, `modules::module_03::orm_schema`);
+//! binary raster files live under `<app-data-dir>/map_storage/images/`
+//! (override: `AAP_STORAGE_DIR`) with zero JSON file persistence. The AOI
+//! context menu can clip an orthomosaic to an AOI (`prepare_aoi_ortho_clip`,
+//! in `commands::aoi_analysis`) and run a plugin on the clip.
 //!
 //! ---
 //!
@@ -982,13 +982,7 @@ pub fn run() {
 
             // Penguncian single instance aplikasi pada <app-data-dir>/map_storage/.app.lock
             let is_primary_instance = match map_controller::ortho_source::instance_lock::acquire_global_instance_lock() {
-                Ok(()) => {
-                    // Hanya instansi primer pemegang kunci yang boleh menjalankan pembersihan startup & rekonsiliasi
-                    if let Err(e) = map_controller::ortho_source::job_manager::cleanup_stale_import_jobs() {
-                        eprintln!("[WARN] cleanup_stale_import_jobs error: {}", e);
-                    }
-                    true
-                }
+                Ok(()) => true,
                 Err(e) => {
                     // Instansi sekunder: TIDAK BOLEH menjalankan cleanup atau rekonsiliasi agar tidak mengganggu instansi primer
                     eprintln!(
@@ -1064,6 +1058,9 @@ pub fn run() {
             };
             let db = Arc::new(Mutex::new(db_conn));
             if is_primary_instance {
+                if let Err(e) = map_controller::ortho_source::job_manager::cleanup_stale_import_jobs() {
+                    eprintln!("[WARN] cleanup_stale_import_jobs error: {}", e);
+                }
                 if let Err(e) = map_controller::ortho_source::store::reconcile_storage_layers() {
                     eprintln!("[WARN] reconcile_storage_layers error: {}", e);
                 }

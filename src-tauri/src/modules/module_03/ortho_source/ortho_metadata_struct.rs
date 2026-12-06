@@ -66,7 +66,7 @@ pub struct ImportDualModePayload {
     pub custom_filename: Option<String>,
 }
 
-/// Status dan catatan pekerjaan impor yang disimpan di map_storage/.jobs/{job_id}.json
+/// Status dan catatan pekerjaan impor yang disimpan pada tabel SQLite `import_job`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct JobRecord {
     pub job_id: String,
@@ -133,7 +133,7 @@ pub struct TiffTechnicalDetails {
     pub software: Option<String>,
 }
 
-/// Informasi sumber batas koordinat untuk metadata.json
+/// Informasi sumber batas koordinat untuk arsip `TechnicalMetadata` pada tabel SQLite `ortho_image`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct BoundsMetadata {
     pub south: f64,
@@ -144,7 +144,7 @@ pub struct BoundsMetadata {
     pub source: String,
 }
 
-/// Berkas metadata teknis detail `metadata.json` pada folder `map_storage/images/{image_id}/`.
+/// Metadata teknis detail yang disimpan pada kolom `technical_metadata` tabel SQLite `ortho_image`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TechnicalMetadata {
     #[serde(default = "default_schema_version")]

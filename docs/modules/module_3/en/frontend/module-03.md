@@ -96,4 +96,4 @@ The root page component for Module 03 is [`MapPage.tsx`](file:///d:/project/Aeri
 - **Dual Modes**:
   - **Mode A (Fast Copy)**: Rapid ingestion for small to medium rasters without pre-tiling.
   - **Mode B (Auto Tiling)**: Asynchronous pyramid tile generation (zoom levels 10 to 18) managed by a background worker.
-- **Monitoring**: Real-time progress bar polling `.jobs/{job_id}.json` with cancellation support.
+- **Monitoring**: Real-time progress bar polling SQLite `import_job` with cancellation support.

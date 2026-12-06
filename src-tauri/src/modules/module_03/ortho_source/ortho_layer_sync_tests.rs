@@ -138,10 +138,24 @@ fn test_reconcile_storage_layers_auto_heals_and_removes_orphan_sqlite_layers() {
 
     reconcile_storage_layers_in_dir(&mut conn, &temp_images).expect("reconcile");
 
+    // Migrasi legacy harus memindahkan meta.json ke tabel SQLite `ortho_image` dan menghapus file JSON lama
+    assert!(
+        !valid_dir.join("meta.json").exists(),
+        "meta.json legacy harus dihapus setelah migrasi ke SQLite"
+    );
+
     let layers = layer_store::get_saved_layers(&mut conn).expect("get layers");
     assert_eq!(layers.len(), 1);
     assert_eq!(layers[0].layer_id, "ortho_100");
     assert_eq!(layers[0].layer_name, "AutoHealed.tif");
+
+    // Hapus layer, lalu jalankan reconcile lagi tanpa meta.json -> harus auto-heal dari tabel `ortho_image`
+    layer_store::delete_saved_layer(&mut conn, "ortho_100").expect("delete layer");
+    reconcile_storage_layers_in_dir(&mut conn, &temp_images).expect("reconcile from sqlite");
+    let healed_layers = layer_store::get_saved_layers(&mut conn).expect("get healed layers");
+    assert_eq!(healed_layers.len(), 1);
+    assert_eq!(healed_layers[0].layer_id, "ortho_100");
+    assert_eq!(healed_layers[0].layer_name, "AutoHealed.tif");
 
     let _ = fs::remove_dir_all(&temp_images);
 }
