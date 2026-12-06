@@ -53,6 +53,9 @@ plugins/plugin_state.json
 !**/runs/.gitkeep
 src/map/dummy_image/drone_ortho.png
 
+# Map storage: app data lives in the OS app-data dir, never in the repo
+/map_storage/
+
 # Map storage: ignore heavy raw GeoTIFF files, OS lock, jobs, and staging
 map_storage/**/*.tif
 map_storage/**/*.tiff
@@ -71,6 +74,9 @@ map_storage_backup/
 
 # Python virtualenvs (plugin runtimes)
 **/.venv/
+
+# Design-skill state (Hallmark): local tooling, never committed
+.hallmark/
 
 #neon opencode
 task.md
