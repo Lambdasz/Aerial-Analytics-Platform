@@ -60,5 +60,5 @@ pub const MAX_DISPLAY_FILE_SIZE_BYTES: u64 = DISPLAY_MAX_BYTES_JPEG;
 pub const PNG_DIMENSION_LADDER: [u32; 10] =
     [4096, 3584, 3072, 2560, 2304, 2048, 1792, 1536, 1280, 1024];
 
-/// Jumlah maksimal riwayat job yang disimpan di map_storage/.jobs/
+/// Jumlah maksimal riwayat job yang dipertahankan pada tabel SQLite `import_job`.
 pub const MAX_JOB_HISTORY_RETENTION: usize = 20;

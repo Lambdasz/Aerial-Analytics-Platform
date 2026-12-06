@@ -1,7 +1,7 @@
 //! Definisi skema database SQLite dan migrasi startup idempoten untuk Modul 03 (Map Explorer).
 //!
 //! Komponen yang didefinisikan dalam berkas ini:
-//! - Konstanta DDL untuk tabel `aoi`, `annotation`, `layer`, `photo`, `sp_result`, dan `sp_result_feature`.
+//! - Konstanta DDL untuk tabel `aoi`, `annotation`, `layer`, `photo`, `sp_result`, `sp_result_feature`, `ortho_image`, dan `import_job`.
 //! - `backfill_annotation_metrics`: Mengisi ulang metrik geodesik baris anotasi lama via Diesel ORM.
 //! - `migrate_map_schema`: Menjalankan inisialisasi tabel, indeks, kolom aditif, dan backfill secara idempoten.
 
@@ -95,6 +95,45 @@ pub const SP_RESULT_FEATURE_TABLE_DDL: &str = "CREATE TABLE IF NOT EXISTS sp_res
     extra         TEXT NOT NULL DEFAULT '{}'
 )";
 
+pub const ORTHO_IMAGE_TABLE_DDL: &str = "CREATE TABLE IF NOT EXISTS ortho_image (
+    id                 TEXT PRIMARY KEY,
+    project_id         TEXT REFERENCES project(id) ON DELETE SET NULL,
+    session_id         TEXT REFERENCES session(id) ON DELETE SET NULL,
+    schema_version     INTEGER NOT NULL DEFAULT 1,
+    filename           TEXT NOT NULL,
+    category           TEXT NOT NULL,
+    extension          TEXT NOT NULL,
+    file_path          TEXT NOT NULL,
+    thumbnail_url      TEXT,
+    size_bytes         INTEGER NOT NULL,
+    display_size_bytes INTEGER,
+    width              INTEGER,
+    height             INTEGER,
+    display_width      INTEGER,
+    display_height     INTEGER,
+    bounds_south       REAL,
+    bounds_west        REAL,
+    bounds_north       REAL,
+    bounds_east        REAL,
+    aspect_ratio       REAL,
+    warnings           TEXT,
+    technical_metadata TEXT,
+    imported_at        TEXT NOT NULL,
+    updated_at         TEXT
+)";
+
+pub const IMPORT_JOB_TABLE_DDL: &str = "CREATE TABLE IF NOT EXISTS import_job (
+    job_id           TEXT PRIMARY KEY,
+    status           TEXT NOT NULL,
+    stage            TEXT NOT NULL,
+    progress_percent REAL NOT NULL DEFAULT 0.0,
+    message          TEXT NOT NULL,
+    error            TEXT,
+    result_image_id  TEXT REFERENCES ortho_image(id) ON DELETE SET NULL,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
+)";
+
 const INDEX_DDLS: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS idx_aoi_project_id ON aoi(project_id)",
     "CREATE INDEX IF NOT EXISTS idx_aoi_session_id ON aoi(session_id)",
@@ -107,6 +146,11 @@ const INDEX_DDLS: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS idx_sp_result_project_id ON sp_result(project_id)",
     "CREATE INDEX IF NOT EXISTS idx_sp_result_session_id ON sp_result(session_id)",
     "CREATE INDEX IF NOT EXISTS idx_sp_result_feature_layer ON sp_result_feature(layer_id, feature_index)",
+    "CREATE INDEX IF NOT EXISTS idx_ortho_image_project_id ON ortho_image(project_id)",
+    "CREATE INDEX IF NOT EXISTS idx_ortho_image_session_id ON ortho_image(session_id)",
+    "CREATE INDEX IF NOT EXISTS idx_ortho_image_imported_at ON ortho_image(imported_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_import_job_status ON import_job(status)",
+    "CREATE INDEX IF NOT EXISTS idx_import_job_updated_at ON import_job(updated_at DESC)",
 ];
 
 #[derive(QueryableByName)]
@@ -182,6 +226,8 @@ pub fn migrate_map_schema(conn: &mut SqliteConnection) -> QueryResult<()> {
         PHOTO_TABLE_DDL,
         SP_RESULT_TABLE_DDL,
         SP_RESULT_FEATURE_TABLE_DDL,
+        ORTHO_IMAGE_TABLE_DDL,
+        IMPORT_JOB_TABLE_DDL,
     ] {
         conn.batch_execute(ddl)?;
     }

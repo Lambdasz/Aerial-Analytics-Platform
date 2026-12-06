@@ -119,5 +119,5 @@ Raw Image URL String
                        |
                        v
 [ API: saveAoi() via invokeMap ]
-  - Backend writes atomically to map_storage/aois/{id}.json
+  - Backend persists atomically to SQLite `aerial.db` (`aoi` table)
 ```

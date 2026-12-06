@@ -31,13 +31,12 @@ use crate::modules::module_03::ortho_source::pipeline::pipeline_validation_logic
     check_disk_space_preflight, stream_copy_with_cancellation, validate_image_dimensions,
     validate_magic_bytes, validate_wgs84_bounds,
 };
-use crate::modules::module_03::ortho_source::store::{get_images_dir, register_ortho_layer};
+use crate::modules::module_03::ortho_source::store::{commit_imported_ortho, get_images_dir};
 use crate::modules::module_03::ortho_source::types::{
     BoundsMetadata, ImageCategory, ImportDualModePayload, JobRecord, StoredImageMetadata,
     TechnicalMetadata,
 };
 use crate::modules::module_03::ortho_source::{exif_reader, sidecar_reader, world_file_reader};
-use crate::modules::module_03::storage_utils::write_atomic;
 
 /// Orkestrasi eksekusi impor Opsi A secara asinkron.
 pub fn execute_import_option_a(
@@ -282,7 +281,7 @@ pub fn execute_import_option_a(
     let image_id = format!("ortho_{}", now_ms);
     let final_image_dir = get_images_dir().join(&image_id);
 
-    // Tulis TechnicalMetadata (metadata.json) ke staging sebelum rename
+    // Susun TechnicalMetadata & StoredImageMetadata untuk disimpan ke tabel SQLite `ortho_image`
     let tech_meta = TechnicalMetadata {
         schema_version: 1,
         image_id: image_id.clone(),
@@ -315,22 +314,14 @@ pub fn execute_import_option_a(
         exif_summary: exif_meta,
         tiff_technical_details: None,
         imported_at: chrono::Utc::now().to_rfc3339(),
-        warnings: {
-            let mut w = encode_res.warnings.clone();
-            w.extend(pipeline_warnings.clone());
-            w
-        },
+        warnings: encode_res
+            .warnings
+            .iter()
+            .chain(pipeline_warnings.iter())
+            .cloned()
+            .collect(),
     };
 
-    let tech_json_path = staging_dir.join("metadata.json");
-    let tech_json_str = serde_json::to_string_pretty(&tech_meta).map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal serialisasi metadata.json: {}", e))
-    })?;
-    write_atomic(&tech_json_path, &tech_json_str).map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal menulis metadata.json: {}", e))
-    })?;
-
-    // Tulis StoredImageMetadata (meta.json) ke staging sebelum rename
     let final_size_bytes = if payload.save_original {
         source_size_bytes
     } else {
@@ -374,24 +365,13 @@ pub fn execute_import_option_a(
         aspect_ratio: Some(orig_width as f64 / orig_height as f64),
         display_size_bytes: Some(encode_res.display_size_bytes),
         display_dimensions: Some(encode_res.final_dimensions),
-        warnings: {
-            let mut w = encode_res.warnings.clone();
-            w.extend(pipeline_warnings.clone());
-            Some(w)
-        },
+        warnings: Some(tech_meta.warnings.clone()),
         imported_at: Some(chrono::Utc::now().to_rfc3339()),
         updated_at: None,
         is_corrupted: Some(false),
     };
 
-    let meta_json_path = staging_dir.join("meta.json");
-    let meta_json_str = serde_json::to_string_pretty(&stored_meta).map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal serialisasi meta.json: {}", e))
-    })?;
-    write_atomic(&meta_json_path, &meta_json_str)
-        .map_err(|e| OrthoImportError::InternalError(format!("Gagal menulis meta.json: {}", e)))?;
-
-    // POINT OF NO RETURN: Rename folder staging ke final
+    // POINT OF NO RETURN: Rename folder staging biner ke tujuan akhir
     fs::rename(&staging_dir, &final_image_dir).map_err(|e| {
         OrthoImportError::InternalError(format!(
             "Gagal memindahkan folder staging ke tujuan akhir: {}",
@@ -400,10 +380,7 @@ pub fn execute_import_option_a(
     })?;
     staging_guard.disarm(); // Matikan guard agar folder final tidak dihapus saat drop
 
-    // Registrasi layer atomik ke map_storage/layers/{id}.json
-    let _ = register_ortho_layer(&image_id, &layer_name);
-
-    // 6. TAHAP SELESAI
+    // 6. TAHAP SELESAI: Simpan `ortho_image`, registrasi `layer`, dan selesaikan `import_job` dalam 1 transaksi ACID
     let final_record = JobRecord {
         job_id: job_id.to_string(),
         status: "completed".to_string(),
@@ -415,7 +392,18 @@ pub fn execute_import_option_a(
         error: None,
         result_image_id: Some(image_id),
     };
-    let _ = save_job_record(&final_record);
+
+    if let Err(err) = commit_imported_ortho(
+        &stored_meta,
+        Some(&tech_meta),
+        &layer_name,
+        Some(&final_record),
+    ) {
+        let _ = fs::remove_dir_all(&final_image_dir);
+        return Err(OrthoImportError::InternalError(format!(
+            "Gagal menyimpan metadata citra ke SQLite (folder telah di-rollback): {err}"
+        )));
+    }
 
     Ok(stored_meta)
 }

@@ -1,29 +1,32 @@
-//! Berkas ini berisi manajemen siklus hidup pekerjaan (job) impor asinkron, registri atomik, pembatalan, RAII guard direktori staging, dan pembersihan crash saat startup.
+//! Berkas ini berisi manajemen siklus hidup pekerjaan (job) impor asinkron, registri atomik, pembatalan, RAII guard direktori staging, dan pembersihan crash saat startup via Diesel ORM SQLite.
 //!
 //! Catatan fungsi bawaan Rust: memanfaatkan `std::sync::{Arc, Mutex, OnceLock, atomic::AtomicBool}`,
-//! trait `core::ops::Drop` (RAII `StagingGuard` & `JobRegistrationGuard`), `std::time::SystemTime`,
-//! `std::cmp::Reverse` untuk pengurutan retensi histori, serta `std::fs` untuk pembersihan disk.
+//! trait `core::ops::Drop` (RAII `StagingGuard` & `JobRegistrationGuard`),
+//! serta Diesel ORM SQLite untuk persistensi status job pada tabel `import_job`.
 //!
 //! Daftar Struktur & Fungsi:
 //! - `CancellationToken`: Token pembatalan thread-safe untuk alur kerja impor citra berdurasi panjang.
 //! - `JobRegistrationGuard`: RAII guard untuk mendaftarkan dan merelease active cancellation token.
 //! - `StagingGuard`: RAII guard yang otomatis menghapus folder staging sementara saat scope berakhir atau gagal.
-//! - `get_jobs_dir`: Mengambil direktori penyimpanan histori job (`map_storage/jobs/`).
-//! - `save_job_record`: Menyimpan atau memperbarui rekam jejak progres pekerjaan ke berkas JSON.
-//! - `get_job_record`: Membaca status rekam jejak pekerjaan berdasarkan `job_id`.
-//! - `cancel_job`: Membatalkan pekerjaan yang sedang aktif berdasarkan `job_id`.
-//! - `cleanup_staging_dir`: Menghapus folder staging sementara setelah impor selesai atau dibatalkan.
-//! - `cleanup_crashed_jobs_on_startup`: Mendeteksi dan memulihkan pekerjaan yang menggantung akibat crash aplikasi.
+//! - `save_job_record` / `save_job_record_with_conn`: Menyimpan atau memperbarui rekam jejak progres pekerjaan ke tabel SQLite `import_job`.
+//! - `load_job_record` / `load_job_record_with_conn`: Membaca status rekam jejak pekerjaan dari SQLite berdasarkan `job_id`.
+//! - `cleanup_stale_import_jobs` / `cleanup_stale_import_jobs_with_conn`: Mendeteksi dan memulihkan pekerjaan yang menggantung akibat crash aplikasi.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use diesel::prelude::*;
+use diesel::sqlite::SqliteConnection;
+
 use super::ortho_constants::MAX_JOB_HISTORY_RETENTION;
 use super::ortho_metadata_struct::JobRecord;
+use super::ortho_orm_struct::ImportJobRow;
+use crate::modules::module_03::db_io;
 use crate::modules::module_03::error::OrthoImportError;
-use crate::modules::module_03::storage_utils::{get_storage_root, write_atomic};
+use crate::modules::module_03::orm_schema::import_job;
+use crate::modules::module_03::storage_utils::get_storage_root;
 
 /// Token pembatalan thread-safe untuk alur kerja asinkron.
 #[derive(Clone, Debug)]
@@ -231,114 +234,220 @@ pub fn get_active_job_token(job_id: &str) -> Option<CancellationToken> {
     None
 }
 
-/// Direktori penyimpanan file status job (`map_storage/.jobs/`).
-pub fn get_jobs_dir() -> PathBuf {
-    let dir = get_storage_root().join(".jobs");
-    if !dir.exists() {
-        let _ = fs::create_dir_all(&dir);
-    }
-    dir
+/// Menyimpan atau memperbarui data status job ke tabel SQLite `import_job` via Diesel ORM.
+pub fn save_job_record_with_conn(
+    conn: &mut SqliteConnection,
+    record: &JobRecord,
+) -> Result<(), OrthoImportError> {
+    let row = ImportJobRow::from_record(record);
+    diesel::insert_into(import_job::table)
+        .values(&row)
+        .on_conflict(import_job::job_id)
+        .do_update()
+        .set((
+            import_job::status.eq(&row.status),
+            import_job::stage.eq(&row.stage),
+            import_job::progress_percent.eq(row.progress_percent),
+            import_job::message.eq(&row.message),
+            import_job::error.eq(&row.error),
+            import_job::result_image_id.eq(&row.result_image_id),
+            import_job::updated_at.eq(&row.updated_at),
+        ))
+        .execute(conn)
+        .map_err(|e| {
+            OrthoImportError::InternalError(format!("Gagal menyimpan status job ke SQLite: {e}"))
+        })?;
+    Ok(())
 }
 
-/// Menyimpan atau memperbarui data status job secara atomik ke disk.
+/// Menyimpan atau memperbarui data status job ke tabel SQLite `import_job` (koneksi global).
 pub fn save_job_record(record: &JobRecord) -> Result<(), OrthoImportError> {
-    let jobs_dir = get_jobs_dir();
-    let job_file = jobs_dir.join(format!("{}.json", record.job_id));
-    let json_str = crate::modules::module_03::ipc_handler::serialize_json_pretty(record)
-        .map_err(|e| OrthoImportError::InternalError(format!("Gagal serialisasi job: {}", e)))?;
-    write_atomic(&job_file, &json_str)
-        .map_err(|e| OrthoImportError::InternalError(format!("Gagal menulis berkas job: {}", e)))?;
-    Ok(())
+    db_io::with_global_db_connection(|conn| {
+        save_job_record_with_conn(conn, record).map_err(Into::into)
+    })
+    .map_err(|e| OrthoImportError::InternalError(e.to_string()))
 }
 
-/// Membaca satu catatan job dari disk berdasarkan `job_id`.
+/// Membaca satu catatan job dari tabel SQLite `import_job` berdasarkan `job_id`.
+pub fn load_job_record_with_conn(
+    conn: &mut SqliteConnection,
+    job_id: &str,
+) -> Result<Option<JobRecord>, OrthoImportError> {
+    let row: Option<ImportJobRow> = import_job::table
+        .filter(import_job::job_id.eq(job_id))
+        .select(ImportJobRow::as_select())
+        .first(conn)
+        .optional()
+        .map_err(|e| {
+            OrthoImportError::InternalError(format!("Gagal membaca status job dari SQLite: {e}"))
+        })?;
+    Ok(row.map(ImportJobRow::into_record))
+}
+
+/// Membaca satu catatan job dari tabel SQLite `import_job` (koneksi global).
 pub fn load_job_record(job_id: &str) -> Result<Option<JobRecord>, OrthoImportError> {
-    let job_file = get_jobs_dir().join(format!("{}.json", job_id));
-    if !job_file.exists() {
-        return Ok(None);
-    }
-    let content = fs::read_to_string(&job_file)
-        .map_err(|e| OrthoImportError::InternalError(format!("Gagal membaca berkas job: {}", e)))?;
-    let record: JobRecord = crate::modules::module_03::ipc_handler::deserialize_json(&content)
-        .map_err(|e| OrthoImportError::FileKorup(format!("Berkas status job korup: {}", e)))?;
-    Ok(Some(record))
+    db_io::with_global_db_connection(|conn| {
+        load_job_record_with_conn(conn, job_id).map_err(Into::into)
+    })
+    .map_err(|e| OrthoImportError::InternalError(e.to_string()))
 }
 
-/// Pembersihan startup:
-/// 1. Mengubah seluruh job dengan status "running" menjadi "interrupted".
-/// 2. Menghapus semua folder staging sisa crash `map_storage/images/.staging_*`.
-/// 3. Menerapkan retensi 20 job terakhir (menghapus berkas job tertua di luar 20).
-pub fn cleanup_stale_import_jobs() -> Result<(), OrthoImportError> {
-    let jobs_dir = get_jobs_dir();
+/// Pembersihan startup dengan injeksi dependensi eksplisit (koneksi SQLite & path direktori):
+/// 1. Mengubah seluruh job berstatus `"running"` menjadi `"interrupted"` di tabel `import_job`.
+/// 2. Menerapkan retensi `MAX_JOB_HISTORY_RETENTION` (20) job terbaru di tabel `import_job`.
+/// 3. Menghapus seluruh folder staging sisa crash `map_storage/images/.staging_*`.
+/// 4. Menghapus direktori legacy `map_storage/.jobs/` jika masih tersisa di disk.
+pub fn cleanup_stale_import_jobs_with_conn(
+    conn: &mut SqliteConnection,
+    images_dir: &Path,
+    legacy_jobs_dir: &Path,
+) -> Result<(), OrthoImportError> {
+    let now = chrono::Utc::now().to_rfc3339();
 
-    // 1 & 3: Periksa berkas job di .jobs/
-    if jobs_dir.is_dir() {
-        let mut job_files: Vec<(PathBuf, std::time::SystemTime)> = Vec::new();
+    conn.transaction::<_, diesel::result::Error, _>(|tx| {
+        diesel::update(import_job::table.filter(import_job::status.eq("running")))
+            .set((
+                import_job::status.eq("interrupted"),
+                import_job::message.eq("Proses impor terputus akibat penutupan/crash aplikasi"),
+                import_job::updated_at.eq(&now),
+            ))
+            .execute(tx)?;
 
-        if let Ok(entries) = fs::read_dir(&jobs_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("json") {
-                    let mtime = entry
-                        .metadata()
-                        .and_then(|m| m.modified().or_else(|_| m.created()))
-                        .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        let stale_ids: Vec<String> = import_job::table
+            .order((import_job::updated_at.desc(), import_job::job_id.desc()))
+            .offset(MAX_JOB_HISTORY_RETENTION as i64)
+            .select(import_job::job_id)
+            .load(tx)?;
 
-                    // Periksa apakah job berstatus "running"
-                    if let Ok(content) = fs::read_to_string(&path) {
-                        if let Ok(mut record) =
-                            crate::modules::module_03::ipc_handler::deserialize_json::<JobRecord>(
-                                &content,
-                            )
-                        {
-                            if record.status == "running" {
-                                record.status = "interrupted".to_string();
-                                record.message =
-                                    "Proses impor terputus akibat penutupan/crash aplikasi"
-                                        .to_string();
-                                record.updated_at = chrono::Utc::now().to_rfc3339();
-                                if let Ok(updated_json) =
-                                    crate::modules::module_03::ipc_handler::serialize_json_pretty(
-                                        &record,
-                                    )
-                                {
-                                    let _ = write_atomic(&path, &updated_json);
-                                }
-                            }
-                        }
-                    }
-
-                    job_files.push((path, mtime));
-                }
-            }
+        if !stale_ids.is_empty() {
+            diesel::delete(import_job::table.filter(import_job::job_id.eq_any(stale_ids)))
+                .execute(tx)?;
         }
 
-        // Urutkan descending berdasarkan mtime (terbaru di awal)
-        job_files.sort_by_key(|a| std::cmp::Reverse(a.1));
+        Ok(())
+    })
+    .map_err(|e| {
+        OrthoImportError::InternalError(format!("Gagal membersihkan riwayat job di SQLite: {e}"))
+    })?;
 
-        // Hapus berkas job di luar retensi MAX_JOB_HISTORY_RETENTION (20)
-        if job_files.len() > MAX_JOB_HISTORY_RETENTION {
-            for (old_file, _) in &job_files[MAX_JOB_HISTORY_RETENTION..] {
-                let _ = fs::remove_file(old_file);
-            }
+    if images_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(images_dir) {
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.is_dir()
+                        && path
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|name| name.starts_with(".staging_"))
+                })
+                .for_each(|staging_path| {
+                    let _ = fs::remove_dir_all(staging_path);
+                });
         }
     }
 
-    // 2: Bersihkan folder .staging_* di map_storage/images/
-    let images_dir = super::store::get_images_dir();
-    if images_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&images_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    let folder_name = entry.file_name().to_string_lossy().to_string();
-                    if folder_name.starts_with(".staging_") {
-                        let _ = fs::remove_dir_all(&path);
-                    }
-                }
-            }
-        }
+    if legacy_jobs_dir.exists() {
+        let _ = fs::remove_dir_all(legacy_jobs_dir);
     }
 
     Ok(())
+}
+
+/// Pembersihan startup untuk tabel SQLite `import_job`, folder `.staging_*`, dan sisa `.jobs/` legacy.
+pub fn cleanup_stale_import_jobs() -> Result<(), OrthoImportError> {
+    let images_dir = super::store::get_images_dir();
+    let legacy_jobs_dir = get_storage_root().join(".jobs");
+    db_io::with_global_db_connection(|conn| {
+        cleanup_stale_import_jobs_with_conn(conn, &images_dir, &legacy_jobs_dir).map_err(Into::into)
+    })
+    .map_err(|e| OrthoImportError::InternalError(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::module_03::db_io::open_in_memory_orm_db;
+
+    fn make_job(id: &str, status: &str, updated_at: &str) -> JobRecord {
+        JobRecord {
+            job_id: id.to_string(),
+            status: status.to_string(),
+            stage: "validasi".to_string(),
+            progress_percent: 10.0,
+            message: "Memproses".to_string(),
+            created_at: "2026-12-06T00:00:00Z".to_string(),
+            updated_at: updated_at.to_string(),
+            error: None,
+            result_image_id: None,
+        }
+    }
+
+    #[test]
+    fn test_save_and_load_job_record_preserves_created_at_on_upsert() {
+        let mut conn = open_in_memory_orm_db();
+        let initial = make_job("job_1", "running", "2026-12-06T00:00:01Z");
+        save_job_record_with_conn(&mut conn, &initial).expect("insert job");
+
+        let updated = JobRecord {
+            status: "completed".to_string(),
+            stage: "selesai".to_string(),
+            progress_percent: 100.0,
+            created_at: "2026-12-06T99:99:99Z".to_string(),
+            updated_at: "2026-12-06T00:01:00Z".to_string(),
+            ..initial
+        };
+        save_job_record_with_conn(&mut conn, &updated).expect("update job");
+
+        let loaded = load_job_record_with_conn(&mut conn, "job_1")
+            .expect("load job")
+            .expect("job exists");
+        assert_eq!(loaded.status, "completed");
+        assert_eq!(loaded.stage, "selesai");
+        assert_eq!(loaded.created_at, "2026-12-06T00:00:00Z");
+        assert_eq!(loaded.updated_at, "2026-12-06T00:01:00Z");
+    }
+
+    #[test]
+    fn test_cleanup_marks_running_interrupted_enforces_retention_and_purges_staging_and_legacy() {
+        let mut conn = open_in_memory_orm_db();
+        let temp = tempfile::tempdir().expect("tempdir");
+        let images_dir = temp.path().join("images");
+        let staging_dir = images_dir.join(".staging_job_stale");
+        let legacy_jobs_dir = temp.path().join(".jobs");
+        fs::create_dir_all(&staging_dir).expect("create staging");
+        fs::create_dir_all(&legacy_jobs_dir).expect("create legacy jobs");
+        fs::write(legacy_jobs_dir.join("old.json"), "{}").expect("write legacy json");
+
+        for i in 0..25 {
+            let status = if i == 24 { "running" } else { "completed" };
+            let ts = format!("2026-12-06T00:00:{i:02}Z");
+            save_job_record_with_conn(&mut conn, &make_job(&format!("job_{i:02}"), status, &ts))
+                .expect("seed job");
+        }
+
+        cleanup_stale_import_jobs_with_conn(&mut conn, &images_dir, &legacy_jobs_dir)
+            .expect("cleanup succeeds");
+
+        let remaining_count: i64 = import_job::table
+            .count()
+            .get_result(&mut conn)
+            .expect("count jobs");
+        assert_eq!(remaining_count, MAX_JOB_HISTORY_RETENTION as i64);
+
+        let interrupted = load_job_record_with_conn(&mut conn, "job_24")
+            .expect("load interrupted")
+            .expect("job_24 exists");
+        assert_eq!(interrupted.status, "interrupted");
+
+        assert!(
+            load_job_record_with_conn(&mut conn, "job_00")
+                .expect("load oldest")
+                .is_none(),
+            "oldest job beyond retention must be pruned"
+        );
+        assert!(!staging_dir.exists(), ".staging_* must be removed");
+        assert!(!legacy_jobs_dir.exists(), "legacy .jobs/ must be removed");
+    }
 }

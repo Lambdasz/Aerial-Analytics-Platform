@@ -735,7 +735,7 @@ fn detect_black_border_nodata<R: Read + Seek>(
     checked_corners >= 2 && black_corners >= 2
 }
 
-/// Mengekstrak detail teknis berkas GeoTIFF untuk disimpan pada `metadata.json`.
+/// Mengekstrak detail teknis berkas GeoTIFF untuk disimpan pada kolom `technical_metadata` tabel SQLite `ortho_image`.
 pub fn extract_tiff_technical_details<R: Read + Seek>(
     decoder: &mut Decoder<R>,
     width: u32,

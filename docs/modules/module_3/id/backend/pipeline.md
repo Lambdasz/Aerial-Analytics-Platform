@@ -88,28 +88,30 @@ Mengimpor ortomosaik aerial dibagi menjadi dua mode tergantung pada kebutuhan pe
        |                               |
        v                               v
 [ Mode A: Fast Copy ]       [ Mode B: Auto Tiling ]
-  - Salin raw.tif ke images/  - Alokasikan job_id & CancellationToken
-  - Hasilkan meta.json        - Catat status awal di .jobs/{job_id}.json
-  - Daftarkan layer default   - Spawn tugas latar belakang asinkron di thread pool
-  - Selesai dalam < 500 ms    - Buat tile Web Mercator (zoom 10-18)
-                              - Alirkan progres % ke .jobs/{job_id}.json
-                              - Bersihkan token job setelah selesai
+  - Salin asli ke images/     - Alokasikan job_id & CancellationToken
+  - Simpan ke `ortho_image`   - Catat status awal di SQLite `import_job`
+  - Daftar `layer` (ACID)     - Spawn worker thread asinkron
+  - Selesai dalam < 500 ms    - Dekode & encode display PNG/JPG
+                              - Perbarui progres tahap di SQLite `import_job`
+                              - Commit `ortho_image` + `layer` + `import_job` (ACID)
 ```
 
 ---
 
 ## 4. Startup Storage Reconciliation & Auto-Heal
 
-Saat backend diinisialisasi, `ortho_source::store::reconcile_storage_consistency()` melakukan audit terhadap `map_storage/`:
+Saat backend diinisialisasi, `ortho_source::store::reconcile_storage_layers()` melakukan audit antara SQLite (`aerial.db`) dan aset biner di `map_storage/images/`:
 
-1. **Penyelesaian Karantina (`.trash_*`)**:
-   - Memindai sisa direktori `.trash_{timestamp}_{id}`.
-   - Jika layer yang sesuai (`layers/{id}.json`) masih ada, memulihkan folder karantina kembali ke `images/{id}/`.
-   - Jika layer sudah terhapus, menghapus folder karantina secara permanen.
-2. **Auto-Heal Layer Hilang (Kasus A)**:
-   - Jika `images/{id}/meta.json` ada namun `layers/{id}.json` tidak ada, membuat ulang rekaman layer raster default.
-3. **Pembersihan Layer Yatim (Kasus B)**:
-   - Jika `layers/{id}.json` bertipe raster ada namun direktori pendukungnya `images/{id}/` tidak ada, menghapus berkas layer yatim untuk mencegah layer hantu di Leaflet.
+1. **Migrasi Satu-Kali & Pembersihan JSON Legacy**:
+   - Jika masih ada `meta.json` / `metadata.json` dari versi lama, datanya dipindahkan ke tabel SQLite `ortho_image` (`INSERT OR IGNORE`) lalu berkas JSON lama dihapus dari disk.
+2. **Penyelesaian Karantina (`.trash_*`)**:
+   - Memindai sisa direktori `.trash_{id}_{timestamp}`.
+   - Jika baris `ortho_image` atau `layer` masih ada di SQLite, memulihkan folder karantina kembali ke `images/{id}/`.
+   - Jika sudah terhapus di SQLite, menghapus folder karantina secara permanen.
+3. **Auto-Heal Layer Hilang (Kasus A)**:
+   - Jika ada baris di tabel SQLite `ortho_image` yang belum memiliki entri di tabel `layer`, membuat ulang baris layer raster default di SQLite.
+4. **Pembersihan Layer Yatim (Kasus B)**:
+   - Jika baris raster di tabel SQLite `layer` tidak lagi memiliki baris di `ortho_image` maupun berkas di `images/result_image/`, menghapus baris layer yatim untuk mencegah layer hantu di Leaflet.
 
 ---
 

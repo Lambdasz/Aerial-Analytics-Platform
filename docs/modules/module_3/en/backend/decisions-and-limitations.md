@@ -82,8 +82,8 @@ The following table records the status and verification evidence for all 25 arch
    - _Status_: Open.
    - _Analysis_: In `src-tauri/src/modules/module_03/ortho_source/store.rs` (line 597), `legacy_dir = get_images_dir().join(category).join(&safe_id)`. While `safe_id` is sanitized via `sanitize_filename`, the `category` string parameter is not checked for traversal sequences (`..`). An attacker could supply a malicious category string.
 2. **Missing Instance Guard on `cancel_import_job`**:
-   - _Status_: Open.
-   - _Analysis_: In `src-tauri/src/modules/module_03/ortho_source/commands.rs` (line 178), `cancel_import_job` lacks `require_primary_instance()?`. A secondary read-only instance can mutate `.jobs/{job_id}.json` directly on disk, while the primary instance's in-memory `CancellationToken` remains uncancelled.
+   - _Status_: Resolved.
+   - _Analysis_: `cancel_import_job` in `ortho_import_ipc_cmd.rs` now uses `ipc_handler::handle_write_command` (enforcing primary instance guard) and updates the SQLite `import_job` table instead of disk JSON files.
 3. **Unrestricted File Path Inspection in `inspect_geotiff_header`**:
    - _Status_: Open.
    - _Analysis_: In `src-tauri/src/modules/module_03/ortho_source/commands.rs` (line 236), `inspect_geotiff_header` accepts any arbitrary file path string. While it checks `path.is_file()`, it enforces no directory boundary or file extension restrictions, allowing attempts to decode arbitrary system files as TIFF.

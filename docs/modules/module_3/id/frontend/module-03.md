@@ -96,4 +96,4 @@ Komponen halaman tingkat akar untuk Modul 03 adalah [`MapPage.tsx`](file:///d:/p
 - **Dual Mode**:
   - **Mode A (Fast Copy)**: Ingesti cepat untuk raster ukuran kecil hingga menengah tanpa pra-pemotongan tile.
   - **Mode B (Auto Tiling)**: Pembuatan tile piramida asinkron (tingkat zoom 10 hingga 18) yang dikelola pekerja latar belakang.
-- **Pemantauan**: Bilah progres waktu nyata yang melakukan polling ke `.jobs/{job_id}.json` dengan dukungan pembatalan.
+- **Pemantauan**: Bilah progres waktu nyata yang melakukan polling ke SQLite `import_job` dengan dukungan pembatalan.

@@ -41,7 +41,7 @@ src-tauri/src/modules/module_03/
 ├── ortho_source/                 # Mesin GeoTIFF ortomosaik & pembuatan tile raster
 │   ├── mod.rs                    # Definisi submodul dan ekspor publik
 │   ├── commands.rs               # Perintah Tauri IPC untuk impor orto, daftar, dan inspeksi
-│   ├── store.rs                  # Manajemen direktori citra, meta.json, dan cascade delete
+│   ├── ortho_storage_io.rs       # Manajemen direktori biner citra, SQLite `ortho_image`, dan cascade delete
 │   ├── types.rs                  # StoredImageMetadata, ImportDualModePayload, JobRecord
 │   ├── instance_lock.rs          # Kunci konkurensi proses (.app.lock) dan pengawal single-instance
 │   ├── job_manager.rs            # Pelacakan job latar belakang aktif dan registri CancellationToken
@@ -179,54 +179,37 @@ src/modules/module-03/
 
 ---
 
-## 3. Storage Filesystem Tree (`map_storage/`)
+## 3. Arsitektur Penyimpanan (SQLite `aerial.db` + Aset Biner `map_storage/`)
 
-Modul 03 bergantung pada direktori penyimpanan lokal terdedikasi bernama `map_storage/` di akar workspace. Semua operasi penulisan menerapkan penguncian single-instance dan semantik penulisan-ganti atomik:
+Seluruh metadata terstruktur, vektor, konfigurasi layer, dan riwayat job Modul 03 disimpan di database relasional **SQLite (`<app-data-dir>/aerial.db`)** melalui **Diesel ORM** (mode `WAL`, `PRAGMA foreign_keys = ON`). **Tidak ada persistent storage berbasis berkas JSON di disk.**
+
+Direktori biner `<app-data-dir>/map_storage/` (override: `AAP_STORAGE_DIR`) hanya menampung berkas biner citra dan berkas kunci proses:
 
 ```text
-map_storage/
-├── .app.lock                     # Berkas kunci kontrol konkurensi yang memuat PID instans aktif
-├── .jobs/                        # Rekaman status pekerjaan impor di latar belakang
-│   └── {job_id}.json             # Progres pekerjaan, status, timestamp, dan catatan error
-├── aois/                         # Definisi Area of Interest yang tersimpan
-│   └── {aoi_id}.json             # Geometri poligon GeoJSON, properti, dan metrik luas
-├── annotations/                  # Anotasi vektor buatan pengguna
-│   └── {annotation_id}.json      # Fitur GeoJSON dengan catatan, tag, dan kategori
-├── images/                       # Direktori penyimpanan raster ortomosaik
-│   └── {image_id}/               # Direktori yang didedikasikan untuk ortomosaik tertentu
-│       ├── meta.json             # Metadata citra (bounds, resolusi, ukuran berkas, status)
-│       ├── raw.tif               # Berkas raster GeoTIFF asli
-│       └── tiles/                # Struktur tile piramida zoom mendalam
-│           └── {z}/{x}/{y}.png   # Tile raster peta slippy yang dibuat untuk Web Mercator
-├── layers/                       # Konfigurasi layer peta
-│   └── {layer_id}.json           # Visibilitas layer, opasitas, tipe, dan pengikatan sumber
-├── photos/                       # Foto tangkapan drone ber-geotag
-│   └── {photo_id}.json           # Metadata foto, ketinggian, yaw, pitch, dan koordinat GPS
-├── spatial_results/              # Hasil deteksi spasial & klasifikasi
-│   └── {result_id}.json          # Definisi hasil berkas tunggal atau manifes
-│   └── {result_id}/              # Direktori hasil spasial multi-fitur
-│       ├── manifest.json         # Metadata hasil, versi skema, dan preferensi tampilan
-│       ├── result_image/         # Citra hasil yang diekstrak atau terkait
-│       │   └── {image_name}.png  # Citra raster atau thumbnail overlay
-│       └── features/             # Fitur-fitur terdeteksi individual
-│           └── {feature_id}.json # Fitur GeoJSON dengan bounding box, kelas, dan keyakinan
-├── .trash_{timestamp}_{id}/      # Direktori karantina yang menunggu penghapusan permanen
-└── temp_{uuid}.tmp               # Berkas buffer penulisan atomik sebelum diganti nama
+<app-data-dir>/
+├── aerial.db                     # Database SQLite utama (8 tabel Modul 03: aoi, annotation, layer,
+│                                 # photo, sp_result, sp_result_feature, ortho_image, import_job)
+└── map_storage/
+    ├── .app.lock                 # Berkas kunci kontrol konkurensi single-instance (PID aktif)
+    └── images/                   # Direktori penyimpanan berkas biner raster ortomosaik
+        ├── {image_id}/           # Folder aset biner untuk satu citra ortomosaik
+        │   ├── original.{ext}    # Berkas asli (opsional, jika save_original = true)
+        │   └── display.{png|jpg} # Pratinjau display optimal WebGL/Leaflet
+        ├── result_image/         # Foto hasil analitik non-georeferensi untuk galeri
+        ├── .staging_{job_id}/    # Folder staging RAII sementara (dibersihkan otomatis jika gagal/crash)
+        └── .trash_{id}_{ts}/     # Folder karantina 2-fase sementara saat penghapusan citra
 ```
 
-### Storage Paths Lifecycle & Ownership Matrix
+### Matriks Kepemilikan & Siklus Hidup Penyimpanan
 
-| Path Pattern                         | Format      | Producer (Writer)       | Consumer (Reader)       | Retention & Lifecycle Rules                                                      |
-| :----------------------------------- | :---------- | :---------------------- | :---------------------- | :------------------------------------------------------------------------------- |
-| `map_storage/.app.lock`              | Teks (PID)  | `instance_lock.rs`      | Semua instans           | Dibuat saat peluncuran; dihapus saat keluar bersih; dicek via heartbeat PID      |
-| `map_storage/.jobs/{job_id}.json`    | JSON        | `image_pipeline.rs`     | `commands.rs`, UI       | Dibuat saat impor dimulai; diperbarui saat ada progres; disimpan untuk riwayat   |
-| `map_storage/aois/{id}.json`         | JSON        | `aoi/store.rs`          | `aoi/store.rs`, UI      | Disimpan saat dibuat; diperbarui saat diedit; dihapus saat aksi hapus pengguna   |
-| `map_storage/annotations/{id}.json`  | JSON        | `annotations/store.rs`  | `annotations/store.rs`  | Disimpan saat dibuat; ukuran dibatasi 64 KB; dihapus saat aksi pengguna          |
-| `map_storage/images/{id}/meta.json`  | JSON        | `ortho_source/store.rs` | `ortho_source/store.rs` | Dibuat saat impor; dibersihkan saat penghapusan citra bertingkat (cascade)       |
-| `map_storage/images/{id}/raw.tif`    | GeoTIFF     | `image_pipeline.rs`     | Generator tile          | Diingesti saat impor; dipertahankan sebagai sumber raster asli                   |
-| `map_storage/images/{id}/tiles/*`    | PNG         | `tiler.rs`              | Leaflet TileLayer       | Dihasilkan saat pemotongan tile mendalam; di-cache untuk tampilan offline        |
-| `map_storage/layers/{id}.json`       | JSON        | `layers/store.rs`       | `layers/store.rs`       | Disimpan saat pembuatan layer; dipulihkan otomatis atau dibersihkan saat startup |
-| `map_storage/photos/{id}.json`       | JSON        | Eksternal / Plugin      | `photos/store.rs`       | Dibaca oleh galeri foto; hanya dibaca selama eksplorasi standar                  |
-| `map_storage/spatial_results/*.json` | JSON        | Plugin / `writer.rs`    | `reader.rs`, UI         | Diingesti dari plugin; properti dapat diedit melalui patch UI                    |
-| `map_storage/.trash_*`               | Direktori   | `ortho_source/store.rs` | `cleanup.rs`            | Folder karantina; dihapus permanen setelah sinkronisasi layer tuntas             |
-| `map_storage/temp_*`                 | Berkas Temp | `storage.rs`            | Berkas target           | Buffer atomik efemeral; langsung diubah namanya ke berkas tujuan akhir           |
+| Target Penyimpanan              | Media / Format       | Produsen (Writer)               | Konsumen (Reader)               | Aturan Retensi & Siklus Hidup                                                     |
+| :------------------------------ | :------------------- | :------------------------------ | :------------------------------ | :-------------------------------------------------------------------------------- |
+| `aerial.db` → `aoi`             | SQLite (Diesel ORM)  | `aoi_storage_io.rs`             | `aoi_storage_io.rs`, UI         | Disimpan/diperbarui via upsert; dihapus saat aksi pengguna                        |
+| `aerial.db` → `annotation`      | SQLite (Diesel ORM)  | `annotation_storage_io.rs`      | `annotation_storage_io.rs`, UI  | Disimpan/diperbarui via upsert; ikut terhapus cascade saat citra terikat dihapus  |
+| `aerial.db` → `layer`           | SQLite (Diesel ORM)  | `layer_storage_io.rs`, `ortho`  | `layer_storage_io.rs`, UI       | Disinkronkan transaksional dengan `ortho_image` & `sp_result`; auto-heal startup  |
+| `aerial.db` → `photo` & `image` | SQLite (Diesel ORM)  | `drone_photo_storage_io.rs`, M1 | `drone_photo_storage_io.rs`, UI | Menggabungkan citra geotagged Modul 1 dan foto mandiri Modul 3                    |
+| `aerial.db` → `sp_result*`      | SQLite (Diesel ORM)  | `sp_result/sqlite_store.rs`     | `sp_result/sqlite_store.rs`, UI | Transaksi ACID untuk header layer + seluruh fitur; mendukung edit atribut manual  |
+| `aerial.db` → `ortho_image`     | SQLite (Diesel ORM)  | `ortho_storage_io.rs`, pipeline | `ortho_storage_io.rs`, clipper  | Menyimpan metadata operasional, bounds WGS84, dan arsip `technical_metadata`      |
+| `aerial.db` → `import_job`      | SQLite (Diesel ORM)  | `job_lifecycle_io.rs`, pipeline | `ortho_import_ipc_cmd.rs`, UI   | Retensi 20 job terbaru; status `running` otomatis diubah jadi `interrupted` crash |
+| `map_storage/.app.lock`         | Teks (PID)           | `process_instance_lock_io.rs`   | Semua instans                   | Dibuat saat peluncuran; mencegah konflik tulis antar-jendela                      |
+| `map_storage/images/{id}/*`     | Biner (TIFF/PNG/JPG) | `orchestrator_option_{a,b}.rs`  | Leaflet, `clipper.rs`           | Staging atomik saat impor; karantina 2-fase (`.trash_*`) saat hapus               |
