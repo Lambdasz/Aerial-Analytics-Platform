@@ -403,7 +403,6 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │       │   ├── error.rs          # Plugin error types
 │       │   └── DOCS/             # Detailed plugin system design docs
 │       ├── map_controller.rs     # Facade re-exporting modules/module_03 for old call sites
-│       ├── reporting/            # Module 11 compatibility layer (delegates to modules/module_11)
 │       ├── plot.rs               # GeoJSON plot import and validation
 │       └── plot_api.rs           # Deprecated: kontrak lama Modul 9, diganti commands/plots.rs (lihat ISU-9.2)
 ├── test-data/                    # Test data files
