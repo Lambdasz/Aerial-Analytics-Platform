@@ -45,7 +45,7 @@ To maintain documentation integrity across the codebase, the following table lis
 | `docs/modules/module_3/README.md`             | Module 3 landing page and language switcher                                   | Active documentation index                       |
 | `plugins/*/README.md`                         | Documentation for individual plugins (`template`, `mock_rust`, etc.)          | Retained in respective plugin directories        |
 | `src-tauri/src/plugin_manager/DOCS/*.md`      | Deep architectural documentation for the plugin supervisor                    | Retained in plugin manager directory             |
-| `src-tauri/src/reporting/RULES_REPORTING.md`  | Engineering rules for the reporting module                                    | Retained in reporting directory                  |
+| `src-tauri/src/reporting/RULES_REPORTING.md`  | Engineering rules for the reporting module                                    | Removed with the reporting compatibility module  |
 | `src/modules/module-03/RULES_MAP_FR.md`       | Local engineering rules for Frontend Module 3 (Leaflet, state, atomic design) | Retained as local frontend contributor guide     |
 | `src/modules/module-03/README.md`             | Quickstart guide for frontend map module                                      | Retained in module folder                        |
 | `src/modules/module-03/REQUIREMENTS.md`       | Feature specifications and acceptance criteria                                | Retained in module folder                        |

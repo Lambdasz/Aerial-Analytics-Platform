@@ -695,8 +695,6 @@
 //! - `modules::module_11::report` — self-contained printable HTML report
 //!   ([`modules::module_11::report::write_report`]); its fixed wording comes from
 //!   `modules::module_11::report_text` in the UI language (`en` default, `id`).
-//! - `reporting` — compatibility layer for the original contract; its two
-//!   commands delegate to the implementation above.
 //!
 //! ### Tauri Commands
 //!
@@ -708,7 +706,6 @@
 //! | `export_dashboard_plots_geojson` | Plots as GeoJSON |
 //! | `export_dashboard_json` | Dashboard plus explorer rows as JSON |
 //! | `generate_dashboard_report` | Printable HTML report for a project, in the UI language (`lang`) |
-//! | `generate_report` / `export_data` | Original reporting contract, delegating to the commands above (XLSX rejected) |
 //!
 //! **Status**: Implemented. The Module 11 page follows the global project
 //! switcher and shows summary cards, per-session statistics, indicator and
@@ -725,7 +722,6 @@ pub mod map_controller;
 pub mod modules;
 mod plot;
 pub mod plugin_manager;
-mod reporting;
 pub mod services;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
@@ -1192,8 +1188,6 @@ pub fn run() {
             commands::dashboard::export_dashboard_plots_geojson,
             commands::dashboard::export_dashboard_json,
             commands::dashboard::generate_dashboard_report,
-            reporting::commands::generate_report,
-            reporting::commands::export_data,
             map_controller::sp_result::commands::get_saved_spatial_results,
             map_controller::sp_result::commands::get_saved_spatial_results_summary,
             map_controller::sp_result::commands::get_saved_spatial_result,
