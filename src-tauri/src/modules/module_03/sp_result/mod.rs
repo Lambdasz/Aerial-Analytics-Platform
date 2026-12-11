@@ -7,7 +7,7 @@ pub mod sp_result_orm_struct;
 pub mod sp_result_struct;
 pub mod sqlite_store;
 #[cfg(test)]
-mod sqlite_store_tests;
+mod tests;
 
 // Alias kompatibilitas mundur
 pub use sp_result_ipc_cmd as commands;

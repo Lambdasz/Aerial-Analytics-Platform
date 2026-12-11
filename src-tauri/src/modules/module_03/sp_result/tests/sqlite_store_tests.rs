@@ -1,13 +1,13 @@
 //! Pengujian unit Diesel ORM untuk layanan persistensi Spatial Results (`sqlite_store`).
 
-use super::sqlite_store::{
+use crate::modules::module_03::db_io::open_in_memory_orm_db;
+use crate::modules::module_03::sp_result::sqlite_store::{
     delete_saved_spatial_result, get_saved_spatial_result, get_saved_spatial_results_summary,
     save_spatial_result, update_saved_spatial_result,
 };
-use super::types::{
+use crate::modules::module_03::sp_result::types::{
     LayerDisplayMode, LayerPayload, SpatialProperties, SpatialResult, UpdateSpatialResultPayload,
 };
-use crate::modules::module_03::db_io::open_in_memory_orm_db;
 use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 
 #[test]
