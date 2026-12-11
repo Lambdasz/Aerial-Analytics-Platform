@@ -264,22 +264,6 @@ export const MetadataExtractorPanel: FC<MetadataExtractorPanelProps> = ({ image,
             {fact(L("exposureMode"), formatCode(metadata.exposureMode, EXPOSURE_MODE, t))}
             {fact(L("digitalZoomRatio"), metadata.digitalZoomRatio)}
             {fact(L("colorSpace"), formatCode(metadata.colorSpace, COLOR_SPACE, t))}
-            {fact(
-              t("m01.meta.field.exposureStatus"),
-              image.exposureStatus === "over"
-                ? t("m01.detail.overExposed")
-                : image.exposureStatus === "under"
-                  ? t("m01.detail.underExposed")
-                  : image.exposureStatus === "normal"
-                    ? t("m01.meta.exposureNormal")
-                    : t("m01.meta.qualityUnavailable"),
-            )}
-            {fact(
-              t("m01.meta.field.blurScore"),
-              image.blurScore !== null
-                ? `${image.blurScore.toFixed(1)}${image.isBlurry ? ` · ${t("m01.detail.blurry")}` : ""}`
-                : t("m01.meta.qualityUnavailable"),
-            )}
           </dl>
         </section>
 
