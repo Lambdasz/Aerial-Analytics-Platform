@@ -7,7 +7,7 @@
 //!
 //! Daftar Fungsi:
 //! - `get_images_dir`: Mengambil direktori root berkas biner citra (`map_storage/images/`).
-//! - `save_ortho_image` / `save_ortho_image_with_conn`: Upsert metadata citra ke tabel `ortho_image`.
+//! - `save_ortho_image_with_conn`: Upsert metadata citra ke tabel `ortho_image`.
 //! - `commit_imported_ortho` / `commit_imported_ortho_with_conn`: Transaksi ACID untuk menyimpan
 //!   `ortho_image`, mendaftarkan `layer`, dan menyelesaikan `import_job`.
 //! - `list_ortho_images` / `list_ortho_images_with_conn`: Mengambil daftar seluruh citra dari SQLite.
@@ -21,7 +21,6 @@ use std::path::{Path, PathBuf};
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
 
-use super::image_pipeline::process_image_import;
 use super::job_lifecycle_io::save_job_record_with_conn;
 pub use super::ortho_layer_sync_io::{
     delete_ortho_db_dependents, delete_ortho_db_records_with_conn, get_ortho_cascade_summary,
@@ -30,8 +29,8 @@ pub use super::ortho_layer_sync_io::{
     register_ortho_layer, register_ortho_layer_with_conn,
 };
 use super::ortho_metadata_struct::{
-    DeleteOrthoSummary, ImageCategory, ImportImagePayload, JobRecord, StoredImageMetadata,
-    TechnicalMetadata, UpdateOrthoImagePayload,
+    DeleteOrthoSummary, ImageCategory, JobRecord, StoredImageMetadata, TechnicalMetadata,
+    UpdateOrthoImagePayload,
 };
 use super::ortho_orm_struct::{apply_ortho_image_update, OrthoImageRow};
 use crate::modules::module_03::db_io;
@@ -150,14 +149,6 @@ pub fn save_ortho_image_with_conn(
     Ok(())
 }
 
-/// Menyimpan atau memperbarui metadata citra ke tabel SQLite `ortho_image` (koneksi global).
-pub fn save_ortho_image(
-    meta: &StoredImageMetadata,
-    technical_meta: Option<&TechnicalMetadata>,
-) -> Result<(), MapControllerError> {
-    db_io::with_global_db_connection(|conn| save_ortho_image_with_conn(conn, meta, technical_meta))
-}
-
 /// Menjalankan satu transaksi ACID Diesel untuk menyimpan `ortho_image`, mendaftarkan `layer`,
 /// dan (opsional) memperbarui `import_job` setelah folder staging berhasil dipindah.
 pub fn commit_imported_ortho_with_conn(
@@ -187,88 +178,6 @@ pub fn commit_imported_ortho(
     db_io::with_global_db_connection(|conn| {
         commit_imported_ortho_with_conn(conn, meta, technical_meta, layer_name, job_record)
     })
-}
-
-/// Mengimpor citra orthomosaic baru (JPG/PNG) beserta koordinat WGS84.
-pub fn import_ortho_image(
-    payload: ImportImagePayload,
-) -> Result<StoredImageMetadata, MapControllerError> {
-    process_image_import(payload)
-}
-
-/// Menyalin berkas citra biner ke storage dan menyimpan metadatanya ke tabel SQLite `ortho_image`.
-pub fn save_image_from_path(source_path: &str) -> Result<StoredImageMetadata, MapControllerError> {
-    let src = Path::new(source_path);
-    let size_bytes = super::image_pipeline::validate_image_file_size(src)?;
-    let ext = super::image_pipeline::validate_magic_bytes(src)?;
-    let (width, height) = super::image_pipeline::validate_image_dimensions(src)?;
-
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    let image_id = format!("raster_{}", now_ms);
-    let target_dir = get_images_dir().join(&image_id);
-    fs::create_dir_all(&target_dir)?;
-
-    let original_file = target_dir.join(format!("original.{}", ext));
-    fs::copy(src, &original_file)?;
-
-    let (display_path, display_size_bytes) = match super::image_pipeline::generate_display_preview(
-        &original_file,
-        &target_dir,
-        width,
-        height,
-    ) {
-        Ok((p, size)) => (Some(p), Some(size)),
-        Err(_) => (None, None),
-    };
-    let display_dimensions =
-        display_path.and_then(|p| image::image_dimensions(p).ok().map(|(w, h)| [w, h]));
-
-    let raw_name = src
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or(&image_id)
-        .to_string();
-
-    let web_display_url = format!("/map_storage/images/{}/display.jpg", image_id);
-    let web_original_url = format!("/map_storage/images/{}/original.{}", image_id, ext);
-
-    let meta = StoredImageMetadata {
-        schema_version: 1,
-        id: image_id.clone(),
-        filename: raw_name,
-        category: ImageCategory::Raster,
-        extension: ext,
-        file_path: web_original_url,
-        size_bytes,
-        dimensions: Some([width, height]),
-        thumbnail_url: Some(web_display_url),
-        bounds: None,
-        aspect_ratio: Some(width as f64 / height as f64),
-        display_size_bytes,
-        display_dimensions,
-        warnings: None,
-        imported_at: Some(chrono::Utc::now().to_rfc3339()),
-        updated_at: None,
-        is_corrupted: Some(false),
-    };
-
-    if let Err(err) = save_ortho_image(&meta, None) {
-        let _ = fs::remove_dir_all(&target_dir);
-        return Err(err);
-    }
-
-    Ok(meta)
-}
-
-/// Menyimpan bytes citra langsung ke storage biner dan tabel SQLite `ortho_image`.
-pub fn save_image(filename: &str, data: &[u8]) -> Result<StoredImageMetadata, MapControllerError> {
-    let temp_dir = tempfile::tempdir()?;
-    let temp_file = temp_dir.path().join(filename);
-    fs::write(&temp_file, data)?;
-    save_image_from_path(&temp_file.to_string_lossy())
 }
 
 /// Fungsi murni-terisolasi: memindai berkas gambar hasil analisis di `images/result_image/`

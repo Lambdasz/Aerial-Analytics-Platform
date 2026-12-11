@@ -145,12 +145,12 @@ pub fn start_import_ortho_job(
                 let _job_guard =
                     super::job_manager::JobRegistrationGuard::new(worker_job_id.clone());
                 let res = match worker_payload.mode.as_str() {
-                    "A" | "a" => super::image_pipeline::execute_import_option_a(
+                    "A" | "a" => super::pipeline::execute_import_option_a(
                         &worker_job_id,
                         worker_payload,
                         token,
                     ),
-                    "B" | "b" => super::image_pipeline::execute_import_option_b(
+                    "B" | "b" => super::pipeline::execute_import_option_b(
                         &worker_job_id,
                         worker_payload,
                         token,

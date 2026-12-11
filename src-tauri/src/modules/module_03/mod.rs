@@ -59,7 +59,7 @@
 //!                                v
 //! +---------------------------------------------------------------+
 //! |               Domain Service & Pipeline Layer                 |
-//! |  geotiff_reader.rs, image_pipeline.rs, aoi/builder.rs        |
+//! |  geotiff_reader.rs, ortho_source/pipeline/, aoi/builder.rs   |
 //! +---------------------------------------------------------------+
 //!                                |
 //!                                v
