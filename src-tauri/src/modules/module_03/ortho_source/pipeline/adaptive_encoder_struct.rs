@@ -6,14 +6,12 @@
 //! - `PngEncodeSettings`: Parameter kompresi dan filter untuk encoding PNG.
 
 use std::io::Write;
-use std::path::PathBuf;
 
 use crate::modules::module_03::ortho_source::job_manager::CancellationToken;
 
 /// Hasil dari loop kompresi adaptif display.
 #[derive(Debug, Clone)]
 pub struct AdaptiveEncodeResult {
-    pub display_path: PathBuf,
     pub display_size_bytes: u64,
     pub final_dimensions: [u32; 2],
     pub format: String,

@@ -142,7 +142,6 @@ pub fn execute_import_option_a(
     // Tentukan Bounding Box (Hierarki: World File -> Sidecar JSON -> Manual)
     let mut bounds_source = "manual".to_string();
     let mut detected_crs_code = 4326u32;
-    let mut _prj_path_found = None;
     let mut pipeline_warnings = Vec::new();
 
     let bounds = if let Some(world_file) =
@@ -158,7 +157,6 @@ pub fn execute_import_option_a(
             Ok(wf_res) => {
                 bounds_source = "world_file".to_string();
                 detected_crs_code = wf_res.detected_crs;
-                _prj_path_found = wf_res.prj_file_path;
                 wf_res.bounds
             }
             Err(e) => {

@@ -56,7 +56,6 @@ impl ActiveRowAccumulator {
 pub struct ResampledImage {
     pub width: u32,
     pub height: u32,
-    pub channels: usize,
     pub data: Vec<u8>,
 }
 
@@ -72,6 +71,4 @@ pub struct StreamingResampler {
     pub(crate) active_rows: VecDeque<ActiveRowAccumulator>,
     pub(crate) final_output: Vec<u8>,
     pub(crate) next_expected_y_in: u32,
-    pub(crate) u16_range_min: f64,
-    pub(crate) u16_range_max: f64,
 }

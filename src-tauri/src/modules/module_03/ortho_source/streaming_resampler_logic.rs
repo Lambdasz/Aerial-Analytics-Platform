@@ -152,7 +152,6 @@ pub fn resample_buffer_parallel(
     Ok(ResampledImage {
         width: dst_width,
         height: dst_height,
-        channels,
         data: out_buf,
     })
 }
@@ -193,25 +192,17 @@ impl StreamingResampler {
             active_rows: VecDeque::new(),
             final_output,
             next_expected_y_in: 0,
-            u16_range_min: 0.0,
-            u16_range_max: 65535.0,
         })
     }
 
-    /// Mengatur rentang normalisasi untuk input u16 (misal untuk percentile clipping di Opsi B).
-    pub fn set_u16_range(&mut self, min_val: f64, max_val: f64) {
-        if max_val > min_val {
-            self.u16_range_min = min_val;
-            self.u16_range_max = max_val;
-        }
-    }
-
     /// Returns the target resampled image width in pixels.
+    #[cfg(test)]
     pub fn dst_width(&self) -> u32 {
         self.dst_width
     }
 
     /// Returns the target resampled image height in pixels.
+    #[cfg(test)]
     pub fn dst_height(&self) -> u32 {
         self.dst_height
     }
@@ -427,7 +418,6 @@ impl StreamingResampler {
         Ok(ResampledImage {
             width: self.dst_width,
             height: self.dst_height,
-            channels: self.channel_type.channels(),
             data: self.final_output,
         })
     }
@@ -606,7 +596,6 @@ mod tests {
         let src_w = 10u32;
         let src_h = 10u32;
         let mut resampler = StreamingResampler::new(src_w, src_h, 5, ChannelCount::Gray).unwrap();
-        resampler.set_u16_range(1000.0, 5000.0);
 
         // Baris berisi 1000 (min), 3000 (mid), 5000 (max)
         let row_data = vec![

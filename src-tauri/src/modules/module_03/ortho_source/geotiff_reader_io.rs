@@ -51,21 +51,7 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
     })?;
     let size = meta.len();
 
-    #[cfg(not(test))]
     if size > MAX_TIFF_FILE_SIZE_BYTES {
-        let size_mb = size as f64 / (1024.0 * 1024.0);
-        return Err(OrthoImportError::MelebihiBatas {
-            width: 0,
-            height: 0,
-            max_dimension: 0,
-            message: format!(
-                "Ukuran berkas {:.1} MB melebihi batas maksimal 250 MB untuk impor Opsi B",
-                size_mb
-            ),
-        });
-    }
-    #[cfg(test)]
-    if size > MAX_TIFF_FILE_SIZE_BYTES && std::env::var("AAP_BYPASS_MAX_TIFF_SIZE").is_err() {
         let size_mb = size as f64 / (1024.0 * 1024.0);
         return Err(OrthoImportError::MelebihiBatas {
             width: 0,
@@ -231,13 +217,6 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
         )));
     }
 
-    let chunk_type = decoder.get_chunk_type();
-    let tile_dimensions = if chunk_type == ChunkType::Tile {
-        Some(decoder.chunk_dimensions())
-    } else {
-        None
-    };
-
     // Deteksi ExtraSamples (Tag 338) untuk alpha
     let has_alpha = detect_alpha_from_tags(&mut decoder, samples_per_pixel);
 
@@ -260,10 +239,6 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
         width,
         height,
         bit_depth,
-        samples_per_pixel,
-        color_type,
-        chunk_type,
-        tile_dimensions,
         compression_name,
         has_alpha,
         nodata_value,
@@ -381,9 +356,6 @@ pub fn extract_geotiff_georeference<R: Read + Seek>(
         crs_code,
         crs_string,
         bounds,
-        pixel_scale: (scale_x, scale_y),
-        tiepoint: (x_origin, y_origin),
-        is_point_raster,
     })
 }
 
@@ -575,7 +547,6 @@ fn detect_black_border_nodata<R: Read + Seek>(
                 return false;
             }
             let tiles_across = width.div_ceil(tw);
-            let _tiles_down = height.div_ceil(th);
 
             let corner_coords = [
                 (0u32, 0u32),
