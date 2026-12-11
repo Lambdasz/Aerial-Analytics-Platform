@@ -13,6 +13,9 @@ pub mod annotation_ipc_cmd;
 pub mod annotation_orm_struct;
 pub mod annotation_storage_io;
 
+#[cfg(test)]
+mod tests;
+
 pub use annotation_builder_logic::*;
 pub use annotation_entity_struct::*;
 pub use annotation_ipc_cmd::*;
