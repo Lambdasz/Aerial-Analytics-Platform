@@ -20,7 +20,6 @@
 //! ├── storage_utils.rs              # Binary asset storage root resolution and filename sanitization
 //! ├── error.rs                      # MapControllerError and OrthoImportError domain errors
 //! ├── state.rs                      # Module03State in-memory orthomosaic cache facade
-//! ├── dto.rs                        # Shared IPC DTO structs
 //! ├── aoi/                          # Area of Interest (AOI) domain (SQLite `aoi`)
 //! ├── annotations/                  # User vector annotations domain (SQLite `annotation`)
 //! ├── geometry/                     # Pure geospatial math (Haversine, Shoelace, projection, validation)
@@ -193,7 +192,6 @@
 pub mod annotations;
 pub mod aoi;
 pub mod db_io;
-pub mod dto;
 pub mod error;
 pub mod geometry;
 pub mod ipc_handler;
@@ -207,5 +205,4 @@ pub mod state;
 pub mod storage_utils;
 pub mod types;
 
-pub use dto::*;
 pub use schema::{backfill_annotation_metrics, migrate_map_schema};

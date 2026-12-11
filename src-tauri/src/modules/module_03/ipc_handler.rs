@@ -78,26 +78,9 @@ pub fn serialize_json<T: Serialize>(value: &T) -> Result<String, MapControllerEr
     serde_json::to_string(value).map_err(MapControllerError::from)
 }
 
-/// Menserialisasikan tipe Rust menjadi string JSON terformat rapi dengan pemetaan error terpusat.
-pub fn serialize_json_pretty<T: Serialize>(value: &T) -> Result<String, MapControllerError> {
-    serde_json::to_string_pretty(value).map_err(MapControllerError::from)
-}
-
 /// Mendeserialisasikan string JSON menjadi tipe target `T` dengan pemetaan error terpusat.
 pub fn deserialize_json<T: DeserializeOwned>(raw: &str) -> Result<T, MapControllerError> {
     serde_json::from_str(raw).map_err(MapControllerError::from)
-}
-
-/// Mengonversi tipe Rust `Serialize` menjadi `serde_json::Value`.
-pub fn to_json_value<T: Serialize>(value: &T) -> Result<serde_json::Value, MapControllerError> {
-    serde_json::to_value(value).map_err(MapControllerError::from)
-}
-
-/// Mengonversi `serde_json::Value` menjadi tipe target `T` dengan pemetaan error terpusat.
-pub fn from_json_value<T: DeserializeOwned>(
-    value: serde_json::Value,
-) -> Result<T, MapControllerError> {
-    serde_json::from_value(value).map_err(MapControllerError::from)
 }
 
 /// Menserialisasikan tipe Rust menjadi string JSON ringkas dengan nilai fallback jika gagal.
@@ -169,31 +152,11 @@ mod tests {
         };
 
         let compact = serialize_json(&payload).expect("compact serialize");
-        let pretty = serialize_json_pretty(&payload).expect("pretty serialize");
-        assert!(pretty.contains('\n'));
-
         let decoded_compact: SamplePayload = deserialize_json(&compact).expect("compact decode");
-        let decoded_pretty: SamplePayload = deserialize_json(&pretty).expect("pretty decode");
         assert_eq!(decoded_compact, payload);
-        assert_eq!(decoded_pretty, payload);
 
         let invalid: Result<SamplePayload, MapControllerError> = deserialize_json("{broken json");
         assert!(matches!(invalid, Err(MapControllerError::Serialization(_))));
-    }
-
-    #[test]
-    fn json_value_conversion_round_trip() {
-        let payload = SamplePayload {
-            id: "layer-02".to_string(),
-            value: 456,
-        };
-
-        let value = to_json_value(&payload).expect("to_json_value");
-        assert_eq!(value["id"], "layer-02");
-        assert_eq!(value["value"], 456);
-
-        let restored: SamplePayload = from_json_value(value).expect("from_json_value");
-        assert_eq!(restored, payload);
     }
 
     #[test]
