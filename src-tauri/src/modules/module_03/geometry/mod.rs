@@ -22,26 +22,14 @@ pub use geospatial_projection_logic::*;
 pub use haversine_distance_logic::*;
 pub use spherical_excess_logic::*;
 
-pub use crate::modules::module_03::error::MapControllerError as GeometryError;
-
-// Re-export untuk kompatibilitas doctest dan kode eksisting
-pub use crate::modules::module_03::aoi::aoi_builder_logic::create_aoi;
-pub use crate::modules::module_03::aoi::aoi_entity_struct::CreateAoiInput;
-pub use crate::modules::module_03::aoi::aoi_entity_struct::{
-    AoiFeature, AoiGeometry, AoiProperties, Coordinate, Polygon,
-};
-
 // Alias kompatibilitas internal
 pub use geometry_ipc_cmd as commands;
-pub use geometry_ipc_struct as dto;
-pub use geometry_validation_logic as validation;
-pub use geospatial_projection_logic as projection;
-pub use haversine_distance_logic as haversine;
 pub use spherical_excess_logic as spherical_excess;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::module_03::aoi::{create_aoi, CreateAoiInput, Polygon};
     use crate::modules::module_03::types::SpatialGeometry;
 
     /// Helper function generating a sample square polygon for unit tests.
