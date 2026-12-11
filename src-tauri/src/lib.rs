@@ -403,7 +403,7 @@
 //! | Command | Description |
 //! |---------|-------------|
 //! | `measure_distance` / `measure_area` / `measure_perimeter` | Geometry & spatial measurement |
-//! | `create_aoi_cmd` / `save_aoi` / `get_saved_aois` / `delete_saved_aoi` | AOI lifecycle |
+//! | `save_new_aoi_cmd` / `save_aoi` / `get_saved_aois` / `delete_saved_aoi` | AOI lifecycle |
 //! | `get_saved_layers` | Layer management |
 //! | `create_annotation_cmd` / `get_saved_annotations` / `update_annotation_cmd` / `delete_annotation_cmd` | Annotation CRUD |
 //! | `save_spatial_result` / `get_saved_spatial_results` / `delete_saved_spatial_result` | Spatial result integration |
@@ -1151,7 +1151,6 @@ pub fn run() {
             map_controller::geometry::commands::measure_area,
             map_controller::geometry::commands::measure_perimeter,
             // Module 3 — AOI
-            map_controller::aoi::commands::create_aoi_cmd,
             map_controller::aoi::commands::save_new_aoi_cmd,
             map_controller::aoi::commands::save_aoi,
             map_controller::aoi::commands::get_saved_aois,

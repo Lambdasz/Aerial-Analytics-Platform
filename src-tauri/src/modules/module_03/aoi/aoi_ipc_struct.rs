@@ -6,29 +6,6 @@ use serde::{Deserialize, Serialize};
 
 use super::aoi_entity_struct::{AoiFeature, Polygon};
 
-/// Parameter permintaan pembuatan fitur poligon AOI baru (di memori / validasi draft).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateAoiRequest {
-    /// Pengidentifikasi unik AOI (misal: `aoi_1729000000`).
-    pub aoi_id: String,
-    /// ID proyek opsional pada tabel SQLite `project`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<String>,
-    /// ID sesi terbang opsional pada tabel SQLite `session`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_id: Option<String>,
-    /// Nama deskriptif area yang ditentukan oleh pengguna.
-    pub name: String,
-    /// Kategori atau klasifikasi AOI opsional (misal: `inspection`, `crop_damage`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub aoi_type: Option<String>,
-    /// Koordinat batas poligon GeoJSON dalam derajat desimal WGS84.
-    pub polygon: Polygon,
-    /// Stempel waktu pembuatan format ISO 8601 (RFC 3339).
-    pub created_at: String,
-}
-
 /// Parameter permintaan pembuatan dan penyimpanan AOI baru secara atomik langsung ke database SQLite.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

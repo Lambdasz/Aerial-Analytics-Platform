@@ -94,26 +94,6 @@ export async function saveNewAoi(args: {
 }
 
 /**
- * Creates a validated AOI GeoJSON Feature.
- *
- * The backend validates the polygon, computes area & perimeter, and
- * assembles the complete {@link AoiFeature}.
- */
-export async function createAoi(args: {
-  aoiId: string;
-  name: string;
-  aoiType?: string;
-  polygon: Polygon;
-  createdAt: string;
-}): Promise<AoiFeature> {
-  const res = await invokeMap<AoiFeature | { aoi: AoiFeature }>("create_aoi_cmd", {
-    request: args,
-    ...args,
-  });
-  return res && "aoi" in res ? res.aoi : res;
-}
-
-/**
  * Persists or updates an AOI in SQLite using the flat relational SaveAoiRequest DTO.
  */
 export async function saveAoi(aoi: AoiFeature): Promise<AoiFeature> {

@@ -87,18 +87,17 @@
 //!
 //! ## 4. Tauri IPC Command Index
 //!
-//! The following 39 Tauri IPC commands are registered under `map_controller`:
+//! The following 38 Tauri IPC commands are registered under `map_controller`:
 //!
 //! - **Geometry & Measurement**:
 //!   - [`measure_distance`](geometry::commands::measure_distance) — Computes distance across coordinate points.
 //!   - [`measure_area`](geometry::commands::measure_area) — Computes Shoelace area for polygon coordinates.
 //!   - [`measure_perimeter`](geometry::commands::measure_perimeter) — Computes geodesic perimeter for polygon.
 //! - **Area of Interest (AOI)**:
-//!   - [`create_aoi_cmd`](aoi::commands::create_aoi_cmd) — Validates polygon and builds draft AOI feature.
 //!   - [`save_new_aoi_cmd`](aoi::commands::save_new_aoi_cmd) — Constructs, validates, and persists new AOI.
-//!   - [`save_aoi`](aoi::commands::save_aoi) — Persists pre-constructed AOI feature to disk.
+//!   - [`save_aoi`](aoi::commands::save_aoi) — Persists or updates AOI feature in SQLite.
 //!   - [`get_saved_aois`](aoi::commands::get_saved_aois) — Lists all stored AOI polygons.
-//!   - [`delete_saved_aoi`](aoi::commands::delete_saved_aoi) — Deletes an AOI polygon from disk.
+//!   - [`delete_saved_aoi`](aoi::commands::delete_saved_aoi) — Deletes an AOI polygon from SQLite.
 //! - **Map Layers**:
 //!   - [`get_saved_layers`](layers::commands::get_saved_layers) — Lists all registered map layer records.
 //! - **Vector Annotations**:
