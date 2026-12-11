@@ -101,22 +101,22 @@ export const MetadataExtractorPanel: FC<MetadataExtractorPanelProps> = ({ image,
   const stored = useMemo(() => (image ? metadataFromStoredImage(image) : null), [image]);
   const [live, setLive] = useState<{ id: string; meta: ImageMetadata } | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
+  const imageId = image?.id;
 
   useEffect(() => {
-    if (!image) return;
-    const id = image.id;
+    if (!imageId) return;
     let alive = true;
-    getImageMetadata(id)
+    getImageMetadata(imageId)
       .then((meta) => {
-        if (alive) setLive({ id, meta });
+        if (alive) setLive({ id: imageId, meta });
       })
       .catch(() => {
-        if (alive) setFailedId(id);
+        if (alive) setFailedId(imageId);
       });
     return () => {
       alive = false;
     };
-  }, [image]);
+  }, [imageId]);
 
   const matched = live !== null && live.id === image?.id ? live : null;
   const currentLive = matched?.meta ?? null;
@@ -272,13 +272,13 @@ export const MetadataExtractorPanel: FC<MetadataExtractorPanelProps> = ({ image,
                   ? t("m01.detail.underExposed")
                   : image.exposureStatus === "normal"
                     ? t("m01.meta.exposureNormal")
-                    : null,
+                    : t("m01.meta.qualityUnavailable"),
             )}
             {fact(
               t("m01.meta.field.blurScore"),
               image.blurScore !== null
                 ? `${image.blurScore.toFixed(1)}${image.isBlurry ? ` · ${t("m01.detail.blurry")}` : ""}`
-                : null,
+                : t("m01.meta.qualityUnavailable"),
             )}
           </dl>
         </section>

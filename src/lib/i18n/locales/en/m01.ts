@@ -272,6 +272,7 @@ export const m01 = {
   "m01.meta.field.exposureStatus": "Exposure",
   "m01.meta.field.blurScore": "Sharpness score",
   "m01.meta.exposureNormal": "Normal",
+  "m01.meta.qualityUnavailable": "Unavailable",
   "m01.summary.averageSharpness": "Average sharpness",
   "m01.summary.sharpnessUnavailable": "Sharpness not available yet",
   "m01.summary.noSharpnessScores": "No sharpness scores yet",

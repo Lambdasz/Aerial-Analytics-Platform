@@ -271,6 +271,7 @@ export const m01: Translation<typeof en> = {
   "m01.meta.field.exposureStatus": "Eksposur",
   "m01.meta.field.blurScore": "Skor ketajaman",
   "m01.meta.exposureNormal": "Normal",
+  "m01.meta.qualityUnavailable": "Tidak tersedia",
   "m01.summary.averageSharpness": "Ketajaman rata-rata",
   "m01.summary.sharpnessUnavailable": "Ketajaman belum tersedia",
   "m01.summary.noSharpnessScores": "Belum ada skor ketajaman",

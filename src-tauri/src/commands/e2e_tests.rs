@@ -1458,6 +1458,66 @@ fn e2e_import_then_blur_task_scores_every_image_and_reports_progress() {
 }
 
 #[test]
+fn e2e_upgrading_an_already_imported_jpeg_fills_exposure_for_the_ui() {
+    let env = test_env();
+    let session_id = env_session(&env);
+    let small_jpeg = env.source_dir.path().join("overexposed.jpg");
+    image::GrayImage::from_pixel(32, 32, image::Luma([255]))
+        .save(&small_jpeg)
+        .expect("create JPEG");
+    let missing_jpeg = write_jpeg(env.source_dir.path(), "missing.jpg", 17);
+    let report = import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[small_jpeg, missing_jpeg]),
+        false,
+        |_, _, _| {},
+    )
+    .expect("import JPEG");
+    assert_eq!(report.imported_image_ids.len(), 2);
+
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        let missing_path: String = conn
+            .query_row(
+                "UPDATE image SET blur_score = 42 WHERE source_path LIKE '%missing.jpg'
+                 RETURNING file_path",
+                [],
+                |row| row.get(0),
+            )
+            .expect("record a pre-existing blur score");
+        std::fs::remove_file(missing_path).expect("simulate missing JPEG");
+        conn.execute_batch(
+            "DELETE FROM blur_queue;
+             DELETE FROM blur_finalize_queue;
+             DELETE FROM schema_migration WHERE name = 'image_exposure_backfill_v1';",
+        )
+        .expect("simulate JPEG already processed before exposure scoring");
+        flight_session::init_schema(&conn).expect("upgrade");
+        flight_session::init_schema(&conn).expect("repeat upgrade");
+    }
+    assert_eq!(queued(&env), 2);
+    run_blur_task_impl(
+        &env.state.db,
+        &BackgroundTasks::default(),
+        session_id,
+        |_| {},
+    )
+    .expect("run backfill")
+    .expect("backfill work");
+
+    let rows = get_images_by_session_impl(&env.state, &env.store, session_id)
+        .expect("read images through the command");
+    let rows = serde_json::to_value(rows).expect("serializable image rows");
+    assert!(rows[0]["exposureStatus"].is_null());
+    assert_eq!(rows[0]["blurScore"], 42.0);
+    assert_eq!(rows[1]["exposureStatus"], "over");
+    assert!(rows[1]["blurScore"].is_null());
+    flight_session::init_schema(&env.state.db.lock().expect("db lock")).expect("repeat upgrade");
+    assert_eq!(queued(&env), 0);
+}
+
+#[test]
 fn e2e_cancelling_a_blur_task_keeps_the_rest_queued_for_the_next_launch() {
     let env = test_env();
     let session_id = env_session(&env);

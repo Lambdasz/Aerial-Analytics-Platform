@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type FC } from "react";
 import { Alert, Intent, Tag } from "@blueprintjs/core";
+import { listen } from "@tauri-apps/api/event";
+import { BACKGROUND_TASK_EVENT, isLive, type TaskSnapshot } from "../../../lib/backgroundTasks";
 import { translate, useI18n, type MessageKey } from "../../../lib/i18n";
 import { Rich } from "../../../lib/i18n/Rich";
 import {
@@ -162,7 +164,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
   const [images, setImages] = useState<StoredImage[]>([]);
   const [imagesError, setImagesError] = useState<string | null>(null);
   const [imagesLoading, setImagesLoading] = useState(true);
-  const [selectedImage, setSelectedImage] = useState<StoredImage | null>(null);
+  const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [menuImageId, setMenuImageId] = useState<string | null>(null);
   const [actionTarget, setActionTarget] = useState<{
     image: StoredImage;
@@ -227,21 +229,46 @@ export const SessionDetail: FC<SessionDetailProps> = ({
 
   useEffect(() => {
     let alive = true;
-    getImagesBySession(session.id)
-      .then((rows) => {
-        if (alive) setImages(rows);
-      })
-      .catch((err) => {
-        if (alive) setImagesError(commandErrorMessage(err));
-      })
-      .finally(() => {
-        if (alive) setImagesLoading(false);
+    let latestRead = 0;
+    const refresh = async () => {
+      const read = ++latestRead;
+      const isCurrent = () => alive && read === latestRead;
+      try {
+        const rows = await getImagesBySession(session.id);
+        if (isCurrent()) {
+          setImages(rows);
+          setImagesError(null);
+        }
+      } catch (err) {
+        if (isCurrent()) setImagesError(commandErrorMessage(err));
+      } finally {
+        if (isCurrent()) setImagesLoading(false);
+      }
+    };
+
+    const subscription = listen<TaskSnapshot>(BACKGROUND_TASK_EVENT, ({ payload: task }) => {
+      if (
+        alive &&
+        task.kind === "blur_scoring" &&
+        task.sessionId === session.id &&
+        !isLive(task.state)
+      ) {
+        void refresh();
+      }
+    });
+    // A completion before the listener is registered is reflected in the initial read.
+    void subscription
+      .catch(() => {})
+      .then(() => {
+        if (alive) void refresh();
       });
     return () => {
       alive = false;
+      void subscription.then((unlisten) => unlisten()).catch(() => {});
     };
   }, [session.id]);
 
+  const selectedImage = images.find((image) => image.id === selectedImageId) ?? null;
   const hasImages = images.length > 0;
   const stage = getSessionStage(session, hasImages);
   const isActive = session.status === "active";
@@ -398,7 +425,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                           type="button"
                           className="m1-meta__name"
                           title={image.filePath}
-                          onClick={() => setSelectedImage(image)}
+                          onClick={() => setSelectedImageId(image.id)}
                         >
                           {fileNameOf(image.filePath)}
                         </button>
@@ -590,7 +617,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
         </aside>
       </div>
 
-      <MetadataExtractorPanel image={selectedImage} onClose={() => setSelectedImage(null)} />
+      <MetadataExtractorPanel image={selectedImage} onClose={() => setSelectedImageId(null)} />
 
       {actionTarget && (
         <MoveCopyImageDialog

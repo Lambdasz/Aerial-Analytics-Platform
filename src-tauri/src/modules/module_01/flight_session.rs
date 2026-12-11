@@ -408,6 +408,7 @@ pub fn init_schema(conn: &Connection) -> Result<(), SessionError> {
     )?;
     super::blur_queue::migrate_blur_queue_schema(conn)?;
     backfill_legacy_session_dates(conn)?;
+    super::blur_queue::queue_legacy_exposure_backfill(conn)?;
     Ok(())
 }
 
