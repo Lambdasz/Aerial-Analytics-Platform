@@ -62,6 +62,7 @@ export const m01 = {
   "m01.meta.availableFromImport": "{present} of {counted} fields stored at import are available.",
   "m01.meta.readFailed":
     "The file could not be read. Exposure and telemetry are not stored on the image row, so they are not counted here.",
+  "m01.meta.group.quality": "Quality",
   "m01.meta.group.dimensions": "Dimensions & Format",
   "m01.meta.size": "Size",
   "m01.meta.group.time": "Time",

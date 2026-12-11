@@ -64,6 +64,7 @@ export const m01: Translation<typeof en> = {
     "{present} dari {counted} field yang tersimpan saat impor tersedia.",
   "m01.meta.readFailed":
     "Berkas tidak bisa dibaca. Eksposur dan telemetri tidak tersimpan di baris citra, jadi tidak dihitung di sini.",
+  "m01.meta.group.quality": "Kualitas",
   "m01.meta.group.dimensions": "Dimensi & Format",
   "m01.meta.size": "Ukuran",
   "m01.meta.group.time": "Waktu",

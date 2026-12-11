@@ -177,6 +177,28 @@ export const MetadataExtractorPanel: FC<MetadataExtractorPanelProps> = ({ image,
         </Callout>
 
         <section className="m1-meta-group">
+          <h3>{t("m01.meta.group.quality")}</h3>
+          <dl className="m1-sd-facts m1-tabular">
+            {fact(
+              t("m01.meta.field.exposureStatus"),
+              image.exposureStatus === "over"
+                ? t("m01.detail.overExposed")
+                : image.exposureStatus === "under"
+                  ? t("m01.detail.underExposed")
+                  : image.exposureStatus === "normal"
+                    ? t("m01.meta.exposureNormal")
+                    : null,
+            )}
+            {fact(
+              t("m01.meta.field.blurScore"),
+              image.blurScore !== null
+                ? `${image.blurScore.toFixed(1)}${image.isBlurry ? ` · ${t("m01.detail.blurry")}` : ""}`
+                : null,
+            )}
+          </dl>
+        </section>
+
+        <section className="m1-meta-group">
           <h3>{t("m01.meta.group.dimensions")}</h3>
           <dl className="m1-sd-facts m1-tabular">
             {fact(

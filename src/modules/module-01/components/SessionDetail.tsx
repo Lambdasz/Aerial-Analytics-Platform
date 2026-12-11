@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FC } from "react";
-import { Alert, Intent } from "@blueprintjs/core";
+import { Alert, Intent, Tag } from "@blueprintjs/core";
 import { translate, useI18n, type MessageKey } from "../../../lib/i18n";
 import { Rich } from "../../../lib/i18n/Rich";
 import {
@@ -423,18 +423,40 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                           {image.gpsAltitudeM !== null
                             ? ` · ${image.gpsAltitudeM.toFixed(0)} m`
                             : ""}
-                          {image.analysisReady === false ? ` · ${t("m01.detail.notReady")}` : ""}
-                          {image.exposureStatus === "over"
-                            ? ` · ${t("m01.detail.overExposed")}`
-                            : ""}
-                          {image.exposureStatus === "under"
-                            ? ` · ${t("m01.detail.underExposed")}`
-                            : ""}
-                          {image.isBlurry === true ? ` · ${t("m01.detail.blurry")}` : ""}
-                          {hasMissingRequiredMetadata(image)
-                            ? ` · ${t("m01.detail.metadataIncomplete")}`
-                            : ""}
                         </p>
+                        {(image.analysisReady === false ||
+                          image.exposureStatus === "over" ||
+                          image.exposureStatus === "under" ||
+                          image.isBlurry === true ||
+                          hasMissingRequiredMetadata(image)) && (
+                          <div className="m1-meta__flags">
+                            {image.analysisReady === false && (
+                              <Tag minimal intent={Intent.WARNING}>
+                                {t("m01.detail.notReady")}
+                              </Tag>
+                            )}
+                            {image.exposureStatus === "over" && (
+                              <Tag minimal intent={Intent.WARNING}>
+                                {t("m01.detail.overExposed")}
+                              </Tag>
+                            )}
+                            {image.exposureStatus === "under" && (
+                              <Tag minimal intent={Intent.WARNING}>
+                                {t("m01.detail.underExposed")}
+                              </Tag>
+                            )}
+                            {image.isBlurry === true && (
+                              <Tag minimal intent={Intent.WARNING}>
+                                {t("m01.detail.blurry")}
+                              </Tag>
+                            )}
+                            {hasMissingRequiredMetadata(image) && (
+                              <Tag minimal intent={Intent.WARNING}>
+                                {t("m01.detail.metadataIncomplete")}
+                              </Tag>
+                            )}
+                          </div>
+                        )}
                       </div>
                       <div className="m1-meta__menu-anchor">
                         <button
