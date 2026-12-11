@@ -11,6 +11,9 @@ pub mod layer_orm_struct;
 pub mod layer_state_struct;
 pub mod layer_storage_io;
 
+#[cfg(test)]
+mod tests;
+
 pub use layer_ipc_cmd::*;
 pub use layer_state_struct::*;
 
