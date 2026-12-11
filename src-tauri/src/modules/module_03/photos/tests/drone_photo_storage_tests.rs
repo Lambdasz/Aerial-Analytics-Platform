@@ -3,9 +3,9 @@
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
 
-use super::drone_photo_orm_struct::PhotoRow;
-use super::drone_photo_storage_io::get_photos_filtered;
 use crate::modules::module_03::orm_schema::{image, photo, project, session};
+use crate::modules::module_03::photos::drone_photo_orm_struct::PhotoRow;
+use crate::modules::module_03::photos::drone_photo_storage_io::get_photos_filtered;
 use crate::modules::module_03::tests::open_in_memory_orm_db;
 
 fn insert_project(conn: &mut SqliteConnection, id: &str, name: &str) {
