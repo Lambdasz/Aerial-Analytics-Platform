@@ -458,7 +458,7 @@ export function PluginManager() {
             <p className="eyebrow">{t("plugins.page.eyebrow")}</p>
             <h1>{t("plugins.page.title")}</h1>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <Button
               icon="cloud-upload"
               intent={Intent.PRIMARY}
@@ -481,9 +481,24 @@ export function PluginManager() {
             title={t("plugins.notice.success")}
             style={{ marginBottom: 16 }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span>{successNotice}</span>
-              <Button small minimal icon="cross" onClick={() => setSuccessNotice(null)} />
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <span style={{ minWidth: 0, flex: 1, overflowWrap: "anywhere" }}>
+                {successNotice}
+              </span>
+              <Button
+                small
+                minimal
+                icon="cross"
+                style={{ flexShrink: 0 }}
+                onClick={() => setSuccessNotice(null)}
+              />
             </div>
           </Callout>
         )}
@@ -494,9 +509,22 @@ export function PluginManager() {
             title={t("plugins.notice.notice")}
             style={{ marginBottom: 16 }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span>{errorNotice}</span>
-              <Button small minimal icon="cross" onClick={() => setErrorNotice(null)} />
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <span style={{ minWidth: 0, flex: 1, overflowWrap: "anywhere" }}>{errorNotice}</span>
+              <Button
+                small
+                minimal
+                icon="cross"
+                style={{ flexShrink: 0 }}
+                onClick={() => setErrorNotice(null)}
+              />
             </div>
           </Callout>
         )}
@@ -545,7 +573,7 @@ export function PluginManager() {
               fill
             />
           </div>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <span className="bp6-text-muted" style={{ fontSize: "0.85em" }}>
               {t("plugins.filter.category")}
             </span>
@@ -567,7 +595,7 @@ export function PluginManager() {
               />
             ))}
           </div>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <span className="bp6-text-muted" style={{ fontSize: "0.85em" }}>
               {t("plugins.filter.status")}
             </span>
@@ -608,7 +636,7 @@ export function PluginManager() {
             title={t("plugins.page.emptyTitle")}
             description={t("plugins.page.emptyDescription")}
             action={
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <Button
                   icon="cloud-upload"
                   intent={Intent.PRIMARY}
@@ -656,6 +684,7 @@ export function PluginManager() {
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "space-between",
+                          gap: 12,
                           padding: "12px 16px",
                           borderLeft: isSelected
                             ? "4px solid var(--color-apple-blue, #0066cc)"
@@ -673,8 +702,18 @@ export function PluginManager() {
                             minWidth: 0,
                           }}
                         >
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <strong style={{ fontSize: "1.05em" }}>{plugin.name}</strong>
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                              gap: 8,
+                              minWidth: 0,
+                            }}
+                          >
+                            <strong style={{ fontSize: "1.05em", overflowWrap: "anywhere" }}>
+                              {plugin.name}
+                            </strong>
                             <Tag minimal round>
                               v{plugin.version}
                             </Tag>
@@ -695,14 +734,15 @@ export function PluginManager() {
                               overflow: "hidden",
                               textOverflow: "ellipsis",
                               whiteSpace: "nowrap",
-                              maxWidth: "90%",
                             }}
                           >
                             {plugin.description}
                           </p>
                         </div>
 
-                        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                        <div
+                          style={{ display: "flex", alignItems: "center", gap: 16, flexShrink: 0 }}
+                        >
                           <Button
                             small
                             minimal
@@ -819,12 +859,11 @@ export function PluginManager() {
                   <PluginResultCard result={lastResult} onClear={() => setLastResult(null)} />
                 )}
 
-                <div style={{ display: "flex", gap: 8, marginTop: "auto" }}>
+                <div className="details-primary-actions">
                   <Button
                     icon="play"
                     intent={Intent.SUCCESS}
                     text={t("plugins.action.run")}
-                    fill
                     disabled={!selectedPlugin.enabled}
                     onClick={() => void handleRunPlugin(selectedPlugin.id)}
                   />
@@ -875,7 +914,8 @@ export function PluginManager() {
           title={t("plugins.target.title", {
             name: plugins.find((p) => p.id === pendingPluginId)?.name ?? "Plugin",
           })}
-          style={{ width: 560 }}
+          className="plugin-manager-dialog"
+          style={{ width: 560, maxWidth: "95vw" }}
         >
           <div className="bp6-dialog-body" style={{ maxHeight: 560, overflowY: "auto" }}>
             {isLoadingTargets ? (
@@ -963,6 +1003,8 @@ export function PluginManager() {
                       >
                         <span
                           style={{
+                            minWidth: 0,
+                            flex: 1,
                             overflow: "hidden",
                             textOverflow: "ellipsis",
                             whiteSpace: "nowrap",
@@ -970,7 +1012,7 @@ export function PluginManager() {
                         >
                           {image.filePath.split(/[/\\]/).pop()}
                         </span>
-                        <span className="bp6-text-muted">
+                        <span className="bp6-text-muted" style={{ flexShrink: 0 }}>
                           {image.analysisReady === false ? t("plugins.target.notReady") : ""}
                         </span>
                       </div>

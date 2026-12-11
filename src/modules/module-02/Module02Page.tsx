@@ -26,9 +26,13 @@ class PluginManagerErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoun
     if (this.state.hasError) {
       return (
         <div style={{ padding: 24 }}>
-          <Callout intent={Intent.DANGER} title={translate("plugins.crash.title")}>
+          <Callout
+            intent={Intent.DANGER}
+            title={translate("plugins.crash.title")}
+            style={{ overflowWrap: "anywhere" }}
+          >
             <p>{translate("plugins.crash.body")}</p>
-            <pre style={{ margin: "8px 0" }}>
+            <pre style={{ margin: "8px 0", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
               {this.state.error?.message ?? translate("plugins.crash.unknown")}
             </pre>
           </Callout>

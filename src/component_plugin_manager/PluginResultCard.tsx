@@ -251,6 +251,8 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
+          gap: 8,
+          flexWrap: "wrap",
           marginBottom: 12,
         }}
       >
@@ -374,7 +376,9 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
                       gap: 3,
                     }}
                   >
-                    <span>{display}</span>
+                    <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {display}
+                    </span>
                     {unit && (
                       <span
                         style={{
@@ -445,6 +449,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
                       alignItems: "center",
                       gap: 6,
                       minWidth: 0,
+                      flex: 1,
                     }}
                   >
                     <Icon

@@ -549,7 +549,7 @@ export const PluginContractModal: React.FC<PluginContractModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       title={t("plugins.contract.title", { name: details?.manifest.metadata.name ?? "Plugin" })}
-      className="contract-inspector-dialog"
+      className="contract-inspector-dialog plugin-manager-dialog"
       style={{ width: 780, maxWidth: "95vw" }}
     >
       <div className="bp6-dialog-body" style={{ maxHeight: 520, overflowY: "auto", padding: 18 }}>

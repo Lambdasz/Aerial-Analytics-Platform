@@ -401,7 +401,8 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
       title={t("plugins.exec.title", { id: pluginId })}
       canEscapeKeyClose={!activeJobId}
       canOutsideClickClose={!activeJobId}
-      style={{ width: 560 }}
+      className="plugin-manager-dialog"
+      style={{ width: 560, maxWidth: "95vw" }}
     >
       <div className="bp6-dialog-body" style={{ minHeight: 180 }}>
         {target.contextSummary && (
@@ -456,7 +457,7 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
           />
         ) : (
           <div style={{ padding: "16px 0" }}>
-            <p>
+            <p style={{ overflowWrap: "anywhere" }}>
               <strong>{t("plugins.exec.stage")}</strong>{" "}
               {progress?.stage ?? t("plugins.exec.initializing")}
             </p>
@@ -492,6 +493,8 @@ export const PluginExecutionModal: React.FC<PluginExecutionModalProps> = ({
               style={{
                 display: "flex",
                 justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 8,
                 width: "100%",
                 alignItems: "center",
               }}
