@@ -58,15 +58,6 @@ impl CancellationToken {
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
     }
-
-    /// Returns `Err(OrthoImportError::Dibatalkan)` if the token is cancelled, or `Ok(())` otherwise.
-    pub fn check_cancelled(&self) -> Result<(), OrthoImportError> {
-        if self.is_cancelled() {
-            Err(OrthoImportError::Dibatalkan)
-        } else {
-            Ok(())
-        }
-    }
 }
 
 /// Guard RAII untuk folder staging.
@@ -78,14 +69,6 @@ pub struct StagingGuard {
 }
 
 impl StagingGuard {
-    /// Creates a new `StagingGuard` for the specified staging directory.
-    pub fn new(staging_dir: PathBuf) -> Self {
-        Self {
-            staging_dir,
-            disarmed: false,
-        }
-    }
-
     /// Membuat StagingGuard dengan path folder yang diturunkan secara aman dari job_id
     /// dan dijamin berada tepat di bawah `map_storage/images/.staging_{job_id}`.
     pub fn for_job(job_id: &str) -> Result<Self, OrthoImportError> {
@@ -146,35 +129,19 @@ impl Drop for StagingGuard {
 /// Menjamin slot job selalu dilepaskan saat thread pekerja selesai, error, dibatalkan, atau panic.
 pub struct JobRegistrationGuard {
     job_id: String,
-    disarmed: bool,
 }
 
 impl JobRegistrationGuard {
     /// Constructs a new `JobRegistrationGuard` for the specified job ID.
     pub fn new(job_id: String) -> Self {
-        Self {
-            job_id,
-            disarmed: false,
-        }
-    }
-
-    /// Returns the job ID governed by this registration guard.
-    pub fn job_id(&self) -> &str {
-        &self.job_id
-    }
-
-    /// Disarms the guard, preventing automatic job release upon drop.
-    pub fn disarm(&mut self) {
-        self.disarmed = true;
+        Self { job_id }
     }
 }
 
 impl Drop for JobRegistrationGuard {
-    /// Releases the active job registration in global registry upon drop unless disarmed.
+    /// Releases the active job registration in global registry upon drop.
     fn drop(&mut self) {
-        if !self.disarmed {
-            release_job(&self.job_id);
-        }
+        release_job(&self.job_id);
     }
 }
 

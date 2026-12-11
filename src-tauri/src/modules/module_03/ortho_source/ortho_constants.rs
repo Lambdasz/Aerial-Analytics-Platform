@@ -3,7 +3,6 @@
 //! Daftar Nilai Batas Konstanta:
 //! - `MAX_IMAGE_FILE_SIZE_BYTES`: Batas ukuran berkas citra Opsi A (50 MB).
 //! - `MAX_TIFF_FILE_SIZE_BYTES`: Batas ukuran berkas GeoTIFF Opsi B (250 MB).
-//! - `MAX_TIFF_STRIP_SIZE_BYTES`: Batas per chunk/strip strip TIFF (30 MB).
 //! - `MAX_OPTION_A_PIXELS` / `MAX_OPTION_B_PIXELS`: Batas total megapiksel citra (144 MP / 500 MP).
 //! - `MAX_IMAGE_DIMENSION_PX`: Batas maksimal lebar/tinggi citra Opsi A (16.384 piksel).
 //! - `MAX_PROGRESSIVE_JPEG_PIXELS`: Batas toleransi progressive JPEG (40 MP).
@@ -17,9 +16,6 @@ pub const MAX_IMAGE_FILE_SIZE_BYTES: u64 = 50 * 1024 * 1024;
 
 /// Batas maksimal ukuran berkas citra Opsi B (TIFF/GeoTIFF): 250 MB (262.144.000 bytes).
 pub const MAX_TIFF_FILE_SIZE_BYTES: u64 = 250 * 1024 * 1024;
-
-/// Batas maksimal ukuran per chunk/strip TIFF uncompressed untuk proteksi memori: 30 MB.
-pub const MAX_TIFF_STRIP_SIZE_BYTES: u64 = 30 * 1024 * 1024;
 
 /// Batas total megapiksel citra Opsi A (144 Megapiksel).
 pub const MAX_OPTION_A_PIXELS: u64 = 144_000_000;

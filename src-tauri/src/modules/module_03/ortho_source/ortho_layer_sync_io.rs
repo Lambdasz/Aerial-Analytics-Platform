@@ -324,13 +324,3 @@ pub fn register_ortho_layer_with_conn(
     layer_store::save_layer(conn, &layer_state)?;
     Ok(layer_state)
 }
-
-/// Mendaftarkan konfigurasi layer orthomosaic baru ke tabel SQLite `layer`.
-pub fn register_ortho_layer(
-    image_id: &str,
-    layer_name: &str,
-) -> Result<LayerState, MapControllerError> {
-    db_io::with_global_db_connection(|conn| {
-        register_ortho_layer_with_conn(conn, image_id, layer_name)
-    })
-}

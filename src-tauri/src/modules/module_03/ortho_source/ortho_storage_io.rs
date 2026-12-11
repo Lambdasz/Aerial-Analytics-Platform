@@ -26,7 +26,7 @@ pub use super::ortho_layer_sync_io::{
     delete_ortho_db_dependents, delete_ortho_db_records_with_conn, get_ortho_cascade_summary,
     get_ortho_cascade_summary_with_conn, migrate_legacy_ortho_json_in_dir, ortho_image_exists,
     reconcile_storage_layers, reconcile_storage_layers_in_dir, reconcile_storage_layers_with_conn,
-    register_ortho_layer, register_ortho_layer_with_conn,
+    register_ortho_layer_with_conn,
 };
 use super::ortho_metadata_struct::{
     DeleteOrthoSummary, ImageCategory, JobRecord, StoredImageMetadata, TechnicalMetadata,

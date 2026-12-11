@@ -18,7 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::modules::module_03::error::OrthoImportError;
 use crate::modules::module_03::ortho_source::constants::{
     DISPLAY_TARGET_DIMENSION_PX, MAX_IMAGE_DIMENSION_PX, MAX_IMAGE_FILE_SIZE_BYTES,
-    MAX_PROGRESSIVE_JPEG_PIXELS,
+    MAX_OPTION_A_PIXELS, MAX_PROGRESSIVE_JPEG_PIXELS,
 };
 use crate::modules::module_03::ortho_source::job_manager::{
     save_job_record, CancellationToken, JobRegistrationGuard, StagingGuard,
@@ -109,7 +109,10 @@ pub fn execute_import_option_a(
                 ),
             });
         }
-        if total_pixels > 144_000_000 || w > MAX_IMAGE_DIMENSION_PX || h > MAX_IMAGE_DIMENSION_PX {
+        if total_pixels > MAX_OPTION_A_PIXELS
+            || w > MAX_IMAGE_DIMENSION_PX
+            || h > MAX_IMAGE_DIMENSION_PX
+        {
             return Err(OrthoImportError::MelebihiBatas {
                 width: w,
                 height: h,
@@ -122,7 +125,10 @@ pub fn execute_import_option_a(
         let (w, h) = validate_image_dimensions(&source_path)
             .map_err(|e| OrthoImportError::FileKorup(e.to_string()))?;
         let total_pixels = w as u64 * h as u64;
-        if total_pixels > 144_000_000 || w > MAX_IMAGE_DIMENSION_PX || h > MAX_IMAGE_DIMENSION_PX {
+        if total_pixels > MAX_OPTION_A_PIXELS
+            || w > MAX_IMAGE_DIMENSION_PX
+            || h > MAX_IMAGE_DIMENSION_PX
+        {
             return Err(OrthoImportError::MelebihiBatas {
                 width: w,
                 height: h,
