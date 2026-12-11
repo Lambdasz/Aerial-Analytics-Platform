@@ -3,9 +3,9 @@
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
 
-use super::drone_photo_storage_io::{delete_photo, get_photos, get_photos_filtered, save_photo};
-use super::drone_photo_struct::PhotoMetadata;
-use crate::modules::module_03::orm_schema::{image, project, session};
+use super::drone_photo_orm_struct::PhotoRow;
+use super::drone_photo_storage_io::get_photos_filtered;
+use crate::modules::module_03::orm_schema::{image, photo, project, session};
 use crate::modules::module_03::tests::open_in_memory_orm_db;
 
 fn insert_project(conn: &mut SqliteConnection, id: &str, name: &str) {
@@ -34,10 +34,10 @@ fn insert_session(conn: &mut SqliteConnection, id: &str, project_id: &str, creat
 }
 
 #[test]
-fn test_photo_sqlite_crud() {
+fn test_get_photos_filtered_reads_standalone_photo_table() {
     let mut conn = open_in_memory_orm_db();
 
-    let item = PhotoMetadata {
+    let row = PhotoRow {
         id: "photo_001".to_string(),
         session_id: None,
         image_id: None,
@@ -48,22 +48,18 @@ fn test_photo_sqlite_crud() {
         altitude_agl: 85.5,
         heading_deg: 180.0,
         thumbnail_path: "/tmp/thumb_0042.jpg".to_string(),
-        file_path: Some("/tmp/thumb_0042.jpg".to_string()),
-        file_size: None,
-        width: None,
-        height: None,
         created_at: "2026-11-15T12:00:00Z".to_string(),
     };
 
-    save_photo(&mut conn, &item).expect("save");
+    diesel::insert_into(photo::table)
+        .values(&row)
+        .execute(&mut conn)
+        .expect("insert standalone photo");
 
-    let list = get_photos(&mut conn).expect("get_photos");
+    let list = get_photos_filtered(&mut conn, None, None, false).expect("get_photos_filtered");
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].file_name, "DJI_0042.JPG");
-
-    let deleted = delete_photo(&mut conn, "photo_001").expect("delete");
-    assert!(deleted);
-    assert!(get_photos(&mut conn).expect("get_photos").is_empty());
+    assert_eq!(list[0].file_path.as_deref(), Some("/tmp/thumb_0042.jpg"));
 }
 
 #[test]
@@ -91,7 +87,7 @@ fn test_get_photos_reads_module_01_image_source() {
         .execute(&mut conn)
         .expect("insert module 1 image");
 
-    let list = get_photos(&mut conn).expect("get_photos");
+    let list = get_photos_filtered(&mut conn, None, None, false).expect("get_photos_filtered");
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].id, "img_m1_01");
     assert_eq!(list[0].image_id.as_deref(), Some("img_m1_01"));

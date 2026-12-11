@@ -87,7 +87,7 @@
 //!
 //! ## 4. Tauri IPC Command Index
 //!
-//! The following 38 Tauri IPC commands are registered under `map_controller`:
+//! The following 37 Tauri IPC commands are registered under `map_controller`:
 //!
 //! - **Geometry & Measurement**:
 //!   - [`measure_distance`](geometry::commands::measure_distance) — Computes distance across coordinate points.
@@ -132,7 +132,6 @@
 //!   - [`inspect_geotiff_header`](ortho_source::commands::inspect_geotiff_header) — Fast pre-validation of GeoTIFF header.
 //! - **Drone Photos**:
 //!   - [`get_photos`](photos::commands::get_photos) — Retrieves drone photo capture markers.
-//!   - [`import_photo`](photos::commands::import_photo) — Ingests single drone photo into storage.
 //! - **Storage Root**:
 //!   - [`get_storage_root_path`](ortho_source::commands::get_storage_root_path) — Canonical path of `map_storage`.
 //!

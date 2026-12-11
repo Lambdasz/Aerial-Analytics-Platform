@@ -409,7 +409,7 @@
 //! | `save_spatial_result` / `get_saved_spatial_results` / `delete_saved_spatial_result` | Spatial result integration |
 //! | `list_ortho_images` / `import_ortho_image` / `start_import_ortho_job` / `delete_ortho_image` | Ortho image management |
 //! | `prepare_aoi_ortho_clip` | AOI-scoped orthomosaic single-image clipping for plugin execution |
-//! | `get_photos` / `import_photo` | Geotagged photo markers |
+//! | `get_photos` | Geotagged photo markers |
 //! | `get_storage_root_path` | Storage root resolution |
 //!
 //! **Status**: Fully implemented. AOI, annotations, geometry, layers, ortho
@@ -1208,7 +1208,6 @@ pub fn run() {
             map_controller::ortho_source::commands::inspect_geotiff_header,
             // Module 3 — Photos
             map_controller::photos::commands::get_photos,
-            map_controller::photos::commands::import_photo,
             // Module 3 — Storage Root
             map_controller::ortho_source::commands::get_storage_root_path,
             // Flight session

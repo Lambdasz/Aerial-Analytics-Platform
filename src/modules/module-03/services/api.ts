@@ -308,14 +308,6 @@ export async function getProjectImageMarkers(
   return rows.map(normalizePhotoMetadata);
 }
 
-/**
- * Mengimpor foto drone dari path lokal, mengekstrak EXIF GPS, dan menyimpannya ke SQLite.
- */
-export async function importPhoto(sourcePath: string): Promise<DroneImageMetadata> {
-  const raw = await invokeMap<RawPhotoMetadata>("import_photo", { sourcePath });
-  return normalizePhotoMetadata(raw);
-}
-
 export interface InstanceStatus {
   is_primary: boolean;
   is_read_only: boolean;
