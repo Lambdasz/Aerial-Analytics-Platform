@@ -1,0 +1,259 @@
+#![allow(dead_code)]
+
+//! Pure change magnitude classification, higher-order filters, and summary helpers (Module 10.6–10.7).
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+use crate::modules::module_10::errors::TemporalChangeError;
+
+/// Smallest magnitude classified as [`MagnitudeLevel::Medium`].
+pub const MEDIUM_MAGNITUDE: f64 = 5.0;
+/// Smallest magnitude classified as [`MagnitudeLevel::High`].
+pub const HIGH_MAGNITUDE: f64 = 15.0;
+/// Default `threshold` of 10.7.
+pub const DEFAULT_SIGNIFICANCE_THRESHOLD: f64 = 10.0;
+
+/// Magnitude severity bucket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum MagnitudeLevel {
+    #[serde(rename = "rendah")]
+    Low,
+    #[serde(rename = "sedang")]
+    Medium,
+    #[serde(rename = "tinggi")]
+    High,
+}
+
+/// Direction of a magnitude change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum MagnitudeDirection {
+    #[serde(rename = "meningkat")]
+    Increased,
+    #[serde(rename = "menurun")]
+    Decreased,
+    #[serde(rename = "tetap")]
+    Unchanged,
+}
+
+impl MagnitudeDirection {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Increased => "meningkat",
+            Self::Decreased => "menurun",
+            Self::Unchanged => "tetap",
+        }
+    }
+}
+
+/// 10.6 Change Magnitude for one location.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeMagnitudeEntry {
+    pub location_id: String,
+    pub before: f64,
+    pub after: f64,
+    pub change: f64,
+    pub magnitude: f64,
+    pub direction: MagnitudeDirection,
+    pub level: MagnitudeLevel,
+}
+
+/// Higher-order closure factory returning a reusable magnitude classifier. Pure.
+pub fn make_magnitude_classifier(
+    medium_threshold: f64,
+    high_threshold: f64,
+) -> Result<impl Fn(f64) -> Result<MagnitudeLevel, TemporalChangeError>, TemporalChangeError> {
+    let medium = ensure_finite(medium_threshold)?;
+    let high = ensure_finite(high_threshold)?;
+    if medium < 0.0 || high < medium {
+        return Err(TemporalChangeError::InvalidMagnitudeThresholds { medium, high });
+    }
+    Ok(move |magnitude: f64| {
+        let val = ensure_finite(magnitude)?;
+        if val < 0.0 {
+            return Err(TemporalChangeError::NegativeMagnitude { value: val });
+        }
+        Ok(match val {
+            v if v >= high => MagnitudeLevel::High,
+            v if v >= medium => MagnitudeLevel::Medium,
+            _ => MagnitudeLevel::Low,
+        })
+    })
+}
+
+/// 10.6 helper: classifies one magnitude using default thresholds. Pure.
+pub fn classify_change_magnitude(magnitude: f64) -> Result<MagnitudeLevel, TemporalChangeError> {
+    let classifier = make_magnitude_classifier(MEDIUM_MAGNITUDE, HIGH_MAGNITUDE)?;
+    classifier(magnitude)
+}
+
+/// Aggregated magnitude distribution computed with `Iterator::fold`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MagnitudeSummary {
+    pub total_locations: usize,
+    pub low_count: usize,
+    pub medium_count: usize,
+    pub high_count: usize,
+    pub mean_magnitude: f64,
+    pub max_magnitude: f64,
+}
+
+/// Pure fold over magnitude entries.
+pub fn summarize_magnitudes(results: &[ChangeMagnitudeEntry]) -> MagnitudeSummary {
+    if results.is_empty() {
+        return MagnitudeSummary::default();
+    }
+    let (low, medium, high, sum, max_val) =
+        results
+            .iter()
+            .fold((0usize, 0usize, 0usize, 0.0f64, 0.0f64), |acc, entry| {
+                let (l, m, h, s, mx) = acc;
+                let (nl, nm, nh) = match entry.level {
+                    MagnitudeLevel::Low => (l + 1, m, h),
+                    MagnitudeLevel::Medium => (l, m + 1, h),
+                    MagnitudeLevel::High => (l, m, h + 1),
+                };
+                (nl, nm, nh, s + entry.magnitude, mx.max(entry.magnitude))
+            });
+
+    MagnitudeSummary {
+        total_locations: results.len(),
+        low_count: low,
+        medium_count: medium,
+        high_count: high,
+        mean_magnitude: round_to_2(sum / results.len() as f64),
+        max_magnitude: round_to_2(max_val),
+    }
+}
+
+/// 10.6 Change Magnitude Analysis across matching locations. Pure.
+pub fn calculate_change_magnitudes(
+    before_values: &BTreeMap<String, f64>,
+    after_values: &BTreeMap<String, f64>,
+) -> Result<Vec<ChangeMagnitudeEntry>, TemporalChangeError> {
+    ensure_same_locations(before_values, after_values)?;
+
+    before_values
+        .iter()
+        .filter_map(|(location_id, before)| {
+            after_values
+                .get(location_id)
+                .map(|after| (location_id, *before, *after))
+        })
+        .map(|(location_id, before, after)| {
+            let before = ensure_observation_value(location_id, before)?;
+            let after = ensure_observation_value(location_id, after)?;
+
+            let raw_change = after - before;
+            let raw_magnitude = raw_change.abs();
+
+            Ok(ChangeMagnitudeEntry {
+                location_id: location_id.clone(),
+                before,
+                after,
+                change: round_to_2(raw_change),
+                magnitude: round_to_2(raw_magnitude),
+                direction: match raw_change {
+                    change if change > 0.0 => MagnitudeDirection::Increased,
+                    change if change < 0.0 => MagnitudeDirection::Decreased,
+                    _ => MagnitudeDirection::Unchanged,
+                },
+                level: classify_change_magnitude(raw_magnitude)?,
+            })
+        })
+        .collect()
+}
+
+/// 10.7 Change Area Detection result for one location.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SignificantChangeArea {
+    #[serde(flatten)]
+    pub change: ChangeMagnitudeEntry,
+    pub significant: bool,
+}
+
+/// 10.7 Change Area Detection against an inclusive magnitude threshold. Pure.
+pub fn detect_significant_change_areas(
+    before_values: &BTreeMap<String, f64>,
+    after_values: &BTreeMap<String, f64>,
+    threshold: f64,
+) -> Result<Vec<SignificantChangeArea>, TemporalChangeError> {
+    let threshold = ensure_finite(threshold)?;
+    if threshold < 0.0 {
+        return Err(TemporalChangeError::NegativeThreshold { value: threshold });
+    }
+
+    Ok(calculate_change_magnitudes(before_values, after_values)?
+        .into_iter()
+        .map(|change| SignificantChangeArea {
+            significant: change.magnitude >= threshold,
+            change,
+        })
+        .collect())
+}
+
+/// Generic higher-order filter over [`SignificantChangeArea`] slices. Pure.
+pub fn filter_areas_by<P>(
+    results: &[SignificantChangeArea],
+    predicate: P,
+) -> Vec<&SignificantChangeArea>
+where
+    P: Fn(&SignificantChangeArea) -> bool,
+{
+    results.iter().filter(|area| predicate(area)).collect()
+}
+
+/// 10.7 helper: only locations flagged as significant. Pure.
+pub fn significant_areas(results: &[SignificantChangeArea]) -> Vec<&SignificantChangeArea> {
+    filter_areas_by(results, |area| area.significant)
+}
+
+pub(crate) fn ensure_finite(value: f64) -> Result<f64, TemporalChangeError> {
+    match value {
+        v if !v.is_finite() => Err(TemporalChangeError::NonFiniteValue { value: v }),
+        v => Ok(v),
+    }
+}
+
+pub(crate) fn ensure_same_locations<T>(
+    before: &BTreeMap<String, T>,
+    after: &BTreeMap<String, T>,
+) -> Result<(), TemporalChangeError> {
+    let only_before: Vec<String> = before
+        .keys()
+        .filter(|location_id| !after.contains_key(*location_id))
+        .cloned()
+        .collect();
+    let only_after: Vec<String> = after
+        .keys()
+        .filter(|location_id| !before.contains_key(*location_id))
+        .cloned()
+        .collect();
+
+    if only_before.is_empty() && only_after.is_empty() {
+        Ok(())
+    } else {
+        Err(TemporalChangeError::MismatchedLocations {
+            only_before,
+            only_after,
+        })
+    }
+}
+
+fn ensure_observation_value(location_id: &str, value: f64) -> Result<f64, TemporalChangeError> {
+    let value = ensure_finite(value)?;
+    if value < 0.0 {
+        return Err(TemporalChangeError::NegativeObservationValue {
+            location_id: location_id.to_string(),
+            value,
+        });
+    }
+    Ok(value)
+}
+
+pub(crate) fn round_to_2(value: f64) -> f64 {
+    (value * 100.0).round_ties_even() / 100.0
+}

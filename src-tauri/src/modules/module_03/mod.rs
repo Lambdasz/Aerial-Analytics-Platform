@@ -3,7 +3,8 @@
 //! Module 03 provides the interactive geospatial exploration engine for the Aerial Analytics Platform.
 //! It is responsible for rendering high-resolution drone orthomosaics, managing Area of Interest (AOI)
 //! vector boundaries, inspecting spatial AI detection and classification results, managing user annotations,
-//! and supervising disk-backed single-instance persistence under `map_storage/`.
+//! and supervising SQLite-backed persistence (`aerial.db` via Diesel ORM) alongside
+//! binary raster asset storage under `<app-data-dir>/map_storage/images/`.
 //!
 //! ## 1. Source Code Trees
 //!
@@ -12,19 +13,21 @@
 //! ```text
 //! src-tauri/src/modules/module_03/
 //! ├── mod.rs                        # Root facade, submodule declarations, and architectural documentation
-//! ├── storage.rs                    # Filesystem storage primitives and folder initialization
-//! ├── storage_commands.rs           # Tauri IPC command facade re-exporting storage operations
-//! ├── storage_utils.rs              # Path resolution utilities and filename sanitization
+//! ├── db_io.rs                      # Shared Diesel ORM SQLite connection handle (WAL + FK)
+//! ├── schema.rs                     # Idempotent SQLite DDL migrations (8 Module 03 tables)
+//! ├── orm_schema.rs                 # Diesel table! macros and relational joinable! definitions
+//! ├── ipc_handler.rs                # Centralized IPC wrappers, primary-instance guard, and serde helpers
+//! ├── storage_utils.rs              # Binary asset storage root resolution and filename sanitization
 //! ├── error.rs                      # MapControllerError and OrthoImportError domain errors
-//! ├── state.rs                      # Module03State in-memory write-through cache
-//! ├── types.rs                      # Common shared Rust structs across Module 03
-//! ├── aoi/                          # Area of Interest (AOI) domain (commands, store, builder, types)
-//! ├── annotations/                  # User vector annotations domain (commands, store, types)
-//! ├── geometry/                     # Geospatial math (calculations, validation, projection)
-//! ├── layers/                       # Map layers metadata and rendering state (commands, store, types)
-//! ├── ortho_source/                 # Orthomosaic GeoTIFF & raster tiling engine
-//! ├── photos/                       # Geotagged drone photo capture markers (commands, store, types)
-//! └── sp_result/                    # Spatial AI analysis results domain (reader, writer, patch, cleanup)
+//! ├── state.rs                      # Module03State in-memory orthomosaic cache facade
+//! ├── dto.rs                        # Shared IPC DTO structs
+//! ├── aoi/                          # Area of Interest (AOI) domain (SQLite `aoi`)
+//! ├── annotations/                  # User vector annotations domain (SQLite `annotation`)
+//! ├── geometry/                     # Pure geospatial math (Haversine, Shoelace, projection, validation)
+//! ├── layers/                       # Map layer metadata and rendering state (SQLite `layer`)
+//! ├── ortho_source/                 # Orthomosaic GeoTIFF/raster pipeline (SQLite `ortho_image`, `import_job`)
+//! ├── photos/                       # Geotagged drone photo markers (SQLite `photo` + Module 01 `image`)
+//! └── sp_result/                    # Spatial AI results domain (SQLite `sp_result`, `sp_result_feature`)
 //! ```
 //!
 //! ### Frontend Source Tree (`src/modules/module-03/`)
@@ -62,31 +65,25 @@
 //!                                |
 //!                                v
 //! +---------------------------------------------------------------+
-//! |               Storage & Memory Cache Layer                    |
-//! |  store.rs, reader.rs, writer.rs, state.rs (write-through)     |
-//! +---------------------------------------------------------------+
-//!                                |
-//!                                v
-//! +---------------------------------------------------------------+
-//! |                 Disk Storage (map_storage/)                   |
-//! |  Atomic persistence via write_atomic (temp_* -> rename)       |
+//! |               SQLite ORM & Binary Asset Layer                 |
+//! |  Diesel ORM (`aerial.db`: 8 tables) + binary raster assets    |
 //! +---------------------------------------------------------------+
 //! ```
 //!
-//! ## 3. Storage Hierarchy (`map_storage/`)
+//! ## 3. Persistence Layout (SQLite + Binary Raster Assets)
+//!
+//! All structured metadata and state live in SQLite (`<app-data-dir>/aerial.db`):
+//! - `aoi`, `annotation`, `layer`, `photo`, `sp_result`, `sp_result_feature`, `ortho_image`, `import_job`.
+//!
+//! Disk storage under `<app-data-dir>/map_storage/` holds **only** binary assets and runtime locks (zero JSON persistence):
 //!
 //! ```text
 //! map_storage/
-//! ├── .app.lock                     # Concurrency lock file storing primary PID
-//! ├── .jobs/                        # Background import job records ({job_id}.json)
-//! ├── aois/                         # Saved Area of Interest polygons ({id}.json)
-//! ├── annotations/                  # User vector annotations ({id}.json, max 64 KB)
-//! ├── images/{id}/                  # Orthomosaics (meta.json, raw.tif, tiles/{z}/{x}/{y}.png)
-//! ├── layers/                       # Map layer configurations ({id}.json)
-//! ├── photos/                       # Geotagged drone capture photos ({id}.json)
-//! ├── spatial_results/              # AI detection/classification results (manifest.json, features/)
-//! ├── .trash_*                      # Quarantined directories awaiting permanent deletion
-//! └── temp_*                        # Ephemeral atomic write buffer files before rename
+//! ├── .app.lock                     # Single-instance primary PID lock file
+//! ├── images/{id}/                  # Binary orthomosaic files (original.*, display.png / display.jpg)
+//! ├── images/result_image/          # Binary analysis preview photos
+//! ├── images/.staging_*             # Ephemeral RAII staging folders cleaned on crash/cancel
+//! └── images/.trash_*               # Temporary 2-phase deletion quarantine folders
 //! ```
 //!
 //! ## 4. Tauri IPC Command Index
@@ -132,37 +129,32 @@
 //!   - [`import_ortho_image`](ortho_source::commands::import_ortho_image) — Legacy sync import command.
 //!   - [`start_import_ortho_job`](ortho_source::commands::start_import_ortho_job) — Starts async dual-mode orthomosaic import.
 //!   - [`cancel_import_job`](ortho_source::commands::cancel_import_job) — Cancels running import job.
-//!   - [`get_import_job_status`](ortho_source::commands::get_import_job_status) — Polls job status from disk.
+//!   - [`get_import_job_status`](ortho_source::commands::get_import_job_status) — Polls job status from SQLite `import_job`.
 //!   - [`get_instance_status`](ortho_source::commands::get_instance_status) — Reports whether process is primary instance.
 //!   - [`inspect_geotiff_header`](ortho_source::commands::inspect_geotiff_header) — Fast pre-validation of GeoTIFF header.
 //! - **Drone Photos**:
 //!   - [`get_photos`](photos::commands::get_photos) — Retrieves drone photo capture markers.
 //!   - [`import_photo`](photos::commands::import_photo) — Ingests single drone photo into storage.
 //! - **Storage Root**:
-//!   - [`get_storage_root_path`](storage_commands::get_storage_root_path) — Canonical path of `map_storage`.
+//!   - [`get_storage_root_path`](ortho_source::commands::get_storage_root_path) — Canonical path of `map_storage`.
 //!
 //! ## 5. Data Flow Pipelines
 //!
-//! ### Storage to Frontend (Read Direction)
+//! ### SQLite to Frontend (Read Direction)
 //!
 //! ```text
-//! [ Disk: map_storage/ ]
-//!            |
-//!            | fs::read_to_string()
-//!            v
-//! [ Domain Reader (reader.rs / store.rs) ]
-//!   - Validates JSON format
-//!   - Isolates corruption (is_corrupted = true)
+//! [ SQLite: aerial.db (WAL) ] + [ Disk: map_storage/images/ (binary only) ]
 //!            |
 //!            v
-//! [ Module03State Cache (state.rs) ]
-//!   - Updates Arc<RwLock<HashMap<...>>>
+//! [ Domain Storage I/O (Diesel ORM) ]
+//!   - Queries typed ORM rows & verifies binary asset presence
+//!   - Pure mapping to IPC DTOs
 //!            |
 //!            v
 //! [ Tauri IPC Command Handler ] -> [ Frontend invokeMap ]
 //! ```
 //!
-//! ### Frontend to Storage (Write Direction)
+//! ### Frontend to SQLite (Write Direction)
 //!
 //! ```text
 //! [ Frontend IPC Mutation Request ]
@@ -172,15 +164,12 @@
 //!   - Rejects secondary read-only windows
 //!            |
 //!            v
-//! [ Parameter & Geometry Validation ]
-//!   - Enforces WGS84 range & 64 KB JSON ceiling
+//! [ Pure Validation & Mapping ]
+//!   - Enforces WGS84 bounds, geometry validation, immutable fields
 //!            |
 //!            v
-//! [ write_atomic (storage.rs) ]
-//!   - Writes temp_{uuid}.tmp -> flush -> atomic rename
-//!            |
-//!            v
-//! [ Module03State Cache Update ] -> Return Success
+//! [ Diesel ORM ACID Transaction (`aerial.db`) ]
+//!   - Atomic multi-table commit (e.g. `ortho_image` + `layer` + `import_job`)
 //! ```
 //!
 //! ## 6. Error Models
@@ -197,9 +186,9 @@
 //!
 //! ## 8. Engineering Conventions
 //!
-//! - **Atomic Writes**: Every write MUST use `write_atomic` to prevent half-written files.
-//! - **Special Folders**: Dot-prefixed folders (`.jobs/`, `.trash_*`) indicate internal runtime metadata.
-//! - **Size Limits**: Vector JSON payloads are capped at 64 KB; rasters larger than 4,096px trigger Mode B tiling.
+//! - **Single Source of Truth in SQLite**: All persistent metadata and job records live in `aerial.db` via Diesel ORM; never persist state to JSON files.
+//! - **Special Folders**: Dot-prefixed folders (`.staging_*`, `.trash_*`) indicate ephemeral runtime staging/quarantine directories for binary rasters.
+//! - **Pure Core / Imperative Shell**: Keep validation, projection, geometry, and ORM row mappers pure; isolate SQLite and filesystem I/O in `*_io.rs` modules.
 
 pub mod annotations;
 pub mod aoi;

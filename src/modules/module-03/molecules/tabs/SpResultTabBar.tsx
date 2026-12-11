@@ -1,4 +1,5 @@
 import React from "react";
+import { useI18n } from "../../../../lib/i18n";
 
 export type SpResultTabKey = "general" | "fields" | "values" | "preview";
 
@@ -18,11 +19,12 @@ export const SpResultTabBar: React.FC<SpResultTabBarProps> = ({
   onSelectTab,
   fieldsCount,
 }) => {
+  const { t } = useI18n();
   const tabs: TabItem[] = [
-    { key: "general", label: "Umum & Visual" },
-    { key: "fields", label: `Skema Field (${fieldsCount})` },
-    { key: "values", label: "Nilai Atribut Fitur" },
-    { key: "preview", label: "Pratinjau Popup" },
+    { key: "general", label: t("m03.sp.tab.general") },
+    { key: "fields", label: t("m03.sp.tab.fields", { count: fieldsCount }) },
+    { key: "values", label: t("m03.sp.tab.values") },
+    { key: "preview", label: t("m03.sp.tab.preview") },
   ];
 
   return (

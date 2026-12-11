@@ -10,6 +10,7 @@ import { AnnotationModal } from "./dialogs/AnnotationModal";
 import type { AnnotationGeomType } from "../molecules/AnnotationForm";
 import { RasterLayerListSection } from "./RasterLayerListSection";
 import { AnnotationListSection } from "./AnnotationListSection";
+import { useI18n } from "../../../lib/i18n";
 
 export interface LayerManagerProps {
   map?: L.Map | null;
@@ -30,6 +31,7 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
   onAnnotationsChange,
   onLayersChange,
 }) => {
+  const { t } = useI18n();
   const [isAnnotationModalOpen, setIsAnnotationModalOpen] = useState(false);
   const [editingAnnotation, setEditingAnnotation] = useState<AnnotationFeature | null>(null);
   const [isPickingAnnotation, setIsPickingAnnotation] = useState(false);
@@ -121,9 +123,11 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
           marginBottom: "12px",
         }}
       >
-        <span style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>Daftar Layer</span>
+        <span style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+          {t("m03.layer.listTitle")}
+        </span>
         <span style={{ fontSize: "11px", color: "#64748b", fontWeight: 500 }}>
-          {visibleLayers.length} Layer
+          {t("m03.layer.count", { count: visibleLayers.length })}
         </span>
       </div>
 

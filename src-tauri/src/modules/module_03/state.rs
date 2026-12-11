@@ -1,8 +1,8 @@
-//! State runtime Modul 03 untuk akses direktori penyimpanan raster dan cache metadata citra ortomosaik.
+//! State runtime Modul 03 untuk akses direktori penyimpanan biner raster dan cache in-memory metadata citra.
 //!
-//! Seluruh entitas vektor/metadata (AOI, Anotasi, Layer, Foto, dan Spatial Result)
-//! kini dikelola sepenuhnya pada database SQLite (`AppState.db`), sehingga `Module03State`
-//! tidak lagi menyimpan atau membaca cache berkas JSON legacy.
+//! Seluruh entitas Modul 03 (AOI, Anotasi, Layer, Foto, Spatial Result, Ortho Image, dan Import Job)
+//! kini dikelola sepenuhnya pada database SQLite (`aerial.db` via Diesel ORM), sehingga tidak ada lagi
+//! penyimpanan persisten berbasis berkas JSON di disk.
 
 use std::collections::HashMap;
 use std::path::PathBuf;

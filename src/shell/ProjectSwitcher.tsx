@@ -10,6 +10,7 @@ import {
   LuSearch,
 } from "react-icons/lu";
 
+import { useI18n } from "../lib/i18n";
 import { ProjectBrowserModal } from "../modules/module-01/components/ProjectPicker";
 import { type Project, listProjects } from "../modules/module-01/projectCommands";
 import { type Session, getSessionsByProject } from "../modules/module-01/sessionCommands";
@@ -93,6 +94,7 @@ function ProjectTreeList({
   limit = IDLE_LIMIT,
   focusOnMount = false,
 }: ProjectTreeListProps) {
+  const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -180,11 +182,19 @@ function ProjectTreeList({
     const hidden = rows.length - shown.length;
 
     return (
-      <div className="app-shell_pl-tree" role="group" aria-label={`Sesi ${project.name}`}>
-        {state === "loading" && <p className="app-shell_pl-tree-note">Memuat sesi…</p>}
-        {state === "error" && <p className="app-shell_pl-tree-note">Gagal memuat sesi</p>}
+      <div
+        className="app-shell_pl-tree"
+        role="group"
+        aria-label={t("shell.picker.sessionsOf", { name: project.name })}
+      >
+        {state === "loading" && (
+          <p className="app-shell_pl-tree-note">{t("shell.picker.loadingSessions")}</p>
+        )}
+        {state === "error" && (
+          <p className="app-shell_pl-tree-note">{t("shell.picker.sessionsFailed")}</p>
+        )}
         {state !== "loading" && state !== "error" && shown.length === 0 && (
-          <p className="app-shell_pl-tree-note">Belum ada sesi</p>
+          <p className="app-shell_pl-tree-note">{t("shell.picker.noSessions")}</p>
         )}
         {shown.map((session) => (
           <button
@@ -194,17 +204,23 @@ function ProjectTreeList({
             onClick={() => onOpenSession(project, session)}
           >
             <span className="app-shell_pl-tree-label">{session.name}</span>
-            {session.status === "archived" && <span className="app-shell_pl-tree-tag">arsip</span>}
+            {session.status === "archived" && (
+              <span className="app-shell_pl-tree-tag">{t("shell.picker.archivedTag")}</span>
+            )}
           </button>
         ))}
-        {hidden > 0 && <p className="app-shell_pl-tree-note">… {hidden} sesi lain</p>}
+        {hidden > 0 && (
+          <p className="app-shell_pl-tree-note">
+            {t("shell.picker.moreSessions", { count: hidden })}
+          </p>
+        )}
         <button
           type="button"
           className="app-shell_pl-tree-row app-shell_pl-tree-row--add"
           onClick={() => onAddSession(project)}
         >
           <LuPlus size={13} aria-hidden="true" />
-          <span className="app-shell_pl-tree-label">Tambah sesi</span>
+          <span className="app-shell_pl-tree-label">{t("shell.picker.addSession")}</span>
         </button>
       </div>
     );
@@ -214,22 +230,22 @@ function ProjectTreeList({
   if (status === "loading") {
     body = (
       <p className="app-shell_pl-state" role="status">
-        Memuat proyek…
+        {t("shell.picker.loadingProjects")}
       </p>
     );
   } else if (status === "error") {
     body = (
       <div className="app-shell_pl-state" role="alert">
-        <span>Gagal memuat proyek.</span>
+        <span>{t("shell.picker.projectsFailed")}</span>
         <button type="button" className="app-shell_pl-retry" onClick={onRetry}>
-          Coba lagi
+          {t("common.retry")}
         </button>
       </div>
     );
   } else if (flatOptions.length === 0) {
     body = (
       <p className="app-shell_pl-state" role="status">
-        {trimmed ? `Tidak ada hasil untuk “${trimmed}”.` : "Belum ada proyek."}
+        {trimmed ? t("shell.picker.noResults", { query: trimmed }) : t("shell.picker.noProjects")}
       </p>
     );
   } else {
@@ -237,13 +253,13 @@ function ProjectTreeList({
       <ul
         id={listId}
         role="listbox"
-        aria-label="Hasil proyek dan sesi"
+        aria-label={t("shell.picker.resultsLabel")}
         tabIndex={-1}
         className="app-shell_pl-list"
       >
         {matchedProjects.length > 0 && (
           <li role="presentation" className="app-shell_pl-heading">
-            {trimmed ? "Proyek" : "Terbaru"}
+            {trimmed ? t("shell.picker.projectsHeading") : t("shell.picker.recentHeading")}
           </li>
         )}
         {matchedProjects.map((project, i) => {
@@ -270,10 +286,14 @@ function ProjectTreeList({
                   aria-expanded={isExpanded}
                   aria-label={
                     isExpanded
-                      ? `Tutup daftar sesi ${project.name}`
-                      : `Tampilkan daftar sesi ${project.name}`
+                      ? t("shell.picker.collapseSessionsOf", { name: project.name })
+                      : t("shell.picker.expandSessionsOf", { name: project.name })
                   }
-                  title={isExpanded ? "Tutup sesi" : "Lihat sesi"}
+                  title={
+                    isExpanded
+                      ? t("shell.picker.collapseSessions")
+                      : t("shell.picker.expandSessions")
+                  }
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -291,21 +311,26 @@ function ProjectTreeList({
                 >
                   <span className="app-shell_pl-text">
                     <span className="app-shell_pl-name">{highlight(project.name, trimmed)}</span>
-                    <span className="app-shell_pl-meta">ID {shortId(project.id)}</span>
+                    <span className="app-shell_pl-meta">
+                      {t("shell.picker.idMeta", { id: shortId(project.id) })}
+                    </span>
                   </span>
                 </button>
 
                 <div className="app-shell_pl-actions">
                   {selected && (
-                    <span className="app-shell_pl-check" aria-label="Proyek aktif">
+                    <span
+                      className="app-shell_pl-check"
+                      aria-label={t("shell.picker.activeProject")}
+                    >
                       <LuCheck size={13} aria-hidden="true" />
                     </span>
                   )}
                   <button
                     type="button"
                     className="app-shell_pl-open"
-                    aria-label={`Buka halaman proyek ${project.name}`}
-                    title="Buka di Image & Project Manager"
+                    aria-label={t("shell.picker.openProjectPageOf", { name: project.name })}
+                    title={t("shell.picker.openInManager")}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -327,7 +352,7 @@ function ProjectTreeList({
             role="presentation"
             className={`app-shell_pl-heading${matchedProjects.length > 0 ? " app-shell_pl-heading--divided" : ""}`}
           >
-            Sesi penerbangan
+            {t("shell.picker.flightSessionsHeading")}
           </li>
         )}
         {matchedSessions.map((hit, i) => {
@@ -351,8 +376,8 @@ function ProjectTreeList({
                 <span className="app-shell_pl-text">
                   <span className="app-shell_pl-name">{highlight(hit.session.name, trimmed)}</span>
                   <span className="app-shell_pl-meta">
-                    di {hit.project.name}
-                    {hit.session.status === "archived" ? " · diarsipkan" : ""}
+                    {t("shell.picker.inProject", { name: hit.project.name })}
+                    {hit.session.status === "archived" ? ` · ${t("shell.picker.archived")}` : ""}
                   </span>
                 </span>
               </button>
@@ -374,12 +399,12 @@ function ProjectTreeList({
           type="text"
           className="app-shell_pl-input"
           role="combobox"
-          aria-label="Cari proyek atau sesi penerbangan"
+          aria-label={t("shell.picker.searchLabel")}
           aria-expanded={showList}
           aria-controls={showList ? listId : undefined}
           aria-autocomplete="list"
           aria-activedescendant={showList ? optionId(safeActive) : undefined}
-          placeholder="Cari proyek atau sesi…"
+          placeholder={t("shell.picker.searchPlaceholder")}
           autoComplete="off"
           spellCheck={false}
           value={query}
@@ -396,6 +421,7 @@ function ProjectTreeList({
 }
 
 export function ProjectSwitcher() {
+  const { t } = useI18n();
   const { currentProject, setCurrentProject, clearCurrentProject } = useCurrentProject();
   const [open, setOpen] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -577,13 +603,17 @@ export function ProjectSwitcher() {
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
           aria-label={
-            currentProject?.name ? `Proyek aktif: ${currentProject.name}` : "Pilih proyek"
+            currentProject?.name
+              ? t("shell.picker.activeProjectNamed", { name: currentProject.name })
+              : t("shell.picker.chooseProject")
           }
-          title={currentProject?.name || "Pilih proyek"}
+          title={currentProject?.name || t("shell.picker.chooseProject")}
           onClick={toggle}
         >
           <LuFolder size={16} aria-hidden="true" />
-          <span className="app-shell_project-name">{currentProject?.name || "Pilih proyek"}</span>
+          <span className="app-shell_project-name">
+            {currentProject?.name || t("shell.picker.chooseProject")}
+          </span>
           <LuChevronDown size={12} aria-hidden="true" />
         </button>
 
@@ -592,7 +622,7 @@ export function ProjectSwitcher() {
             id={panelId}
             className="app-shell_project-menu"
             role="dialog"
-            aria-label="Pilih proyek"
+            aria-label={t("shell.picker.chooseProject")}
           >
             <ProjectTreeList
               items={items}
@@ -619,11 +649,11 @@ export function ProjectSwitcher() {
                   setBrowserOpen(true);
                 }}
               >
-                Lihat semua proyek
+                {t("shell.picker.viewAllProjects")}
               </button>
               <button type="button" className="app-shell_project-create" onClick={addProject}>
                 <LuFolderPlus size={15} aria-hidden="true" />
-                Proyek baru
+                {t("shell.picker.newProject")}
               </button>
             </div>
           </div>

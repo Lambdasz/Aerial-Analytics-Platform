@@ -82,8 +82,8 @@ Tabel berikut mencatat status dan bukti verifikasi untuk seluruh 25 temuan arsit
    - _Status_: Terbuka.
    - _Analisis_: Di `src-tauri/src/modules/module_03/ortho_source/store.rs` (baris 597), `legacy_dir = get_images_dir().join(category).join(&safe_id)`. Meskipun `safe_id` telah disanitasi melalui `sanitize_filename`, parameter string `category` belum diperiksa terhadap sekuens traversal (`..`). Penyerang berpotensi menyuplai string kategori berbahaya.
 2. **Ketiadaan Pengawal Instans pada `cancel_import_job`**:
-   - _Status_: Terbuka.
-   - _Analisis_: Di `src-tauri/src/modules/module_03/ortho_source/commands.rs` (baris 178), `cancel_import_job` tidak memiliki `require_primary_instance()?`. Instans sekunder baca-saja dapat memutasi `.jobs/{job_id}.json` secara langsung di disk, sementara `CancellationToken` in-memory instans utama tetap tidak dibatalkan.
+   - _Status_: Selesai.
+   - _Analisis_: `cancel_import_job` di `ortho_import_ipc_cmd.rs` kini menggunakan `ipc_handler::handle_write_command` (menegakkan pengawal instans utama) dan memperbarui tabel SQLite `import_job` alih-alih berkas JSON di disk.
 3. **Inspeksi Path Berkas Tanpa Batasan pada `inspect_geotiff_header`**:
    - _Status_: Terbuka.
    - _Analisis_: Di `src-tauri/src/modules/module_03/ortho_source/commands.rs` (baris 236), `inspect_geotiff_header` menerima string path berkas lokal apa pun. Meskipun memeriksa `path.is_file()`, fungsi ini tidak menegakkan batasan direktori atau ekstensi berkas, sehingga berupaya mendekode berkas sistem apa pun sebagai TIFF.

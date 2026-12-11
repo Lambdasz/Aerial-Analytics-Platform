@@ -750,3 +750,39 @@ input[type="range"]::-moz-range-thumb:hover {
 .annotation-polygon-path:hover {
   cursor: pointer;
 }
+
+/* Language switcher */
+
+.app-shell_lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: #3a404c;
+  font-family: "DM Sans", sans-serif;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.app-shell_lang:hover,
+.app-shell_lang:focus-within {
+  background-color: #e3e6ea;
+}
+
+.app-shell_lang-select {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.app-shell_lang-select:focus-visible {
+  outline: 2px solid #2d72d2;
+  outline-offset: 2px;
+  border-radius: 4px;
+}

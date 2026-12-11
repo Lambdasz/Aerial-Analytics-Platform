@@ -1,6 +1,6 @@
 //! Background blur scoring (Module 1).
 //!
-//! [`score_pending`] drains a session's [`super::blur_queue`] on a few worker
+//! `score_pending` drains a session's [`super::blur_queue`] on a few worker
 //! threads. It has no Tauri types: the command layer wraps it with a task
 //! registry and events, and tests call it directly (like
 //! `warm_imported_thumbnails`).
@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::blur_detection;
 use super::blur_queue::{self, PendingImage};
 use super::error::SessionError;
-use super::flight_session::reclassify_session_blur;
+use super::lock_db;
 
 /// Upper bound on concurrent scoring threads.
 ///
@@ -38,7 +38,7 @@ pub(crate) struct BlurProgress {
     pub current: Option<String>,
 }
 
-/// How a [`score_pending`] run ended.
+/// How a `score_pending` run ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BlurSummary {
     /// `true` when the run stopped because `cancel` was set. Unfinished
@@ -52,23 +52,6 @@ pub(crate) struct BlurSummary {
 fn worker_count(total: usize) -> usize {
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     cores.min(MAX_BLUR_WORKERS).min(total).max(1)
-}
-
-fn lock(db: &Mutex<Connection>) -> Result<std::sync::MutexGuard<'_, Connection>, SessionError> {
-    db.lock()
-        .map_err(|err| SessionError::LockPoisoned(err.to_string()))
-}
-
-/// Number of images [`score_pending`] would process for `session_id`.
-///
-/// Computed from the same work list `score_pending` uses, so the two cannot
-/// disagree about what is pending.
-pub(crate) fn pending_total(
-    db: &Mutex<Connection>,
-    session_id: Uuid,
-) -> Result<usize, SessionError> {
-    let conn = lock(db)?;
-    Ok(blur_queue::pending_for_session(&conn, session_id)?.len())
 }
 
 /// Scores every queued image of `session_id`, a few at a time.
@@ -101,7 +84,7 @@ pub(crate) fn score_pending(
     )
 }
 
-/// [`score_pending`] with the scoring function supplied, so a test can make
+/// `score_pending` with the scoring function supplied, so a test can make
 /// it panic.
 ///
 /// A panic inside `scorer` is caught per image and counts as an unscorable
@@ -112,11 +95,12 @@ pub(crate) fn score_pending_with(
     db: &Mutex<Connection>,
     session_id: Uuid,
     cancel: &AtomicBool,
-    scorer: &(dyn Fn(&Path) -> Option<f64> + Sync),
+    scorer: &(dyn Fn(&Path) -> blur_detection::ImageScores + Sync),
     on_update: impl Fn(BlurProgress) + Sync,
 ) -> Result<BlurSummary, SessionError> {
     let work: Vec<PendingImage> = {
-        let conn = lock(db)?;
+        let conn = lock_db(db)?;
+        blur_queue::prune_unscorable_for_session(&conn, session_id)?;
         blur_queue::pending_for_session(&conn, session_id)?
     };
     let total = work.len();
@@ -135,15 +119,19 @@ pub(crate) fn score_pending_with(
                 let Some(item) = work.get(index) else {
                     return;
                 };
-                let score =
+                let scores =
                     catch_unwind(AssertUnwindSafe(|| scorer(&item.path))).unwrap_or_else(|_| {
                         eprintln!(
                             "warning: blur scoring panicked; treating the image as unscorable"
                         );
-                        None
+                        blur_detection::ImageScores::default()
                     });
-                let stored =
-                    lock(db).and_then(|conn| blur_queue::record_score(&conn, item.image_id, score));
+                let score = scores.blur;
+                let stored = lock_db(db).and_then(|conn| {
+                    // Exposure first: `record_score` dequeues the image.
+                    blur_queue::record_exposure(&conn, item.image_id, scores.exposure)?;
+                    blur_queue::record_score(&conn, item.image_id, score)
+                });
                 if let Err(err) = stored {
                     if let Ok(mut slot) = failure.lock() {
                         slot.get_or_insert(err);
@@ -167,25 +155,9 @@ pub(crate) fn score_pending_with(
         }
     });
 
-    // Re-derive every `is_blurry` flag from the scores stored so far — also
-    // when a worker failed, so the images that were scored do not keep stale
-    // flags. Stored scores stay valid if this pass fails, so it is logged
-    // rather than failing the run.
-    match lock(db) {
-        Ok(conn) => {
-            // A paired DNG was never queued (see `insert_images_and_recalculate`),
-            // so its score only exists once copied from its scored JPEG sibling.
-            if let Err(err) = blur_queue::copy_paired_dng_scores(&conn, session_id) {
-                eprintln!("warning: could not copy paired dng blur scores: {err}");
-            }
-            if let Err(err) =
-                reclassify_session_blur(&conn, session_id, blur_detection::classify_with_stats)
-            {
-                eprintln!("warning: could not reclassify session blur flags: {err}");
-            }
-        }
-        Err(err) => eprintln!("warning: could not reclassify session blur flags: {err}"),
-    }
+    // Finalization is durable and atomic. Keep its marker on any failure so
+    // startup or an explicit retry can run it again without rescoring images.
+    lock_db(db).and_then(|conn| blur_queue::finalize_session(&conn, session_id))?;
 
     if let Some(err) = failure.into_inner().ok().flatten() {
         return Err(err);

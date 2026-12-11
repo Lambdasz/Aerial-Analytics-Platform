@@ -2,6 +2,8 @@ import { convertFileSrc, isTauri } from "@tauri-apps/api/core";
 import { getStorageRootPath } from "../services/api";
 import type { FieldDef, FieldKind } from "../types/spatialResult";
 import { isReservedKey } from "./fieldValidation";
+import { getLocale, translate, type MessageKey } from "../../../lib/i18n";
+import { formatNumber } from "../../../lib/i18n/format";
 
 let cachedStorageRoot: string | null = null;
 const storageRootListeners = new Set<() => void>();
@@ -93,29 +95,29 @@ function isSafeImageUrl(url: string): boolean {
  */
 export const STANDARD_FIELD_DICTIONARY: Record<
   string,
-  { label: string; unit: string | null; kind: FieldKind }
+  { labelKey: MessageKey; unit: string | null; kind: FieldKind }
 > = {
-  tree_id: { label: "ID Pohon", unit: null, kind: "text" },
-  confidence: { label: "Keyakinan", unit: null, kind: "number" },
-  height_est_m: { label: "Tinggi Estimasi", unit: "m", kind: "number" },
-  crown_diameter_m: { label: "Diameter Tajuk", unit: "m", kind: "number" },
-  health_status: { label: "Kondisi", unit: null, kind: "text" },
-  detector_run_id: { label: "ID Proses Deteksi", unit: null, kind: "text" },
-  land_cover_class: { label: "Kelas Tutupan Lahan", unit: null, kind: "text" },
-  area_sqm: { label: "Luas", unit: "m²", kind: "number" },
-  path_id: { label: "ID Jalur", unit: null, kind: "text" },
-  path_type: { label: "Jenis Jalan", unit: null, kind: "text" },
-  type: { label: "Jenis", unit: null, kind: "text" },
-  length_m: { label: "Panjang", unit: "m", kind: "number" },
-  surface_condition: { label: "Kondisi Permukaan", unit: null, kind: "text" },
-  vegetation_index_type: { label: "Jenis Indeks Vegetasi", unit: null, kind: "text" },
-  mean_greenness_score: { label: "Skor Kehijauan Rata-rata", unit: null, kind: "number" },
-  plot_id: { label: "ID Petak", unit: null, kind: "text" },
-  damage_level: { label: "Tingkat Kerusakan", unit: null, kind: "text" },
-  damage_percent: { label: "Persentase Kerusakan", unit: "%", kind: "number" },
-  affected_area_sqm: { label: "Luas Terdampak", unit: "m²", kind: "number" },
-  inspected: { label: "Sudah Diperiksa", unit: null, kind: "boolean" },
-  catatan: { label: "Catatan", unit: null, kind: "text" },
+  tree_id: { labelKey: "m03.field.tree_id", unit: null, kind: "text" },
+  confidence: { labelKey: "m03.field.confidence", unit: null, kind: "number" },
+  height_est_m: { labelKey: "m03.field.height_est_m", unit: "m", kind: "number" },
+  crown_diameter_m: { labelKey: "m03.field.crown_diameter_m", unit: "m", kind: "number" },
+  health_status: { labelKey: "m03.field.health_status", unit: null, kind: "text" },
+  detector_run_id: { labelKey: "m03.field.detector_run_id", unit: null, kind: "text" },
+  land_cover_class: { labelKey: "m03.field.land_cover_class", unit: null, kind: "text" },
+  area_sqm: { labelKey: "m03.field.area_sqm", unit: "m²", kind: "number" },
+  path_id: { labelKey: "m03.field.path_id", unit: null, kind: "text" },
+  path_type: { labelKey: "m03.field.path_type", unit: null, kind: "text" },
+  type: { labelKey: "m03.field.type", unit: null, kind: "text" },
+  length_m: { labelKey: "m03.field.length_m", unit: "m", kind: "number" },
+  surface_condition: { labelKey: "m03.field.surface_condition", unit: null, kind: "text" },
+  vegetation_index_type: { labelKey: "m03.field.vegetation_index_type", unit: null, kind: "text" },
+  mean_greenness_score: { labelKey: "m03.field.mean_greenness_score", unit: null, kind: "number" },
+  plot_id: { labelKey: "m03.field.plot_id", unit: null, kind: "text" },
+  damage_level: { labelKey: "m03.field.damage_level", unit: null, kind: "text" },
+  damage_percent: { labelKey: "m03.field.damage_percent", unit: "%", kind: "number" },
+  affected_area_sqm: { labelKey: "m03.field.affected_area_sqm", unit: "m²", kind: "number" },
+  inspected: { labelKey: "m03.field.inspected", unit: null, kind: "boolean" },
+  catatan: { labelKey: "m03.field.catatan", unit: null, kind: "text" },
 };
 
 /**
@@ -177,7 +179,7 @@ export function resolveDisplayFields(
         const dict = STANDARD_FIELD_DICTIONARY[key.toLowerCase()];
         result.push({
           key,
-          label: dict ? dict.label : humanizeKey(key),
+          label: dict ? translate(dict.labelKey) : humanizeKey(key),
           unit: dict ? dict.unit : null,
           visible: true,
           custom: false,
@@ -194,7 +196,7 @@ export function resolveDisplayFields(
     const dict = STANDARD_FIELD_DICTIONARY[key.toLowerCase()];
     return {
       key,
-      label: dict ? dict.label : humanizeKey(key),
+      label: dict ? translate(dict.labelKey) : humanizeKey(key),
       unit: dict ? dict.unit : null,
       visible: true,
       custom: false,
@@ -211,11 +213,11 @@ export function formatFieldValue(val: unknown, unit?: string | null, kind?: Fiel
 
   let formatted = "";
   if (typeof val === "boolean" || kind === "boolean") {
-    formatted = val ? "Ya" : "Tidak";
+    formatted = val ? translate("common.yes") : translate("common.no");
   } else if (typeof val === "number" || kind === "number") {
     const num = Number(val);
     if (Number.isFinite(num)) {
-      formatted = num.toLocaleString("id-ID", { maximumFractionDigits: 4 });
+      formatted = formatNumber(getLocale(), num, { maximumFractionDigits: 4 });
     } else if (typeof val === "number") {
       formatted = val.toString();
     } else {
@@ -243,21 +245,21 @@ export function getFeatureDisplayName(
 ): string {
   const props = { ...(feat.properties || {}), ...(drafts || {}) };
   if (props.tree_id && typeof props.tree_id === "string") {
-    return `Pohon: ${props.tree_id}`;
+    return translate("m03.feature.tree", { id: props.tree_id });
   }
   if (props.path_id && typeof props.path_id === "string") {
-    return `Jalur: ${props.path_id}`;
+    return translate("m03.feature.path", { id: props.path_id });
   }
   if (props.plot_id && typeof props.plot_id === "string") {
-    return `Petak: ${props.plot_id}`;
+    return translate("m03.feature.plot", { id: props.plot_id });
   }
   if (props.land_cover_class && typeof props.land_cover_class === "string") {
-    return `Tutupan: ${props.land_cover_class}`;
+    return translate("m03.feature.cover", { id: props.land_cover_class });
   }
   if (props.vegetation_index_type && typeof props.vegetation_index_type === "string") {
-    return `Vegetasi: ${props.vegetation_index_type}`;
+    return translate("m03.feature.vegetation", { id: props.vegetation_index_type });
   }
-  return `Fitur #${index + 1}`;
+  return translate("m03.feature.numbered", { n: index + 1 });
 }
 
 /**

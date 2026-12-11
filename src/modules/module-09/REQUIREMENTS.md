@@ -165,10 +165,10 @@ Format: **ID** · kebutuhan · status · lokasi kode · cara verifikasi.
 
 ### FR-9.4 Plot Statistics — _Calculate summary statistics for each plot_
 
-| ID       | Kebutuhan                                                                                                                                                             | Status                                                                                             | Lokasi kode                                                                                                 | Verifikasi            |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------- |
-| FR-9.4.1 | Untuk setiap plot, sistem menampilkan seluruh indikator terakhirnya, dikelompokkan per plugin, beserta satuan.                                                        | ✅ (kartu plot menampilkan 2 indikator + "+N more"; daftar lengkap per plugin di ringkasan FR-9.7) | `list_plot_indicators`, `formatIndicator()`, `latestFor()`, `indicatorsByPlugin()`, `PlotSummaryDialog.tsx` | Uji manual UM-7, UM-8 |
-| FR-9.4.2 | Untuk indikator yang dipilih, sistem menghitung statistik antarplot: **jumlah plot, rata-rata, minimum, maksimum, dan simpangan baku**. Dihitung dengan fungsi murni. | ✅ (simpangan baku populasi; satu nilai → 0)                                                       | `indicatorStats()` di `plotAnalytics.ts`, ditampilkan di `PlotRankingCard.tsx`                              | Unit test baru UT-1   |
+| ID       | Kebutuhan                                                                                                                                                             | Status                                                                                             | Lokasi kode                                                                                                 | Verifikasi                    |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| FR-9.4.1 | Untuk setiap plot, sistem menampilkan seluruh indikator terakhirnya, dikelompokkan per plugin, beserta satuan.                                                        | ✅ (kartu plot menampilkan 2 indikator + "+N more"; daftar lengkap per plugin di ringkasan FR-9.7) | `list_plot_indicators`, `formatIndicator()`, `latestFor()`, `indicatorsByPlugin()`, `PlotSummaryDialog.tsx` | Uji manual UM-7, UM-8         |
+| FR-9.4.2 | Untuk indikator yang dipilih, sistem menghitung statistik antarplot: **jumlah plot, rata-rata, minimum, maksimum, dan simpangan baku**. Dihitung dengan fungsi murni. | ✅ (simpangan baku populasi; satu nilai → 0)                                                       | `indicatorStats()` di `plotAnalytics.ts`, ditampilkan di `PlotRankingCard.tsx`                              | UT-1 ✅ (`npm run test:unit`) |
 
 ### FR-9.5 Multi-Plot Comparison — _Compare indicators among different plots_
 
@@ -179,11 +179,11 @@ Format: **ID** · kebutuhan · status · lokasi kode · cara verifikasi.
 
 ### FR-9.6 Plot Ranking — _Rank plots according to selected analytical indicators_
 
-| ID       | Kebutuhan                                                                                                                                                                                                              | Status | Lokasi kode                                                                                                                                    | Verifikasi          |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| FR-9.6.1 | Plot diurutkan berdasarkan indikator terpilih dan diberi peringkat.                                                                                                                                                    | ✅     | `rankEntries()` di `plotAnalytics.ts` (menyalin array, _stable sort_)                                                                          | Uji manual UM-7     |
-| FR-9.6.2 | Pengguna dapat memilih **arah urutan**: tertinggi dulu atau terendah dulu. Indikator "makin kecil makin baik" (`yellowing_pct`, `browning_pct`, `moderate_stress_pct`, `severe_stress_pct`) default-nya terendah dulu. | ✅     | `rankEntries()`, `defaultDirection()`, `LOWER_IS_BETTER` di `plotAnalytics.ts`; toggle _Highest first / Lowest first_ di `PlotRankingCard.tsx` | Unit test baru UT-2 |
-| FR-9.6.3 | Indikator yang namanya sama tetapi berasal dari plugin berbeda **tidak tercampur**. Pilihan indikator dibedakan per plugin.                                                                                            | ✅     | kunci `pluginId::indicator` di `indicatorOptions()`; di layer peta `ind_<plugin>_<indicator>` (`layer::indicator_property_key()`)              | Unit test baru UT-3 |
+| ID       | Kebutuhan                                                                                                                                                                                                              | Status | Lokasi kode                                                                                                                                    | Verifikasi                    |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| FR-9.6.1 | Plot diurutkan berdasarkan indikator terpilih dan diberi peringkat.                                                                                                                                                    | ✅     | `rankEntries()` di `plotAnalytics.ts` (menyalin array, _stable sort_)                                                                          | Uji manual UM-7               |
+| FR-9.6.2 | Pengguna dapat memilih **arah urutan**: tertinggi dulu atau terendah dulu. Indikator "makin kecil makin baik" (`yellowing_pct`, `browning_pct`, `moderate_stress_pct`, `severe_stress_pct`) default-nya terendah dulu. | ✅     | `rankEntries()`, `defaultDirection()`, `LOWER_IS_BETTER` di `plotAnalytics.ts`; toggle _Highest first / Lowest first_ di `PlotRankingCard.tsx` | UT-2 ✅ (`npm run test:unit`) |
+| FR-9.6.3 | Indikator yang namanya sama tetapi berasal dari plugin berbeda **tidak tercampur**. Pilihan indikator dibedakan per plugin.                                                                                            | ✅     | kunci `pluginId::indicator` di `indicatorOptions()`; di layer peta `ind_<plugin>_<indicator>` (`layer::indicator_property_key()`)              | UT-3 ✅ (`npm run test:unit`) |
 
 ### FR-9.7 Plot Summary — _Generate a structured analytical summary for each plot_
 
@@ -363,16 +363,22 @@ Jalankan: `cargo test --manifest-path src-tauri/Cargo.toml`
 | `src-tauri/src/modules/module_09/layer.rs`          | 6      | `properties_carry_plot_metrics_and_own_indicators`, `same_indicator_from_two_plugins_gets_two_fields`, `import_outcome_reports_why_nothing_was_stored`, `layer_id_depends_on_project`, `layer_name_names_the_project`, `layer_sync_follows_plots_and_only_creates_on_request` | FR-9.1.2, FR-9.6.3, FR-9.8.3–9.8.6 |
 | `src-tauri/src/plot_api.rs`                         | 1      | `legacy_functions_fail_without_panicking`                                                                                                                                                                                                                                     | NFR-9.1.5, ISU-9.2                 |
 
-### 7.2 Unit Test yang Perlu Ditambah
+Frontend (Vitest) — jalankan: `npm run test:unit`
 
-| ID   | Untuk     | Kasus uji minimal                                                                                                                                      |
-| ---- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| UT-1 | FR-9.4.2  | Daftar kosong; satu nilai (simpangan baku = 0); beberapa nilai dengan rata-rata/min/maks/simpangan yang sudah dihitung manual; nilai `null` diabaikan. |
-| UT-2 | FR-9.6.2  | Urutan menurun dan menaik; nilai sama (urutan stabil); indikator "makin kecil makin baik" default menaik; input asli tidak berubah setelah diurutkan.  |
-| UT-3 | FR-9.6.3  | Dua plugin dengan nama indikator sama menghasilkan dua pilihan terpisah dan nilainya tidak tercampur.                                                  |
-| UT-4 | NFR-9.1.9 | Keempat test `test_aggregate_slice_metrics_*` dijalankan **sebelum dan sesudah** refactor tanpa diubah; hasilnya harus sama-sama lolos.                |
+| File                                          | Jumlah | Blok test                                                                                                                                                                                                                               | Menguji                                           |
+| --------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `src/modules/module-09/plotAnalytics.test.ts` | 18     | UT-1 `indicatorStats`; UT-2 `rankEntries`, `defaultDirection`; UT-3 `indicatorOptionKey`, `indicatorOptions`, `comparisonEntries`; `withMember` (immutability); ringkasan plot `visibleSummaryRows`, `isCountIndicator`, `summaryValue` | FR-9.4.2, FR-9.6.2, FR-9.6.3, FR-9.7.1, NFR-9.1.3 |
 
-> Fungsi untuk UT-1 s.d. UT-3 sudah dibuat sebagai fungsi murni di `src/modules/module-09/plotAnalytics.ts` (`indicatorStats`, `rankEntries`, `defaultDirection`, `indicatorOptions`, `comparisonEntries`) dan kasus minimal di atas sudah dicek dengan skrip lokal. Repo belum punya test runner frontend, sehingga file test-nya belum ditambahkan; test runner tetap disepakati kelompok mengikuti konvensi repo. UT-4 ✅: keempat test lolos sebelum dan sesudah refactor tanpa diubah.
+### 7.2 Unit Test Tambahan (UT)
+
+| ID   | Untuk     | Kasus uji minimal                                                                                                                                      | Status |
+| ---- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
+| UT-1 | FR-9.4.2  | Daftar kosong; satu nilai (simpangan baku = 0); beberapa nilai dengan rata-rata/min/maks/simpangan yang sudah dihitung manual; nilai `null` diabaikan. | ✅     |
+| UT-2 | FR-9.6.2  | Urutan menurun dan menaik; nilai sama (urutan stabil); indikator "makin kecil makin baik" default menaik; input asli tidak berubah setelah diurutkan.  | ✅     |
+| UT-3 | FR-9.6.3  | Dua plugin dengan nama indikator sama menghasilkan dua pilihan terpisah dan nilainya tidak tercampur.                                                  | ✅     |
+| UT-4 | NFR-9.1.9 | Keempat test `test_aggregate_slice_metrics_*` dijalankan **sebelum dan sesudah** refactor tanpa diubah; hasilnya harus sama-sama lolos.                | ✅     |
+
+> UT-1 s.d. UT-3 ada di `src/modules/module-09/plotAnalytics.test.ts` dan dijalankan dengan Vitest: `npm run test:unit`. File yang sama juga menguji `withMember` (Set asli tidak berubah) dan ringkasan plot (`plots_analyzed` disembunyikan; metrik hitungan tampil sebagai bilangan bulat, mis. `16`, dengan satuan `px` tetap). UT-4 ✅: keempat test Rust lolos sebelum dan sesudah refactor tanpa diubah.
 
 ### 7.3 Skenario Uji Manual
 
@@ -497,16 +503,16 @@ rg -n -g '*.ts' -g '*.tsx' '\belse\b|^\s*let\s|\bfor\s*\(|\.push\(' src/modules/
 
 ## 9. Ringkasan Status
 
-| Fitur                        | Status | Pekerjaan tersisa                                                                                |
-| ---------------------------- | ------ | ------------------------------------------------------------------------------------------------ |
-| FR-9.1 Plot Definition       | ✅     | —                                                                                                |
-| FR-9.2 Area Calculation      | ✅     | —                                                                                                |
-| FR-9.3 Analysis by Plot      | ✅     | Aktifkan kembali session image setelah ada cek irisan footprint (ISU-9.4)                        |
-| FR-9.4 Plot Statistics       | ✅     | —                                                                                                |
-| FR-9.5 Multi-Plot Comparison | ✅     | —                                                                                                |
-| FR-9.6 Plot Ranking          | ✅     | —                                                                                                |
-| FR-9.7 Plot Summary          | ✅     | —                                                                                                |
-| FR-9.8 Plot Layer di Peta    | ✅     | —                                                                                                |
-| NFR-9.1 Functional Thinking  | ✅     | —                                                                                                |
-| NFR-9.5 Kualitas Kode        | 🔶     | Hapus `plot_api.rs` setelah Lead setuju (ISU-9.2); sepakati test runner frontend untuk UT-1–UT-3 |
-| Verifikasi manual (7.3)      | 🔲     | Jalankan UM-1 s.d. UM-11 di aplikasi (`npm run tauri dev`)                                       |
+| Fitur                        | Status | Pekerjaan tersisa                                                                     |
+| ---------------------------- | ------ | ------------------------------------------------------------------------------------- |
+| FR-9.1 Plot Definition       | ✅     | —                                                                                     |
+| FR-9.2 Area Calculation      | ✅     | —                                                                                     |
+| FR-9.3 Analysis by Plot      | ✅     | Aktifkan kembali session image setelah ada cek irisan footprint (ISU-9.4)             |
+| FR-9.4 Plot Statistics       | ✅     | —                                                                                     |
+| FR-9.5 Multi-Plot Comparison | ✅     | —                                                                                     |
+| FR-9.6 Plot Ranking          | ✅     | —                                                                                     |
+| FR-9.7 Plot Summary          | ✅     | —                                                                                     |
+| FR-9.8 Plot Layer di Peta    | ✅     | —                                                                                     |
+| NFR-9.1 Functional Thinking  | ✅     | —                                                                                     |
+| NFR-9.5 Kualitas Kode        | 🔶     | Hapus `plot_api.rs` setelah Lead setuju (ISU-9.2). UT-1–UT-3 ✅ (`npm run test:unit`) |
+| Verifikasi manual (7.3)      | 🔲     | Jalankan UM-1 s.d. UM-11 di aplikasi (`npm run tauri dev`)                            |

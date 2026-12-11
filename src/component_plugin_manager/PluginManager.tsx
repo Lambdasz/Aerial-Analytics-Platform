@@ -16,6 +16,8 @@ import {
   Dialog,
 } from "@blueprintjs/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { useI18n } from "../lib/i18n";
+import { Rich } from "../lib/i18n/Rich";
 import { listProjects, type Project } from "../modules/module-01/projectCommands";
 import {
   getSessionsByProject,
@@ -47,6 +49,7 @@ import type {
 import "./PluginManager.css";
 
 export function PluginManager() {
+  const { t, formatTime } = useI18n();
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isInstalling, setIsInstalling] = useState<boolean>(false);
@@ -189,7 +192,9 @@ export function PluginManager() {
       setPlugins((prev) =>
         prev.map((p) => (p.id === pluginId ? { ...p, enabled: currentEnabled } : p)),
       );
-      setErrorNotice(`Failed to update status for plugin ${pluginId}: ${formatErrorMessage(err)}`);
+      setErrorNotice(
+        t("plugins.notice.toggleFailed", { id: pluginId, error: formatErrorMessage(err) }),
+      );
     }
   };
 
@@ -232,7 +237,7 @@ export function PluginManager() {
       const selected = await open({
         multiple: false,
         directory: false,
-        filters: [{ name: "Plugin Archive", extensions: ["zip"] }],
+        filters: [{ name: t("plugins.install.archiveFilter"), extensions: ["zip"] }],
       });
 
       if (!selected) return;
@@ -243,11 +248,11 @@ export function PluginManager() {
       setIsInstalling(true);
       const installed = await installPlugin(archivePath);
       setSuccessNotice(
-        `Plugin "${installed.name}" (v${installed.version}) installed successfully.`,
+        t("plugins.notice.installed", { name: installed.name, version: installed.version }),
       );
       await loadPlugins(installed.id, true);
     } catch (err) {
-      setErrorNotice(`Failed to install plugin: ${formatErrorMessage(err)}`);
+      setErrorNotice(t("plugins.notice.installFailed", { error: formatErrorMessage(err) }));
     } finally {
       setIsInstalling(false);
     }
@@ -263,11 +268,14 @@ export function PluginManager() {
     setSuccessNotice(null);
     try {
       await removePlugin(pluginToRemove.id);
-      setSuccessNotice(`Plugin "${pluginToRemove.name}" has been uninstalled.`);
+      setSuccessNotice(t("plugins.notice.removed", { name: pluginToRemove.name }));
       await loadPlugins(undefined, true);
     } catch (err) {
       setErrorNotice(
-        `Failed to remove plugin "${pluginToRemove.name}": ${formatErrorMessage(err)}`,
+        t("plugins.notice.removeFailed", {
+          name: pluginToRemove.name,
+          error: formatErrorMessage(err),
+        }),
       );
     } finally {
       setIsRemoving(false);
@@ -391,7 +399,7 @@ export function PluginManager() {
     try {
       const saved = await invoke<Array<{ layer_name: string }>>("publish_plugin_run", {
         result,
-        layerName: `${pluginName} · ${new Date().toLocaleTimeString()}`,
+        layerName: `${pluginName} · ${formatTime(new Date(), { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`,
         imageId: execTarget?.imageId ?? null,
         sessionId: execTarget?.sessionId ?? null,
         pluginId: execPluginId,
@@ -399,12 +407,12 @@ export function PluginManager() {
       const names = saved.map((layer) => layer.layer_name);
       setPublishNotice(
         saved.length === 1
-          ? `Shown in Map Explorer as "${names[0]}"`
-          : `Shown in Map Explorer as ${saved.length} layers: ${names.join(", ")}`,
+          ? t("plugins.publish.one", { name: names[0] })
+          : t("plugins.publish.many", { count: saved.length, names: names.join(", ") }),
       );
     } catch (err) {
       setPublishFailed(true);
-      setPublishNotice(`Result not shown on the map: ${formatErrorMessage(err)}`);
+      setPublishNotice(t("plugins.publish.failed", { error: formatErrorMessage(err) }));
     }
   };
 
@@ -447,20 +455,20 @@ export function PluginManager() {
       <section className="plugin-content">
         <header className="topbar">
           <div>
-            <p className="eyebrow">Module 02 · Extension Architecture</p>
-            <h1>Plugin Manager</h1>
+            <p className="eyebrow">{t("plugins.page.eyebrow")}</p>
+            <h1>{t("plugins.page.title")}</h1>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <Button
               icon="cloud-upload"
               intent={Intent.PRIMARY}
-              text="Install Plugin"
+              text={t("plugins.action.install")}
               onClick={() => void handleInstallPlugin()}
               loading={isInstalling}
             />
             <Button
               icon="refresh"
-              text="Reload Plugins"
+              text={t("plugins.action.reload")}
               onClick={() => void loadPlugins(undefined, true)}
               loading={isLoading}
             />
@@ -468,7 +476,11 @@ export function PluginManager() {
         </header>
 
         {successNotice && (
-          <Callout intent={Intent.SUCCESS} title="Success" style={{ marginBottom: 16 }}>
+          <Callout
+            intent={Intent.SUCCESS}
+            title={t("plugins.notice.success")}
+            style={{ marginBottom: 16 }}
+          >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span>{successNotice}</span>
               <Button small minimal icon="cross" onClick={() => setSuccessNotice(null)} />
@@ -477,7 +489,11 @@ export function PluginManager() {
         )}
 
         {errorNotice && (
-          <Callout intent={Intent.DANGER} title="Notice" style={{ marginBottom: 16 }}>
+          <Callout
+            intent={Intent.DANGER}
+            title={t("plugins.notice.notice")}
+            style={{ marginBottom: 16 }}
+          >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span>{errorNotice}</span>
               <Button small minimal icon="cross" onClick={() => setErrorNotice(null)} />
@@ -485,24 +501,28 @@ export function PluginManager() {
           </Callout>
         )}
 
-        <section className="stats-grid" aria-label="Plugin summary">
+        <section className="stats-grid" aria-label={t("plugins.stats.label")}>
           <div>
-            <span>Installed</span>
+            <span>{t("plugins.stats.installed")}</span>
             <strong>{plugins.length}</strong>
           </div>
           <div>
-            <span>Enabled</span>
+            <span>{t("plugins.stats.enabled")}</span>
             <strong>{enabledCount}</strong>
           </div>
           <div>
-            <span>Runtime Types</span>
+            <span>{t("plugins.stats.runtimeTypes")}</span>
             <strong>
               {Array.from(new Set(plugins.map((p) => p.runtime_type))).join(", ") || "-"}
             </strong>
           </div>
           <div>
-            <span>Health Status</span>
-            <strong>{plugins.filter((p) => p.health_status === "healthy").length} Healthy</strong>
+            <span>{t("plugins.stats.health")}</span>
+            <strong>
+              {t("plugins.stats.healthy", {
+                count: plugins.filter((p) => p.health_status === "healthy").length,
+              })}
+            </strong>
           </div>
         </section>
 
@@ -519,7 +539,7 @@ export function PluginManager() {
           <div style={{ flex: "1 1 240px" }}>
             <InputGroup
               leftIcon="search"
-              placeholder="Search plugins by name, ID, or description..."
+              placeholder={t("plugins.filter.searchPlaceholder")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               fill
@@ -527,13 +547,13 @@ export function PluginManager() {
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <span className="bp6-text-muted" style={{ fontSize: "0.85em" }}>
-              Category:
+              {t("plugins.filter.category")}
             </span>
             <Button
               small
               minimal={categoryFilter !== "ALL"}
               intent={categoryFilter === "ALL" ? Intent.PRIMARY : Intent.NONE}
-              text="All"
+              text={t("plugins.filter.all")}
               onClick={() => setCategoryFilter("ALL")}
             />
             {categories.map((cat) => (
@@ -549,27 +569,27 @@ export function PluginManager() {
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <span className="bp6-text-muted" style={{ fontSize: "0.85em" }}>
-              Status:
+              {t("plugins.filter.status")}
             </span>
             <Button
               small
               minimal={statusFilter !== "ALL"}
               intent={statusFilter === "ALL" ? Intent.PRIMARY : Intent.NONE}
-              text="All"
+              text={t("plugins.filter.all")}
               onClick={() => setStatusFilter("ALL")}
             />
             <Button
               small
               minimal={statusFilter !== "ENABLED"}
               intent={statusFilter === "ENABLED" ? Intent.PRIMARY : Intent.NONE}
-              text="Enabled"
+              text={t("plugins.stats.enabled")}
               onClick={() => setStatusFilter("ENABLED")}
             />
             <Button
               small
               minimal={statusFilter !== "DISABLED"}
               intent={statusFilter === "DISABLED" ? Intent.PRIMARY : Intent.NONE}
-              text="Disabled"
+              text={t("plugins.status.disabled")}
               onClick={() => setStatusFilter("DISABLED")}
             />
           </div>
@@ -579,26 +599,26 @@ export function PluginManager() {
           <div style={{ padding: "64px 0", textAlign: "center" }}>
             <Spinner size={48} />
             <p className="bp6-text-muted" style={{ marginTop: 12 }}>
-              Scanning and discovering installed plugins...
+              {t("plugins.page.scanning")}
             </p>
           </div>
         ) : plugins.length === 0 ? (
           <NonIdealState
             icon="box"
-            title="No Plugins Installed"
-            description="No analytical plugins were found in the workspace plugins directory."
+            title={t("plugins.page.emptyTitle")}
+            description={t("plugins.page.emptyDescription")}
             action={
               <div style={{ display: "flex", gap: 8 }}>
                 <Button
                   icon="cloud-upload"
                   intent={Intent.PRIMARY}
-                  text="Install Plugin"
+                  text={t("plugins.action.install")}
                   onClick={() => void handleInstallPlugin()}
                   loading={isInstalling}
                 />
                 <Button
                   icon="refresh"
-                  text="Scan Again"
+                  text={t("plugins.action.scanAgain")}
                   onClick={() => void loadPlugins(undefined, true)}
                 />
               </div>
@@ -609,14 +629,14 @@ export function PluginManager() {
             <div className="plugin-panel">
               <div className="panel-heading">
                 <div>
-                  <h2>Installed Plugins ({filteredPlugins.length})</h2>
-                  <p>Configured analytical capabilities available to the platform</p>
+                  <h2>{t("plugins.list.title", { count: filteredPlugins.length })}</h2>
+                  <p>{t("plugins.list.subtitle")}</p>
                 </div>
               </div>
 
               {filteredPlugins.length === 0 ? (
                 <div style={{ padding: 32, textAlign: "center" }}>
-                  <p className="bp6-text-muted">No plugins matched your filters.</p>
+                  <p className="bp6-text-muted">{t("plugins.list.noMatch")}</p>
                 </div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -687,7 +707,7 @@ export function PluginManager() {
                             small
                             minimal
                             icon="pulse"
-                            title="Check runtime environment health"
+                            title={t("plugins.list.healthTitle")}
                             loading={healthCheckingId === plugin.id}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -712,22 +732,36 @@ export function PluginManager() {
 
             {selectedPlugin && (
               <aside className="details-panel">
-                <p className="eyebrow">Plugin Details</p>
+                <p className="eyebrow">{t("plugins.details.eyebrow")}</p>
                 <h2>{selectedPlugin.name}</h2>
                 <p className="version">
                   v{selectedPlugin.version} ·{" "}
                   <span className={selectedPlugin.enabled ? "status-ready" : "status-disabled"}>
-                    {selectedPlugin.enabled ? "Ready" : "Disabled"}
+                    {selectedPlugin.enabled
+                      ? t("plugins.status.ready")
+                      : t("plugins.status.disabled")}
                   </span>
                 </p>
 
                 <div style={{ margin: "12px 0", display: "flex", gap: 6, flexWrap: "wrap" }}>
                   <Tag intent={selectedPlugin.enabled ? Intent.SUCCESS : Intent.NONE}>
-                    {selectedPlugin.enabled ? "Active" : "Disabled"}
+                    {selectedPlugin.enabled
+                      ? t("plugins.status.active")
+                      : t("plugins.status.disabled")}
                   </Tag>
-                  <Tag intent={Intent.PRIMARY}>Runtime: {selectedPlugin.runtime_type}</Tag>
-                  <Tag>Category: {selectedPlugin.category || "General"}</Tag>
-                  <Tag>Author: {selectedPlugin.author || "Platform"}</Tag>
+                  <Tag intent={Intent.PRIMARY}>
+                    {t("plugins.details.runtime", { value: selectedPlugin.runtime_type })}
+                  </Tag>
+                  <Tag>
+                    {t("plugins.details.category", {
+                      value: selectedPlugin.category || t("plugins.details.general"),
+                    })}
+                  </Tag>
+                  <Tag>
+                    {t("plugins.details.author", {
+                      value: selectedPlugin.author || t("plugins.details.platform"),
+                    })}
+                  </Tag>
                 </div>
 
                 <p className="details-copy">{selectedPlugin.description}</p>
@@ -738,7 +772,7 @@ export function PluginManager() {
                       className="bp6-text-muted"
                       style={{ fontSize: "0.8em", display: "block", marginBottom: 4 }}
                     >
-                      TAGS
+                      {t("plugins.details.tags")}
                     </span>
                     <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                       {selectedPlugin.tags.map((tag) => (
@@ -757,18 +791,24 @@ export function PluginManager() {
                         ? Intent.SUCCESS
                         : Intent.DANGER
                     }
-                    title={`Healthcheck: ${healthResults[selectedPlugin.id].status.toUpperCase()}`}
+                    title={t("plugins.details.healthcheck", {
+                      status:
+                        healthResults[selectedPlugin.id].status === "healthy"
+                          ? t("plugins.health.healthy")
+                          : t("plugins.health.unhealthy"),
+                    })}
                     style={{ marginBottom: 16 }}
                   >
-                    {healthResults[selectedPlugin.id].error ||
-                      "Runtime environment and dependencies verified."}
+                    {healthResults[selectedPlugin.id].error || t("plugins.details.healthOk")}
                   </Callout>
                 )}
 
                 {publishNotice && (
                   <Callout
                     intent={publishFailed ? Intent.WARNING : Intent.SUCCESS}
-                    title={publishFailed ? "Map Explorer" : "Published to Map Explorer"}
+                    title={
+                      publishFailed ? t("shell.module.mapExplorer") : t("plugins.publish.title")
+                    }
                     style={{ marginBottom: 16 }}
                   >
                     {publishNotice}
@@ -783,21 +823,21 @@ export function PluginManager() {
                   <Button
                     icon="play"
                     intent={Intent.SUCCESS}
-                    text="Run Plugin"
+                    text={t("plugins.action.run")}
                     fill
                     disabled={!selectedPlugin.enabled}
                     onClick={() => void handleRunPlugin(selectedPlugin.id)}
                   />
                   <Button
                     icon="pulse"
-                    text="Run Healthcheck"
+                    text={t("plugins.action.healthcheck")}
                     loading={healthCheckingId === selectedPlugin.id}
                     onClick={() => void handleHealthCheck(selectedPlugin.id)}
                   />
                 </div>
                 <Button
                   intent={Intent.PRIMARY}
-                  text="Inspect Contract & Schemas"
+                  text={t("plugins.action.inspect")}
                   icon="document-share"
                   onClick={() => void handleInspectDetails(selectedPlugin.id)}
                   fill
@@ -805,7 +845,7 @@ export function PluginManager() {
                 />
                 <Button
                   intent={Intent.NONE}
-                  text="Configure Defaults"
+                  text={t("plugins.action.configure")}
                   icon="cog"
                   onClick={() => setConfigPluginId(selectedPlugin.id)}
                   fill
@@ -816,7 +856,7 @@ export function PluginManager() {
                   <Button
                     intent={Intent.DANGER}
                     icon="trash"
-                    text="Uninstall Plugin"
+                    text={t("plugins.action.uninstall")}
                     onClick={() => setIsConfirmRemoveOpen(true)}
                     loading={isRemoving}
                     fill
@@ -832,7 +872,9 @@ export function PluginManager() {
         <Dialog
           isOpen={isTargetOpen}
           onClose={() => setIsTargetOpen(false)}
-          title={`Run ${plugins.find((p) => p.id === pendingPluginId)?.name ?? "Plugin"}`}
+          title={t("plugins.target.title", {
+            name: plugins.find((p) => p.id === pendingPluginId)?.name ?? "Plugin",
+          })}
           style={{ width: 560 }}
         >
           <div className="bp6-dialog-body" style={{ maxHeight: 560, overflowY: "auto" }}>
@@ -842,11 +884,11 @@ export function PluginManager() {
               </div>
             ) : (
               <>
-                <div className="bp6-label">Project</div>
+                <div className="bp6-label">{t("plugins.target.project")}</div>
                 <HTMLSelect
                   fill
                   value={selProject}
-                  placeholder="Select a project"
+                  placeholder={t("plugins.target.selectProject")}
                   onChange={(e) => void handleSelectProject(e.currentTarget.value)}
                   options={projects.map((project) => ({
                     label: project.name,
@@ -855,28 +897,28 @@ export function PluginManager() {
                 />
 
                 <div className="bp6-label" style={{ marginTop: 12 }}>
-                  Session
+                  {t("plugins.target.session")}
                 </div>
                 <HTMLSelect
                   fill
                   value={selSession}
-                  placeholder="Select a session"
+                  placeholder={t("plugins.target.selectSession")}
                   disabled={sessions.length === 0}
                   onChange={(e) => void handleSelectSession(e.currentTarget.value)}
                   options={sessions.map((session) => ({
-                    label: `${session.name} (${session.dateStart?.slice(0, 10) || "no date"})`,
+                    label: `${session.name} (${session.dateStart?.slice(0, 10) || t("plugins.target.noDate")})`,
                     value: session.id,
                   }))}
                 />
 
                 <div className="bp6-label" style={{ marginTop: 12 }}>
-                  Image ({images.length} in session)
+                  {t("plugins.target.image", { count: images.length })}
                 </div>
                 <InputGroup
                   small
                   fill
                   leftIcon="search"
-                  placeholder="Filter images by file name or path…"
+                  placeholder={t("plugins.target.filterPlaceholder")}
                   value={imageFilter}
                   onChange={(e) => setImageFilter(e.target.value)}
                 />
@@ -892,8 +934,8 @@ export function PluginManager() {
                   {filteredImages.length === 0 ? (
                     <div className="bp6-text-muted" style={{ padding: 12, fontSize: "0.85em" }}>
                       {images.length === 0
-                        ? "No images in this session."
-                        : "No images match the filter."}
+                        ? t("plugins.target.noImages")
+                        : t("plugins.target.noImageMatch")}
                     </div>
                   ) : (
                     filteredImages.map((image) => (
@@ -929,7 +971,7 @@ export function PluginManager() {
                           {image.filePath.split(/[/\\]/).pop()}
                         </span>
                         <span className="bp6-text-muted">
-                          {image.analysisReady === false ? "not ready" : ""}
+                          {image.analysisReady === false ? t("plugins.target.notReady") : ""}
                         </span>
                       </div>
                     ))
@@ -940,11 +982,11 @@ export function PluginManager() {
           </div>
           <div className="bp6-dialog-footer">
             <div className="bp6-dialog-footer-actions">
-              <Button text="Cancel" onClick={() => setIsTargetOpen(false)} />
+              <Button text={t("common.cancel")} onClick={() => setIsTargetOpen(false)} />
               <Button
                 intent={Intent.SUCCESS}
                 icon="play"
-                text="Run"
+                text={t("plugins.target.run")}
                 disabled={!selImage}
                 onClick={handleConfirmTarget}
               />
@@ -997,8 +1039,8 @@ export function PluginManager() {
         {/* Confirm Remove Alert Dialog */}
         <Alert
           isOpen={isConfirmRemoveOpen}
-          cancelButtonText="Cancel"
-          confirmButtonText="Uninstall Plugin"
+          cancelButtonText={t("common.cancel")}
+          confirmButtonText={t("plugins.action.uninstall")}
           intent={Intent.DANGER}
           icon="trash"
           onCancel={() => setIsConfirmRemoveOpen(false)}
@@ -1007,8 +1049,10 @@ export function PluginManager() {
           }}
         >
           <p>
-            Are you sure you want to permanently uninstall <strong>{selectedPlugin?.name}</strong>?
-            This action will remove the plugin package and its configuration.
+            <Rich
+              text={t("plugins.uninstall.confirm")}
+              values={{ name: <strong>{selectedPlugin?.name}</strong> }}
+            />
           </p>
         </Alert>
       </section>

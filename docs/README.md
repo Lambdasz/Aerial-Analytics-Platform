@@ -4,14 +4,15 @@ Welcome to the documentation repository for the **Aerial Analytics Platform** (T
 
 ## Repository Documentation Index
 
-| Section                                   | Description                                                              | Target Path                                                                                               |
-| :---------------------------------------- | :----------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------- |
-| **System Overview & Getting Started**     | General architecture, setup guide, and PBL 2026 requirements             | [`README.md`](../README.md)                                                                               |
-| **Contributing Guidelines**               | Development workflow, branching, commit convention, and gates            | [`CONTRIBUTING.md`](../CONTRIBUTING.md)                                                                   |
-| **Agent Instructions**                    | Rules and boundaries for AI coding assistants                            | [`AGENTS.md`](../AGENTS.md)                                                                               |
-| **Security Policy**                       | Reporting vulnerabilities and isolation model                            | [`SECURITY.md`](../SECURITY.md)                                                                           |
-| **Spatial Results Specification**         | Data contract, schema, and storage mechanics (Bilingual: EN / ID)        | [EN](modules/module_3/en/backend/spatial_result.md) / [ID](modules/module_3/id/backend/spatial_result.md) |
-| **Module 03 — Aerial Image Map Explorer** | Full architectural and implementation documentation (Bilingual: EN / ID) | [`modules/module_3/README.md`](modules/module_3/README.md)                                                |
+| Section                                   | Description                                                                                                       | Target Path                                                                                                       |
+| :---------------------------------------- | :---------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------- |
+| **System Overview & Getting Started**     | General architecture, setup guide, and PBL 2026 requirements                                                      | [`README.md`](../README.md)                                                                                       |
+| **Contributing Guidelines**               | Development workflow, branching, commit convention, and gates                                                     | [`CONTRIBUTING.md`](../CONTRIBUTING.md)                                                                           |
+| **Agent Instructions**                    | Rules and boundaries for AI coding assistants                                                                     | [`AGENTS.md`](../AGENTS.md)                                                                                       |
+| **Security Policy**                       | Reporting vulnerabilities and isolation model                                                                     | [`SECURITY.md`](../SECURITY.md)                                                                                   |
+| **Spatial Results Specification**         | Data contract, schema, and storage mechanics (Bilingual: EN / ID)                                                 | [EN](modules/module_3/en/backend/spatial_result.md) / [ID](modules/module_3/id/backend/spatial_result.md)         |
+| **Module 03 — Aerial Image Map Explorer** | Full architectural and implementation documentation (Bilingual: EN / ID)                                          | [`modules/module_3/README.md`](modules/module_3/README.md)                                                        |
+| **Technical Reference**                   | Architecture, data model, use cases, data flow, plugin swimlane and eleven modules; includes rebuild instructions | [`technical/README.md`](technical/README.md) / [PDF](technical/Aerial-Analytics-Platform-Technical-Reference.pdf) |
 
 ---
 
@@ -45,7 +46,7 @@ To maintain documentation integrity across the codebase, the following table lis
 | `docs/modules/module_3/README.md`             | Module 3 landing page and language switcher                                   | Active documentation index                       |
 | `plugins/*/README.md`                         | Documentation for individual plugins (`template`, `mock_rust`, etc.)          | Retained in respective plugin directories        |
 | `src-tauri/src/plugin_manager/DOCS/*.md`      | Deep architectural documentation for the plugin supervisor                    | Retained in plugin manager directory             |
-| `src-tauri/src/reporting/RULES_REPORTING.md`  | Engineering rules for the reporting module                                    | Retained in reporting directory                  |
+| `src-tauri/src/reporting/RULES_REPORTING.md`  | Engineering rules for the reporting module                                    | Removed with the reporting compatibility module  |
 | `src/modules/module-03/RULES_MAP_FR.md`       | Local engineering rules for Frontend Module 3 (Leaflet, state, atomic design) | Retained as local frontend contributor guide     |
 | `src/modules/module-03/README.md`             | Quickstart guide for frontend map module                                      | Retained in module folder                        |
 | `src/modules/module-03/REQUIREMENTS.md`       | Feature specifications and acceptance criteria                                | Retained in module folder                        |

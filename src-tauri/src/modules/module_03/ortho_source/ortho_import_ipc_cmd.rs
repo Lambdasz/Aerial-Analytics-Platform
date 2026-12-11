@@ -121,7 +121,7 @@ pub fn start_import_ortho_job(
         let job_id = format!("job_{}", chrono::Utc::now().timestamp_millis());
         let token = super::job_manager::try_acquire_job(&job_id)?;
 
-        // Catat status awal di disk (.jobs/{job_id}.json)
+        // Catat status awal ke tabel SQLite `import_job`
         let initial_record = super::types::JobRecord {
             job_id: job_id.clone(),
             status: "running".to_string(),
@@ -196,7 +196,7 @@ pub fn start_import_ortho_job(
 /// Membatalkan proses impor citra yang sedang berlangsung.
 #[tauri::command]
 pub fn cancel_import_job(job_id: String) -> Result<(), CommandError> {
-    ipc_handler::handle_command(|| -> Result<(), CommandError> {
+    ipc_handler::handle_write_command(|| -> Result<(), CommandError> {
         if let Some(token) = super::job_manager::get_active_job_token(&job_id) {
             token.cancel();
         }
@@ -216,7 +216,7 @@ pub fn cancel_import_job(job_id: String) -> Result<(), CommandError> {
     })
 }
 
-/// Mengambil status terkini dan persentase progres pekerjaan impor dari disk.
+/// Mengambil status terkini dan persentase progres pekerjaan impor dari tabel SQLite `import_job`.
 #[tauri::command]
 pub fn get_import_job_status(job_id: String) -> Result<super::types::JobRecord, CommandError> {
     ipc_handler::handle_command(|| -> Result<super::types::JobRecord, CommandError> {

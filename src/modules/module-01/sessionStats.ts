@@ -1,19 +1,25 @@
+import { getLocale, translate } from "../../lib/i18n";
+import { formatDate, formatTime } from "../../lib/i18n/format";
 import type { Session } from "./sessionCommands";
 
 export interface SessionStats {
   totalSessions: number;
   activeCount: number;
   archivedCount: number;
-  totalImages?: number;
   overallMinEpoch: number;
   overallMaxEpoch: number;
   periodLabel: string;
   durationLabel: string;
   latestSession: Session | null;
-  /** Date part of the latest activity, e.g. "19 Okt 2026" (or "—"). */
+  /** Date part of the latest activity, e.g. "19 Oct 2026" (or "—"). */
   latestActivityDateLabel: string;
   /** Time part of the latest activity, e.g. "09.55" (or "" when none). */
   latestActivityTimeLabel: string;
+}
+
+/** "Capture date unknown", in the current UI language. */
+export function unknownCaptureDate(): string {
+  return translate("m01.stats.unknownCaptureDate");
 }
 
 export type SessionStage = 1 | 2 | 3;
@@ -78,49 +84,52 @@ export function parseTimestamp(isoStr: string): Date {
   return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
 }
 
-const idDateFormatter = new Intl.DateTimeFormat("id-ID", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-
-const idTimeFormatter = new Intl.DateTimeFormat("id-ID", {
+const TIME_24H: Intl.DateTimeFormatOptions = {
   hour: "2-digit",
   minute: "2-digit",
   hourCycle: "h23",
-});
+};
+
+/** Date in the current UI language, e.g. "4 Dec 2026" / "4 Des 2026". */
+function dateLabel(d: Date): string {
+  return formatDate(getLocale(), d);
+}
+
+/** 24-hour clock in the current UI language ("09:55" / "09.55"). */
+function timeLabel(d: Date): string {
+  return formatTime(getLocale(), d, TIME_24H, "");
+}
 
 /** Format a timezone-aware backend timestamp in the user's local time. */
 export function formatTimestamp(isoStr: string, includeTime = false): string {
   const d = parseTimestamp(isoStr);
-  const datePart = idDateFormatter.format(d);
-  return includeTime ? `${datePart}, ${idTimeFormatter.format(d).replace(":", ".")}` : datePart;
+  const datePart = dateLabel(d);
+  return includeTime ? `${datePart}, ${timeLabel(d)}` : datePart;
 }
 
-/** Format a single camera date into Indonesian readable format */
+/** Format a single camera date in the current UI language. */
 export function formatSingleDate(isoStr: string, includeTime = false): string {
   try {
     const d = parseCameraDate(isoStr);
-    const datePart = idDateFormatter.format(d);
+    const datePart = dateLabel(d);
     if (!includeTime) return datePart;
-    const timePart = idTimeFormatter.format(d).replace(":", ".");
-    return `${datePart}, ${timePart}`;
+    return `${datePart}, ${timeLabel(d)}`;
   } catch {
     return isoStr;
   }
 }
 
-/** Format the time part of a backend timestamp (local time) as "HH.mm" (Indonesian style). */
+/** Format the time part of a backend timestamp (local time) as a 24-hour clock. */
 export function formatSingleTime(isoStr: string): string {
   try {
-    return idTimeFormatter.format(parseTimestamp(isoStr)).replace(":", ".");
+    return timeLabel(parseTimestamp(isoStr));
   } catch {
     return "";
   }
 }
 
 /**
- * Human-readable age of a timestamp relative to `nowMs`, e.g. "Hari ini" or "7 hari yang lalu".
+ * Human-readable age of a timestamp relative to `nowMs`, e.g. "Today" or "7 days ago".
  * Takes `nowMs` explicitly so the function stays pure.
  */
 export function formatRelativeDays(isoStr: string, nowMs: number): string {
@@ -130,20 +139,20 @@ export function formatRelativeDays(isoStr: string, nowMs: number): string {
   // Compare local calendar days, not elapsed 24h blocks: 23:00 yesterday is not "today".
   const startOfDay = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
   const days = Math.max(0, Math.round((startOfDay(new Date(nowMs)) - startOfDay(then)) / DAY_MS));
-  return days === 0 ? "Hari ini" : `${days} hari yang lalu`;
+  return days === 0
+    ? translate("m01.stats.today")
+    : translate("m01.stats.daysAgo", { count: days });
 }
 
-/** Calendar-day span label ("N hari") and date label for an inclusive [min, max] epoch range. */
+/** Calendar-day span label ("N days") and date label for an inclusive [min, max] epoch range. */
 function describeRange(minEpoch: number, maxEpoch: number) {
   const minDate = new Date(minEpoch);
   const maxDate = new Date(maxEpoch);
   const dayStart = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
   const days = Math.round((dayStart(maxDate) - dayStart(minDate)) / (1000 * 60 * 60 * 24)) + 1;
   const periodLabel =
-    days === 1
-      ? idDateFormatter.format(minDate)
-      : `${idDateFormatter.format(minDate)} – ${idDateFormatter.format(maxDate)}`;
-  return { periodLabel, durationLabel: `${days} hari` };
+    days === 1 ? dateLabel(minDate) : `${dateLabel(minDate)} – ${dateLabel(maxDate)}`;
+  return { periodLabel, durationLabel: translate("m01.stats.days", { count: days }) };
 }
 
 /**
@@ -165,11 +174,10 @@ export function calculateSessionStats(
       totalSessions: 0,
       activeCount: 0,
       archivedCount: 0,
-      totalImages: undefined,
       overallMinEpoch: 0,
       overallMaxEpoch: 0,
       periodLabel: "—",
-      durationLabel: "Belum ada sesi",
+      durationLabel: translate("m01.stats.noSessions"),
       latestSession: null,
       latestActivityDateLabel: "—",
       latestActivityTimeLabel: "",
@@ -215,8 +223,8 @@ export function calculateSessionStats(
   const { periodLabel, durationLabel } = hasImageData
     ? describeRange(overallMinEpoch, overallMaxEpoch)
     : hasAnyImages
-      ? { periodLabel: "Waktu citra tidak ada", durationLabel: "—" }
-      : { periodLabel: "Belum ada citra", durationLabel: "—" };
+      ? { periodLabel: unknownCaptureDate(), durationLabel: "—" }
+      : { periodLabel: translate("m01.stats.noImages"), durationLabel: "—" };
 
   const latestActivityDateLabel = latestSession ? formatTimestamp(latestSession.updatedAt) : "—";
   const latestActivityTimeLabel = latestSession ? formatSingleTime(latestSession.updatedAt) : "";
@@ -225,7 +233,6 @@ export function calculateSessionStats(
     totalSessions: sessions.length,
     activeCount,
     archivedCount,
-    totalImages: undefined, // Backend has no image list command yet
     overallMinEpoch: hasImageData ? overallMinEpoch : 0,
     overallMaxEpoch: hasImageData ? overallMaxEpoch : 0,
     periodLabel,
@@ -270,29 +277,11 @@ export function calculateTimelinePosition(
   return { leftPercent, widthPercent };
 }
 
-/**
- * True when the session's date range reflects real capture times. The
- * `Session` type has no image count, so this is the fallback for callers
- * without one: an empty session has `dateStart = dateEnd = createdAt` (naive
- * UTC), and any other range — including a single image or images sharing one
- * timestamp — means dated images exist. It cannot see images without a
- * capture time; callers that know the count must prefer it.
- */
-export function hasImageRange(session: Session): boolean {
-  const start = parseCameraDate(session.dateStart);
-  const end = parseCameraDate(session.dateEnd);
-  const created = parseTimestamp(session.createdAt).getTime();
-  const startAsUtc = Date.UTC(
-    start.getFullYear(),
-    start.getMonth(),
-    start.getDate(),
-    start.getHours(),
-    start.getMinutes(),
-    start.getSeconds(),
-  );
-  const isPlaceholderRange =
-    start.getTime() === end.getTime() && Math.abs(startAsUtc - created) < 2000;
-  return !isPlaceholderRange;
+/** Both endpoints are present when the session contains a dated image. */
+export function hasImageRange(
+  session: Session,
+): session is Session & { dateStart: string; dateEnd: string } {
+  return session.dateStart !== null && session.dateEnd !== null;
 }
 
 /**

@@ -1,6 +1,7 @@
 import {
   useState,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useCallback,
@@ -9,6 +10,10 @@ import {
   type ErrorInfo,
 } from "react";
 import { Button, Callout, Intent, NonIdealState } from "@blueprintjs/core";
+import { listen } from "@tauri-apps/api/event";
+import { BACKGROUND_TASK_EVENT, isLive, type TaskSnapshot } from "../../lib/backgroundTasks";
+
+import { translate, useI18n, type MessageKey } from "../../lib/i18n";
 
 import {
   type Session,
@@ -17,13 +22,15 @@ import {
   createSession,
   deleteSession,
   getImagesBySession,
+  getSession,
   getSessionsByProject,
   isCommandError,
   updateSessionName,
   updateSessionStatus,
 } from "./sessionCommands";
 
-import { type Project, countImagesByProject } from "./projectCommands";
+import { getProjectImageStats, type Project, type ProjectImageStats } from "./projectCommands";
+import { fileNameOf, reportSummary, type ImportCompletion } from "./importCompletion";
 import { M1_INTENT_EVENT, type M1Intent, takeM1Intent } from "./navIntent";
 import { useCurrentProject } from "../../shell/currentProject";
 
@@ -33,6 +40,7 @@ import { SummaryBoxes } from "./components/SummaryBoxes";
 import { CreateProjectDialog } from "./components/CreateProjectDialog";
 import { SessionCard } from "./components/SessionCard";
 import { SessionDetail } from "./components/SessionDetail";
+import { DuplicateReviewDialog, type DuplicateReview } from "./components/DuplicateReviewDialog";
 import {
   CreateSessionDialog,
   RenameSessionDialog,
@@ -46,7 +54,14 @@ const PAGE_SIZE = 9;
 
 type StatusFilter = "all" | "active" | "archived";
 const DEFAULT_STATUS_FILTER: StatusFilter = "active";
-type SortOrder = "newest" | "oldest" | "name";
+const sortLabels = {
+  newest: "m01.sort.newest",
+  oldest: "m01.sort.oldest",
+  created: "m01.sort.created",
+  name: "m01.sort.name",
+} as const satisfies Record<string, MessageKey>;
+type SortOrder = keyof typeof sortLabels;
+const sortOrders = Object.keys(sortLabels) as SortOrder[];
 type View = { kind: "list" } | { kind: "detail"; sessionId: string };
 
 interface CachedCount {
@@ -57,7 +72,7 @@ interface CachedCount {
 const COUNT_BATCH = 3;
 
 const countKey = (session: Session) =>
-  `${session.updatedAt}|${session.dateStart}|${session.dateEnd}`;
+  `${session.updatedAt}|${session.dateStart ?? ""}|${session.dateEnd ?? ""}`;
 
 /**
  * Counts the stored images of every session, in parallel.
@@ -106,6 +121,7 @@ async function countImagesPerSession(
 }
 
 function Module01PageInner() {
+  const { t, locale, compareText } = useI18n();
   const { currentProject: selectedProject, setCurrentProject } = useCurrentProject();
 
   const projectId = selectedProject?.id ?? "";
@@ -115,8 +131,13 @@ function Module01PageInner() {
     Boolean(projectId && isValidUuid(projectId)),
   );
   const [busy, setBusy] = useState(false);
+  const [sessionReadFailed, setSessionReadFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [totalImages, setTotalImages] = useState<number | undefined>(undefined);
+  const [imageStatsResult, setImageStatsResult] = useState<{
+    projectId: string;
+    stats: ProjectImageStats;
+  }>();
+  const imageStats = imageStatsResult?.projectId === projectId ? imageStatsResult.stats : undefined;
   const [imageCounts, setImageCounts] = useState<Record<string, number | undefined>>({});
 
   // Search, filter, and sorting
@@ -176,16 +197,16 @@ function Module01PageInner() {
   if (prevProjectId !== projectId) {
     setPrevProjectId(projectId);
     setLoading(Boolean(projectId && isValidUuid(projectId)));
+    setBusy(false);
+    setSessionReadFailed(false);
     setError(null);
     setSearchQuery("");
     setStatusFilter(DEFAULT_STATUS_FILTER);
     setCurrentPage(1);
     setView({ kind: "list" });
-    if (!projectId) {
-      setSessions([]);
-      setTotalImages(undefined);
-      setImageCounts({});
-    }
+    setSessions([]);
+    setImageStatsResult(undefined);
+    setImageCounts({});
   }
 
   // Dialog states
@@ -193,6 +214,16 @@ function Module01PageInner() {
   const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<Session | null>(null);
   const [assignTarget, setAssignTarget] = useState<Session | null>(null);
+  const [duplicateReview, setDuplicateReview] = useState<DuplicateReview | null>(null);
+  const [dialogProjectId, setDialogProjectId] = useState(projectId);
+  if (dialogProjectId !== projectId) {
+    setDialogProjectId(projectId);
+    setAssignTarget(null);
+    setDuplicateReview(null);
+  }
+  const pageRef = useRef<HTMLElement>(null);
+  const importTrigger = useRef<HTMLElement | null>(null);
+  const reviewFocus = useRef<"trigger" | "session" | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Session | null>(null);
 
   // Pure React Toast notification state (with proper cleanup)
@@ -215,34 +246,86 @@ function Module01PageInner() {
     };
   }, []);
 
-  // Format friendly error message matching brief
+  // Format friendly error message matching brief. Uses the non-hook `translate`
+  // so the callback stays stable and switching language does not refetch.
   const formatError = useCallback((err: unknown): string => {
     if (isCommandError(err)) {
-      if (err.code === "IMAGE_NOT_FOUND") {
-        return "Gambar dengan ID itu belum terdaftar. Impor gambarnya dulu, lalu coba lagi.";
-      }
-      if (err.code === "SESSION_NOT_FOUND") {
-        return "Sesi tidak ditemukan, mungkin sudah dihapus. Muat ulang daftar sesi.";
-      }
-      if (err.code === "PROJECT_NOT_FOUND") {
-        return "Proyek tidak ditemukan. Pilih proyek lain atau buat proyek baru.";
-      }
-      if (err.code === "DB_ERROR") {
-        return "Terjadi kesalahan pada basis data lokal. Periksa log atau coba lagi.";
-      }
+      if (err.code === "IMAGE_NOT_FOUND") return translate("m01.error.imageNotFound");
+      if (err.code === "SESSION_NOT_FOUND") return translate("m01.error.sessionNotFound");
+      if (err.code === "PROJECT_NOT_FOUND") return translate("m01.error.projectNotFound");
+      if (err.code === "DB_ERROR") return translate("m01.error.db");
       return `${err.message} (${err.code})`;
     }
     return commandErrorMessage(err);
   }, []);
 
-  // Latest selected project, so a slow refetch for a previous project can be discarded.
+  // Update before passive effects or async request callbacks can use the previous selection.
   const projectIdRef = useRef(projectId);
-  useEffect(() => {
+  const imageStatsRunRef = useRef(0);
+  const sessionRunRef = useRef(0);
+  const countRunRef = useRef(0);
+  useLayoutEffect(() => {
     projectIdRef.current = projectId;
+    return () => {
+      projectIdRef.current = "";
+      imageStatsRunRef.current += 1;
+      sessionRunRef.current += 1;
+      countRunRef.current += 1;
+    };
   }, [projectId]);
 
+  const refreshImageStats = useCallback(async (pid: string) => {
+    if (projectIdRef.current !== pid) return;
+    const run = ++imageStatsRunRef.current;
+    const isCurrent = () => projectIdRef.current === pid && run === imageStatsRunRef.current;
+    setImageStatsResult(undefined);
+    try {
+      const stats = await getProjectImageStats(pid);
+      if (isCurrent()) setImageStatsResult({ projectId: pid, stats });
+    } catch {
+      if (isCurrent()) setImageStatsResult(undefined);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isValidUuid(projectId)) return;
+    let active = true;
+    const finishedTasks = new Set<string>();
+    const subscription = listen<TaskSnapshot>(BACKGROUND_TASK_EVENT, ({ payload: task }) => {
+      if (
+        !active ||
+        task.kind !== "blur_scoring" ||
+        isLive(task.state) ||
+        finishedTasks.has(task.id)
+      ) {
+        return;
+      }
+      finishedTasks.add(task.id);
+      // Resolve membership even if the initial session list is still loading.
+      void getSession(task.sessionId)
+        .then((session) => {
+          if (active && session.projectId === projectId) return refreshImageStats(projectId);
+        })
+        .catch(() => {
+          // A task can outlive its session. The deletion path already refreshes the project.
+        });
+    });
+
+    // Read after registration so a completion is either reflected in this read or handled above.
+    void subscription
+      .catch(() => {
+        // The project aggregate is still available if notifications cannot be registered.
+      })
+      .then(() => {
+        if (active) return refreshImageStats(projectId);
+      });
+    return () => {
+      active = false;
+      void subscription.then((unlisten) => unlisten()).catch(() => {});
+    };
+  }, [projectId, refreshImageStats]);
+
   const countCacheRef = useRef(new Map<string, CachedCount>());
-  const countRunRef = useRef(0);
   const refreshCounts = useCallback((list: Session[], pid: string) => {
     const run = ++countRunRef.current;
     const stale = () => run !== countRunRef.current || projectIdRef.current !== pid;
@@ -259,73 +342,48 @@ function Module01PageInner() {
   // Load sessions from backend
   const fetchSessions = useCallback(
     async (pid: string, isInitial = false) => {
-      if (!pid.trim() || !isValidUuid(pid)) return;
+      if (projectIdRef.current !== pid || !isValidUuid(pid)) return;
 
-      if (isInitial) {
-        setLoading(true);
-      } else {
-        setBusy(true);
-      }
+      const run = ++sessionRunRef.current;
+      const isCurrent = () => projectIdRef.current === pid && run === sessionRunRef.current;
+      countRunRef.current += 1;
+      if (!isInitial) setBusy(true);
       setError(null);
+      // Selection already refreshes after the scoring listener is registered.
+      const imageStatsRefresh = isInitial ? undefined : refreshImageStats(pid);
 
       try {
         const result = await getSessionsByProject(pid.trim());
-        if (projectIdRef.current !== pid) return;
+        if (!isCurrent()) return;
         setSessions(result);
+        setSessionReadFailed(false);
         refreshCounts(result, pid);
-        const total = await countImagesByProject(pid.trim()).catch(() => undefined);
-        if (projectIdRef.current !== pid) return;
-        setTotalImages(total);
       } catch (err) {
-        if (projectIdRef.current === pid) setError(formatError(err));
+        if (isCurrent()) {
+          setSessionReadFailed(true);
+          setError(formatError(err));
+        }
       } finally {
-        setLoading(false);
-        setBusy(false);
+        await imageStatsRefresh;
+        if (isCurrent()) {
+          setLoading(false);
+          setBusy(false);
+        }
       }
     },
-    [formatError, refreshCounts],
+    [formatError, refreshCounts, refreshImageStats],
   );
 
-  // Load sessions when project changes
+  // Load sessions when the project changes.
   useEffect(() => {
-    let isMounted = true;
-    if (projectId && isValidUuid(projectId)) {
-      getSessionsByProject(projectId.trim())
-        .then((result) => {
-          if (isMounted) {
-            setSessions(result);
-            setLoading(false);
-            refreshCounts(result, projectId);
-          }
-        })
-        .catch((err: unknown) => {
-          if (isMounted) {
-            setError(formatError(err));
-            setLoading(false);
-          }
-        });
-      // Also fetch image count
-      countImagesByProject(projectId.trim())
-        .then((count) => {
-          if (isMounted) setTotalImages(count);
-        })
-        .catch(() => {
-          if (isMounted) setTotalImages(undefined);
-        });
-    } else {
-      // Defer state updates to avoid synchronous setState in effect body
-      queueMicrotask(() => {
-        setSessions([]);
-        setTotalImages(undefined);
-        setImageCounts({});
-        setLoading(false);
-      });
-    }
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void fetchSessions(projectId, true);
+    });
     return () => {
-      isMounted = false;
-      countRunRef.current += 1;
+      active = false;
     };
-  }, [projectId, formatError, refreshCounts]);
+  }, [projectId, fetchSessions]);
 
   // Handle Project selection
   const handleSelectProject = useCallback(
@@ -341,6 +399,17 @@ function Module01PageInner() {
 
   const applyIntent = useCallback(
     (intent: M1Intent) => {
+      if (
+        (intent.kind === "open-session" || intent.kind === "create-session") &&
+        intent.project.id !== projectId
+      ) {
+        setLoading(true);
+        setBusy(false);
+        setSessionReadFailed(false);
+        setSessions([]);
+        setImageStatsResult(undefined);
+        setImageCounts({});
+      }
       switch (intent.kind) {
         case "select-project":
           handleSelectProject(intent.project);
@@ -348,7 +417,6 @@ function Module01PageInner() {
         case "open-session":
           setCurrentProject(intent.project);
           setPrevProjectId(intent.project.id);
-          setLoading(intent.project.id !== projectId);
           setError(null);
           setSearchQuery("");
           setStatusFilter(DEFAULT_STATUS_FILTER);
@@ -358,7 +426,6 @@ function Module01PageInner() {
         case "create-session":
           setCurrentProject(intent.project);
           setPrevProjectId(intent.project.id);
-          setLoading(intent.project.id !== projectId);
           setError(null);
           setSearchQuery("");
           setStatusFilter(DEFAULT_STATUS_FILTER);
@@ -396,13 +463,13 @@ function Module01PageInner() {
     setError(null);
     try {
       await createSession(projectId, name.trim() || null);
-      showToast("Sesi dibuat");
+      showToast(t("m01.toast.sessionCreated"));
       setIsCreateOpen(false);
       await fetchSessions(projectId, false);
     } catch (err) {
       setError(formatError(err));
     } finally {
-      setBusy(false);
+      if (projectIdRef.current === projectId) setBusy(false);
     }
   };
 
@@ -412,13 +479,13 @@ function Module01PageInner() {
     setError(null);
     try {
       await updateSessionName(sessionId, newName);
-      showToast("Nama disimpan");
+      showToast(t("m01.toast.nameSaved"));
       setRenameTarget(null);
       await fetchSessions(projectId, false);
     } catch (err) {
       setError(formatError(err));
     } finally {
-      setBusy(false);
+      if (projectIdRef.current === projectId) setBusy(false);
     }
   };
 
@@ -429,23 +496,76 @@ function Module01PageInner() {
     setError(null);
     try {
       await updateSessionStatus(session.id, next);
-      showToast(next === "archived" ? "Sesi diarsipkan" : "Sesi diaktifkan");
+      showToast(next === "archived" ? t("m01.toast.archived") : t("m01.toast.activated"));
       await fetchSessions(projectId, false);
     } catch (err) {
       setError(formatError(err));
     } finally {
-      setBusy(false);
+      if (projectIdRef.current === projectId) setBusy(false);
     }
   };
 
   const [imageRevision, setImageRevision] = useState(0);
 
-  const handleImagesImported = async (message: string) => {
-    showToast(message);
-    setAssignTarget(null);
-    setImageRevision((revision) => revision + 1);
+  const refreshImages = async (imagesChanged: boolean) => {
+    if (imagesChanged) setImageRevision((revision) => revision + 1);
     countCacheRef.current.clear();
     if (projectId) await fetchSessions(projectId, false);
+  };
+
+  const handleImagesChanged = async (message: string) => {
+    showToast(message);
+    await refreshImages(true);
+  };
+
+  const handleAssignImage = (session: Session) => {
+    importTrigger.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    reviewFocus.current = null;
+    setDuplicateReview(null);
+    setAssignTarget(session);
+  };
+
+  const handleImportCompleted = (completion: ImportCompletion) => {
+    if (!assignTarget || assignTarget.projectId !== projectId) return;
+    const { report, laterBatchError } = completion;
+    if (report.duplicates.length > 0) {
+      setDuplicateReview({ ...completion, projectId });
+    } else {
+      const warnings = report.warnings.map(
+        ({ source_path, reason }) => `${fileNameOf(source_path)} (${reason})`,
+      );
+      const failure = laterBatchError
+        ? [
+            t("m01.import.batchFailed", {
+              name: fileNameOf(laterBatchError.sourcePath),
+              error: laterBatchError.message,
+            }),
+          ]
+        : [];
+      showToast([reportSummary(report), ...warnings, ...failure].join(", "));
+    }
+    setAssignTarget(null);
+    void refreshImages(report.imported_image_ids.length > 0);
+  };
+
+  const restoreReviewFocus = () => {
+    const destination = reviewFocus.current;
+    reviewFocus.current = null;
+    if (!destination) return;
+    const page = pageRef.current;
+    const trigger = importTrigger.current;
+    if (destination === "trigger" && trigger?.isConnected && page?.contains(trigger)) {
+      trigger.focus();
+      if (document.activeElement === trigger) return;
+    }
+    const fallback = page?.querySelector<HTMLElement>(
+      destination === "session" ? "[data-m1-session-back]" : "[data-m1-detail-import]",
+    );
+    fallback?.focus();
+    if (document.activeElement === fallback) return;
+    const back = page?.querySelector<HTMLElement>("[data-m1-session-back]");
+    (back ?? page)?.focus();
   };
 
   // Delete session
@@ -455,17 +575,13 @@ function Module01PageInner() {
     setError(null);
     try {
       const outcome = await deleteSession(deleteTarget.id);
-      showToast(
-        outcome.filesLeft
-          ? "Sesi dihapus, tapi beberapa salinan tersisa di disk dan tidak bisa dibersihkan"
-          : "Sesi dihapus",
-      );
+      showToast(outcome.filesLeft ? t("m01.toast.deletedFilesLeft") : t("m01.toast.deleted"));
       setDeleteTarget(null);
       await fetchSessions(projectId, false);
     } catch (err) {
       setError(formatError(err));
     } finally {
-      setBusy(false);
+      if (projectIdRef.current === projectId) setBusy(false);
     }
   };
 
@@ -473,7 +589,7 @@ function Module01PageInner() {
   const handleCopyId = async (id: string) => {
     try {
       await navigator.clipboard.writeText(id);
-      showToast("ID disalin");
+      showToast(t("m01.toast.idCopied"));
     } catch {
       // Fallback
     }
@@ -495,10 +611,11 @@ function Module01PageInner() {
     setCurrentPage(1);
   };
 
-  // Calculate statistics across ALL sessions
+  // Calculate statistics across ALL sessions (labels are formatted in the UI
+  // language, so `locale` is a dependency).
   const stats = useMemo(
-    () => ({ ...calculateSessionStats(sessions, imageCounts), totalImages }),
-    [sessions, imageCounts, totalImages],
+    () => ({ ...calculateSessionStats(sessions, imageCounts), locale }),
+    [sessions, imageCounts, locale],
   );
 
   // Filter sessions
@@ -515,28 +632,22 @@ function Module01PageInner() {
     }
 
     result.sort((a, b) => {
-      if (sortOrder === "newest") {
-        const diff = parseCameraDate(b.dateEnd).getTime() - parseCameraDate(a.dateEnd).getTime();
-        // Fallback to createdAt for stable sort when dateEnd is identical
-        return diff !== 0
-          ? diff
-          : new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      if (sortOrder === "name") return compareText(a.name, b.name);
+      if (sortOrder === "created") return b.createdAt.localeCompare(a.createdAt);
+      const descending = sortOrder === "newest";
+      const left = descending ? a.dateEnd : a.dateStart;
+      const right = descending ? b.dateEnd : b.dateStart;
+      if (!left || !right) {
+        if (left) return -1;
+        if (right) return 1;
+        return b.createdAt.localeCompare(a.createdAt);
       }
-      if (sortOrder === "oldest") {
-        const diff =
-          parseCameraDate(a.dateStart).getTime() - parseCameraDate(b.dateStart).getTime();
-        return diff !== 0
-          ? diff
-          : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-      }
-      if (sortOrder === "name") {
-        return a.name.localeCompare(b.name, "id-ID");
-      }
-      return 0;
+      const delta = parseCameraDate(left).getTime() - parseCameraDate(right).getTime();
+      return descending ? -delta : delta;
     });
 
     return result;
-  }, [sessions, searchQuery, statusFilter, sortOrder]);
+  }, [sessions, searchQuery, statusFilter, sortOrder, compareText]);
 
   // Detail view: derived from `view`, so it falls back to the list when the session is gone
   const detailSession =
@@ -552,7 +663,12 @@ function Module01PageInner() {
   }, [filteredSessions, currentPage]);
 
   return (
-    <main className="m1-page" aria-labelledby={detailSession ? undefined : "m1-page-heading"}>
+    <main
+      ref={pageRef}
+      tabIndex={-1}
+      className="m1-page"
+      aria-labelledby={detailSession ? undefined : "m1-page-heading"}
+    >
       {/* Pure React Toast notification for feedback */}
       {toastMessage && (
         <div className="m1-custom-toast" role="status" aria-live="polite">
@@ -575,12 +691,17 @@ function Module01PageInner() {
 
       {/* Accessible live status region */}
       <div className="visually-hidden" aria-live="polite">
-        {busy ? "Sedang memproses…" : ""}
+        {busy ? t("m01.page.processing") : ""}
       </div>
 
       {/* Error banner: shared by the list and detail views */}
       {error && (
-        <Callout intent={Intent.DANGER} icon="error" title="Galat" style={{ borderRadius: 8 }}>
+        <Callout
+          intent={Intent.DANGER}
+          icon="error"
+          title={t("m01.page.errorTitle")}
+          style={{ borderRadius: 8 }}
+        >
           <div
             style={{
               display: "flex",
@@ -590,7 +711,7 @@ function Module01PageInner() {
             }}
           >
             <span>{error}</span>
-            <Button small text="Coba lagi" onClick={handleLoadSessions} disabled={busy} />
+            <Button small text={t("common.retry")} onClick={handleLoadSessions} disabled={busy} />
           </div>
         </Callout>
       )}
@@ -606,11 +727,11 @@ function Module01PageInner() {
           onToggleStatus={(s) => {
             void handleToggleStatus(s);
           }}
-          onAssignImage={(s) => setAssignTarget(s)}
+          onAssignImage={handleAssignImage}
           onCopyId={(id) => {
             void handleCopyId(id);
           }}
-          onImagesChanged={handleImagesImported}
+          onImagesChanged={handleImagesChanged}
         />
       ) : (
         <>
@@ -618,15 +739,12 @@ function Module01PageInner() {
           <header className="m1-white-panel m1-header-panel">
             <div className="m1-header__info">
               <div className="m1-header__tag-row">
-                <span className="m1-header__tag">Modul 1</span>
+                <span className="m1-header__tag">{t("m01.page.tag")}</span>
               </div>
               <h1 id="m1-page-heading" className="m1-header__title">
-                Sesi Penerbangan
+                {t("m01.page.title")}
               </h1>
-              <p className="m1-header__subtitle">
-                Kelola sesi pengambilan data citra udara drone dan pengelompokan gambar dalam proyek
-                pemetaan.
-              </p>
+              <p className="m1-header__subtitle">{t("m01.page.subtitle")}</p>
             </div>
 
             <div className="m1-header__actions">
@@ -635,7 +753,11 @@ function Module01PageInner() {
                 className="m1-primary-pill-btn"
                 onClick={() => setIsCreateOpen(true)}
                 disabled={!selectedProject || busy}
-                title={!selectedProject ? "Pilih proyek terlebih dahulu" : "Buat sesi baru"}
+                title={
+                  !selectedProject
+                    ? t("m01.page.chooseProjectFirst")
+                    : t("m01.page.newSessionTitle")
+                }
               >
                 <svg
                   width="14"
@@ -651,7 +773,7 @@ function Module01PageInner() {
                   <line x1="12" y1="5" x2="12" y2="19" />
                   <line x1="5" y1="12" x2="19" y2="12" />
                 </svg>
-                <span>Sesi baru</span>
+                <span>{t("m01.page.newSession")}</span>
               </button>
             </div>
           </header>
@@ -664,6 +786,8 @@ function Module01PageInner() {
                 projectDescription={selectedProject.description}
                 projectCreatedAt={selectedProject.createdAt}
                 stats={stats}
+                sessionStatus={loading ? "loading" : sessionReadFailed ? "unavailable" : "ready"}
+                imageStats={imageStats}
               />
             </section>
           )}
@@ -671,14 +795,18 @@ function Module01PageInner() {
           {/* ── 4. Kontainer Putih Besar: Semua Sesi + Grid Card + Pagination ── */}
           <section className="m1-white-panel m1-sessions-container">
             {/* Filter, Search & Controls Bar */}
-            <div className="m1-controls-bar" aria-label="Kontrol filter dan pencarian">
+            <div className="m1-controls-bar" aria-label={t("m01.page.controlsLabel")}>
               <div className="m1-controls-bar__left">
                 <h2 className="m1-controls-bar__heading">
-                  Daftar Sesi
+                  {t("m01.page.sessionList")}
                   {sessions.length > 0 && (
                     <span className="m1-controls-bar__badge m1-tabular">
-                      {filteredSessions.length}{" "}
-                      {filteredSessions.length !== sessions.length ? `dari ${sessions.length}` : ""}
+                      {filteredSessions.length !== sessions.length
+                        ? t("m01.page.countOf", {
+                            shown: filteredSessions.length,
+                            total: sessions.length,
+                          })
+                        : filteredSessions.length}
                     </span>
                   )}
                 </h2>
@@ -705,19 +833,19 @@ function Module01PageInner() {
                   <input
                     type="text"
                     className="m1-search-input"
-                    placeholder="Cari sesi penerbangan…"
+                    placeholder={t("m01.page.searchPlaceholder")}
                     value={searchQuery}
                     onChange={(e) => handleSearchChange(e.target.value)}
                     disabled={loading || sessions.length === 0}
-                    aria-label="Cari nama sesi penerbangan"
+                    aria-label={t("m01.page.searchLabel")}
                   />
                   {searchQuery && (
                     <button
                       type="button"
                       className="m1-search-clear"
                       onClick={() => handleSearchChange("")}
-                      title="Hapus pencarian"
-                      aria-label="Hapus teks pencarian"
+                      title={t("m01.page.clearSearch")}
+                      aria-label={t("m01.page.clearSearchLabel")}
                     >
                       <svg
                         width="12"
@@ -737,7 +865,11 @@ function Module01PageInner() {
                 </div>
 
                 {/* Professional Capsule Status Filters (dengan animasi sliding indicator) */}
-                <div className="m1-filter-capsule" role="tablist" aria-label="Filter status sesi">
+                <div
+                  className="m1-filter-capsule"
+                  role="tablist"
+                  aria-label={t("m01.page.statusFilterLabel")}
+                >
                   {sliderStyle.width > 0 && (
                     <div
                       className="m1-filter-capsule__slider"
@@ -757,7 +889,7 @@ function Module01PageInner() {
                     onClick={() => handleStatusFilterChange("active")}
                     disabled={loading || sessions.length === 0}
                   >
-                    <span>Aktif</span>
+                    <span>{t("m01.status.active")}</span>
                     <span className="m1-filter-pill__count m1-tabular">{stats.activeCount}</span>
                   </button>
 
@@ -770,7 +902,7 @@ function Module01PageInner() {
                     onClick={() => handleStatusFilterChange("archived")}
                     disabled={loading || sessions.length === 0}
                   >
-                    <span>Diarsipkan</span>
+                    <span>{t("m01.status.archived")}</span>
                     <span className="m1-filter-pill__count m1-tabular">{stats.archivedCount}</span>
                   </button>
 
@@ -783,7 +915,7 @@ function Module01PageInner() {
                     onClick={() => handleStatusFilterChange("all")}
                     disabled={loading || sessions.length === 0}
                   >
-                    <span>Semua</span>
+                    <span>{t("m01.picker.all")}</span>
                     <span className="m1-filter-pill__count m1-tabular">{sessions.length}</span>
                   </button>
                 </div>
@@ -795,8 +927,8 @@ function Module01PageInner() {
                     className={`m1-sort-btn ${isSortOpen ? "m1-sort-btn--active" : ""}`}
                     onClick={() => setIsSortOpen((prev) => !prev)}
                     disabled={loading || sessions.length === 0}
-                    title="Urutkan daftar sesi"
-                    aria-label="Urutkan daftar sesi"
+                    title={t("m01.page.sortLabel")}
+                    aria-label={t("m01.page.sortLabel")}
                     aria-haspopup="true"
                     aria-expanded={isSortOpen}
                   >
@@ -816,13 +948,7 @@ function Module01PageInner() {
                       <line x1="7" y1="12" x2="17" y2="12" />
                       <line x1="10" y1="18" x2="14" y2="18" />
                     </svg>
-                    <span className="m1-sort-label">
-                      {sortOrder === "newest"
-                        ? "Terbaru"
-                        : sortOrder === "oldest"
-                          ? "Terlama"
-                          : "Nama A–Z"}
-                    </span>
+                    <span className="m1-sort-label">{t(sortLabels[sortOrder])}</span>
                     <svg
                       className={`m1-sort-chevron ${isSortOpen ? "m1-sort-chevron--open" : ""}`}
                       width="12"
@@ -841,89 +967,36 @@ function Module01PageInner() {
 
                   {isSortOpen && (
                     <div className="m1-sort-dropdown-menu" role="menu">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={`m1-sort-item ${sortOrder === "newest" ? "m1-sort-item--active" : ""}`}
-                        onClick={() => {
-                          handleSortOrderChange("newest");
-                          setIsSortOpen(false);
-                        }}
-                      >
-                        <span className="m1-sort-check">
-                          {sortOrder === "newest" ? (
-                            <svg
-                              width="12"
-                              height="12"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2.5"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                          ) : null}
-                        </span>
-                        <span>Terbaru</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={`m1-sort-item ${sortOrder === "oldest" ? "m1-sort-item--active" : ""}`}
-                        onClick={() => {
-                          handleSortOrderChange("oldest");
-                          setIsSortOpen(false);
-                        }}
-                      >
-                        <span className="m1-sort-check">
-                          {sortOrder === "oldest" ? (
-                            <svg
-                              width="12"
-                              height="12"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2.5"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                          ) : null}
-                        </span>
-                        <span>Terlama</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={`m1-sort-item ${sortOrder === "name" ? "m1-sort-item--active" : ""}`}
-                        onClick={() => {
-                          handleSortOrderChange("name");
-                          setIsSortOpen(false);
-                        }}
-                      >
-                        <span className="m1-sort-check">
-                          {sortOrder === "name" ? (
-                            <svg
-                              width="12"
-                              height="12"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2.5"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                          ) : null}
-                        </span>
-                        <span>Nama A–Z</span>
-                      </button>
+                      {sortOrders.map((order) => (
+                        <button
+                          key={order}
+                          type="button"
+                          role="menuitem"
+                          className={`m1-sort-item ${sortOrder === order ? "m1-sort-item--active" : ""}`}
+                          onClick={() => {
+                            handleSortOrderChange(order);
+                            setIsSortOpen(false);
+                          }}
+                        >
+                          <span className="m1-sort-check">
+                            {sortOrder === order ? (
+                              <svg
+                                width="12"
+                                height="12"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.5"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
+                            ) : null}
+                          </span>
+                          <span>{t(sortLabels[order])}</span>
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -941,16 +1014,16 @@ function Module01PageInner() {
               <div className="m1-state-container">
                 <NonIdealState
                   icon="folder-open"
-                  title="Pilih atau Buat Proyek"
-                  description="Pilih proyek dari daftar di atas, atau buat proyek baru untuk mulai mengelola sesi penerbangan."
+                  title={t("m01.page.noProjectTitle")}
+                  description={t("m01.page.noProjectDescription")}
                 />
               </div>
-            ) : sessions.length === 0 ? (
+            ) : sessionReadFailed && sessions.length === 0 ? null : sessions.length === 0 ? (
               <div className="m1-state-container">
                 <NonIdealState
                   icon="inbox"
-                  title="Belum ada sesi penerbangan"
-                  description="Proyek ini belum memiliki sesi. Buat sesi baru untuk mulai mengorganisasi penerbangan drone."
+                  title={t("m01.page.noSessionsTitle")}
+                  description={t("m01.page.noSessionsDescription")}
                   action={
                     <button
                       type="button"
@@ -971,7 +1044,7 @@ function Module01PageInner() {
                         <line x1="12" y1="5" x2="12" y2="19" />
                         <line x1="5" y1="12" x2="19" y2="12" />
                       </svg>
-                      <span>Buat sesi pertama</span>
+                      <span>{t("m01.page.createFirstSession")}</span>
                     </button>
                   }
                 />
@@ -980,11 +1053,11 @@ function Module01PageInner() {
               <div className="m1-state-container">
                 <NonIdealState
                   icon="search"
-                  title="Tidak ada sesi yang cocok"
-                  description="Tidak ditemukan sesi penerbangan yang memenuhi kriteria pencarian atau filter status."
+                  title={t("m01.page.noMatchTitle")}
+                  description={t("m01.page.noMatchDescription")}
                   action={
                     <Button
-                      text="Reset filter"
+                      text={t("m01.page.resetFilter")}
                       onClick={() => {
                         handleSearchChange("");
                         handleStatusFilterChange(DEFAULT_STATUS_FILTER);
@@ -995,11 +1068,7 @@ function Module01PageInner() {
               </div>
             ) : (
               <>
-                <div
-                  className="m1-session-grid"
-                  role="region"
-                  aria-label="Daftar kartu sesi penerbangan"
-                >
+                <div className="m1-session-grid" role="region" aria-label={t("m01.page.gridLabel")}>
                   {paginatedSessions.map((session) => (
                     <SessionCard
                       key={session.id}
@@ -1009,7 +1078,7 @@ function Module01PageInner() {
                       onToggleStatus={(s) => {
                         void handleToggleStatus(s);
                       }}
-                      onAssignImage={(s) => setAssignTarget(s)}
+                      onAssignImage={handleAssignImage}
                       onDelete={(s) => setDeleteTarget(s)}
                       onOpenDetail={(s) => setView({ kind: "detail", sessionId: s.id })}
                       onCopyId={(id) => {
@@ -1040,18 +1109,20 @@ function Module01PageInner() {
                           <line x1="5" y1="12" x2="19" y2="12" />
                         </svg>
                       </span>
-                      <span>Buat sesi baru</span>
+                      <span>{t("m01.page.newSessionTitle")}</span>
                     </button>
                   )}
                 </div>
 
                 {/* ── Pagination (Only if > 9 sessions) ──────────────────── */}
                 {filteredSessions.length > PAGE_SIZE && (
-                  <nav className="m1-pagination-bar" aria-label="Navigasi halaman sesi">
+                  <nav className="m1-pagination-bar" aria-label={t("m01.page.paginationLabel")}>
                     <span className="m1-pagination-bar__info m1-tabular">
-                      Menampilkan {(currentPage - 1) * PAGE_SIZE + 1}–
-                      {Math.min(currentPage * PAGE_SIZE, filteredSessions.length)} dari{" "}
-                      {filteredSessions.length} sesi
+                      {t("m01.page.paginationInfo", {
+                        from: (currentPage - 1) * PAGE_SIZE + 1,
+                        to: Math.min(currentPage * PAGE_SIZE, filteredSessions.length),
+                        total: filteredSessions.length,
+                      })}
                     </span>
 
                     <div className="m1-pagination-bar__buttons">
@@ -1060,7 +1131,7 @@ function Module01PageInner() {
                         className="m1-page-num-btn"
                         disabled={currentPage <= 1 || busy}
                         onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                        aria-label="Halaman sebelumnya"
+                        aria-label={t("m01.page.prevPage")}
                       >
                         <span className="bp5-icon bp5-icon-chevron-left" />
                       </button>
@@ -1085,7 +1156,7 @@ function Module01PageInner() {
                         className="m1-page-num-btn"
                         disabled={currentPage >= totalPages || busy}
                         onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                        aria-label="Halaman berikutnya"
+                        aria-label={t("m01.page.nextPage")}
                       >
                         <span className="bp5-icon bp5-icon-chevron-right" />
                       </button>
@@ -1104,7 +1175,7 @@ function Module01PageInner() {
         onClose={() => setIsCreateProjectOpen(false)}
         onCreated={(project) => {
           handleSelectProject(project);
-          showToast(`Proyek "${project.name}" dibuat.`);
+          showToast(t("m01.toast.projectCreated", { name: project.name }));
         }}
         onError={setError}
       />
@@ -1130,8 +1201,22 @@ function Module01PageInner() {
         session={assignTarget}
         isOpen={assignTarget !== null}
         onClose={() => setAssignTarget(null)}
-        onImported={handleImagesImported}
+        onImported={handleImportCompleted}
         busy={busy}
+      />
+
+      <DuplicateReviewDialog
+        review={duplicateReview}
+        onClose={() => {
+          reviewFocus.current = "trigger";
+          setDuplicateReview(null);
+        }}
+        onClosed={restoreReviewFocus}
+        onOpenSession={({ sessionId }) => {
+          reviewFocus.current = "session";
+          setView({ kind: "detail", sessionId });
+          setDuplicateReview(null);
+        }}
       />
 
       <DeleteSessionAlert
@@ -1182,10 +1267,10 @@ class Module01ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryS
             }}
           >
             <h2 style={{ color: "#dc2626", margin: "0 0 12px 0", fontSize: 18, fontWeight: 700 }}>
-              Terjadi Kendala Tampilan pada Modul Sesi Penerbangan
+              {translate("m01.crash.title")}
             </h2>
             <p style={{ color: "#475569", fontSize: 14, margin: "0 0 16px 0" }}>
-              Silakan klik tombol di bawah untuk memuat ulang modul:
+              {translate("m01.crash.body")}
             </p>
             <pre
               style={{
@@ -1216,7 +1301,7 @@ class Module01ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryS
                 cursor: "pointer",
               }}
             >
-              Muat Ulang Halaman
+              {translate("m01.crash.reload")}
             </button>
           </div>
         </main>

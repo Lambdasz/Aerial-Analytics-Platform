@@ -5,12 +5,14 @@ import { useImageSync } from "../store/ImageSyncContext";
 import type { DroneImageMetadata } from "../types/marker";
 import { loadImageThumbnail } from "../../../lib/imagePreview";
 import "../styles/ImagePopupCard.css";
+import { useI18n } from "../../../lib/i18n";
 
 interface ImagePopupCardProps {
   image: DroneImageMetadata;
 }
 
 export const ImagePopupCard: React.FC<ImagePopupCardProps> = ({ image }) => {
+  const { t } = useI18n();
   const map = useMap();
   const { setActiveImage } = useImageSync();
   // Initial state mirrors the props: markers carry no thumbnail, so a lazy
@@ -72,15 +74,15 @@ export const ImagePopupCard: React.FC<ImagePopupCardProps> = ({ image }) => {
       </div>
 
       <div className="popup-telemetry">
-        <span className="telemetry-label">Lat/Lon:</span>
+        <span className="telemetry-label">{t("m03.popup.latLon")}</span>
         <span className="telemetry-value">
           {image.latitude.toFixed(4)}, {image.longitude.toFixed(4)}
         </span>
 
-        <span className="telemetry-label">Ketinggian:</span>
+        <span className="telemetry-label">{t("m03.popup.altitude")}</span>
         <span className="telemetry-value">{image.altitude_agl.toFixed(1)}m AGL</span>
 
-        <span className="telemetry-label">Arah Drone:</span>
+        <span className="telemetry-label">{t("m03.popup.heading")}</span>
         <span className="telemetry-value">{image.heading_deg}°</span>
       </div>
 
@@ -100,7 +102,7 @@ export const ImagePopupCard: React.FC<ImagePopupCardProps> = ({ image }) => {
           }}
         >
           <Icon icon="zoom-to-fit" size={14} />
-          <span>Fokus</span>
+          <span>{t("m03.popup.focus")}</span>
         </div>
         <div
           role="button"
@@ -115,7 +117,7 @@ export const ImagePopupCard: React.FC<ImagePopupCardProps> = ({ image }) => {
           }}
         >
           <Icon icon="media" size={14} />
-          <span>Galeri</span>
+          <span>{t("m03.popup.gallery")}</span>
         </div>
       </div>
     </div>

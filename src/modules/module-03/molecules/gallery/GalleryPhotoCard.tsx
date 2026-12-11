@@ -3,6 +3,7 @@ import type { StoredImageMetadata } from "../../types/storage";
 import type { DroneImageMetadata } from "../../types/marker";
 import { SafeThumbnail } from "../../atoms/SafeThumbnail";
 import { loadImageThumbnail } from "../../../../lib/imagePreview";
+import { useI18n } from "../../../../lib/i18n";
 
 const formatBytes = (bytes: number): string => {
   if (bytes >= 1024 * 1024) {
@@ -30,6 +31,7 @@ export interface DroneMarkerPhotoCardProps {
 export type GalleryPhotoCardProps = RasterPhotoCardProps | DroneMarkerPhotoCardProps;
 
 const MarkerPhotoCard: React.FC<DroneMarkerPhotoCardProps> = ({ marker, isSelected, onFocus }) => {
+  const { t } = useI18n();
   const cardRef = useRef<HTMLDivElement>(null);
   const [inView, setInView] = useState(
     () => typeof window === "undefined" || typeof IntersectionObserver === "undefined",
@@ -99,13 +101,14 @@ const MarkerPhotoCard: React.FC<DroneMarkerPhotoCardProps> = ({ marker, isSelect
           <span>•</span>
           <span>Heading: {marker.heading_deg}°</span>
         </div>
-        <div className="gallery-focus-hint">Fokus ke titik foto ↗</div>
+        <div className="gallery-focus-hint">{t("m03.gallery.focusPhoto")}</div>
       </div>
     </div>
   );
 };
 
 export const GalleryPhotoCard: React.FC<GalleryPhotoCardProps> = (props) => {
+  const { t } = useI18n();
   if (props.type === "marker") {
     return <MarkerPhotoCard {...props} />;
   }
@@ -143,17 +146,19 @@ export const GalleryPhotoCard: React.FC<GalleryPhotoCardProps> = (props) => {
         <div className="gallery-card-sub">
           <span>{formatBytes(image.size_bytes)}</span>
           <span>•</span>
-          <span>{isResultImage ? "Hasil Analisis" : "Raster Image"}</span>
+          <span>
+            {isResultImage ? t("m03.category.spatialResult") : t("m03.gallery.rasterImage")}
+          </span>
         </div>
         {isResultImage ? (
           <div className="gallery-focus-hint" style={{ color: "#007aff" }}>
-            Buka Hasil Analisis ↗
+            {t("m03.gallery.openResult")}
           </div>
         ) : hasValidBounds ? (
-          <div className="gallery-focus-hint">Fokus ke area peta ↗</div>
+          <div className="gallery-focus-hint">{t("m03.gallery.focusArea")}</div>
         ) : (
           <div className="gallery-focus-hint" style={{ opacity: 0.65 }}>
-            Non-spasial (Tanpa koordinat)
+            {t("m03.gallery.nonSpatial")}
           </div>
         )}
       </div>

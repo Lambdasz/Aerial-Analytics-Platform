@@ -8,6 +8,7 @@ import {
   isLive,
   listBackgroundTasks,
   newerSnapshot,
+  retryBlurTask,
   type TaskSnapshot,
 } from "../lib/backgroundTasks";
 
@@ -62,6 +63,14 @@ export function useBackgroundTasks() {
     }
   }, []);
 
+  const retry = useCallback(async (sessionId: string) => {
+    try {
+      await retryBlurTask(sessionId);
+    } catch (error) {
+      console.warn("could not retry blur task:", error);
+    }
+  }, []);
+
   const clearFinished = useCallback(async () => {
     try {
       const removed = new Set(await clearFinishedBackgroundTasks());
@@ -73,5 +82,5 @@ export function useBackgroundTasks() {
 
   const hasFinished = tasks.some((task) => !isLive(task.state));
 
-  return { tasks, cancel, clearFinished, hasFinished };
+  return { tasks, cancel, retry, clearFinished, hasFinished };
 }

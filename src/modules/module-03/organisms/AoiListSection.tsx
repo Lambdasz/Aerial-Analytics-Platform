@@ -2,6 +2,8 @@ import React from "react";
 import { Icon, Spinner } from "@blueprintjs/core";
 import type { AoiFeature } from "../types/aoi";
 import { AoiCardItem } from "../molecules/AoiCardItem";
+import { useI18n } from "../../../lib/i18n";
+import { Rich } from "../../../lib/i18n/Rich";
 
 export interface AoiListSectionProps {
   savedAois: AoiFeature[];
@@ -28,6 +30,7 @@ export const AoiListSection: React.FC<AoiListSectionProps> = ({
   onDeleteAoi,
   onAnalyzeAoi,
 }) => {
+  const { t } = useI18n();
   const aoiList = Array.isArray(savedAois) ? savedAois : [];
 
   return (
@@ -43,7 +46,7 @@ export const AoiListSection: React.FC<AoiListSectionProps> = ({
         }}
       >
         <span style={{ fontSize: "13px", fontWeight: 600, color: "#334155" }}>
-          Daftar Area Tersimpan
+          {t("m03.aoi.savedList")}
         </span>
         <span
           style={{
@@ -52,7 +55,7 @@ export const AoiListSection: React.FC<AoiListSectionProps> = ({
             fontWeight: 500,
           }}
         >
-          {aoiList.length} Area
+          {t("m03.aoi.areaCount", { count: aoiList.length })}
         </span>
       </div>
 
@@ -75,9 +78,12 @@ export const AoiListSection: React.FC<AoiListSectionProps> = ({
           }}
         >
           <Icon icon="draw" size={24} color="#94a3b8" style={{ marginBottom: 6 }} />
-          <div style={{ fontWeight: 600, color: "#0f172a" }}>Belum ada AOI di peta</div>
+          <div style={{ fontWeight: 600, color: "#0f172a" }}>{t("m03.aoi.emptyTitle")}</div>
           <div style={{ fontSize: "11px", marginTop: 4, color: "#94a3b8" }}>
-            Gunakan tombol <strong>Buat Batas Area (AOI)</strong> di atas untuk membuat area baru.
+            <Rich
+              text={t("m03.aoi.emptyHint")}
+              values={{ button: <strong>{t("m03.aoi.create")}</strong> }}
+            />
           </div>
         </div>
       )}

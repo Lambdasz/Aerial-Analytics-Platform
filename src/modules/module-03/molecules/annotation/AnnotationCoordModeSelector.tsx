@@ -1,5 +1,6 @@
 import React from "react";
 import { Icon } from "@blueprintjs/core";
+import { useI18n } from "../../../../lib/i18n";
 
 export type CoordMode = "map" | "manual";
 
@@ -14,6 +15,7 @@ export const AnnotationCoordModeSelector: React.FC<AnnotationCoordModeSelectorPr
   onChange,
   disabled = false,
 }) => {
+  const { t } = useI18n();
   return (
     <div style={{ marginBottom: "14px" }}>
       <div
@@ -24,7 +26,7 @@ export const AnnotationCoordModeSelector: React.FC<AnnotationCoordModeSelectorPr
           marginBottom: "6px",
         }}
       >
-        Metode Penentuan
+        {t("m03.ann.coordMode")}
       </div>
 
       <div
@@ -61,7 +63,7 @@ export const AnnotationCoordModeSelector: React.FC<AnnotationCoordModeSelectorPr
           }}
         >
           <Icon icon="locate" size={13} color={coordMode === "map" ? "#0f172a" : "#64748b"} />
-          Gambar di Peta
+          {t("m03.ann.drawOnMap")}
         </button>
 
         <button
@@ -89,7 +91,7 @@ export const AnnotationCoordModeSelector: React.FC<AnnotationCoordModeSelectorPr
           }}
         >
           <Icon icon="edit" size={13} color={coordMode === "manual" ? "#0f172a" : "#64748b"} />
-          Input Manual
+          {t("m03.ann.manualInput")}
         </button>
       </div>
     </div>

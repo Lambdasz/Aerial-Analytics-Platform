@@ -14,10 +14,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub use super::pipeline::*;
 
 use super::constants::{MAX_DISPLAY_FILE_SIZE_BYTES, PREVIEW_TARGET_DIMENSION_PX};
-use super::store::{get_images_dir, register_ortho_layer};
+use super::store::{commit_imported_ortho, get_images_dir};
 use super::types::{ImageCategory, ImportImagePayload, StoredImageMetadata};
 use crate::modules::module_03::error::MapControllerError;
-use crate::modules::module_03::storage_utils::write_atomic;
 
 /// Menghasilkan pratinjau display.jpg legacy (dipertahankan untuk uji kompatibilitas lama).
 pub fn generate_display_preview(
@@ -140,11 +139,10 @@ pub fn process_image_import(
         is_corrupted: Some(false),
     };
 
-    let meta_json = target_dir.join("meta.json");
-    let meta_str = serde_json::to_string_pretty(&meta)?;
-    write_atomic(&meta_json, &meta_str)?;
-
-    let _ = register_ortho_layer(&image_id, &raw_name);
+    if let Err(err) = commit_imported_ortho(&meta, None, &raw_name, None) {
+        let _ = fs::remove_dir_all(&target_dir);
+        return Err(err);
+    }
 
     Ok(meta)
 }
@@ -152,9 +150,10 @@ pub fn process_image_import(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::module_03::db_io::{ensure_test_global_orm_db, with_global_db_connection};
     use crate::modules::module_03::ortho_source::job_manager::CancellationToken;
+    use crate::modules::module_03::ortho_source::store::delete_ortho_db_records_with_conn;
     use crate::modules::module_03::ortho_source::types::ImportDualModePayload;
-    use crate::modules::module_03::storage_utils::get_storage_root;
 
     #[test]
     fn test_import_option_b_with_black_border_transparency() {
@@ -163,6 +162,7 @@ mod tests {
         if !tiff_path.exists() {
             return;
         }
+        ensure_test_global_orm_db();
 
         let job_id = format!("job_test_trans_{}", chrono::Utc::now().timestamp_millis());
         let payload = ImportDualModePayload {
@@ -188,6 +188,14 @@ mod tests {
         let image_dir = get_images_dir().join(&result.id);
         let display_png = image_dir.join("display.png");
         assert!(display_png.exists(), "Berkas display.png harus ada");
+        assert!(
+            !image_dir.join("meta.json").exists(),
+            "Tidak boleh menulis meta.json legacy"
+        );
+        assert!(
+            !image_dir.join("metadata.json").exists(),
+            "Tidak boleh menulis metadata.json legacy"
+        );
 
         let img = image::open(&display_png)
             .expect("Gagal membuka display.png")
@@ -198,65 +206,10 @@ mod tests {
             "Piksel sudut (0,0) harus memiliki Alpha = 0 (transparan)"
         );
 
-        // Salin display.png ke ortho_1792982125519 agar peta pengguna langsung terupdate
-        let user_ortho_dir = get_images_dir().join("ortho_1792982125519");
-        if user_ortho_dir.exists() {
-            let user_display_png = user_ortho_dir.join("display.png");
-            let _ = fs::copy(&display_png, &user_display_png);
-
-            let user_meta_path = user_ortho_dir.join("meta.json");
-            if let Ok(meta_content) = fs::read_to_string(&user_meta_path) {
-                if let Ok(mut meta_json) = serde_json::from_str::<serde_json::Value>(&meta_content)
-                {
-                    meta_json["extension"] = serde_json::Value::String("png".to_string());
-                    meta_json["file_path"] = serde_json::Value::String(
-                        "/map_storage/images/ortho_1792982125519/display.png".to_string(),
-                    );
-                    meta_json["thumbnail_url"] = serde_json::Value::String(
-                        "/map_storage/images/ortho_1792982125519/display.png".to_string(),
-                    );
-                    if let Some(size) = result.display_size_bytes {
-                        meta_json["display_size_bytes"] = serde_json::Value::Number(size.into());
-                    }
-                    if let Some(dims) = result.display_dimensions {
-                        meta_json["display_dimensions"] = serde_json::json!(dims);
-                    }
-                    let _ = fs::write(
-                        &user_meta_path,
-                        serde_json::to_string_pretty(&meta_json).unwrap(),
-                    );
-                }
-            }
-
-            let user_metadata_path = user_ortho_dir.join("metadata.json");
-            if let Ok(metadata_content) = fs::read_to_string(&user_metadata_path) {
-                if let Ok(mut metadata_json) =
-                    serde_json::from_str::<serde_json::Value>(&metadata_content)
-                {
-                    metadata_json["display_format"] = serde_json::Value::String("png".to_string());
-                    if let Some(size) = result.display_size_bytes {
-                        metadata_json["display_file_size_bytes"] =
-                            serde_json::Value::Number(size.into());
-                    }
-                    if let Some(dims) = result.display_dimensions {
-                        metadata_json["display_dimensions"] = serde_json::json!(dims);
-                    }
-                    let _ = fs::write(
-                        &user_metadata_path,
-                        serde_json::to_string_pretty(&metadata_json).unwrap(),
-                    );
-                }
-            }
-        }
-
         let _ = fs::remove_dir_all(&image_dir);
-        let _ = crate::modules::module_03::db_io::with_global_db_connection(|conn| {
-            crate::modules::module_03::layers::store::delete_saved_layer(conn, &result.id)
+        let _ = with_global_db_connection(|conn| {
+            let _ = delete_ortho_db_records_with_conn(conn, &result.id)?;
+            Ok(())
         });
-        let _ = fs::remove_file(
-            get_storage_root()
-                .join(".jobs")
-                .join(format!("{}.json", job_id)),
-        );
     }
 }

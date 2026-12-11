@@ -1,3 +1,4 @@
+import { translate } from "../../../lib/i18n";
 import type { FieldDef, FieldKind } from "../types/spatialResult";
 
 /**
@@ -55,17 +56,17 @@ const CUSTOM_KEY_REGEX = /^[a-z][a-z0-9_]{0,39}$/;
 export function validateCustomFieldKey(key: string, existingKeys: string[] = []): string | null {
   const trimmed = key.trim();
   if (!trimmed) {
-    return "Key field tidak boleh kosong";
+    return translate("m03.fv.keyRequired");
   }
   if (!CUSTOM_KEY_REGEX.test(trimmed)) {
-    return "Key harus diawali huruf kecil, hanya boleh huruf kecil, angka, dan underscore, serta maksimal 40 karakter";
+    return translate("m03.fv.keyFormat");
   }
   if (isReservedKey(trimmed)) {
-    return `Key '${trimmed}' adalah kata terlarang (reserved key)`;
+    return translate("m03.fv.keyReserved", { key: trimmed });
   }
   const lowerExisting = existingKeys.map((k) => k.toLowerCase());
   if (lowerExisting.includes(trimmed.toLowerCase())) {
-    return `Key '${trimmed}' sudah digunakan pada layer ini`;
+    return translate("m03.fv.keyTaken", { key: trimmed });
   }
   return null;
 }
@@ -76,13 +77,13 @@ export function validateCustomFieldKey(key: string, existingKeys: string[] = [])
 export function validateFieldLabel(label: string): string | null {
   const trimmed = label.trim();
   if (!trimmed) {
-    return "Label field tidak boleh kosong";
+    return translate("m03.fv.labelRequired");
   }
   if (trimmed.length > 40) {
-    return "Label field maksimal 40 karakter";
+    return translate("m03.fv.labelTooLong");
   }
   if (/<[^>]*>/g.test(trimmed)) {
-    return "Label field tidak boleh mengandung tag HTML";
+    return translate("m03.fv.labelHtml");
   }
   return null;
 }
@@ -94,10 +95,10 @@ export function validateFieldUnit(unit?: string | null): string | null {
   if (!unit) return null;
   const trimmed = unit.trim();
   if (trimmed.length > 12) {
-    return "Unit field maksimal 12 karakter";
+    return translate("m03.fv.unitTooLong");
   }
   if (/<[^>]*>/g.test(trimmed)) {
-    return "Unit field tidak boleh mengandung tag HTML";
+    return translate("m03.fv.unitHtml");
   }
   return null;
 }
@@ -109,7 +110,7 @@ export function validateFieldUnit(unit?: string | null): string | null {
 export function validateCustomFieldsCount(fields: FieldDef[]): string | null {
   const customCount = fields.filter((f) => f.custom).length;
   if (customCount > 30) {
-    return "Jumlah field custom melebihi batas maksimal (30 field)";
+    return translate("m03.fv.tooMany");
   }
   return null;
 }
@@ -125,30 +126,30 @@ export function validatePropertyValueType(
 ): string | null {
   // Tolak struktur data kompleks
   if (typeof newVal === "object" && newVal !== null) {
-    return "Struktur objek atau array tidak dapat diedit secara manual";
+    return translate("m03.fv.structured");
   }
 
   // Jika nilai baru kosong string untuk number/boolean
   if (kind === "number") {
     if (typeof newVal !== "number" || !Number.isFinite(newVal)) {
-      return "Nilai harus berupa angka yang valid";
+      return translate("m03.fv.number");
     }
     return null;
   }
 
   if (kind === "boolean") {
     if (typeof newVal !== "boolean") {
-      return "Nilai harus berupa boolean (true / false)";
+      return translate("m03.fv.boolean");
     }
     return null;
   }
 
   if (kind === "text") {
     if (typeof newVal !== "string") {
-      return "Nilai harus berupa teks";
+      return translate("m03.fv.text");
     }
     if (newVal.length > 200) {
-      return "Nilai teks maksimal 200 karakter";
+      return translate("m03.fv.textTooLong");
     }
     return null;
   }
@@ -157,18 +158,18 @@ export function validatePropertyValueType(
   if (existingVal !== undefined && existingVal !== null) {
     if (typeof existingVal === "number") {
       if (typeof newVal !== "number" || !Number.isFinite(newVal)) {
-        return "Tipe nilai harus berupa angka sesuai data aslinya";
+        return translate("m03.fv.origNumber");
       }
     } else if (typeof existingVal === "boolean") {
       if (typeof newVal !== "boolean") {
-        return "Tipe nilai harus berupa boolean sesuai data aslinya";
+        return translate("m03.fv.origBoolean");
       }
     } else if (typeof existingVal === "string") {
       if (typeof newVal !== "string") {
-        return "Tipe nilai harus berupa teks sesuai data aslinya";
+        return translate("m03.fv.origText");
       }
       if (newVal.length > 200) {
-        return "Nilai teks maksimal 200 karakter";
+        return translate("m03.fv.textTooLong");
       }
     }
   }

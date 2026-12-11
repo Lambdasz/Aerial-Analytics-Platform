@@ -6,13 +6,22 @@
  * Style rules: NFR-9.1.4–9.1.7 in `REQUIREMENTS.md` (branching via lookup
  * tables, one-level ternaries and `??`; collections via array HOFs).
  */
+import type { StoredImage } from "../module-01/sessionCommands";
+import { estimatePhotoBounds } from "../module-03/lib/photoFootprint";
 import type { PlotIndicator, PlotRecord } from "./plotCommands";
+import { translate } from "../../lib/i18n";
+import { localizeError } from "../../lib/i18n/errors";
 
 // ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
 
 const ERROR_READERS: ReadonlyArray<(error: unknown) => string | undefined> = [
+  // Backend `CommandError`s ({ code, message }) are translated by code.
+  (error) =>
+    error !== null && typeof error === "object" && "code" in error && "message" in error
+      ? localizeError(error)
+      : undefined,
   (error) => (typeof error === "string" ? error : undefined),
   (error) => (error instanceof Error ? error.message : undefined),
   (error) =>
@@ -24,7 +33,26 @@ const ERROR_READERS: ReadonlyArray<(error: unknown) => string | undefined> = [
 /** Human-readable message from anything thrown by a Tauri command. */
 export const errorMessage = (error: unknown): string =>
   ERROR_READERS.map((read) => read(error)).find((text) => text !== undefined) ??
-  "Unexpected error.";
+  translate("plugins.error.unexpected");
+
+// filter + reduce (Week 3): baris terakhir yang berisi teks, mis. akhir traceback Python
+// "ModuleNotFoundError: No module named 'numpy'"; teks satu baris kembali apa adanya.
+export const errorSummary = (text: string): string =>
+  text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .reduce((_, line) => line, text);
+
+/** Suffix of a run message for a plot left out because the photo does not cover it. */
+export const SKIPPED_SUFFIX = "(skipped)";
+
+/** Kind of the messages left after a run: only skipped plots, or real failures. */
+export type RunIssueKind = "skipped" | "failed";
+
+// HOF every (Week 3/5): "skipped" bila semua pesan hanya plot yang dilewati.
+export const runIssueKind = (messages: readonly string[]): RunIssueKind =>
+  messages.every((message) => message.endsWith(SKIPPED_SUFFIX)) ? "skipped" : "failed";
 
 // ---------------------------------------------------------------------------
 // Immutable set helpers (React state updates)
@@ -195,4 +223,107 @@ export const indicatorsByPlugin = (
     pluginId,
     rows: own.filter((row) => row.pluginId === pluginId),
   }));
+};
+
+// Immutability (Week 1): metrik plugin yang tidak bermakna di ringkasan satu plot.
+export const HIDDEN_SUMMARY_INDICATORS: ReadonlySet<string> = new Set(["plots_analyzed"]);
+
+// HOF filter (Week 3/5): buang metrik tersembunyi, array asli tidak diubah.
+export const visibleSummaryRows = (rows: readonly PlotIndicator[]): PlotIndicator[] =>
+  rows.filter((row) => !HIDDEN_SUMMARY_INDICATORS.has(row.indicator));
+
+// Penanda metrik hitungan, dicari di nama indikator atau satuannya.
+const COUNT_MARKERS: readonly string[] = ["count", "cells", "pixels", "items"];
+
+// Closure + HOF some (Week 5): true bila nama atau satuan memuat penanda hitungan.
+export const isCountIndicator = (row: Pick<PlotIndicator, "indicator" | "unit">): boolean =>
+  COUNT_MARKERS.some((marker) => row.indicator.includes(marker) || row.unit === marker);
+
+// Tabel pemetaan (Record) pengganti percabangan: hanya satuan "px" yang tetap ditampilkan.
+const COUNT_UNIT_LABELS: Readonly<Record<string, string>> = { px: " px" };
+
+// Pure function (Week 1): bilangan bulat untuk hitungan, mis. "16" bukan "16.00 items".
+export const formatCount = (value: number, unit: string | null): string =>
+  `${Math.round(value)}${COUNT_UNIT_LABELS[unit ?? ""] ?? ""}`;
+
+// HOF + partial application (Week 3/6): terima formatter cadangan, kembalikan formatter ringkasan.
+export const summaryValue =
+  (fallback: (row: PlotIndicator) => string) =>
+  (row: PlotIndicator): string =>
+    row.value !== null && isCountIndicator(row) ? formatCount(row.value, row.unit) : fallback(row);
+
+// ---------------------------------------------------------------------------
+// Flight-session footprint (ISU-9.4, saran Modul 5)
+// ---------------------------------------------------------------------------
+
+/** `[min_lon, min_lat, max_lon, max_lat]`, the `image_bounds` order plugins M4–M6 read. */
+export type LonLatBounds = readonly [number, number, number, number];
+
+type Point = readonly [number, number];
+type Segment = readonly [Point, Point];
+
+// Pure function (Week 1): footprint foto dengan rumus yang sama dengan peta Modul 3;
+// null bila GPS atau ketinggian tidak ada.
+export const photoBounds = (image: StoredImage): LonLatBounds | null => {
+  const corners = estimatePhotoBounds({
+    image_id: image.id,
+    file_name: "",
+    latitude: image.locationLat ?? Number.NaN,
+    longitude: image.locationLon ?? Number.NaN,
+    altitude_agl: image.gpsAltitudeM ?? Number.NaN,
+    heading_deg: 0,
+    thumbnail_url: "",
+    width: image.width,
+    height: image.height,
+  });
+  return corners === null ? null : [corners[0][1], corners[0][0], corners[1][1], corners[1][0]];
+};
+
+// map (Week 3): pasangan titik berurutan; titik terakhir tersambung ke titik pertama.
+const ringEdges = (ring: readonly Point[]): Segment[] =>
+  ring.map((point, index): Segment => [point, ring[(index + 1) % ring.length]]);
+
+// Pure function (Week 1): empat sudut kotak footprint, searah jarum jam.
+const boundsCorners = ([west, south, east, north]: LonLatBounds): Point[] => [
+  [west, south],
+  [west, north],
+  [east, north],
+  [east, south],
+];
+
+// Closure (Week 5): fungsi penguji yang mengingat kotak footprint.
+const insideBounds =
+  ([west, south, east, north]: LonLatBounds) =>
+  ([lon, lat]: Point): boolean =>
+    lon >= west && lon <= east && lat >= south && lat <= north;
+
+// reduce (Week 3): ray casting, setiap sisi yang dilintasi sinar membalik status di dalam/luar.
+const insideRing =
+  (ring: readonly Point[]) =>
+  ([lon, lat]: Point): boolean =>
+    ringEdges(ring).reduce(
+      (inside, [[x1, y1], [x2, y2]]) =>
+        y1 > lat !== y2 > lat && lon < ((x2 - x1) * (lat - y1)) / (y2 - y1) + x1 ? !inside : inside,
+      false,
+    );
+
+// Pure function (Week 1): arah belok tiga titik (positif, negatif, atau 0 bila segaris).
+const turn = ([ax, ay]: Point, [bx, by]: Point, [cx, cy]: Point): number =>
+  (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+
+// Pure function (Week 1): true bila dua ruas garis saling memotong.
+const segmentsCross = ([a, b]: Segment, [c, d]: Segment): boolean =>
+  turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
+
+// HOF some (Week 3/5): plot menyentuh foto bila ada titik plot di dalam foto, sudut foto
+// di dalam plot, atau sisi keduanya saling memotong.
+export const plotTouchesBounds = (plot: PlotRecord, bounds: LonLatBounds): boolean => {
+  const ring: Point[] = (plot.geometry.coordinates[0] ?? []).map(([lon, lat]): Point => [lon, lat]);
+  return (
+    ring.some(insideBounds(bounds)) ||
+    boundsCorners(bounds).some(insideRing(ring)) ||
+    ringEdges(ring).some((edge) =>
+      ringEdges(boundsCorners(bounds)).some((side) => segmentsCross(edge, side)),
+    )
+  );
 };

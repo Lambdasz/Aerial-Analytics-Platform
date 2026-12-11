@@ -9,6 +9,7 @@ import {
 } from "../../lib/geoJson";
 import { AoiTypeSelector } from "../../molecules/aoi/AoiTypeSelector";
 import { AoiGeometryMetricsCard } from "../../molecules/aoi/AoiGeometryMetricsCard";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface AoiModalProps {
   isOpen: boolean;
@@ -45,6 +46,7 @@ export const AoiModal: React.FC<AoiModalProps> = ({
   onStartModifyPolygon,
   onSave,
 }) => {
+  const { t } = useI18n();
   let formattedArea = "-";
   let formattedPerim = "-";
   let hasGeometry = false;
@@ -79,7 +81,7 @@ export const AoiModal: React.FC<AoiModalProps> = ({
           }}
         >
           <div style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a" }}>
-            {isEditing ? "Edit Batas Area (AOI)" : "Buat Batas Area (AOI)"}
+            {isEditing ? t("m03.aoi.edit") : t("m03.aoi.create")}
           </div>
           <span style={{ fontSize: "11px", color: "#94a3b8", fontFamily: "monospace" }}>
             ID: {aoiId}
@@ -128,7 +130,7 @@ export const AoiModal: React.FC<AoiModalProps> = ({
         <div className={Classes.DIALOG_FOOTER_ACTIONS} style={{ gap: "8px" }}>
           <Button
             minimal
-            text="Batal"
+            text={t("common.cancel")}
             disabled={isSaving}
             onClick={onClose}
             style={{
@@ -141,7 +143,13 @@ export const AoiModal: React.FC<AoiModalProps> = ({
           />
           <Button
             minimal
-            text={isSaving ? "Menyimpan..." : isEditing ? "Simpan Perubahan" : "Simpan AOI"}
+            text={
+              isSaving
+                ? t("m03.common.saving")
+                : isEditing
+                  ? t("m03.common.saveChanges")
+                  : t("m03.aoi.save")
+            }
             loading={isSaving}
             disabled={isSaveDisabled}
             onClick={onSave}

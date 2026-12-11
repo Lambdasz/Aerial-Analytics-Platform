@@ -1,15 +1,21 @@
 import { useState, useRef, useEffect, type FC } from "react";
+import { useI18n, type MessageKey } from "../../../lib/i18n";
 import type { Session } from "../sessionCommands";
 import {
   shortId,
   formatSingleDate,
+  unknownCaptureDate,
   formatTimestamp,
   getSessionStage,
   hasImageRange,
   type SessionStage,
 } from "../sessionStats";
 
-const STEP_LABELS = ["Sesi dibuat", "Citra ditambahkan", "Selesai & diarsipkan"] as const;
+const STEP_LABELS: readonly MessageKey[] = [
+  "m01.card.step.created",
+  "m01.card.step.imagesAdded",
+  "m01.card.step.archived",
+];
 
 interface SessionCardProps {
   session: Session;
@@ -35,6 +41,7 @@ export const SessionCard: FC<SessionCardProps> = ({
   onCopyId,
   busy,
 }) => {
+  const { t } = useI18n();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -68,7 +75,7 @@ export const SessionCard: FC<SessionCardProps> = ({
         zIndex: isMenuOpen ? 50 : 1,
         position: "relative",
       }}
-      aria-label={`Sesi ${session.name}`}
+      aria-label={t("m01.card.ariaLabel", { name: session.name })}
     >
       <div className="m1-session-card__body">
         {/* Header Row: Status & 3-Dots Action */}
@@ -78,7 +85,7 @@ export const SessionCard: FC<SessionCardProps> = ({
               isActive ? "m1-session-card__tag--active" : "m1-session-card__tag--archived"
             }`}
           >
-            {isActive ? "Aktif" : "Diarsipkan"}
+            {isActive ? t("m01.status.active") : t("m01.status.archived")}
           </span>
 
           <div className="m1-card-menu-wrapper" ref={menuRef}>
@@ -86,7 +93,7 @@ export const SessionCard: FC<SessionCardProps> = ({
               type="button"
               className={`m1-card-menu-btn ${isMenuOpen ? "m1-card-menu-btn--active" : ""}`}
               onClick={() => setIsMenuOpen((prev) => !prev)}
-              aria-label={`Menu opsi untuk sesi ${session.name}`}
+              aria-label={t("m01.card.menuLabel", { name: session.name })}
               aria-expanded={isMenuOpen}
               disabled={busy}
             >
@@ -122,7 +129,7 @@ export const SessionCard: FC<SessionCardProps> = ({
                     <path d="M12 20h9" />
                     <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
                   </svg>
-                  <span>Ganti nama</span>
+                  <span>{t("common.rename")}</span>
                 </button>
 
                 <button
@@ -166,7 +173,11 @@ export const SessionCard: FC<SessionCardProps> = ({
                       <polyline points="10 12 12 10 14 12" />
                     </svg>
                   )}
-                  <span>{session.status === "active" ? "Arsipkan" : "Aktifkan"}</span>
+                  <span>
+                    {session.status === "active"
+                      ? t("m01.action.archive")
+                      : t("m01.action.activate")}
+                  </span>
                 </button>
 
                 <button
@@ -192,7 +203,7 @@ export const SessionCard: FC<SessionCardProps> = ({
                     <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
                     <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
                   </svg>
-                  <span>Tambah gambar</span>
+                  <span>{t("m01.action.addImages")}</span>
                 </button>
 
                 <div className="m1-card-menu-divider" />
@@ -220,7 +231,7 @@ export const SessionCard: FC<SessionCardProps> = ({
                     <polyline points="3 6 5 6 21 6" />
                     <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
                   </svg>
-                  <span>Hapus sesi</span>
+                  <span>{t("m01.action.deleteSession")}</span>
                 </button>
               </div>
             )}
@@ -239,7 +250,7 @@ export const SessionCard: FC<SessionCardProps> = ({
             type="button"
             className="m1-copy-btn"
             onClick={() => onCopyId(session.id)}
-            title={`Salin ID lengkap: ${session.id}`}
+            title={t("m01.card.copyFullId", { id: session.id })}
           >
             <svg
               width="13"
@@ -255,43 +266,31 @@ export const SessionCard: FC<SessionCardProps> = ({
               <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
               <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
             </svg>
-            <span>Salin ID</span>
+            <span>{t("m01.card.copyId")}</span>
           </button>
         </div>
 
         {/* Facts */}
         <dl className="m1-session-card__facts m1-tabular">
           <div className="m1-session-card__fact">
-            <dt>Dibuat pada</dt>
+            <dt>{t("m01.fact.createdAt")}</dt>
             <dd>{formatTimestamp(session.createdAt, true)}</dd>
           </div>
           <div className="m1-session-card__fact">
-            <dt>Diperbarui pada</dt>
+            <dt>{t("m01.fact.updatedAt")}</dt>
             <dd>{formatTimestamp(session.updatedAt, true)}</dd>
           </div>
           <div className="m1-session-card__fact">
-            <dt>Tanggal mulai</dt>
-            {hasImages ? (
-              hasCaptureRange ? (
-                <dd>{formatSingleDate(session.dateStart, true)}</dd>
-              ) : (
-                <dd className="m1-session-card__fact-empty">waktu tidak ada</dd>
-              )
-            ) : (
-              <dd className="m1-session-card__fact-empty">Belum ada citra</dd>
-            )}
+            <dt>{t("m01.fact.startDate")}</dt>
+            <dd>
+              {session.dateStart ? formatSingleDate(session.dateStart, true) : unknownCaptureDate()}
+            </dd>
           </div>
           <div className="m1-session-card__fact">
-            <dt>Tanggal selesai</dt>
-            {hasImages ? (
-              hasCaptureRange ? (
-                <dd>{formatSingleDate(session.dateEnd, true)}</dd>
-              ) : (
-                <dd className="m1-session-card__fact-empty">waktu tidak ada</dd>
-              )
-            ) : (
-              <dd className="m1-session-card__fact-empty">Belum ada citra</dd>
-            )}
+            <dt>{t("m01.fact.endDate")}</dt>
+            <dd>
+              {session.dateEnd ? formatSingleDate(session.dateEnd, true) : unknownCaptureDate()}
+            </dd>
           </div>
         </dl>
 
@@ -313,20 +312,20 @@ export const SessionCard: FC<SessionCardProps> = ({
               <circle cx="9" cy="10" r="1.6" />
               <path d="m21 16-5-5-8 8" />
             </svg>
-            <span>Citra</span>
+            <span>{t("m01.card.images")}</span>
           </span>
           <span className="m1-session-card__images-count m1-tabular">
-            {imageCount === undefined ? "…" : `${imageCount} berkas`}
+            {imageCount === undefined ? "…" : t("m01.card.fileCount", { count: imageCount })}
           </span>
         </div>
 
-        {/* Stepper: Tahap sesi */}
+        {/* Stepper: session stage */}
         <div className="m1-session-card__stepper">
           <div className="m1-session-card__stepper-head">
-            <span>Tahap sesi</span>
-            <span className="m1-tabular">{stage} dari 3</span>
+            <span>{t("m01.card.stage")}</span>
+            <span className="m1-tabular">{t("m01.card.stageOf", { stage, total: 3 })}</span>
           </div>
-          <ol className="m1-session-card__steps" aria-label="Tahap sesi">
+          <ol className="m1-session-card__steps" aria-label={t("m01.card.stage")}>
             {STEP_LABELS.map((label, index) => {
               const step = (index + 1) as SessionStage;
               // An archived session has finished every step, including the last one.
@@ -354,13 +353,13 @@ export const SessionCard: FC<SessionCardProps> = ({
                         strokeLinecap="round"
                         strokeLinejoin="round"
                         role="img"
-                        aria-label="Selesai"
+                        aria-label={t("m01.card.stepDone")}
                       >
                         <path d="m5 12 5 5L20 7" />
                       </svg>
                     )}
                   </span>
-                  <span className="m1-session-card__step-label">{label}</span>
+                  <span className="m1-session-card__step-label">{t(label)}</span>
                 </li>
               );
             })}
@@ -375,7 +374,7 @@ export const SessionCard: FC<SessionCardProps> = ({
           className="m1-session-card__detail-btn"
           onClick={() => onOpenDetail(session)}
         >
-          <span>Lihat detail</span>
+          <span>{t("m01.card.viewDetail")}</span>
           <svg
             width="16"
             height="16"
@@ -411,7 +410,7 @@ export const SessionCard: FC<SessionCardProps> = ({
             <path d="M12 15V4m0 0L8 8m4-4 4 4" />
             <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
           </svg>
-          <span>Tambah citra</span>
+          <span>{t("m01.action.addImagery")}</span>
         </button>
       </footer>
     </article>

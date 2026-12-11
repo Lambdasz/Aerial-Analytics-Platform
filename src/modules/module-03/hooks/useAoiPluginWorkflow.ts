@@ -10,6 +10,7 @@ import { prepareAoiOrthoClip, publishPluginRun } from "../services/api";
 import type { AoiFeature } from "../types/aoi";
 import type { DroneImageMetadata } from "../types/marker";
 import type { StoredImageMetadata } from "../types/storage";
+import { translate } from "../../../lib/i18n";
 
 export interface AoiPluginExecutionSession {
   aoi: AoiFeature;
@@ -79,7 +80,7 @@ export function useAoiPluginWorkflow({
       if (imagery.kind === "orthomosaic") {
         const outerRing = aoi.geometry.coordinates[0];
         if (!outerRing || outerRing.length < 3) {
-          void showToast("Geometri AOI tidak valid untuk pemotongan orthomosaic.", "danger");
+          void showToast(translate("m03.aoiRun.invalidGeometry"), "danger");
           return;
         }
 
@@ -120,7 +121,7 @@ export function useAoiPluginWorkflow({
           setExecutionSession({ aoi, imagery, plugin, target });
         } catch (err) {
           void showToast(
-            `Gagal menyiapkan potongan orthomosaic: ${formatErrorMessage(err)}`,
+            translate("m03.aoiRun.clipFailed", { error: formatErrorMessage(err) }),
             "danger",
           );
         } finally {
@@ -132,7 +133,7 @@ export function useAoiPluginWorkflow({
       // Sumber = Foto Sesi (Modul 01)
       const imagePath = imagery.marker.file_path;
       if (!imagePath) {
-        void showToast("Foto sesi tidak memiliki path berkas yang valid di library.", "danger");
+        void showToast(translate("m03.aoiRun.noPhotoPath"), "danger");
         return;
       }
 
@@ -180,14 +181,18 @@ export function useAoiPluginWorkflow({
 
         const msg =
           savedLayers.length === 1
-            ? `Analisis "${plugin.name}" selesai. Layer "${savedLayers[0].layer_name}" ditambahkan ke peta.`
-            : `Analisis "${plugin.name}" selesai. ${savedLayers.length} layer hasil ditambahkan ke peta.`;
+            ? translate("m03.aoiRun.doneOne", {
+                plugin: plugin.name,
+                layer: savedLayers[0].layer_name,
+              })
+            : translate("m03.aoiRun.doneMany", { plugin: plugin.name, count: savedLayers.length });
         void showToast(msg, "success");
       } catch (err) {
         void showToast(
-          `Plugin "${plugin.name}" selesai, namun tidak dapat dipublikasikan ke peta: ${formatErrorMessage(
-            err,
-          )}`,
+          translate("m03.aoiRun.publishFailed", {
+            plugin: plugin.name,
+            error: formatErrorMessage(err),
+          }),
           "warning",
         );
       }

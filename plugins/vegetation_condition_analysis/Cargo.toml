@@ -2,7 +2,9 @@
 name = "vegetation-condition-analysis"
 version = "1.0.0"
 edition = "2021"
-description = "Module 6 - RGB Vegetation Condition Analysis Plugin"
+description = "Module 6 - Pure Functional RGB Vegetation Condition Analysis Plugin"
+license = "MIT"
+readme = "README.md"
 
 [lib]
 name = "vegetation_condition"
@@ -12,7 +14,14 @@ path = "src/lib.rs"
 name = "main"
 path = "src/main.rs"
 
+[[bin]]
+name = "experiment"
+path = "src/bin/experiment.rs"
+
 [dependencies]
+rgb-vegetation-detection = { path = "../rgb-vegetation-detection" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
+thiserror = "2"

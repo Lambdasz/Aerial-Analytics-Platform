@@ -88,28 +88,30 @@ Importing aerial orthomosaics is split into two modes depending on user requirem
        |                               |
        v                               v
 [ Mode A: Fast Copy ]       [ Mode B: Auto Tiling ]
-  - Copy raw.tif to images/   - Allocate job_id & CancellationToken
-  - Generate meta.json        - Record initial status in .jobs/{job_id}.json
-  - Register default layer    - Spawn async background task on thread pool
-  - Complete in < 500 ms      - Generate Web Mercator tiles (zoom 10-18)
-                              - Stream progress % to .jobs/{job_id}.json
-                              - Clean up job token on completion
+  - Copy original to images/  - Allocate job_id & CancellationToken
+  - Persist to `ortho_image`  - Record initial status in SQLite `import_job`
+  - Register `layer` (ACID)   - Spawn async background task on worker thread
+  - Complete in < 500 ms      - Decode & encode display PNG/JPG
+                              - Update stage progress in SQLite `import_job`
+                              - Commit `ortho_image` + `layer` + `import_job` (ACID)
 ```
 
 ---
 
 ## 4. Startup Storage Reconciliation & Auto-Heal
 
-When the backend initializes, `ortho_source::store::reconcile_storage_consistency()` audits `map_storage/`:
+When the backend initializes, `ortho_source::store::reconcile_storage_layers()` audits SQLite (`aerial.db`) and binary assets under `map_storage/images/`:
 
-1. **Quarantine Resolution (`.trash_*`)**:
-   - Scans for leftover `.trash_{timestamp}_{id}` directories.
-   - If the corresponding layer (`layers/{id}.json`) still exists, restores the quarantined folder back to `images/{id}/`.
-   - If the layer is gone, permanently purges the quarantined folder.
-2. **Auto-Heal Missing Layers (Case A)**:
-   - If `images/{id}/meta.json` exists but `layers/{id}.json` is missing, regenerates the default raster layer record.
-3. **Orphan Layer Pruning (Case B)**:
-   - If `layers/{id}.json` of type raster exists but its backing directory `images/{id}/` does not exist, purges the orphaned layer file to prevent phantom Leaflet layers.
+1. **Legacy JSON Cleanup & One-Time Migration**:
+   - Any leftover `meta.json` / `metadata.json` from older versions is migrated into SQLite `ortho_image` (`INSERT OR IGNORE`) and deleted from disk.
+2. **Quarantine Resolution (`.trash_*`)**:
+   - Scans for leftover `.trash_{id}_{timestamp}` directories.
+   - If the corresponding `ortho_image` or `layer` row still exists in SQLite, restores the quarantined folder back to `images/{id}/`.
+   - Otherwise permanently purges the quarantined folder.
+3. **Auto-Heal Missing Layers (Case A)**:
+   - If a row exists in SQLite `ortho_image` without a matching row in `layer`, regenerates the default raster layer record in SQLite.
+4. **Orphan Layer Pruning (Case B)**:
+   - If a raster row in SQLite `layer` has no matching `ortho_image` row and no file in `images/result_image/`, purges the orphaned layer row to prevent phantom Leaflet layers.
 
 ---
 

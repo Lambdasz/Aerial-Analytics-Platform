@@ -4,10 +4,10 @@
 //! `use crate::models::{ImageFormat, ImageMetadata}`.
 
 pub mod background_task;
+pub mod duplicate_match;
 pub mod image;
 pub mod session;
 
 pub use image::ImageFormat;
 pub use image::ImageMetadata;
-#[allow(unused_imports)]
 pub use session::{Image, Project, Session, SessionStatus};

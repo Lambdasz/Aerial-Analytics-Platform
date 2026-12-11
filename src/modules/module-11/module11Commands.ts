@@ -12,7 +12,10 @@ export interface IndicatorAggregate {
 
 export interface PluginUsage {
   pluginId: string;
+  /** Images with a stored full-image result from this plugin. */
   images: number;
+  /** Plots with stored indicators from this plugin. */
+  plots: number;
   lastRunAt: string | null;
 }
 
@@ -30,6 +33,25 @@ export interface ComparisonRecord {
   createdAt: string;
 }
 
+export interface SessionStat {
+  sessionId: string;
+  sessionName: string;
+  images: number;
+  geotaggedImages: number;
+  dateStart: string | null;
+}
+
+export interface PlotIndicatorRow {
+  plot: string;
+  plugin: string;
+  executionId: string | null;
+  indicator: string;
+  unit: string | null;
+  value: number | null;
+  textValue: string | null;
+  createdAt: string;
+}
+
 export interface ProjectDashboard {
   projectId: string;
   sessions: number;
@@ -37,10 +59,16 @@ export interface ProjectDashboard {
   geotaggedImages: number;
   plots: number;
   plotAreaHa: number;
+  /** All stored plugin outputs: `imagePluginResults + plotPluginRuns`. */
   pluginResults: number;
+  imagePluginResults: number;
+  plotPluginRuns: number;
   indicatorAggregates: IndicatorAggregate[];
   plugins: PluginUsage[];
   latestComparison: ComparisonRecord | null;
+  sessionStats: SessionStat[];
+  plotIndicators: PlotIndicatorRow[];
+  comparisons: ComparisonRecord[];
 }
 
 export interface PluginResultRow {
@@ -84,16 +112,44 @@ export function listDashboardPluginResults(
   return invoke<PluginResultRow[]>("list_dashboard_plugin_results", { projectId, limit });
 }
 
-export function exportDashboardCsv(projectId: string): Promise<string> {
-  return invoke<string>("export_dashboard_plot_csv", { projectId });
+export interface ExportOptions {
+  outputPath?: string | null;
+  previewOnly?: boolean;
+  /** UI language for generated text (only the HTML report has any). */
+  lang?: "en" | "id";
 }
 
-export function exportDashboardGeojson(projectId: string): Promise<string> {
-  return invoke<string>("export_dashboard_plots_geojson", { projectId });
+export function exportDashboardCsv(
+  projectId: string,
+  options: ExportOptions = {},
+): Promise<string> {
+  return invoke<string>("export_dashboard_plot_csv", {
+    projectId,
+    outputPath: options.outputPath ?? null,
+    previewOnly: options.previewOnly ?? false,
+  });
 }
 
-export function exportDashboardJson(projectId: string): Promise<string> {
-  return invoke<string>("export_dashboard_json", { projectId });
+export function exportDashboardGeojson(
+  projectId: string,
+  options: ExportOptions = {},
+): Promise<string> {
+  return invoke<string>("export_dashboard_plots_geojson", {
+    projectId,
+    outputPath: options.outputPath ?? null,
+    previewOnly: options.previewOnly ?? false,
+  });
+}
+
+export function exportDashboardJson(
+  projectId: string,
+  options: ExportOptions = {},
+): Promise<string> {
+  return invoke<string>("export_dashboard_json", {
+    projectId,
+    outputPath: options.outputPath ?? null,
+    previewOnly: options.previewOnly ?? false,
+  });
 }
 
 /** Human-readable metric value. */
@@ -105,6 +161,14 @@ export function formatMetric(row: PluginResultRow): string {
   return row.textValue ?? "";
 }
 
-export function generateDashboardReport(projectId: string): Promise<string> {
-  return invoke<string>("generate_dashboard_report", { projectId });
+export function generateDashboardReport(
+  projectId: string,
+  options: ExportOptions = {},
+): Promise<string> {
+  return invoke<string>("generate_dashboard_report", {
+    projectId,
+    outputPath: options.outputPath ?? null,
+    previewOnly: options.previewOnly ?? false,
+    lang: options.lang ?? null,
+  });
 }

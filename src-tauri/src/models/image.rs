@@ -82,7 +82,7 @@ pub struct RejectedFile {
 /// [`ImportReport::imported_image_ids`]); this flag tells the frontend and
 /// Image Quality Checking to display it as "incomplete metadata".
 /// `missing` holds required field names from
-/// `crate::modules::module_01::REQUIRED_METADATA_FIELDS`. When extraction
+/// `crate::modules::module_01::metadata_extractor::REQUIRED_METADATA_FIELDS`. When extraction
 /// was attempted but failed (corrupt or unreadable metadata), the I/O layer
 /// records a default (all-`None`) metadata value, so the flag lists every
 /// required field.
@@ -96,8 +96,15 @@ pub struct IncompleteMetadataFlag {
     pub missing: Vec<String>,
 }
 
-/// Outcome of one [`ImportRequest`].
+/// A recoverable problem encountered during scanning or metadata extraction.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImportWarning {
+    pub source_path: String,
+    pub reason: String,
+}
+
+/// Outcome of one [`ImportRequest`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ImportReport {
     /// Session the import landed in (created or existing, per [`SessionTarget`]).
     pub session_id: String,
@@ -107,6 +114,8 @@ pub struct ImportReport {
     pub duplicates: Vec<DuplicateFlag>,
     /// Candidates that failed to import, with reasons.
     pub rejected: Vec<RejectedFile>,
+    #[serde(default)]
+    pub warnings: Vec<ImportWarning>,
     /// Ids of imported images that need a raw decode before analysis: DNG
     /// files with no same-stem JPEG to stand in for them.
     ///
@@ -124,10 +133,7 @@ pub enum ImportError {
     NoImagesFound,
     /// `session_id` does not reference an existing session.
     SessionNotFound { session_id: String },
-    /// Transient development marker: the extraction pipeline hit a function
-    /// that is declared but not implemented yet. Never a statement about the
-    /// file itself — kept distinct from [`ImportError::UnsupportedFormat`]
-    /// so an unfinished backend is not misreported as a user file problem.
+    /// Legacy serialized error retained for readers of earlier import reports.
     NotImplemented { path: String },
     /// File name cannot be used as a destination name: it is empty, `.`,
     /// `..`, or ends in a path separator, so no basename can be derived
@@ -147,6 +153,11 @@ pub enum ImportError {
     UnsupportedFormat { path: String, extension: String },
     /// Extension is jpeg/dng but `header` magic does not match.
     MagicMismatch { path: String },
+    /// The file has a JPEG signature but its data stops before the
+    /// end-of-image marker (an interrupted copy or download), so decoding it
+    /// would analyse grey padding instead of the photo. `reason` says where
+    /// the structure breaks.
+    DamagedImage { path: String, reason: String },
     /// The picked path is not a regular file: a folder, a FIFO, or a device
     /// node. Reported separately from [`ImportError::CopyFailed`] because
     /// nothing was copied — the user picked the wrong kind of path.
@@ -195,6 +206,9 @@ impl std::fmt::Display for ImportError {
             Self::MagicMismatch { path } => {
                 write!(f, "'{path}' does not contain a valid JPEG or DNG signature")
             }
+            Self::DamagedImage { path, reason } => {
+                write!(f, "'{path}' is damaged: {reason}")
+            }
             Self::NotAFile { path } => {
                 write!(f, "'{path}' is not a file")
             }
@@ -227,6 +241,7 @@ impl ImportError {
             Self::MissingContentHash { .. } => "MISSING_CONTENT_HASH",
             Self::UnsupportedFormat { .. } => "UNSUPPORTED_FORMAT",
             Self::MagicMismatch { .. } => "MAGIC_MISMATCH",
+            Self::DamagedImage { .. } => "DAMAGED_IMAGE",
             Self::NotAFile { .. } => "NOT_A_FILE",
             Self::CopyFailed { .. } => "COPY_FAILED",
             Self::RecordFailed { .. } => "RECORD_FAILED",
@@ -246,6 +261,15 @@ pub enum ImageFormat {
 }
 
 impl ImageFormat {
+    /// Recognizes the canonical database spellings. Legacy rows can lack a format.
+    pub fn from_db(raw: &str) -> Option<Self> {
+        match raw {
+            "jpeg" => Some(Self::Jpeg),
+            "dng" => Some(Self::Dng),
+            _ => None,
+        }
+    }
+
     /// Lowercase name used in the database and plugin payloads.
     pub fn as_str(self) -> &'static str {
         match self {

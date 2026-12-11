@@ -3,6 +3,7 @@ import { Checkbox, Callout, Intent, Icon } from "@blueprintjs/core";
 import { ImportDropzone, type FileSelectionResult } from "./ImportDropzone";
 import { ImportMetadataCard } from "./ImportMetadataCard";
 import { OrthoBoundingBoxInputs } from "../ortho/OrthoBoundingBoxInputs";
+import { useI18n } from "../../../../lib/i18n";
 
 export interface ImportOptionATabProps {
   selectedFile: FileSelectionResult | null;
@@ -69,6 +70,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
   onIdctQualityChange,
   disabled = false,
 }) => {
+  const { t } = useI18n();
   const [internalQuality, setInternalQuality] = React.useState(idctQuality);
   const currentQuality = onIdctQualityChange ? idctQuality : internalQuality;
   const handleQualityChange = (val: number) => {
@@ -94,7 +96,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
             marginBottom: "6px",
           }}
         >
-          1. Berkas Citra (Maks 50 MB, IDCT Downscaling Otomatis)
+          {t("m03.imp.a.step1")}
         </div>
         {selectedFile ? (
           <ImportMetadataCard
@@ -108,10 +110,10 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
           />
         ) : (
           <ImportDropzone
-            label="Pilih Berkas Citra (JPG / PNG)"
-            sublabel="Drag & drop berkas atau klik untuk membuka dialog pemilihan berkas"
+            label={t("m03.imp.a.pick")}
+            sublabel={t("m03.imp.a.pickSub")}
             allowedExtensions={["jpg", "jpeg", "png"]}
-            filterName="Citra Udara (JPG, PNG)"
+            filterName={t("m03.imp.a.filter")}
             onFileSelect={onSelectFile}
             onError={onError}
             disabled={disabled}
@@ -136,7 +138,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
           }}
         >
           <span style={{ fontSize: "12px", fontWeight: 600, color: "#475569" }}>
-            Target Kualitas Kompresi IDCT
+            {t("m03.imp.a.quality")}
           </span>
           <span
             style={{
@@ -166,8 +168,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
           }}
         />
         <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px" }}>
-          Target pratinjau cepat (≤ 5 MB). Algoritma IDCT adaptif mempertahankan detail tekstur
-          aerial.
+          {t("m03.imp.a.qualityHelp")}
         </div>
       </div>
 
@@ -181,12 +182,12 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
             marginBottom: "6px",
           }}
         >
-          Nama Layer
+          {t("m03.imp.layerName")}
         </div>
         <input
           type="text"
           value={customName}
-          placeholder="Masukkan nama layer..."
+          placeholder={t("m03.imp.layerNamePlaceholder")}
           onChange={(e) => onCustomNameChange(e.target.value)}
           disabled={disabled}
           style={{
@@ -214,14 +215,12 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
         <Checkbox
           checked={saveOriginal}
           onChange={(e) => onSaveOriginalChange(e.currentTarget.checked)}
-          label="Simpan berkas citra asli di penyimpanan aplikasi"
+          label={t("m03.imp.a.keepOriginal")}
           disabled={disabled}
           style={{ marginBottom: "2px", fontWeight: 600 }}
         />
         <div style={{ fontSize: "11px", color: "#64748b", marginLeft: "24px" }}>
-          {saveOriginal
-            ? "Berkas asli akan disimpan sehingga dapat di-render ulang dengan resolusi lebih tinggi di masa mendatang."
-            : "Perhatian: Tanpa file asli, citra tidak dapat di-render ulang dengan resolusi lebih tinggi di masa mendatang."}
+          {saveOriginal ? t("m03.imp.a.keepOriginalOn") : t("m03.imp.a.keepOriginalOff")}
         </div>
       </div>
 
@@ -236,7 +235,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
           }}
         >
           <div style={{ fontSize: "12px", fontWeight: 600, color: "#64748b" }}>
-            2. Koordinat Georeferensi (WGS84)
+            {t("m03.imp.a.step2")}
           </div>
           {hasMap && (
             <button
@@ -258,7 +257,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
               }}
             >
               <Icon icon="locate" size={12} color="#0f172a" />
-              <span>Isi dari Viewport Peta</span>
+              <span>{t("m03.imp.fromViewport")}</span>
             </button>
           )}
         </div>
@@ -266,7 +265,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
         <Checkbox
           checked={useManualBounds}
           onChange={(e) => onUseManualBoundsChange(e.currentTarget.checked)}
-          label="Masukkan batas koordinat WGS84 secara manual"
+          label={t("m03.imp.a.manualBounds")}
           disabled={disabled}
           style={{ fontSize: "12px", marginBottom: useManualBounds ? "10px" : "4px" }}
         />
@@ -282,9 +281,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
               borderRadius: "10px",
             }}
           >
-            Sistem akan otomatis mendeteksi berkas World File (.jgw, .pgw, .wld) atau Sidecar JSON
-            (.json) di folder yang sama dengan citra. Centang kotak di atas jika ingin memasukkan
-            koordinat manual.
+            {t("m03.imp.a.autoDetect")}
           </div>
         ) : (
           <OrthoBoundingBoxInputs

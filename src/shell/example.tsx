@@ -1,6 +1,8 @@
 // example.tsx
 
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
+
+import { useI18n, type I18n } from "../lib/i18n";
 
 import { Area } from "../components/charts/area";
 import { Bar } from "../components/charts/bar";
@@ -25,131 +27,134 @@ interface ExampleSection {
   readonly items: readonly ExampleItem[];
 }
 
-const LAND_COVER = [
-  { label: "Forest", value: 4200 },
-  { label: "Cropland", value: 3100 },
-  { label: "Water", value: 1800 },
-  { label: "Urban", value: 1250 },
-  { label: "Barren", value: 650 },
-];
+/** Twelve short month names in the UI language ("Jan" / "Jan", "May" / "Mei"). */
+function monthNames(i18n: I18n): string[] {
+  return Array.from({ length: 12 }, (_, month) =>
+    i18n.formatDate(new Date(2026, month, 1), { month: "short" }),
+  );
+}
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const FLIGHT_COUNTS = [12, 19, 14, 22, 28, 31, 26, 34, 29, 21, 17, 15];
+const SITE_SCORES = [82, 64, 91, 47, 73, 58];
 
-const FLIGHTS = [12, 19, 14, 22, 28, 31, 26, 34, 29, 21, 17, 15].map((value, index) => ({
-  label: MONTHS[index],
-  value,
-}));
-
-const SITES = [
-  { label: "Site A", value: 82 },
-  { label: "Site B", value: 64 },
-  { label: "Site C", value: 91 },
-  { label: "Site D", value: 47 },
-  { label: "Site E", value: 73 },
-  { label: "Site F", value: 58 },
-];
-
-const PIPELINE = {
-  labels: ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
-  series: [
-    { name: "Processed", values: [120, 150, 170, 140, 190, 210] },
-    { name: "Queued", values: [40, 30, 55, 45, 35, 50] },
-    { name: "Failed", values: [8, 12, 6, 10, 5, 7] },
-  ],
-};
-
-const NDVI = {
-  labels: MONTHS,
-  series: [
-    {
-      name: "Zone A",
-      values: [0.31, 0.34, 0.42, 0.55, 0.68, 0.74, 0.78, 0.72, 0.6, 0.48, 0.38, 0.33],
-    },
-    {
-      name: "Zone B",
-      values: [0.22, 0.25, 0.3, 0.41, 0.52, 0.6, 0.64, 0.58, 0.47, 0.36, 0.28, 0.24],
-    },
-  ],
-};
-
-const COVERAGE = {
-  labels: MONTHS,
-  series: [
-    {
-      name: "Captured",
-      values: [210, 260, 320, 410, 520, 610, 640, 600, 520, 430, 330, 260],
-    },
-    {
-      name: "Processed",
-      values: [150, 210, 270, 360, 450, 540, 590, 550, 470, 380, 280, 220],
-    },
-  ],
-};
-
-const SECTIONS: readonly ExampleSection[] = [
-  {
-    id: "charts",
-    title: "Charts",
-    items: [
+/** Sample chart data, in the UI language. */
+function buildSections(i18n: I18n): readonly ExampleSection[] {
+  const { t } = i18n;
+  const months = monthNames(i18n);
+  const landCover = [
+    { label: t("shell.examples.forest"), value: 4200 },
+    { label: t("shell.examples.cropland"), value: 3100 },
+    { label: t("shell.examples.water"), value: 1800 },
+    { label: t("shell.examples.urban"), value: 1250 },
+    { label: t("shell.examples.barren"), value: 650 },
+  ];
+  const flights = FLIGHT_COUNTS.map((value, index) => ({ label: months[index], value }));
+  const sites = SITE_SCORES.map((value, index) => ({
+    label: t("shell.examples.site", { name: String.fromCharCode(65 + index) }),
+    value,
+  }));
+  const pipeline = {
+    labels: months.slice(0, 6),
+    series: [
+      { name: t("shell.examples.processed"), values: [120, 150, 170, 140, 190, 210] },
+      { name: t("shell.examples.queued"), values: [40, 30, 55, 45, 35, 50] },
+      { name: t("shell.examples.failed"), values: [8, 12, 6, 10, 5, 7] },
+    ],
+  };
+  const ndvi = {
+    labels: months,
+    series: [
       {
-        id: "pie",
-        title: "Pie",
-        path: "src/components/charts/pie.tsx",
-        preview: <Pie slices={LAND_COVER} />,
+        name: t("shell.examples.zone", { name: "A" }),
+        values: [0.31, 0.34, 0.42, 0.55, 0.68, 0.74, 0.78, 0.72, 0.6, 0.48, 0.38, 0.33],
       },
       {
-        id: "donut",
-        title: "Donut",
-        path: "src/components/charts/donut.tsx",
-        preview: <Donut slices={LAND_COVER} />,
-      },
-      {
-        id: "bar",
-        title: "Bar",
-        path: "src/components/charts/bar.tsx",
-        preview: <Bar data={FLIGHTS} />,
-      },
-      {
-        id: "stacked-bar",
-        title: "Stacked Bar",
-        path: "src/components/charts/stacked-bar.tsx",
-        preview: <StackedBar labels={PIPELINE.labels} series={PIPELINE.series} />,
-      },
-      {
-        id: "stick",
-        title: "Stick",
-        path: "src/components/charts/stick.tsx",
-        preview: <Stick data={SITES} />,
-      },
-      {
-        id: "line",
-        title: "Line",
-        path: "src/components/charts/line.tsx",
-        preview: <Line labels={NDVI.labels} series={NDVI.series} />,
-      },
-      {
-        id: "wave",
-        title: "Wave",
-        path: "src/components/charts/wave.tsx",
-        preview: <Wave labels={NDVI.labels} series={NDVI.series} />,
-        wide: true,
-      },
-      {
-        id: "area",
-        title: "Area",
-        path: "src/components/charts/area.tsx",
-        preview: <Area labels={COVERAGE.labels} series={COVERAGE.series} />,
-        wide: true,
+        name: t("shell.examples.zone", { name: "B" }),
+        values: [0.22, 0.25, 0.3, 0.41, 0.52, 0.6, 0.64, 0.58, 0.47, 0.36, 0.28, 0.24],
       },
     ],
-  },
-];
+  };
+  const coverage = {
+    labels: months,
+    series: [
+      {
+        name: t("shell.examples.captured"),
+        values: [210, 260, 320, 410, 520, 610, 640, 600, 520, 430, 330, 260],
+      },
+      {
+        name: t("shell.examples.processed"),
+        values: [150, 210, 270, 360, 450, 540, 590, 550, 470, 380, 280, 220],
+      },
+    ],
+  };
+
+  return [
+    {
+      id: "charts",
+      title: t("shell.examples.charts"),
+      items: [
+        {
+          id: "pie",
+          title: t("shell.examples.pie"),
+          path: "src/components/charts/pie.tsx",
+          preview: <Pie slices={landCover} />,
+        },
+        {
+          id: "donut",
+          title: t("shell.examples.donut"),
+          path: "src/components/charts/donut.tsx",
+          preview: <Donut slices={landCover} />,
+        },
+        {
+          id: "bar",
+          title: t("shell.examples.bar"),
+          path: "src/components/charts/bar.tsx",
+          preview: <Bar data={flights} />,
+        },
+        {
+          id: "stacked-bar",
+          title: t("shell.examples.stackedBar"),
+          path: "src/components/charts/stacked-bar.tsx",
+          preview: <StackedBar labels={pipeline.labels} series={pipeline.series} />,
+        },
+        {
+          id: "stick",
+          title: t("shell.examples.stick"),
+          path: "src/components/charts/stick.tsx",
+          preview: <Stick data={sites} />,
+        },
+        {
+          id: "line",
+          title: t("shell.examples.line"),
+          path: "src/components/charts/line.tsx",
+          preview: <Line labels={ndvi.labels} series={ndvi.series} />,
+        },
+        {
+          id: "wave",
+          title: t("shell.examples.wave"),
+          path: "src/components/charts/wave.tsx",
+          preview: <Wave labels={ndvi.labels} series={ndvi.series} />,
+          wide: true,
+        },
+        {
+          id: "area",
+          title: t("shell.examples.area"),
+          path: "src/components/charts/area.tsx",
+          preview: <Area labels={coverage.labels} series={coverage.series} />,
+          wide: true,
+        },
+      ],
+    },
+  ];
+}
 
 export function Example() {
+  const i18n = useI18n();
+  const sections = useMemo(() => buildSections(i18n), [i18n]);
   return (
     <div className="example">
-      <h1 className="example_title">Examples</h1>
-      {SECTIONS.map((section) => (
+      <h1 className="example_title">{i18n.t("shell.module.examples")}</h1>
+      {sections.map((section) => (
         <section key={section.id} className="example_section">
           <h2 className="example_section-title">{section.title}</h2>
           <div className="example_grid">
