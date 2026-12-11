@@ -4,9 +4,9 @@ use diesel::prelude::*;
 use diesel::sql_types::BigInt;
 use serde::{Deserialize, Serialize};
 
-use super::db_io;
-use super::error::MapControllerError;
-use super::ipc_handler::{
+use crate::modules::module_03::db_io;
+use crate::modules::module_03::error::MapControllerError;
+use crate::modules::module_03::ipc_handler::{
     deserialize_json, deserialize_json_optional, deserialize_json_or_default, handle_command,
     serialize_json, serialize_json_or_default,
 };

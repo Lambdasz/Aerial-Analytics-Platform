@@ -3,8 +3,8 @@
 use diesel::prelude::*;
 use diesel::sql_types::BigInt;
 
-use super::db_io::{ensure_test_global_orm_db, with_global_db_connection};
-use super::error::MapControllerError;
+use crate::modules::module_03::db_io::{ensure_test_global_orm_db, with_global_db_connection};
+use crate::modules::module_03::error::MapControllerError;
 
 #[derive(QueryableByName)]
 struct ScalarVal {
