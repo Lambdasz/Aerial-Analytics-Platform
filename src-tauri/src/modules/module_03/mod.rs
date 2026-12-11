@@ -205,4 +205,11 @@ pub mod state;
 pub mod storage_utils;
 pub mod types;
 
+#[cfg(test)]
+mod db_io_tests;
+#[cfg(test)]
+mod ipc_handler_tests;
+#[cfg(test)]
+mod schema_tests;
+
 pub use schema::{backfill_annotation_metrics, migrate_map_schema};
