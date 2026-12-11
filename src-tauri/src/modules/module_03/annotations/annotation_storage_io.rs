@@ -121,7 +121,7 @@ pub fn delete_annotations_by_image_id(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::module_03::db_io::open_in_memory_orm_db;
+    use crate::modules::module_03::tests::open_in_memory_orm_db;
     use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 
     #[test]

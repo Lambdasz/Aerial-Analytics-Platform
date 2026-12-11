@@ -206,6 +206,6 @@ pub mod storage_utils;
 pub mod types;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use schema::{backfill_annotation_metrics, migrate_map_schema};

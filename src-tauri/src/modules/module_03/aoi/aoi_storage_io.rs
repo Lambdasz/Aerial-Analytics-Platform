@@ -89,7 +89,7 @@ pub fn delete_saved_aoi(
 mod tests {
     use super::*;
     use crate::modules::module_03::aoi::types::{AoiGeometry, AoiProperties};
-    use crate::modules::module_03::db_io::open_in_memory_orm_db;
+    use crate::modules::module_03::tests::open_in_memory_orm_db;
 
     #[test]
     fn test_aoi_sqlite_crud() {

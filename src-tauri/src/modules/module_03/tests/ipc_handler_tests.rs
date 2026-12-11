@@ -10,6 +10,7 @@ use crate::modules::module_03::ipc_handler::{
     deserialize_json, deserialize_json_optional, deserialize_json_or_default, handle_command,
     serialize_json, serialize_json_or_default,
 };
+use crate::modules::module_03::tests::ensure_test_global_orm_db;
 use crate::plugin_manager::error::CommandError;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,7 +39,7 @@ fn handle_command_maps_ok_and_err() {
 
 #[test]
 fn handle_db_query_via_global_orm_connection() {
-    db_io::ensure_test_global_orm_db();
+    ensure_test_global_orm_db();
 
     let val: i64 = db_io::with_global_db_connection(|c| {
         let row: ScalarVal = diesel::sql_query("SELECT 7 * 6 AS v")

@@ -2,9 +2,9 @@
 
 use diesel::prelude::*;
 
-use crate::modules::module_03::db_io::open_in_memory_orm_db;
 use crate::modules::module_03::orm_schema::annotation;
 use crate::modules::module_03::schema::{backfill_annotation_metrics, migrate_map_schema};
+use crate::modules::module_03::tests::open_in_memory_orm_db;
 
 #[test]
 fn test_migrate_map_schema_is_idempotent() {

@@ -5,8 +5,8 @@ use diesel::sqlite::SqliteConnection;
 
 use super::drone_photo_storage_io::{delete_photo, get_photos, get_photos_filtered, save_photo};
 use super::drone_photo_struct::PhotoMetadata;
-use crate::modules::module_03::db_io::open_in_memory_orm_db;
 use crate::modules::module_03::orm_schema::{image, project, session};
+use crate::modules::module_03::tests::open_in_memory_orm_db;
 
 fn insert_project(conn: &mut SqliteConnection, id: &str, name: &str) {
     diesel::insert_into(project::table)

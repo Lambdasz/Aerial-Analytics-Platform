@@ -99,7 +99,7 @@ pub fn delete_saved_layer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::module_03::db_io::open_in_memory_orm_db;
+    use crate::modules::module_03::tests::open_in_memory_orm_db;
 
     #[test]
     fn test_layer_sqlite_crud() {

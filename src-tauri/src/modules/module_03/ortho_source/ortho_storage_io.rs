@@ -555,9 +555,9 @@ pub fn delete_saved_image(category: &str, filename: &str) -> Result<bool, MapCon
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::module_03::db_io::open_in_memory_orm_db;
     use crate::modules::module_03::ortho_source::job_lifecycle_io::load_job_record_with_conn;
     use crate::modules::module_03::ortho_source::ortho_metadata_struct::BoundsMetadata;
+    use crate::modules::module_03::tests::open_in_memory_orm_db;
 
     fn sample_ortho(id: &str, filename: &str) -> StoredImageMetadata {
         StoredImageMetadata {

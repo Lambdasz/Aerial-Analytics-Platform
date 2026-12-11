@@ -368,7 +368,7 @@ pub fn cleanup_stale_import_jobs() -> Result<(), OrthoImportError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::module_03::db_io::open_in_memory_orm_db;
+    use crate::modules::module_03::tests::open_in_memory_orm_db;
 
     fn make_job(id: &str, status: &str, updated_at: &str) -> JobRecord {
         JobRecord {
