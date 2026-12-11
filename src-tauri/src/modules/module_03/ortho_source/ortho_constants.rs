@@ -39,9 +39,6 @@ pub const MAX_TIFF_DIMENSION_PX: u32 = 25_000;
 /// Target resolusi maksimal untuk display (sisi terpanjang): 4.096 piksel.
 pub const DISPLAY_TARGET_DIMENSION_PX: u32 = 4_096;
 
-/// Alias untuk kompatibilitas ke belakang.
-pub const PREVIEW_TARGET_DIMENSION_PX: u32 = DISPLAY_TARGET_DIMENSION_PX;
-
 /// Batas resolusi minimal saat adaptasi kompresi display: 1.024 piksel.
 pub const DISPLAY_MIN_DIMENSION_PX: u32 = 1_024;
 
@@ -52,9 +49,6 @@ pub const DISPLAY_MAX_BYTES_JPEG: u64 = 5 * 1024 * 1024;
 /// Alasan: PNG lossless pada foto udara berentropi tinggi tidak dapat mencapai 2.048 px dalam 5 MiB,
 /// sedangkan JPEG bisa.
 pub const DISPLAY_MAX_BYTES_PNG_ALPHA: u64 = 10 * 1024 * 1024;
-
-/// Batas maksimal ukuran berkas display default (kompatibilitas mundur).
-pub const MAX_DISPLAY_FILE_SIZE_BYTES: u64 = DISPLAY_MAX_BYTES_JPEG;
 
 /// Tangga dimensi target adaptif untuk display PNG ber-alpha (sisi terpanjang).
 pub const PNG_DIMENSION_LADDER: [u32; 10] =

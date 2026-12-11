@@ -17,7 +17,6 @@ import type {
   DeleteOrthoSummary,
   GeotiffInspectionResult,
   ImportDualModeParams,
-  ImportImageParams,
   JobRecord,
   StoredImageMetadata,
   UpdateOrthoImageParams,
@@ -332,30 +331,6 @@ export async function getInitialMapLayers(): Promise<LayerState[]> {
   ).catch(() => []);
   if (Array.isArray(res)) return res;
   return (res as { layers?: LayerState[] })?.layers ?? [];
-}
-
-export function saveImageFromPath(sourcePath: string): Promise<StoredImageMetadata> {
-  return invokeMap<StoredImageMetadata>("save_image_from_path", { sourcePath });
-}
-
-export function getSavedImages(): Promise<StoredImageMetadata[]> {
-  return invokeMap<StoredImageMetadata[]>("get_saved_images");
-}
-
-export function deleteSavedImage(category: string, filename: string): Promise<boolean> {
-  return invokeMap<boolean>("delete_saved_image", { category, filename });
-}
-
-export function importOrthoImage(params: ImportImageParams): Promise<StoredImageMetadata> {
-  return invokeMap<StoredImageMetadata>("import_ortho_image", {
-    payload: {
-      file_path: params.filePath,
-      west: params.west,
-      south: params.south,
-      east: params.east,
-      north: params.north,
-    },
-  });
 }
 
 /**

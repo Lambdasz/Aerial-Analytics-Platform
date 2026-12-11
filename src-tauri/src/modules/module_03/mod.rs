@@ -19,7 +19,7 @@
 //! ├── ipc_handler.rs                # Centralized IPC wrappers, primary-instance guard, and serde helpers
 //! ├── storage_utils.rs              # Binary asset storage root resolution and filename sanitization
 //! ├── error.rs                      # MapControllerError and OrthoImportError domain errors
-//! ├── state.rs                      # Module03State in-memory orthomosaic cache facade
+//! ├── state.rs                      # Module03State storage root and orthomosaic facade
 //! ├── aoi/                          # Area of Interest (AOI) domain (SQLite `aoi`)
 //! ├── annotations/                  # User vector annotations domain (SQLite `annotation`)
 //! ├── geometry/                     # Pure geospatial math (Haversine, Shoelace, projection, validation)
@@ -87,7 +87,7 @@
 //!
 //! ## 4. Tauri IPC Command Index
 //!
-//! The following 37 Tauri IPC commands are registered under `map_controller`:
+//! The following 33 Tauri IPC commands are registered under `map_controller`:
 //!
 //! - **Geometry & Measurement**:
 //!   - [`measure_distance`](geometry::commands::measure_distance) — Computes distance across coordinate points.
@@ -121,10 +121,6 @@
 //!   - [`update_ortho_image`](ortho_source::commands::update_ortho_image) — Updates name or bounds of orthomosaic.
 //!   - [`get_ortho_cascade_summary`](ortho_source::commands::get_ortho_cascade_summary) — Summarizes dependent layers.
 //!   - [`delete_ortho_image`](ortho_source::commands::delete_ortho_image) — Performs cascade deletion of orthomosaic.
-//!   - [`save_image_from_path`](ortho_source::commands::save_image_from_path) — Deprecated stub directing to async job.
-//!   - [`get_saved_images`](ortho_source::commands::get_saved_images) — Legacy listing of stored images.
-//!   - [`delete_saved_image`](ortho_source::commands::delete_saved_image) — Legacy image deletion command.
-//!   - [`import_ortho_image`](ortho_source::commands::import_ortho_image) — Legacy sync import command.
 //!   - [`start_import_ortho_job`](ortho_source::commands::start_import_ortho_job) — Starts async dual-mode orthomosaic import.
 //!   - [`cancel_import_job`](ortho_source::commands::cancel_import_job) — Cancels running import job.
 //!   - [`get_import_job_status`](ortho_source::commands::get_import_job_status) — Polls job status from SQLite `import_job`.

@@ -407,7 +407,7 @@
 //! | `get_saved_layers` | Layer management |
 //! | `create_annotation_cmd` / `get_saved_annotations` / `update_annotation_cmd` / `delete_annotation_cmd` | Annotation CRUD |
 //! | `save_spatial_result` / `get_saved_spatial_results` / `delete_saved_spatial_result` | Spatial result integration |
-//! | `list_ortho_images` / `import_ortho_image` / `start_import_ortho_job` / `delete_ortho_image` | Ortho image management |
+//! | `list_ortho_images` / `start_import_ortho_job` / `delete_ortho_image` | Ortho image management |
 //! | `prepare_aoi_ortho_clip` | AOI-scoped orthomosaic single-image clipping for plugin execution |
 //! | `get_photos` | Geotagged photo markers |
 //! | `get_storage_root_path` | Storage root resolution |
@@ -1197,10 +1197,6 @@ pub fn run() {
             map_controller::ortho_source::commands::update_ortho_image,
             map_controller::ortho_source::commands::get_ortho_cascade_summary,
             map_controller::ortho_source::commands::delete_ortho_image,
-            map_controller::ortho_source::commands::save_image_from_path,
-            map_controller::ortho_source::commands::get_saved_images,
-            map_controller::ortho_source::commands::delete_saved_image,
-            map_controller::ortho_source::commands::import_ortho_image,
             map_controller::ortho_source::commands::start_import_ortho_job,
             map_controller::ortho_source::commands::cancel_import_job,
             map_controller::ortho_source::commands::get_import_job_status,

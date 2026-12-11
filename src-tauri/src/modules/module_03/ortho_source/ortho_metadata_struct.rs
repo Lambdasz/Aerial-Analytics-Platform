@@ -2,7 +2,6 @@
 //!
 //! Daftar Tipe Data & Struktur:
 //! - `ImageCategory`: Enum kategori citra (`Ortho`, `Raster`, `Tiff`).
-//! - `ImportImagePayload`: Payload impor citra orthomosaic dengan koordinat bounding box.
 //! - `ImportBoundsPayload`: Parameter bounds manual (west, south, east, north).
 //! - `ImportDualModePayload`: Payload fleksibel untuk mode impor Opsi A (citra+georef) dan Opsi B (GeoTIFF).
 //! - `GeorefSource`: Enum sumber georeferensi citra (`WorldFile`, `Exif`, `Sidecar`, `InternalGeoTiff`, `Manual`).
@@ -27,16 +26,6 @@ pub enum ImageCategory {
     /// Backward-compatibility fallback jika ada entitas lama
     #[serde(rename = "tiff")]
     Tiff,
-}
-
-/// Parameter input impor citra orthomosaic baru (JPG/PNG + Bounding Box WGS84).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct ImportImagePayload {
-    pub file_path: String,
-    pub west: f64,
-    pub south: f64,
-    pub east: f64,
-    pub north: f64,
 }
 
 /// Parameter koordinat bounding box manual untuk impor citra.

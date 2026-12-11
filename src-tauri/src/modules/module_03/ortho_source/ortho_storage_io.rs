@@ -37,7 +37,7 @@ use crate::modules::module_03::db_io;
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::layers::store as layer_store;
 use crate::modules::module_03::orm_schema::ortho_image;
-use crate::modules::module_03::storage_utils::{get_storage_root, sanitize_filename};
+use crate::modules::module_03::storage_utils::get_storage_root;
 
 /// Mengembalikan direktori root penyimpanan berkas biner citra (`map_storage/images/`).
 pub fn get_images_dir() -> PathBuf {
@@ -282,11 +282,6 @@ pub fn list_ortho_images() -> Result<Vec<StoredImageMetadata>, MapControllerErro
     db_io::with_global_db_connection(|conn| list_ortho_images_with_conn(conn, &images_dir))
 }
 
-/// Mengambil daftar seluruh citra orthomosaic yang tersimpan di SQLite.
-pub fn get_saved_images() -> Result<Vec<StoredImageMetadata>, MapControllerError> {
-    list_ortho_images()
-}
-
 /// Mengambil satu metadata citra berdasarkan ID dari tabel SQLite `ortho_image`.
 pub fn get_ortho_image_with_conn(
     conn: &mut SqliteConnection,
@@ -417,48 +412,6 @@ pub fn delete_ortho_image_single(id: &str) -> Result<DeleteOrthoSummary, MapCont
             )))
         }
     }
-}
-
-/// Menghapus citra dari storage berdasarkan nama folder / image_id (legacy fallback).
-pub fn delete_saved_image(category: &str, filename: &str) -> Result<bool, MapControllerError> {
-    let safe_cat = sanitize_filename(category);
-    let safe_id = sanitize_filename(filename);
-    let stem = Path::new(&safe_id)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or(&safe_id);
-
-    let mut deleted = false;
-
-    for dir_name in &[stem, &safe_id] {
-        let target_dir = get_images_dir().join(dir_name);
-        if target_dir.exists() && target_dir.is_dir() {
-            fs::remove_dir_all(&target_dir)?;
-            deleted = true;
-        }
-    }
-
-    let legacy_dir = get_images_dir().join(&safe_cat).join(&safe_id);
-    if legacy_dir.exists() && legacy_dir.is_file() {
-        let _ = fs::remove_file(&legacy_dir);
-        deleted = true;
-    }
-
-    let db_deleted = db_io::with_global_db_connection(|conn| {
-        conn.transaction::<_, MapControllerError, _>(|tx| {
-            let mut any = false;
-            for key in [filename, stem, &safe_id] {
-                let o = diesel::delete(ortho_image::table.filter(ortho_image::id.eq(key)))
-                    .execute(tx)?;
-                let l = layer_store::delete_saved_layer(tx, key)?;
-                any |= o > 0 || l;
-            }
-            Ok(any)
-        })
-    })
-    .unwrap_or(false);
-
-    Ok(deleted || db_deleted)
 }
 
 #[cfg(test)]
