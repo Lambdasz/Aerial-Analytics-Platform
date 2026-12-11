@@ -82,6 +82,7 @@ export function TemporalComparePanel({
           </div>
         </div>
         <NonIdealState
+          className="m10-compare-empty"
           icon="comparison"
           title={t("m10.cmp.needTwoTitle")}
           description={t("m10.cmp.needTwoDescription")}
