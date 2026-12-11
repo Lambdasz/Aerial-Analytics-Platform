@@ -276,6 +276,9 @@
 //!   images for a baseline — not frozen per image at insert time, so the
 //!   flag depends only on the session's current score set, not on import
 //!   order or batch boundaries.
+//! - `modules::module_01::exposure_detection` — checks for clipped highlights
+//!   and shadows in the same background pass, including JPEGs below the blur
+//!   minimum size. A one-time migration queues JPEGs missing an exposure verdict.
 //! - `modules::module_01::blur_queue` — the `blur_queue` side table of JPEGs
 //!   still waiting for a score. A queue (instead of "`blur_score IS NULL`")
 //!   because NULL also means *too small*, *undecodable* or *imported before

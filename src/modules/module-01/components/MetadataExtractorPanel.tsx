@@ -4,8 +4,8 @@ import { useI18n, type MessageKey, type TFunction } from "../../../lib/i18n";
 import {
   describeCompleteness,
   hasAnyDjiTelemetry,
-  imageFormatFromDb,
   metadataFieldLabel,
+  metadataFromStoredImage,
   REQUIRED_METADATA_FIELDS,
   STORED_METADATA_FIELDS,
   type ImageMetadata,
@@ -22,27 +22,6 @@ interface MetadataExtractorPanelProps {
 function fileNameOf(path: string): string {
   const parts = path.split(/[/\\]/);
   return parts[parts.length - 1] || path;
-}
-
-/**
- * Builds the metadata view from the fields import persisted on the image row.
- *
- * That is the stored subset (location, capture time, dimensions, format, camera); exposure
- * and XMP flight-telemetry fields are not persisted, so they show as unavailable. Reading
- * them from the file needs `get_image_metadata`, which reads the stored path.
- */
-function metadataFromStoredImage(image: StoredImage): ImageMetadata {
-  return {
-    gpsLatitude: image.locationLat,
-    gpsLongitude: image.locationLon,
-    gpsAltitudeM: image.gpsAltitudeM,
-    dateTimeOriginal: image.capturedAt,
-    width: image.width,
-    height: image.height,
-    format: imageFormatFromDb(image.format),
-    make: image.make,
-    cameraModelName: image.cameraModel,
-  };
 }
 
 const EMPTY = <span className="m1-sd-fact__empty">—</span>;
@@ -122,22 +101,22 @@ export const MetadataExtractorPanel: FC<MetadataExtractorPanelProps> = ({ image,
   const stored = useMemo(() => (image ? metadataFromStoredImage(image) : null), [image]);
   const [live, setLive] = useState<{ id: string; meta: ImageMetadata } | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
+  const imageId = image?.id;
 
   useEffect(() => {
-    if (!image) return;
-    const id = image.id;
+    if (!imageId) return;
     let alive = true;
-    getImageMetadata(id)
+    getImageMetadata(imageId)
       .then((meta) => {
-        if (alive) setLive({ id, meta });
+        if (alive) setLive({ id: imageId, meta });
       })
       .catch(() => {
-        if (alive) setFailedId(id);
+        if (alive) setFailedId(imageId);
       });
     return () => {
       alive = false;
     };
-  }, [image]);
+  }, [imageId]);
 
   const matched = live !== null && live.id === image?.id ? live : null;
   const currentLive = matched?.meta ?? null;
@@ -196,6 +175,28 @@ export const MetadataExtractorPanel: FC<MetadataExtractorPanelProps> = ({ image,
           </p>
           {readFailed && <p className="m1-meta-note">{t("m01.meta.readFailed")}</p>}
         </Callout>
+
+        <section className="m1-meta-group">
+          <h3>{t("m01.meta.group.quality")}</h3>
+          <dl className="m1-sd-facts m1-tabular">
+            {fact(
+              t("m01.meta.field.exposureStatus"),
+              image.exposureStatus === "over"
+                ? t("m01.detail.overExposed")
+                : image.exposureStatus === "under"
+                  ? t("m01.detail.underExposed")
+                  : image.exposureStatus === "normal"
+                    ? t("m01.meta.exposureNormal")
+                    : null,
+            )}
+            {fact(
+              t("m01.meta.field.blurScore"),
+              image.blurScore !== null
+                ? `${image.blurScore.toFixed(1)}${image.isBlurry ? ` · ${t("m01.detail.blurry")}` : ""}`
+                : null,
+            )}
+          </dl>
+        </section>
 
         <section className="m1-meta-group">
           <h3>{t("m01.meta.group.dimensions")}</h3>
