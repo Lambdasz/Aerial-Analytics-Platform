@@ -221,6 +221,8 @@ const makeImage = (altitude: number | null): StoredImage => ({
   locationLon: 0,
   capturedAt: null,
   exposureStatus: null,
+  blurScore: null,
+  isBlurry: null,
   gpsAltitudeM: altitude,
   headingDeg: null,
   width: 4000,

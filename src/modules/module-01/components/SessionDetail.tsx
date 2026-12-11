@@ -12,6 +12,11 @@ import {
   type StoredImage,
 } from "../sessionCommands";
 import {
+  describeCompleteness,
+  metadataFromStoredImage,
+  STORED_METADATA_FIELDS,
+} from "../imageMetadata";
+import {
   formatSingleDate,
   unknownCaptureDate,
   formatTimestamp,
@@ -69,6 +74,13 @@ function formatGps(lat: number | null, lon: number | null): string {
 function cameraLabel(image: StoredImage): string {
   const parts = [image.make, image.cameraModel].filter(Boolean);
   return parts.length > 0 ? parts.join(" ") : translate("m01.detail.unknownCamera");
+}
+
+function hasMissingRequiredMetadata(image: StoredImage): boolean {
+  return (
+    describeCompleteness(metadataFromStoredImage(image), STORED_METADATA_FIELDS).missingRequired
+      .length > 0
+  );
 }
 
 const ImageThumb: FC<{ path: string; format: string | null; fileSize: number | null }> = ({
@@ -417,6 +429,10 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                             : ""}
                           {image.exposureStatus === "under"
                             ? ` · ${t("m01.detail.underExposed")}`
+                            : ""}
+                          {image.isBlurry === true ? ` · ${t("m01.detail.blurry")}` : ""}
+                          {hasMissingRequiredMetadata(image)
+                            ? ` · ${t("m01.detail.metadataIncomplete")}`
                             : ""}
                         </p>
                       </div>
