@@ -73,19 +73,6 @@ pub struct JobRecord {
     pub result_image_id: Option<String>,
 }
 
-/// Event progres impor yang dikirim via IPC `ortho_import_progress`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct ImportJobProgressPayload {
-    pub job_id: String,
-    pub stage: String,
-    pub progress_percent: f64,
-    pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bytes_processed: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub total_bytes: Option<u64>,
-}
-
 /// Ringkasan metadata EXIF kamera drone (hanya titik posisi kamera, bukan bounding box).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExifSummary {
