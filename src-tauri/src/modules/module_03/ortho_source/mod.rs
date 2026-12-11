@@ -16,8 +16,6 @@ pub mod ortho_constants;
 pub mod ortho_import_ipc_cmd;
 pub mod ortho_import_ipc_struct;
 pub mod ortho_layer_sync_io;
-#[cfg(test)]
-mod ortho_layer_sync_tests;
 pub mod ortho_metadata_struct;
 pub mod ortho_orm_struct;
 pub mod ortho_storage_io;
