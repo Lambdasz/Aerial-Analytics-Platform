@@ -90,7 +90,7 @@
                 <dd class="num">11</dd>
               </div>
               <div class="fact">
-                <dt>Shipped plugins</dt>
+                <dt>Available plugins</dt>
                 <dd class="num">6</dd>
               </div>
               <div class="fact">
@@ -99,7 +99,7 @@
               </div>
               <div class="fact">
                 <dt>License</dt>
-                <dd class="num">MIT</dd>
+                <dd class="num">GPL-3.0</dd>
               </div>
             </dl>
           </div>
@@ -497,11 +497,39 @@
               <li>Writes payload.yaml, reads result.yaml, streams progress lines.</li>
               <li>Isolates failures and sweeps temporary run folders automatically.</li>
             </ul>
-            <p class="text-link">
-              <a href="https://github.com/Lambdasz/Aerial-Analytics-Platform/tree/main/plugins">
-                Browse seven plugins in repository
-              </a>
-            </p>
+            <p class="text-link">Browse each plugin on GitHub:</p>
+            <ul class="spec-list">
+              <li>
+                <a href="https://github.com/Lambdasz/Aerial-Plugin-RGB-Vegetation-Detection">
+                  RGB vegetation detection
+                </a>
+              </li>
+              <li>
+                <a href="https://github.com/Lambdasz/Aerial-Plugin-RGB-Landcover-Classification">
+                  RGB land-cover classification
+                </a>
+              </li>
+              <li>
+                <a href="https://github.com/Lambdasz/Aerial-Plugin-Vegetation-Coverage-Analytics">
+                  Vegetation coverage and zonation
+                </a>
+              </li>
+              <li>
+                <a href="https://github.com/Lambdasz/Aerial-Plugin-Vegetation-Condition-Analysis">
+                  Vegetation condition analysis
+                </a>
+              </li>
+              <li>
+                <a href="https://github.com/Lambdasz/Aerial-Plugin-Tree-Detection"
+                  >Tree detection and counting</a
+                >
+              </li>
+              <li>
+                <a href="https://github.com/Lambdasz/Aerial-Plugin-Template"
+                  >Plugin template (starter)</a
+                >
+              </li>
+            </ul>
           </div>
 
           <div class="code-well">
@@ -553,6 +581,10 @@ inputs:
                 <tr>
                   <th scope="row">Storage path</th>
                   <td>OS app-data directory, never inside git</td>
+                </tr>
+                <tr>
+                  <th scope="row">Plugins</th>
+                  <td>Installed from .zip files; none are bundled with the app</td>
                 </tr>
               </tbody>
             </table>
@@ -617,7 +649,7 @@ npm run test:unit      # Vitest pure helpers</code></pre>
       <div class="container foot-row">
         <div class="foot-brand">
           <img src="./assets/lambdaz-mark.jpg" alt="" width="24" height="24" decoding="async" />
-          <span>MIT License, 2026 Lambdaz</span>
+          <span>GPL-3.0 License, 2026 Lambdaz</span>
         </div>
         <nav class="foot-nav" aria-label="Project links">
           <a href="https://github.com/Lambdasz/Aerial-Analytics-Platform">Repository</a>
