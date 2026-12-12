@@ -1,6 +1,6 @@
 [package]
 name = "tree-detection-counting"
-version = "1.2.1"
+version = "1.3.0"
 edition = "2021"
 rust-version = "1.82"
 description = "Module 7 - Tree Detection & Counting Plugin"
@@ -13,6 +13,15 @@ path = "src/lib.rs"
 name = "main"
 path = "src/main.rs"
 
+[features]
+default = []
+onnx = ["dep:ort"]
+
+# Features `npm run plugins:build` (and so the released plugin zip) turns on.
+# Not a default: a plain `cargo build`/`cargo test` then needs no ONNX Runtime.
+[package.metadata.aap]
+release-features = ["onnx"]
+
 [dependencies]
 aap-geo = { path = "../../crates/aap-geo" }
 font8x8 = "0.3"
@@ -20,4 +29,9 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
+# Same ONNX Runtime setup as Module 8: rustls instead of native TLS, so
+# downloading the runtime at build time needs no system OpenSSL headers.
+ort = { version = "2.0.0-rc.15", optional = true, default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-rustls", "copy-dylibs", "api-17"] }
+
+[dev-dependencies]
 tempfile = "3"

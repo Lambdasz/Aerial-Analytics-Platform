@@ -605,11 +605,11 @@
 //!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Rust binary plugin (`plugins/tree_detection/`); DeepForest inference via a Python bridge |
+//! | Architecture | Rust binary plugin (`plugins/tree_detection/`); DeepForest RetinaNet through ONNX Runtime (`ort`) behind the `onnx` cargo feature (a `release-features` entry), no Python |
 //! | Interface | `plugin.yaml` |
 //! | Entrypoint | `bin/main` built from `src/main.rs` |
 //! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` |
-//! | Execution | isolated subprocess via the Module 2 supervisor; the binary starts `bridge/deepforest_bridge.py` as its own child for model inference only |
+//! | Execution | isolated subprocess via the Module 2 supervisor: `payload.yaml` in → `result.yaml` out; inference runs in the same process |
 //! | Progress | stdout `PROGRESS: {json}` lines parsed by Module 2 |
 //!
 //! Entrypoint:
@@ -620,11 +620,13 @@
 //!
 //! **Status**: Implemented (`tree-detection-counting`) at `plugins/tree_detection/`:
 //! all eight features in Rust, `deepforest` (pre-trained RetinaNet, optional
-//! fine-tuned checkpoint) and `stub` detectors, PNG overlay, unit and CLI tests.
-//! The bridge needs the plugin's Python packages (`requirements.txt`) and the
-//! model weights, declared as plugin assets in `plugin.yaml` (downloaded once
-//! from the Plugin Manager, loaded offline from `AAP_PLUGIN_ASSETS_DIR`);
-//! without either only `stub` runs, and `--healthcheck` reports `unhealthy`.
+//! fine-tuned model as `.onnx`) and `stub` detectors, PNG overlay, unit and CLI
+//! tests. `deepforest` needs a build with `--features onnx` and the exported
+//! model `models/deepforest-tree.onnx`, declared as a plugin asset in
+//! `plugin.yaml` (downloaded once from the Plugin Manager, loaded offline from
+//! `AAP_PLUGIN_ASSETS_DIR`); without either only `stub` runs, and
+//! `--healthcheck` reports `unhealthy`. `training/export_onnx.py` makes the
+//! model from the PyTorch weights (Python is needed only there).
 //!
 //! ---
 //!

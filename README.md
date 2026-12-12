@@ -317,7 +317,7 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │   ├── rgb-landcover-classification/  # Land-cover classification plugin (Rust binary, optional ONNX)
 │   ├── vegetation_coverage_analytics/ # Vegetation coverage + zonation plugin (Rust)
 │   ├── vegetation_condition_analysis/ # Vegetation condition plugin (Rust)
-│   ├── tree_detection/           # Tree detection plugin (Rust + DeepForest bridge)
+│   ├── tree_detection/           # Tree detection plugin (Rust + DeepForest via ONNX)
 │   └── template/                 # Canonical starter template for new plugins (Python)
 ├── public/                       # Static assets served directly
 │   ├── tauri.svg

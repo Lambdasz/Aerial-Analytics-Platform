@@ -1,16 +1,12 @@
-//! Where the DeepForest weights are. They are not shipped with the plugin:
-//! `plugin.yaml` lists them under `assets:`, the app downloads them once on
-//! the user's request (Plugin Manager) into its own folder, and passes that
-//! folder in `AAP_PLUGIN_ASSETS_DIR` to every run and health check. Runs then
-//! load them from disk and never reach the network.
+//! Where the DeepForest model is. It is not shipped with the plugin:
+//! `plugin.yaml` lists it under `assets:`, the app downloads it once on the
+//! user's request (Plugin Manager) into its own folder, and passes that folder
+//! in `AAP_PLUGIN_ASSETS_DIR` to every run and health check. Runs then load it
+//! from disk and never reach the network.
 //!
 //! ```text
 //! <assets dir>/models/
-//! ├── deepforest-tree/                  released tree-crown model (Hugging Face snapshot)
-//! │   ├── config.json
-//! │   └── model.safetensors
-//! └── torch/hub/checkpoints/            TORCH_HOME for the bridge: torchvision loads this
-//!     └── resnet50-0676ba61.pth         backbone while it builds RetinaNet
+//! └── deepforest-tree.onnx    released tree-crown RetinaNet, exported by training/export_onnx.py
 //! ```
 //!
 //! A relative path is looked up in the asset folder first, then next to the
@@ -21,14 +17,9 @@ use std::path::{Path, PathBuf};
 
 /// Environment variable naming the app's asset folder for this plugin.
 pub const ASSETS_ENV: &str = "AAP_PLUGIN_ASSETS_DIR";
-/// Every file the `deepforest` detector needs; each one is an `assets:` entry
-/// in `plugin.yaml` with the same `path`.
-pub const REQUIRED: [&str; 3] = [CONFIG, WEIGHTS, BACKBONE];
-const CONFIG: &str = "models/deepforest-tree/config.json";
-const WEIGHTS: &str = "models/deepforest-tree/model.safetensors";
-const BACKBONE: &str = "models/torch/hub/checkpoints/resnet50-0676ba61.pth";
-/// Folders between `TORCH_HOME` and [`BACKBONE`]: `hub/checkpoints`.
-const BACKBONE_DEPTH: usize = 3;
+/// The one file the `deepforest` detector needs; an `assets:` entry in
+/// `plugin.yaml` with the same `path`.
+pub const MODEL: &str = "models/deepforest-tree.onnx";
 
 /// Resolves `relative` against the asset folder, then the plugin folder.
 ///
@@ -58,68 +49,37 @@ pub fn resolve_plugin_file(
         .unwrap_or_else(|| relative.to_path_buf())
 }
 
-/// The weights as the bridge loads them.
+/// The ONNX model a run loads.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Weights {
-    /// Folder holding `config.json` and `model.safetensors`.
-    pub pretrained_dir: PathBuf,
-    /// `TORCH_HOME` under which torchvision finds the backbone.
-    pub torch_home: PathBuf,
-    /// Required files found nowhere, at the path the download would take.
-    pub missing: Vec<PathBuf>,
+pub struct ModelFile {
+    pub path: PathBuf,
+    /// The file exists; otherwise `path` is where the download would go.
+    pub found: bool,
 }
 
-impl Weights {
-    pub fn ready(&self) -> bool {
-        self.missing.is_empty()
-    }
-
-    /// What a run or health check reports while files are missing.
+impl ModelFile {
+    /// What a run or health check reports while the file is missing.
     pub fn missing_message(&self) -> String {
-        let files: Vec<String> = self
-            .missing
-            .iter()
-            .map(|path| path.display().to_string())
-            .collect();
         format!(
-            "DeepForest model weights are not downloaded ({}); download them once from \
-             the Plugin Manager",
-            files.join(", ")
+            "DeepForest model is not downloaded ({}); download it once from the Plugin Manager",
+            self.path.display()
         )
     }
 }
 
-/// Locate the [`REQUIRED`] files with [`resolve_plugin_file`]. The model
-/// folder is where `model.safetensors` resolves, and `config.json` must sit
-/// beside it, since the bridge loads the folder as one snapshot.
-pub fn locate_weights(
+/// Locate [`MODEL`] with [`resolve_plugin_file`].
+pub fn locate_model(
     assets_dir: Option<&Path>,
     plugin_root: Option<&Path>,
     is_file: impl Fn(&Path) -> bool,
-) -> Weights {
+) -> ModelFile {
     // Rebuilt from components so the platform's separator is used throughout
     // (`plugin.yaml` paths are written with `/`).
-    let resolve = |relative: &str| {
-        let relative: PathBuf = Path::new(relative).components().collect();
-        resolve_plugin_file(&relative, assets_dir, plugin_root, &is_file)
-    };
-    let ancestor = |path: &Path, levels: usize| {
-        path.ancestors()
-            .nth(levels)
-            .map_or_else(PathBuf::new, Path::to_path_buf)
-    };
-    let weights = resolve(WEIGHTS);
-    let pretrained_dir = ancestor(&weights, 1);
-    let config = pretrained_dir.join(Path::new(CONFIG).file_name().unwrap_or_default());
-    let backbone = resolve(BACKBONE);
-    let missing = [config, weights, backbone.clone()]
-        .into_iter()
-        .filter(|path| !is_file(path))
-        .collect();
-    Weights {
-        pretrained_dir,
-        torch_home: ancestor(&backbone, BACKBONE_DEPTH),
-        missing,
+    let relative: PathBuf = Path::new(MODEL).components().collect();
+    let path = resolve_plugin_file(&relative, assets_dir, plugin_root, &is_file);
+    ModelFile {
+        found: is_file(&path),
+        path,
     }
 }
 
@@ -178,48 +138,42 @@ mod tests {
     }
 
     #[test]
-    fn downloaded_weights_give_the_folders_the_bridge_needs() {
-        let downloaded: Vec<String> = REQUIRED.iter().map(|p| format!("{ASSETS}/{p}")).collect();
-        let downloaded: Vec<&str> = downloaded.iter().map(String::as_str).collect();
-        let weights = locate_weights(
+    fn the_downloaded_model_is_found_in_the_asset_folder() {
+        let model = locate_model(
             Some(Path::new(ASSETS)),
             Some(Path::new(PLUGIN)),
-            exists(&downloaded),
+            exists(&["/data/assets/models/deepforest-tree.onnx"]),
         );
-        assert!(weights.ready());
+        assert!(model.found);
         assert_eq!(
-            weights.pretrained_dir,
-            Path::new("/data/assets/models/deepforest-tree")
-        );
-        assert_eq!(weights.torch_home, Path::new("/data/assets/models/torch"));
-    }
-
-    #[test]
-    fn missing_weights_are_listed_in_the_asset_folder() {
-        // A stray config.json next to the plugin does not complete the
-        // snapshot: both files must sit in the folder the bridge loads.
-        let weights = locate_weights(
-            Some(Path::new(ASSETS)),
-            Some(Path::new(PLUGIN)),
-            exists(&["/opt/plugin/models/deepforest-tree/config.json"]),
-        );
-        assert!(!weights.ready());
-        assert_eq!(
-            weights.missing,
-            [
-                Path::new("/data/assets/models/deepforest-tree/config.json"),
-                Path::new("/data/assets/models/deepforest-tree/model.safetensors"),
-                Path::new("/data/assets/models/torch/hub/checkpoints/resnet50-0676ba61.pth"),
-            ]
+            model.path,
+            Path::new("/data/assets/models/deepforest-tree.onnx")
         );
     }
 
     #[test]
-    fn a_source_checkout_can_hold_the_weights() {
-        let local: Vec<String> = REQUIRED.iter().map(|p| format!("{PLUGIN}/{p}")).collect();
-        let local: Vec<&str> = local.iter().map(String::as_str).collect();
-        let weights = locate_weights(None, Some(Path::new(PLUGIN)), exists(&local));
-        assert!(weights.ready());
-        assert_eq!(weights.torch_home, Path::new("/opt/plugin/models/torch"));
+    fn a_missing_model_names_the_download_and_the_plugin_manager() {
+        let model = locate_model(
+            Some(Path::new(ASSETS)),
+            Some(Path::new(PLUGIN)),
+            exists(&[]),
+        );
+        assert!(!model.found);
+        let message = model.missing_message();
+        assert!(
+            message.contains("/data/assets/models/deepforest-tree.onnx"),
+            "{message}"
+        );
+        assert!(message.contains("Plugin Manager"), "{message}");
+    }
+
+    #[test]
+    fn a_source_checkout_can_hold_the_model() {
+        let model = locate_model(
+            None,
+            Some(Path::new(PLUGIN)),
+            exists(&["/opt/plugin/models/deepforest-tree.onnx"]),
+        );
+        assert!(model.found);
     }
 }

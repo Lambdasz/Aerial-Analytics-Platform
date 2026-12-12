@@ -5,14 +5,15 @@ confidence, maps each tree to WGS84 coordinates, and counts the trees and comput
 
 - **Plugin ID:** `tree-detection-counting`
 - **Category:** `tree_detection`
-- **Runtime:** Rust binary (`bin/main`); DeepForest inference runs through a Python bridge
+- **Runtime:** Rust binary (`bin/main`); DeepForest runs through ONNX Runtime, no Python needed
 - **Inter-module contract:** [CONTRACT.md](CONTRACT.md) (read this if you work on Module 2, 3, 9, 10, or 11)
 
 The plugin is written in Rust: payload parsing, image preprocessing, canopy filtering,
-deduplication, georeferencing, counting, density, the PNG overlay and the result files. Python runs
-in one place only, [`bridge/deepforest_bridge.py`](bridge/deepforest_bridge.py), because the
-DeepForest RetinaNet model exists only for PyTorch. Without the bridge's packages the `stub`
-detector still runs.
+deduplication, georeferencing, counting, density, the PNG overlay and the result files. The
+DeepForest RetinaNet runs inside the binary through ONNX Runtime (the `ort` crate, `onnx` cargo
+feature, as in Module 8), from a model exported once by
+[`training/export_onnx.py`](training/export_onnx.py). Python is only needed to train or export a
+model, never to run the plugin. A build without the `onnx` feature still runs the `stub` detector.
 
 ## Structure
 
@@ -24,45 +25,38 @@ plugins/tree_detection/
 ├── src/                         # The plugin (Rust)
 │   ├── main.rs                  # CLI: --healthcheck | --input <payload> --output <result>
 │   ├── shell.rs                 # Impure shell: files, clock, progress, exit codes
-│   ├── bridge.rs                # Runs bridge/deepforest_bridge.py (the only Python call)
+│   ├── onnx.rs                  # Loads and runs the ONNX model (`onnx` feature)
+│   ├── deepforest.rs            # DeepForest's tiling and box merging around the model (pure)
 │   └── …                        # Pure modules, one per concern (see src/lib.rs)
-├── bridge/deepforest_bridge.py  # DeepForest inference, nothing else
-├── requirements.txt             # Python packages for the bridge
-├── training/                    # Fetch UAV-VisLoc, label, fine-tune DeepForest (Python, offline)
+├── training/                    # Fetch UAV-VisLoc, label, fine-tune and export DeepForest (Python, offline)
 └── tests/                       # Python tests for training/
 ```
 
 ## Setup
 
-Build the binary and copy it to `bin/` (gitignored), where `plugin.yaml` points:
+`npm run plugins:build` builds the binary with the `onnx` feature (listed in `Cargo.toml` under
+`[package.metadata.aap] release-features`) and copies it to `bin/main`, where `plugin.yaml` points.
+By hand:
 
-```powershell
-cargo build --release --manifest-path plugins\tree_detection\Cargo.toml
-New-Item -ItemType Directory -Force plugins\tree_detection\bin
-Copy-Item plugins\tree_detection\target\release\main.exe plugins\tree_detection\bin\main.exe
+```bash
+cargo build --release --features onnx --manifest-path plugins/tree_detection/Cargo.toml
+mkdir -p plugins/tree_detection/bin
+cp plugins/tree_detection/target/release/main plugins/tree_detection/bin/main
 ```
 
-On Linux/macOS copy `target/release/main` to `bin/main`.
+The build downloads ONNX Runtime once and links it into the binary, so the plugin needs no Python,
+PyTorch or system ONNX Runtime at run time.
 
-For the `deepforest` detector, create the bridge's virtual environment at
-`plugins/tree_detection/.venv`. The binary uses it automatically and otherwise falls back to
-`python` (Windows) or `python3` on `PATH`:
-
-```powershell
-py -3.10 -m venv plugins\tree_detection\.venv
-& plugins\tree_detection\.venv\Scripts\Activate.ps1
-pip install -r plugins\tree_detection\requirements.txt
-```
-
-The model weights are not shipped with the plugin. `plugin.yaml` lists them under `assets:` (the
-DeepForest tree-crown model, about 129 MB, and the ResNet-50 backbone torchvision loads while
-building it, about 103 MB, each pinned by URL, SHA-256 and size). Download them once from the
-Plugin Manager: the app keeps them in `<app-data-dir>/plugin_assets/tree-detection-counting/` and
-passes that folder to every run in `AAP_PLUGIN_ASSETS_DIR`, so reinstalling or rebuilding the plugin
-keeps them, and runs never reach the network. Outside the app (CLI, source checkout), put the same
-files under `plugins/tree_detection/models/` (gitignored) at the `path` each asset names, or set
-`AAP_PLUGIN_ASSETS_DIR` to a folder that holds them. Where the files are looked up is in
-[`src/assets.rs`](src/assets.rs).
+The model is not shipped with the plugin. `plugin.yaml` lists it under `assets:`
+(`models/deepforest-tree.onnx`, the `weecology/deepforest-tree` RetinaNet exported to ONNX, about
+129 MB, pinned by URL, SHA-256 and size). Download it once from the Plugin Manager: the app keeps
+it in `<app-data-dir>/plugin_assets/tree-detection-counting/` and passes that folder to every run
+in `AAP_PLUGIN_ASSETS_DIR`, so reinstalling or rebuilding the plugin keeps it, and runs never reach
+the network. Outside the app (CLI, source checkout), put the file at
+`plugins/tree_detection/models/deepforest-tree.onnx` (gitignored), or set `AAP_PLUGIN_ASSETS_DIR`
+to a folder that holds `models/deepforest-tree.onnx`. Where the file is looked up is in
+[`src/assets.rs`](src/assets.rs). To make the file yourself, see
+[Exporting the model](training/README.md#5-export-to-onnx).
 
 ## Running
 
@@ -74,44 +68,50 @@ plugins/tree_detection/bin/main --healthcheck
 plugins/tree_detection/bin/main --input <payload.yaml> --output <result.yaml>
 ```
 
-The healthcheck reports `healthy` when `plugin.yaml` and `config.yaml` are usable, and lists under
-`python_bridge` which interpreter it found and whether `numpy`, `torch` and `deepforest` are
-installed (`deepforest_ready`) and whether the weights are downloaded (`weights_ready`, with the
-missing files in `weights_missing`). Either one missing makes the plugin `unhealthy`.
+The healthcheck reports `healthy` when `plugin.yaml` and `config.yaml` are usable, the binary was
+built with the `onnx` feature (`onnx_runtime_enabled`) and the model is downloaded (`model_found`,
+at `model_path`). Either one missing makes the plugin `unhealthy`.
 
-A failing run (missing image, broken GeoJSON, DeepForest not installed, and so on) still writes
+A failing run (missing image, broken GeoJSON, model not downloaded, and so on) still writes
 `result.yaml` with `status: failure` and the reason in `error`, then exits with code 1.
 
 ## Detectors
 
-| `detector`   | Requires                                                             | When to use                                               |
-| :----------- | :------------------------------------------------------------------- | :-------------------------------------------------------- |
-| `deepforest` | bridge packages, downloaded weights (`assets:`); optional `.pt` file | default; pre-trained RGB tree-crown detection (RetinaNet) |
-| `stub`       | -                                                                    | pipeline checks without the model; reports a `warning`    |
+| `detector`   | Requires                                                              | When to use                                               |
+| :----------- | :-------------------------------------------------------------------- | :-------------------------------------------------------- |
+| `deepforest` | `onnx` build, downloaded model (`assets:`); optional own `.onnx` file | default; pre-trained RGB tree-crown detection (RetinaNet) |
+| `stub`       | -                                                                     | pipeline checks without the model; reports a `warning`    |
 
 `deepforest` rescales the photo toward the model's 10 cm/px training resolution (from `gsd_m` in
 the metadata, or the `gsd_cm` parameter), enhances contrast (CLAHE), and runs a four-level scale
 pyramid with flipped views. Model boxes are mapped back to the photo, checked against the original
 pixels (rejecting roofs, grass, bare soil and shadows), and deduplicated.
 
-### Bridge protocol
+A fine-tuned model goes in `model_path` as an absolute path to an `.onnx` file: train it with
+`training/train_deepforest.py`, then export it with `training/export_onnx.py --checkpoint`.
 
-Rust writes each view as raw RGB8 into a temporary folder, sends the list as JSON on the script's
-stdin, and reads one JSON line of boxes per view from its stdout. The script's stderr (model logs)
-passes through. The script is a child of the plugin process, so Module 2's timeout covers it.
-The exact format is in the docstring of `bridge/deepforest_bridge.py`.
+### Inference
+
+The exported graph takes one RGB image (`[1, 3, H, W]`, pixels / 255, any size) and returns
+`boxes` and `scores`; DeepForest's own steps inside `model.forward` (ImageNet normalisation, resize
+to an 800 px short side, anchor decoding, score threshold 0.1, NMS at 0.05, at most 100 boxes) are
+part of the graph. What DeepForest 2.1 does around it is reproduced in
+[`src/deepforest.rs`](src/deepforest.rs): tiled views are cut into 400 px windows with 40 % overlap
+(the `slidingwindow` grid), window boxes are moved back to the view and truncated to whole pixels,
+then merged with NMS at IoU 0.15; whole-frame views are one pass. On drone photos the counts and
+boxes match the earlier PyTorch bridge (same tree count, boxes within 0.002 px).
 
 ## Tests
 
 ```bash
-cargo test --manifest-path plugins/tree_detection/Cargo.toml   # plugin (no Python needed)
+cargo test --manifest-path plugins/tree_detection/Cargo.toml --features onnx   # plugin (no Python needed)
 cd plugins/tree_detection && python -m unittest discover -s tests -v   # training tools
 ```
 
 The Rust tests cover all eight features, payload validation, the augmentation plan and box mapping,
 canopy checks, CLAHE, the overlay, the M9/M10 connectors, and end-to-end runs of the CLI (stub
-success, corrupt payload, missing image). Detection is tested with a fake model function, so no
-Python is needed.
+success, corrupt payload, missing image). Detection and tiling are tested with a fake model
+function, so the tests need neither the model file nor ONNX Runtime.
 
 ## Contract validation
 
@@ -121,10 +121,10 @@ conform to `schemas/execution_payload.schema.yaml` and `schemas/execution_result
 
 ## Design (functional programming)
 
-- **Pure core, impure shell.** Every module except `shell` and `bridge` is pure: values in, values
+- **Pure core, impure shell.** Every module except `shell` and `onnx` is pure: values in, values
   out, no files, no clock. `shell` reads and writes files, emits progress and picks the exit code.
 - **The model is a function argument.** `detect_trees` takes `predict` (views in, boxes out); the
-  shell passes the Python bridge, tests pass a closure. No mocks, no globals.
+  shell passes the ONNX model, tests pass a closure. No mocks, no globals.
 - **Immutable values.** Domain types are plain data; functions return new values. Where a fold
   accumulates (deduplication) or a renderer paints, it owns the value it changes and returns it.
 - **Composition.** Deduplication is two folds; the overlay is a pipeline of canvas steps
