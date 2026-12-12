@@ -10,6 +10,7 @@ import {
   resolveFeaturePointColor,
   resolveFeaturePolygonStyle,
 } from "../featureStyle";
+import { setOverlayRotation } from "./rotatedImageOverlay";
 
 /**
  * Mengubah path / URL citra overlay agar dapat ditampilkan secara reliabel oleh browser / Leaflet.
@@ -139,11 +140,13 @@ export function buildFeatureLayer(
       return null;
     }
     const resolvedUrl = resolveImageOverlayUrl(display.image_url);
-    return L.imageOverlay(resolvedUrl, display.bounds, {
+    const overlay = L.imageOverlay(resolvedUrl, display.bounds, {
       opacity: display.opacity,
       interactive: true,
       pane: "orthoPane",
     });
+    if (display.rotation_deg) setOverlayRotation(overlay, display.rotation_deg);
+    return overlay;
   }
 
   switch (result.geometry.type) {
@@ -263,6 +266,10 @@ export function buildLayerGroupWithPoints(
         interactive: true,
         pane: rasterPane,
       });
+      // Rasters from a turned flight photo are drawn turned with it.
+      if (payload.display_preference.rotation_deg) {
+        setOverlayRotation(layer, payload.display_preference.rotation_deg);
+      }
       if (payload.spatial_results && payload.spatial_results.length > 0) {
         layer.bindPopup(() =>
           buildPopupHtml(

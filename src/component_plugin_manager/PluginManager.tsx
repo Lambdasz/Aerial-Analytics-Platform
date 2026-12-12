@@ -46,6 +46,7 @@ import type {
   PluginDetailsDto,
   StandardJobResult,
 } from "../types/plugin";
+import { isTurned, makePhotoFrame, photoFrameArgs } from "../modules/module-03/lib/photoFootprint";
 import "./PluginManager.css";
 
 export function PluginManager() {
@@ -373,11 +374,15 @@ export function PluginManager() {
           : "image/jpeg";
     setLastResult(null);
     setExecPluginId(pendingPluginId);
+    // Plugins place a whole photo on a north-up box around its GPS point; a
+    // photo turned by its heading has that output turned back on publish.
+    const frame = makePhotoFrame(image.locationLon, image.locationLat, image.headingDeg);
     setExecTarget({
       imagePath: image.filePath,
       imageId: image.id,
       mimeType,
       sessionId: image.sessionId,
+      photoFrame: isTurned(frame) ? frame : undefined,
     });
     setIsTargetOpen(false);
   };
@@ -403,6 +408,7 @@ export function PluginManager() {
         imageId: execTarget?.imageId ?? null,
         sessionId: execTarget?.sessionId ?? null,
         pluginId: execPluginId,
+        photoFrame: photoFrameArgs(execTarget?.photoFrame),
       });
       const names = saved.map((layer) => layer.layer_name);
       setPublishNotice(

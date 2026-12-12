@@ -194,12 +194,15 @@ pub fn mask_for_observation(
         .flatten()
     };
 
+    // Both masks are the photo's own pixel grid, laid over its unrotated box
+    // and turned by the camera heading.
+    let rotation = observation.heading_deg.unwrap_or(0.0);
     if let Some(path) = artifact {
         if let Ok(mask) = mask_from_png(Path::new(&path), bounds) {
-            return Ok((mask, format!("plugin-mask:{path}")));
+            return Ok((mask.with_rotation(rotation), format!("plugin-mask:{path}")));
         }
     }
 
     let mask = mask_from_image(Path::new(&observation.file_path), bounds)?;
-    Ok((mask, "builtin:exg".to_string()))
+    Ok((mask.with_rotation(rotation), "builtin:exg".to_string()))
 }

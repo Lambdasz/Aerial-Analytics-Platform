@@ -14,6 +14,7 @@ import {
   formatErrorMessage,
 } from "./pluginCommands";
 import type { ParameterDefinition, StandardJobResult, JobProgress } from "../types/plugin";
+import type { PhotoFrame } from "../modules/module-03/lib/photoFootprint";
 
 export interface PluginExecutionTarget {
   imagePath: string;
@@ -26,6 +27,12 @@ export interface PluginExecutionTarget {
   metadata?: Record<string, unknown>;
   /** Contextual parameters injected after form validation (e.g., `image_bounds`). */
   extraParameters?: Record<string, unknown>;
+  /**
+   * Frame of a flight photo turned by its camera heading. The plugin works on
+   * the photo's unrotated box (its AOI is already moved into that frame), so
+   * the run's output is turned back with this frame when it is published.
+   */
+  photoFrame?: PhotoFrame;
   /** Optional UI context shown above the parameter form (e.g., when launched from an AOI). */
   contextSummary?: {
     aoiName: string;

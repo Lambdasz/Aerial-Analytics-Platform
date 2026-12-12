@@ -44,6 +44,7 @@ const IMAGE_SCHEMA: &[(&str, &str)] = &[
     ("relative_altitude_m", "REAL"),
     ("gsd_m", "REAL"),
     ("gsd_source", "TEXT"),
+    ("heading_checked", "INTEGER"),
 ];
 
 static IMAGE_COLUMNS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
@@ -1016,7 +1017,7 @@ pub fn image_from_metadata(
         analysis_ready: None,
         blur_score: None,
         is_blurry: None,
-        heading_deg: metadata.heading_deg,
+        heading_deg: super::camera_heading::camera_heading_deg(metadata),
         exposure_status: None,
         focal_length_mm: metadata.focal_length_mm.map(f64::from),
         focal_length_35mm: metadata.focal_length_35mm,
@@ -1044,8 +1045,8 @@ pub fn insert_image(conn: &Connection, image: &Image) -> Result<(), SessionError
             captured_at, gps_altitude_m, width, height, format, make, camera_model, \
             source_path, content_hash, file_size, raw_sibling_id, analysis_ready, \
             blur_score, is_blurry, heading_deg, exposure_status, focal_length_mm, \
-            focal_length_35mm, relative_altitude_m, gsd_m, gsd_source)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
+            focal_length_35mm, relative_altitude_m, gsd_m, gsd_source, heading_checked)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, 1)",
         params![
             image.id.to_string(),
             image.session_id.to_string(),

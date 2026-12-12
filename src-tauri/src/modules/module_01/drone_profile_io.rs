@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use rusqlite::{params, Connection};
 use uuid::Uuid;
 
+use super::camera_heading::camera_heading_deg;
 use super::drone_checks::{run_checks, worst_status, CheckSample};
 use super::drone_contribution::{build_contribution_yaml, contributor_credit, ContributionError};
 use super::drone_profile_store::{
@@ -286,7 +287,7 @@ fn write_geometry(
         params![
             image_id.to_string(),
             metadata.gps_altitude_m,
-            metadata.heading_deg,
+            camera_heading_deg(metadata),
             metadata.relative_altitude_m,
             metadata.focal_length_mm.map(f64::from),
             metadata.focal_length_35mm.map(i64::from),

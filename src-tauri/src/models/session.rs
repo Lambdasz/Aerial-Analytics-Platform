@@ -142,8 +142,10 @@ pub struct Image {
     /// GPS altitude in metres above sea level (EXIF). `None` when absent.
     pub gps_altitude_m: Option<f64>,
 
-    /// Camera heading in degrees clockwise from true north (EXIF
-    /// `GPSImgDirection`). `None` for images without a direction tag.
+    /// Camera heading in degrees clockwise from true north, in `[0, 360)`:
+    /// EXIF `GPSImgDirection`, else the XMP gimbal yaw, else the XMP flight
+    /// yaw (see `modules::module_01::camera_heading`). `None` for images that
+    /// record no direction. Orients the photo's ground footprint.
     pub heading_deg: Option<f64>,
     /// Image width in pixels. `None` when dimensions could not be read.
     pub width: Option<u32>,

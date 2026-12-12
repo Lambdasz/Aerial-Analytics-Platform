@@ -99,7 +99,9 @@ const MarkerPhotoCard: React.FC<DroneMarkerPhotoCardProps> = ({ marker, isSelect
         <div className="gallery-card-sub">
           <span>Alt: {marker.altitude_agl.toFixed(0)}m</span>
           <span>•</span>
-          <span>Heading: {marker.heading_deg}°</span>
+          <span>
+            Heading: {marker.heading_deg === null ? "—" : `${Math.round(marker.heading_deg)}°`}
+          </span>
         </div>
         <div className="gallery-focus-hint">{t("m03.gallery.focusPhoto")}</div>
       </div>

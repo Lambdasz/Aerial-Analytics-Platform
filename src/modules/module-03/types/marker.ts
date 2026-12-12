@@ -6,7 +6,8 @@ export interface DroneImageMetadata {
   latitude: number;
   longitude: number;
   altitude_agl: number;
-  heading_deg: number;
+  /** Camera heading, degrees clockwise from north; null when the photo records none. */
+  heading_deg: number | null;
   thumbnail_url: string;
   /** Library path — lets the popup and gallery lazily fetch a thumbnail via `thumbnail_image`. */
   file_path?: string;
