@@ -44,6 +44,7 @@ impl PhotoRow {
             file_size: None,
             width: None,
             height: None,
+            gsd_m: None,
             created_at: self.created_at,
         }
     }
@@ -60,6 +61,8 @@ pub struct Module1ImageRow {
     pub location_lat: Option<f64>,
     pub location_lon: Option<f64>,
     pub gps_altitude_m: Option<f64>,
+    pub relative_altitude_m: Option<f64>,
+    pub gsd_m: Option<f64>,
     pub heading_deg: Option<f64>,
     pub file_size: Option<i64>,
     pub width: Option<i64>,
@@ -86,13 +89,19 @@ impl Module1ImageRow {
             file_name,
             latitude,
             longitude,
-            altitude_agl: self.gps_altitude_m.unwrap_or(0.0),
+            // Height above take-off when the drone recorded it; GPS altitude
+            // (above sea level) is only a fallback.
+            altitude_agl: self
+                .relative_altitude_m
+                .or(self.gps_altitude_m)
+                .unwrap_or(0.0),
             heading_deg: self.heading_deg.unwrap_or(0.0),
             thumbnail_path: self.file_path.clone(),
             file_path: Some(self.file_path),
             file_size: self.file_size.and_then(|v| u64::try_from(v).ok()),
             width: self.width.and_then(|v| u32::try_from(v).ok()),
             height: self.height.and_then(|v| u32::try_from(v).ok()),
+            gsd_m: self.gsd_m,
             created_at: self.captured_at.unwrap_or_default(),
         })
     }

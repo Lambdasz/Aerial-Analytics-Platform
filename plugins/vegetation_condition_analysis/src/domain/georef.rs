@@ -60,6 +60,13 @@ pub fn bounds_from_geometry(geometry: &Value) -> Result<GeoBounds> {
 /// ```
 pub fn resolve_gsd(metadata: &Value, image_dims: (usize, usize)) -> Option<f64> {
     let (width_px, height_px) = image_dims;
+    // Module 1's per-image GSD wins, so all modules share one scale.
+    if let Some(gsd) = metadata["gsd_m"]
+        .as_f64()
+        .filter(|g| g.is_finite() && *g > 0.0)
+    {
+        return Some(gsd);
+    }
     let altitude = metadata["relative_altitude"]
         .as_f64()
         .or_else(|| metadata["altitude"].as_f64())?;

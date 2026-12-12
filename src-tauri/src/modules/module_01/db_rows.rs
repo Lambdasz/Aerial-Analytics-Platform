@@ -259,6 +259,16 @@ pub(super) struct StoredImage {
     heading_deg: Option<f64>,
     #[diesel(deserialize_as = Checked<Option<String>>)]
     exposure_status: Option<String>,
+    #[diesel(deserialize_as = Checked<Option<f64>>)]
+    focal_length_mm: Option<f64>,
+    #[diesel(deserialize_as = Checked<Option<i64>>)]
+    focal_length_35mm: Option<i64>,
+    #[diesel(deserialize_as = Checked<Option<f64>>)]
+    relative_altitude_m: Option<f64>,
+    #[diesel(deserialize_as = Checked<Option<f64>>)]
+    gsd_m: Option<f64>,
+    #[diesel(deserialize_as = Checked<Option<String>>)]
+    gsd_source: Option<String>,
 }
 
 impl StoredImage {
@@ -285,6 +295,11 @@ impl StoredImage {
             is_blurry: row.get(18)?,
             heading_deg: row.get(19)?,
             exposure_status: row.get(20)?,
+            focal_length_mm: row.get(21)?,
+            focal_length_35mm: row.get(22)?,
+            relative_altitude_m: row.get(23)?,
+            gsd_m: row.get(24)?,
+            gsd_source: row.get(25)?,
         })
     }
 
@@ -311,6 +326,11 @@ impl StoredImage {
             is_blurry,
             heading_deg,
             exposure_status,
+            focal_length_mm,
+            focal_length_35mm,
+            relative_altitude_m,
+            gsd_m,
+            gsd_source,
         } = self;
 
         let captured_at = captured_at
@@ -397,6 +417,13 @@ impl StoredImage {
             heading_deg,
             is_blurry,
             exposure_status,
+            focal_length_mm,
+            // An out-of-range value was not written by this code; drop it
+            // rather than fail the whole row over an optional camera tag.
+            focal_length_35mm: focal_length_35mm.and_then(|v| u16::try_from(v).ok()),
+            relative_altitude_m,
+            gsd_m,
+            gsd_source,
         })
     }
 }

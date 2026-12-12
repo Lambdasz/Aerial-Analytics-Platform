@@ -270,11 +270,12 @@ export const photoBounds = (image: StoredImage): LonLatBounds | null => {
     file_name: "",
     latitude: image.locationLat ?? Number.NaN,
     longitude: image.locationLon ?? Number.NaN,
-    altitude_agl: image.gpsAltitudeM ?? Number.NaN,
+    altitude_agl: image.relativeAltitudeM ?? image.gpsAltitudeM ?? Number.NaN,
     heading_deg: 0,
     thumbnail_url: "",
     width: image.width,
     height: image.height,
+    gsd_m: image.gsdM ?? null,
   });
   return corners === null ? null : [corners[0][1], corners[0][0], corners[1][1], corners[1][0]];
 };

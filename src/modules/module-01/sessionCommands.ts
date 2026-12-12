@@ -74,6 +74,16 @@ export interface StoredImage {
   fileSize: number | null;
   rawSiblingId: string | null;
   analysisReady: boolean | null;
+  /** EXIF focal length (mm). */
+  focalLengthMm?: number | null;
+  /** EXIF 35 mm-equivalent focal length. */
+  focalLength35mm?: number | null;
+  /** Height above the take-off point (XMP DJI), unlike `gpsAltitudeM`. */
+  relativeAltitudeM?: number | null;
+  /** Ground sample distance (m/px) computed once at import. */
+  gsdM?: number | null;
+  /** How `gsdM` was obtained: focal_35mm, hfov_assumed, gps_altitude_msl or unavailable. */
+  gsdSource?: string | null;
 }
 
 export function getImagesBySession(sessionId: string) {

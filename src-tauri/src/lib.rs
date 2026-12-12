@@ -281,6 +281,13 @@
 //!   because NULL also means *too small*, *undecodable* or *imported before
 //!   scoring existed*; only queued ids are pending, so an unscorable image is
 //!   dequeued for good and a restart resumes exactly the unfinished work.
+//! - `modules::module_01::gsd` — `estimate_gsd`, the single ground sample
+//!   distance (m/px) estimate, from relative altitude (GPS altitude only as a
+//!   flagged fallback) and the 35 mm-equivalent focal length, else an assumed
+//!   60° field of view. Import stores it on the `image` row (`gsd_m`,
+//!   `gsd_source`) with the camera tags; the executor sends it to plugins as
+//!   `metadata.gsd_m`, and Module 3/9/10 footprints scale by it.
+//!   `modules::module_01::gsd_backfill` fills older rows once at startup.
 //! - `modules::module_01::blur_task` — `score_pending`, which drains one
 //!   session's queue on up to 4 scoped worker threads with a cooperative
 //!   cancel flag checked between images.
@@ -1077,6 +1084,15 @@ pub fn run() {
                 );
                 if removed > 0 {
                     eprintln!("info: removed {removed} stale plugin run folder(s)");
+                }
+            });
+            // Rows imported before GSD was stored get it from their library
+            // copy, off the startup path.
+            let gsd_db = Arc::clone(&db);
+            std::thread::spawn(move || {
+                let filled = modules::module_01::gsd_backfill::backfill_gsd(&gsd_db);
+                if filled > 0 {
+                    eprintln!("info: estimated GSD for {filled} existing image(s)");
                 }
             });
             let sweep_db = Arc::clone(&db);

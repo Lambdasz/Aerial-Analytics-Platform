@@ -39,6 +39,11 @@ const IMAGE_SCHEMA: &[(&str, &str)] = &[
     ("is_blurry", "INTEGER"),
     ("heading_deg", "REAL"),
     ("exposure_status", "TEXT"),
+    ("focal_length_mm", "REAL"),
+    ("focal_length_35mm", "INTEGER"),
+    ("relative_altitude_m", "REAL"),
+    ("gsd_m", "REAL"),
+    ("gsd_source", "TEXT"),
 ];
 
 static IMAGE_COLUMNS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
@@ -990,6 +995,7 @@ pub fn image_from_metadata(
     file_path: String,
     metadata: &ImageMetadata,
 ) -> Image {
+    let gsd = super::gsd::estimate_gsd(&super::gsd::GsdInput::from_metadata(metadata));
     Image {
         id: image_id,
         session_id,
@@ -1012,6 +1018,14 @@ pub fn image_from_metadata(
         is_blurry: None,
         heading_deg: metadata.heading_deg,
         exposure_status: None,
+        focal_length_mm: metadata.focal_length_mm.map(f64::from),
+        focal_length_35mm: metadata.focal_length_35mm,
+        relative_altitude_m: metadata.relative_altitude_m,
+        gsd_m: gsd.map(|g| g.gsd_m),
+        gsd_source: Some(
+            gsd.map_or(super::gsd::GSD_UNAVAILABLE, |g| g.source.as_str())
+                .to_string(),
+        ),
     }
 }
 
@@ -1029,8 +1043,9 @@ pub fn insert_image(conn: &Connection, image: &Image) -> Result<(), SessionError
         "INSERT INTO image (id, session_id, file_path, location_lat, location_lon, \
             captured_at, gps_altitude_m, width, height, format, make, camera_model, \
             source_path, content_hash, file_size, raw_sibling_id, analysis_ready, \
-            blur_score, is_blurry, heading_deg, exposure_status)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+            blur_score, is_blurry, heading_deg, exposure_status, focal_length_mm, \
+            focal_length_35mm, relative_altitude_m, gsd_m, gsd_source)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
         params![
             image.id.to_string(),
             image.session_id.to_string(),
@@ -1053,6 +1068,11 @@ pub fn insert_image(conn: &Connection, image: &Image) -> Result<(), SessionError
             image.is_blurry.map(i64::from),
             image.heading_deg,
             image.exposure_status,
+            image.focal_length_mm,
+            image.focal_length_35mm.map(i64::from),
+            image.relative_altitude_m,
+            image.gsd_m,
+            image.gsd_source,
         ],
     )?;
     Ok(())

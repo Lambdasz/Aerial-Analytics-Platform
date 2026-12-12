@@ -120,6 +120,29 @@ mod tests {
         );
         assert_eq!(optics.source, ScaleSource::OpticsMetadata);
         assert!((optics.gsd_m_per_px.unwrap() - 0.027412).abs() < 1e-4);
+        let app = resolve_gsd(
+            0.0,
+            &ScaleMetadata {
+                width: 5472,
+                height: 3648,
+                altitude_m: Some(100.0),
+                sensor_width_mm: Some(13.2),
+                focal_length_mm: Some(8.8),
+                app_gsd_m: Some(0.02),
+                ..Default::default()
+            },
+        );
+        assert_eq!(app.source, ScaleSource::AppMetadata);
+        assert_eq!(app.gsd_m_per_px, Some(0.02));
+        // An explicit parameter still wins over the app value.
+        let explicit_over_app = resolve_gsd(
+            0.25,
+            &ScaleMetadata {
+                app_gsd_m: Some(0.02),
+                ..Default::default()
+            },
+        );
+        assert_eq!(explicit_over_app.source, ScaleSource::ExplicitParameter);
     }
 
     #[test]

@@ -31,9 +31,26 @@ pub(super) fn autofill_image_metadata(
             serde_json::json!({ "lat": lat, "lon": lon }),
         );
     }
+    // `altitude` is above sea level; only a real height above take-off is
+    // sent as `relative_altitude`, which plugins treat as height above ground.
     if let Some(altitude) = image.gps_altitude_m {
         metadata.insert("altitude".to_string(), serde_json::json!(altitude));
-        metadata.insert("relative_altitude".to_string(), serde_json::json!(altitude));
+    }
+    if let Some(relative) = image.relative_altitude_m {
+        metadata.insert("relative_altitude".to_string(), serde_json::json!(relative));
+    }
+    if let Some(focal) = image.focal_length_35mm {
+        metadata.insert("focal_length_35mm".to_string(), serde_json::json!(focal));
+    }
+    if let Some(focal) = image.focal_length_mm {
+        metadata.insert("focal_length_mm".to_string(), serde_json::json!(focal));
+    }
+    // Module 1's single GSD estimate; plugins use it before their own.
+    if let Some(gsd_m) = image.gsd_m {
+        metadata.insert("gsd_m".to_string(), serde_json::json!(gsd_m));
+        if let Some(source) = &image.gsd_source {
+            metadata.insert("gsd_source".to_string(), serde_json::json!(source));
+        }
     }
     if let Some(captured_at) = image.captured_at {
         metadata.insert(

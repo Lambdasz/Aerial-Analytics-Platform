@@ -35,6 +35,10 @@ pub struct PhotoMetadata {
     pub width: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// Ground sample distance (m/px) estimated by Module 1 at import; the
+    /// map footprint uses it before its assumed field of view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gsd_m: Option<f64>,
     pub created_at: String,
 }
 

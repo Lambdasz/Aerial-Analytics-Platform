@@ -132,6 +132,9 @@ pub struct ImageObservation {
     pub altitude_m: Option<f64>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// Module 1's ground sample distance (m/px); the footprint uses it
+    /// before the assumed field of view.
+    pub gsd_m: Option<f64>,
 }
 
 impl ImageObservation {
@@ -145,7 +148,13 @@ impl ImageObservation {
             altitude_m: None,
             width: None,
             height: None,
+            gsd_m: None,
         }
+    }
+
+    /// Attaches Module 1's per-image GSD.
+    pub fn with_gsd(self, gsd_m: Option<f64>) -> Self {
+        Self { gsd_m, ..self }
     }
 
     pub fn with_metadata(
@@ -186,13 +195,17 @@ pub fn observation_from_image(image: &Image) -> Result<ImageObservation, Observa
         .ok_or(ObservationSkipReason::MissingCaptureTime)?;
 
     Ok(
-        ImageObservation::new(image.id, image.file_path.clone(), captured_at).with_metadata(
-            image.location_lat,
-            image.location_lon,
-            image.gps_altitude_m,
-            image.width,
-            image.height,
-        ),
+        ImageObservation::new(image.id, image.file_path.clone(), captured_at)
+            .with_metadata(
+                image.location_lat,
+                image.location_lon,
+                // Height above take-off when recorded; sea-level GPS altitude
+                // is only a fallback.
+                image.relative_altitude_m.or(image.gps_altitude_m),
+                image.width,
+                image.height,
+            )
+            .with_gsd(image.gsd_m),
     )
 }
 

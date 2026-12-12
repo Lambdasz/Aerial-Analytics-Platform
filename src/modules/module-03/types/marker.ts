@@ -15,4 +15,6 @@ export interface DroneImageMetadata {
   /** Pixel dimensions — used for the footprint aspect ratio. */
   width?: number | null;
   height?: number | null;
+  /** Ground sample distance (m/px) from Module 1; null when unknown. */
+  gsd_m?: number | null;
 }

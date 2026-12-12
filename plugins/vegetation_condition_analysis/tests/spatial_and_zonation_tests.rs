@@ -22,6 +22,11 @@ fn gsd_and_bounds_use_module4_calculators_and_priority_fallbacks() {
     let expected_focal = rgb_vegetation::calculate_gsd(100.0, 24.0, 4000, 3000);
     assert!((gsd_focal - expected_focal).abs() < 1e-12);
 
+    let meta_app = json!({ "relative_altitude": 100.0, "focal_length_35mm": 24.0, "gsd_m": 0.02 });
+    assert_eq!(resolve_gsd(&meta_app, (4000, 3000)), Some(0.02));
+    let app_only = json!({ "gps": { "lat": 0.0, "lon": 100.0 }, "gsd_m": 0.02 });
+    assert!(bounds_from_gps_metadata(&app_only, (400, 300)).is_some());
+
     let gps_meta = json!({ "gps": { "lat": 0.0, "lon": 100.0 }, "relative_altitude": 100.0 });
     let gps_bounds = bounds_from_gps_metadata(&gps_meta, (400, 300)).expect("gps bounds");
     assert!(gps_bounds.as_array()[2] > gps_bounds.as_array()[0]);

@@ -46,6 +46,11 @@ diesel::table! {
         is_blurry -> Nullable<BigInt>,
         heading_deg -> Nullable<Double>,
         exposure_status -> Nullable<Text>,
+        focal_length_mm -> Nullable<Double>,
+        focal_length_35mm -> Nullable<BigInt>,
+        relative_altitude_m -> Nullable<Double>,
+        gsd_m -> Nullable<Double>,
+        gsd_source -> Nullable<Text>,
     }
 }
 

@@ -52,6 +52,7 @@ fn test_photo_sqlite_crud() {
         file_size: None,
         width: None,
         height: None,
+        gsd_m: None,
         created_at: "2026-11-15T12:00:00Z".to_string(),
     };
 

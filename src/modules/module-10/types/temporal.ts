@@ -5,6 +5,8 @@ export interface ImageObservation {
   latitude: number | null;
   longitude: number | null;
   altitudeM: number | null;
+  /** Module 1's ground sample distance (m/px), when stored. */
+  gsdM?: number | null;
   width: number | null;
   height: number | null;
 }

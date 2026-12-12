@@ -201,9 +201,14 @@ fn run_execution(input_path: &Path, output_path: &Path) -> ExitCode {
         width,
         height,
         wgs84_bounds: params.image_bounds,
-        altitude_m: metadata.get("altitude").and_then(Value::as_f64),
+        // Height above ground first; sea-level altitude only as a fallback.
+        altitude_m: metadata
+            .get("relative_altitude")
+            .and_then(Value::as_f64)
+            .or_else(|| metadata.get("altitude").and_then(Value::as_f64)),
         sensor_width_mm: metadata.get("sensor_width_mm").and_then(Value::as_f64),
         focal_length_mm: metadata.get("focal_length_mm").and_then(Value::as_f64),
+        app_gsd_m: metadata.get("gsd_m").and_then(Value::as_f64),
     };
     let pre_scale = resolve_gsd(params.gsd_m_per_px, &pre_scale_meta);
     let georef = resolve_wgs84_georeference(

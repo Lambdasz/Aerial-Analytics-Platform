@@ -264,6 +264,13 @@ export const m01: Translation<typeof en> = {
   "m01.import.noSources": "Pilih berkas atau folder untuk diimpor.",
   "m01.import.batchFailed": "{name} gagal: {error}",
   "m01.detail.overExposed": "over-exposed",
+  "m01.detail.gsd": "GSD {value} cm/px",
+  "m01.detail.gsdSource.focal35mm":
+    "Diestimasi dari ketinggian relatif dan focal length setara 35 mm",
+  "m01.detail.gsdSource.hfovAssumed":
+    "Diestimasi dari ketinggian relatif dan asumsi sudut pandang 60° (foto tidak punya focal length)",
+  "m01.detail.gsdSource.gpsAltitudeMsl":
+    "Diestimasi dari ketinggian GPS di atas permukaan laut; hanya akurat bila permukaan tanah dekat permukaan laut",
   "m01.detail.underExposed": "under-exposed",
   "m01.summary.averageSharpness": "Ketajaman rata-rata",
   "m01.summary.sharpnessUnavailable": "Ketajaman belum tersedia",

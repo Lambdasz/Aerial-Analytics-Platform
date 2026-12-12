@@ -227,6 +227,11 @@ pub fn stored_image(id: Uuid, path: &str, captured_at: Option<NaiveDateTime>) ->
         blur_score: None,
         is_blurry: None,
         exposure_status: None,
+        focal_length_mm: None,
+        focal_length_35mm: None,
+        relative_altitude_m: None,
+        gsd_m: None,
+        gsd_source: None,
         heading_deg: None,
     }
 }

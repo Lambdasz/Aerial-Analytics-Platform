@@ -39,6 +39,7 @@ pub fn parse_exif(
         file_size: None,
         width: None,
         height: None,
+        gsd_m: None,
         created_at,
     })
 }

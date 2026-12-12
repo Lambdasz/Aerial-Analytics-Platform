@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FC } from "react";
 import { Alert, Intent } from "@blueprintjs/core";
-import { translate, useI18n, type MessageKey } from "../../../lib/i18n";
+import { translate, useI18n, type MessageKey, type TFunction } from "../../../lib/i18n";
 import { Rich } from "../../../lib/i18n/Rich";
 import {
   commandErrorMessage,
@@ -143,7 +143,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
   onCopyId,
   onImagesChanged,
 }) => {
-  const { t, compareText } = useI18n();
+  const { t, compareText, formatNumber } = useI18n();
   const [sortKey, setSortKey] = useState<SortKey>("taken");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [visibleCount, setVisibleCount] = useState(PAGE_STEP);
@@ -411,6 +411,16 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                           {image.gpsAltitudeM !== null
                             ? ` · ${image.gpsAltitudeM.toFixed(0)} m`
                             : ""}
+                          {typeof image.gsdM === "number" && image.gsdM > 0 ? (
+                            <span title={gsdSourceLabel(image.gsdSource, t)}>
+                              {" · "}
+                              {t("m01.detail.gsd", {
+                                value: formatNumber(image.gsdM * 100, {
+                                  maximumFractionDigits: 1,
+                                }),
+                              })}
+                            </span>
+                          ) : null}
                           {image.analysisReady === false ? ` · ${t("m01.detail.notReady")}` : ""}
                           {image.exposureStatus === "over"
                             ? ` · ${t("m01.detail.overExposed")}`
@@ -604,3 +614,17 @@ export const SessionDetail: FC<SessionDetailProps> = ({
     </div>
   );
 };
+
+/** Tooltip saying how an image's GSD was estimated. */
+function gsdSourceLabel(source: string | null | undefined, t: TFunction): string {
+  switch (source) {
+    case "focal_35mm":
+      return t("m01.detail.gsdSource.focal35mm");
+    case "hfov_assumed":
+      return t("m01.detail.gsdSource.hfovAssumed");
+    case "gps_altitude_msl":
+      return t("m01.detail.gsdSource.gpsAltitudeMsl");
+    default:
+      return "";
+  }
+}

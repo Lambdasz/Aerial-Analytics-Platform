@@ -101,3 +101,32 @@ fn parallel_detection_preserves_mask_overlay_and_statistics() {
         },
     );
 }
+
+#[test]
+fn app_gsd_wins_over_the_altitude_estimate() {
+    let payload = json!({"target": {"metadata": {
+        "gps": {"lat": 0.0, "lon": 100.0},
+        "resolution": [4000, 3000],
+        "relative_altitude": 100.0,
+        "focal_length_35mm": 24.0,
+        "gsd_m": 0.02
+    }}});
+    let request = crate::payload::AnalysisRequest::from_payload(&payload);
+    assert_eq!(request.gsd_m(4000, 3000).unwrap(), Some(0.02));
+    let bounds = request.bounds(4000, 3000).unwrap().unwrap();
+    assert_eq!(
+        bounds,
+        calculate_bounds_from_gps(0.0, 100.0, 0.02, 4000, 3000)
+    );
+}
+
+#[test]
+fn app_gsd_alone_is_enough_for_gps_bounds() {
+    let payload = json!({"target": {"metadata": {
+        "gps": {"lat": 0.0, "lon": 100.0},
+        "resolution": [4000, 3000],
+        "gsd_m": 0.02
+    }}});
+    let request = crate::payload::AnalysisRequest::from_payload(&payload);
+    assert!(request.bounds(4000, 3000).unwrap().is_some());
+}

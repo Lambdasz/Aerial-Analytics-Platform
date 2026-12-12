@@ -281,6 +281,7 @@ interface RawPhotoMetadata {
   file_size?: number | null;
   width?: number | null;
   height?: number | null;
+  gsd_m?: number | null;
 }
 
 function normalizePhotoMetadata(row: RawPhotoMetadata): DroneImageMetadata {
@@ -299,6 +300,7 @@ function normalizePhotoMetadata(row: RawPhotoMetadata): DroneImageMetadata {
     file_size: row.file_size ?? null,
     width: row.width ?? null,
     height: row.height ?? null,
+    gsd_m: typeof row.gsd_m === "number" && row.gsd_m > 0 ? row.gsd_m : null,
   };
 }
 

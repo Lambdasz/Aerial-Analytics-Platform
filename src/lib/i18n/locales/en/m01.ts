@@ -265,6 +265,13 @@ export const m01 = {
   "m01.import.noSources": "Choose files or a folder to import.",
   "m01.import.batchFailed": "{name} failed: {error}",
   "m01.detail.overExposed": "over-exposed",
+  "m01.detail.gsd": "GSD {value} cm/px",
+  "m01.detail.gsdSource.focal35mm":
+    "Estimated from the relative altitude and the 35 mm-equivalent focal length",
+  "m01.detail.gsdSource.hfovAssumed":
+    "Estimated from the relative altitude and an assumed 60° field of view (no focal length in the photo)",
+  "m01.detail.gsdSource.gpsAltitudeMsl":
+    "Estimated from the GPS altitude above sea level; only accurate when the ground is near sea level",
   "m01.detail.underExposed": "under-exposed",
   "m01.summary.averageSharpness": "Average sharpness",
   "m01.summary.sharpnessUnavailable": "Sharpness not available yet",

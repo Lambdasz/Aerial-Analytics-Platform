@@ -70,15 +70,22 @@ pub struct SpatialChangeReport {
     pub after_mask_source: String,
 }
 
-/// Footprint of an observation from its GPS point, altitude and pixel size. Pure.
+/// Footprint of an observation from its GPS point and pixel size, scaled by
+/// Module 1's GSD when stored, otherwise by altitude and an assumed field of
+/// view. Pure.
 pub fn bounds_for_observation(observation: &ImageObservation) -> Option<[f64; 4]> {
     let lat = observation.latitude?;
     let lon = observation.longitude?;
-    let altitude = observation.altitude_m.filter(|value| *value > 0.0)?;
     let width = observation.width.filter(|value| *value > 0)?;
     let height = observation.height.filter(|value| *value > 0)?;
 
-    let ground_width = 2.0 * altitude * (ASSUMED_HFOV_DEG / 2.0).to_radians().tan();
+    let ground_width = match observation.gsd_m.filter(|g| g.is_finite() && *g > 0.0) {
+        Some(gsd) => f64::from(width) * gsd,
+        None => {
+            let altitude = observation.altitude_m.filter(|value| *value > 0.0)?;
+            2.0 * altitude * (ASSUMED_HFOV_DEG / 2.0).to_radians().tan()
+        }
+    };
     let ground_height = ground_width * (height as f64 / width as f64);
     let delta_lat = (ground_height / 2.0) / METERS_PER_DEGREE_LAT;
     let delta_lon = (ground_width / 2.0) / (METERS_PER_DEGREE_LAT * lat.to_radians().cos());
@@ -391,4 +398,39 @@ pub fn build_report(
         before_mask_source: String::new(),
         after_mask_source: String::new(),
     })
+}
+
+#[cfg(test)]
+mod footprint_tests {
+    use super::*;
+    use chrono::NaiveDate;
+    use uuid::Uuid;
+
+    fn observation(altitude: Option<f64>, gsd: Option<f64>) -> ImageObservation {
+        let at = NaiveDate::from_ymd_opt(2026, 1, 1)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
+        ImageObservation::new(Uuid::nil(), "a.jpg", at)
+            .with_metadata(Some(0.0), Some(100.0), altitude, Some(4000), Some(3000))
+            .with_gsd(gsd)
+    }
+
+    #[test]
+    fn stored_gsd_sets_the_footprint_size() {
+        let b = bounds_for_observation(&observation(Some(100.0), Some(0.02))).unwrap();
+        let width_m = (b[2] - b[0]) * METERS_PER_DEGREE_LAT;
+        let height_m = (b[3] - b[1]) * METERS_PER_DEGREE_LAT;
+        assert!((width_m - 80.0).abs() < 1e-6);
+        assert!((height_m - 60.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn without_gsd_the_assumed_fov_is_used() {
+        let b = bounds_for_observation(&observation(Some(100.0), None)).unwrap();
+        let width_m = (b[2] - b[0]) * METERS_PER_DEGREE_LAT;
+        assert!((width_m - 2.0 * 100.0 * 30f64.to_radians().tan()).abs() < 1e-6);
+        assert!(bounds_for_observation(&observation(None, None)).is_none());
+        assert!(bounds_for_observation(&observation(None, Some(0.02))).is_some());
+    }
 }

@@ -72,6 +72,26 @@ properties:
                 maximum: 180.0
           altitude:
             type: number
+            description: "GPS altitude above sea level (m)"
+          relative_altitude:
+            type: number
+            description: "Height above the take-off point (m), from XMP DJI RelativeAltitude"
+          focal_length_35mm:
+            type: number
+            description: "EXIF FocalLengthIn35mmFilm (mm)"
+          focal_length_mm:
+            type: number
+            description: "EXIF FocalLength (mm)"
+          gsd_m:
+            type: number
+            exclusiveMinimum: 0
+            description: >-
+              Ground sample distance (m/px) estimated once by Module 1 at import
+              (or from the clip bounds for AOI ortho clips). Plugins use it
+              before estimating their own.
+          gsd_source:
+            type: string
+            description: "How gsd_m was obtained: focal_35mm, hfov_assumed or gps_altitude_msl"
           timestamp:
             type: string
   aoi:

@@ -191,4 +191,24 @@ pub struct Image {
     /// Exposure verdict: `"over"`, `"under"` or `"normal"`. `None` until the
     /// image is scored, and for standalone DNGs.
     pub exposure_status: Option<String>,
+    /// EXIF `FocalLength` in millimetres. `None` when absent.
+    #[serde(default)]
+    pub focal_length_mm: Option<f64>,
+    /// EXIF `FocalLengthIn35mmFilm`. `None` when absent.
+    #[serde(default)]
+    pub focal_length_35mm: Option<u16>,
+    /// Height above the take-off point (XMP DJI `RelativeAltitude`), unlike
+    /// `gps_altitude_m`, which is above sea level. `None` when absent.
+    #[serde(default)]
+    pub relative_altitude_m: Option<f64>,
+    /// Ground sample distance in metres per pixel, computed once at import
+    /// by [`crate::modules::module_01::gsd::estimate_gsd`]. Plugins receive
+    /// it as `metadata.gsd_m`. `None` when width or altitude is missing.
+    #[serde(default)]
+    pub gsd_m: Option<f64>,
+    /// How `gsd_m` was obtained (`focal_35mm`, `hfov_assumed`,
+    /// `gps_altitude_msl`), or `unavailable` once an estimate was tried and
+    /// failed. `None` for rows not yet processed.
+    #[serde(default)]
+    pub gsd_source: Option<String>,
 }

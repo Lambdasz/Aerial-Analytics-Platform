@@ -133,7 +133,9 @@ pub(crate) fn open_in_memory_orm_db() -> SqliteConnection {
              analysis_ready INTEGER,
              blur_score REAL,
              is_blurry INTEGER,
-             heading_deg REAL
+             heading_deg REAL,
+             relative_altitude_m REAL,
+             gsd_m REAL
          );",
     )
     .expect("init module 01 tables for orm test");

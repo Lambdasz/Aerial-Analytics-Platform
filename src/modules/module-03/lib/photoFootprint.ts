@@ -11,9 +11,11 @@ const DEFAULT_ASPECT = 0.75;
 /**
  * Footprint for one flight photo.
  *
- * The database stores no sensor data (no focal length, no yaw), so the
- * footprint is an estimate: `width_m = 2 · altitude · tan(HFOV/2)`, with
- * height from the pixel aspect ratio. Axis-aligned because heading is
+ * When Module 1 stored a GSD for the image (from its focal length and
+ * altitude), the footprint is `width_px · gsd_m` by `height_px · gsd_m`, the
+ * same scale the plugins use. Otherwise it is an estimate:
+ * `width_m = 2 · altitude · tan(HFOV/2)`, with height from the pixel aspect
+ * ratio. Axis-aligned because heading is
  * unknown. Neighbouring frames overlap heavily — that is how mapping surveys
  * are flown — and the overlap is kept on purpose: shrinking frames to tile
  * edge to edge would misplace analysis results on the map.
@@ -25,12 +27,21 @@ export function estimatePhotoBounds(
 ): [[number, number], [number, number]] | null {
   const alt = image.altitude_agl;
   const hasPosition = Number.isFinite(image.latitude) && Number.isFinite(image.longitude);
-  if (!hasPosition || !Number.isFinite(alt) || alt <= 0) return null;
+  if (!hasPosition) return null;
 
-  const widthM = 2 * alt * Math.tan(((ASSUMED_HFOV_DEG / 2) * Math.PI) / 180);
-  const aspect =
-    image.width && image.height && image.width > 0 ? image.height / image.width : DEFAULT_ASPECT;
-  const heightM = widthM * aspect;
+  const gsd = image.gsd_m;
+  const hasPixels = !!image.width && !!image.height && image.width > 0 && image.height > 0;
+  let widthM: number;
+  let heightM: number;
+  if (typeof gsd === "number" && gsd > 0 && hasPixels) {
+    widthM = image.width! * gsd;
+    heightM = image.height! * gsd;
+  } else {
+    if (!Number.isFinite(alt) || alt <= 0) return null;
+    widthM = 2 * alt * Math.tan(((ASSUMED_HFOV_DEG / 2) * Math.PI) / 180);
+    const aspect = hasPixels ? image.height! / image.width! : DEFAULT_ASPECT;
+    heightM = widthM * aspect;
+  }
 
   const dLat = heightM / METERS_PER_DEG_LAT;
   const dLon = widthM / (METERS_PER_DEG_LAT * Math.cos((image.latitude * Math.PI) / 180));

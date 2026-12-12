@@ -15,6 +15,8 @@ pub mod dng_preview;
 pub mod error;
 pub mod exposure_detection;
 pub mod flight_session;
+pub mod gsd;
+pub mod gsd_backfill;
 pub mod image_importer;
 pub mod import_io;
 pub mod jpeg_integrity;
