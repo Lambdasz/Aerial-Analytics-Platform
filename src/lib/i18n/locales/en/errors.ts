@@ -23,6 +23,7 @@ export const errors = {
   "errors.NO_MAP_OUTPUT": "The plugin produced no output that can be shown on the map.",
   "errors.INVALID_PARAMETERS": "Invalid plugin parameters: {detail}",
   "errors.UNSUPPORTED_MIME_TYPE": "This plugin does not accept this image type: {detail}",
+  "errors.INVALID_AOI": "The area of interest is not a valid polygon: {detail}",
   "errors.SPAWN_FAILED": "The plugin process could not be started: {detail}",
   "errors.SERIALIZATION_ERROR": "Data could not be read or written: {detail}",
   "errors.IO_ERROR": "A file operation failed: {detail}",

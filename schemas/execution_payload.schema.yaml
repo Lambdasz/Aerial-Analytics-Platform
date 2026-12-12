@@ -92,10 +92,33 @@ properties:
           gsd_source:
             type: string
             description: "How gsd_m was obtained: focal_35mm, hfov_assumed or gps_altitude_msl"
+          bounds:
+            type: array
+            items:
+              type: number
+            minItems: 4
+            maxItems: 4
+            description: >-
+              The photo's north-up, unrotated footprint [min_lon, min_lat,
+              max_lon, max_lat] in WGS84, computed once by the core
+              (aap_geo::photo_bounds: GPS centre, resolution x gsd_m, else
+              relative_altitude with an assumed 60 degree field of view). It
+              is the same box Modules 3 and 9 send as the image_bounds
+              parameter. Plugins resolve their image bounds in one order
+              (aap_geo::resolve_photo_bounds): image_bounds parameter, then
+              aoi, then this field (unless a gsd_m parameter overrides the
+              GSD), then GPS + GSD.
           timestamp:
             type: string
   aoi:
     type: object
+    description: >-
+      Area of interest in WGS84 degrees. The core rejects a request whose AOI
+      plugins could not read (INVALID_AOI): geojson_polygon needs a GeoJSON
+      Polygon or MultiPolygon (exterior ring first, then holes) whose rings
+      have at least 3 [lon, lat] positions within WGS84 ranges; geojson_bbox
+      needs coordinates [min_lon, min_lat, max_lon, max_lat] with min < max.
+      Plugins parse it with aap_geo (aoi_polygons, aoi_ring, aoi_bounds).
     required:
       - type
       - geometry
@@ -115,6 +138,9 @@ properties:
         properties:
           type:
             type: string
+            enum:
+              - Polygon
+              - MultiPolygon
           coordinates:
             type: array
   parameters:

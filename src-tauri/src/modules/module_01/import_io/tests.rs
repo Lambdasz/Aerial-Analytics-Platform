@@ -89,6 +89,7 @@ fn image_row(session_id: Uuid, file_path: &str, hash: &str) -> Image {
         relative_altitude_m: None,
         gsd_m: None,
         gsd_source: None,
+        footprint_bounds: None,
     }
 }
 
@@ -996,6 +997,7 @@ fn failed_insert_deletes_the_copy() {
         relative_altitude_m: None,
         gsd_m: None,
         gsd_source: None,
+        footprint_bounds: None,
     };
     {
         let conn = db.lock().expect("db lock");
@@ -2566,6 +2568,7 @@ fn legacy_dng_row_is_not_analysis_ready() {
         relative_altitude_m: None,
         gsd_m: None,
         gsd_source: None,
+        footprint_bounds: None,
     };
     insert_image(&conn, &legacy).expect("legacy row");
     assert!(matches!(

@@ -288,6 +288,12 @@
 //!   `gsd_source`) with the camera tags; the executor sends it to plugins as
 //!   `metadata.gsd_m`, and Module 3/9/10 footprints scale by it.
 //!   `modules::module_01::gsd_backfill` fills older rows once at startup.
+//! - `modules::module_01::footprint` — each photo's north-up footprint
+//!   `[min_lon, min_lat, max_lon, max_lat]` from its position, pixel size and
+//!   `gsd_m` (`aap_geo::photo_bounds`, the shared `crates/aap-geo` crate the
+//!   plugins also use). Derived whenever a row is read, never stored; sent to
+//!   plugins as `metadata.bounds` and to the frontend as `footprintBounds`,
+//!   which Modules 3, 9 and 10 draw instead of computing their own.
 //! - `modules::module_01::drone_recipe` — drone metadata recipes (pure):
 //!   a closed YAML step language (`aap-drone-recipe/v1`: `map`, `copy`,
 //!   `offset`, `scale`, `focal_35mm_from_sensor`, types in

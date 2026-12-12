@@ -49,6 +49,9 @@ pub enum PluginError {
     #[error("Unsupported MIME type '{mime}'; the plugin accepts: {supported}")]
     UnsupportedMimeType { mime: String, supported: String },
 
+    #[error("Invalid area of interest: {0}")]
+    InvalidAoi(String),
+
     #[error("Process spawn failed: {0}")]
     SpawnFailed(String),
 
@@ -93,6 +96,7 @@ impl PluginError {
             Self::ArtifactMissing(_) => "ARTIFACT_MISSING",
             Self::InvalidParameters(_) => "INVALID_PARAMETERS",
             Self::UnsupportedMimeType { .. } => "UNSUPPORTED_MIME_TYPE",
+            Self::InvalidAoi(_) => "INVALID_AOI",
             Self::SpawnFailed(_) => "SPAWN_FAILED",
             Self::Serialization(_) => "SERIALIZATION_ERROR",
             Self::Io(_) => "IO_ERROR",

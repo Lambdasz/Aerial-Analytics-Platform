@@ -287,4 +287,9 @@ fn test_autofill_image_metadata_from_sqlite_fixture() {
     assert_eq!(full["focal_length_35mm"], serde_json::json!(24));
     assert_eq!(full["gsd_m"], serde_json::json!(0.03));
     assert_eq!(full["gsd_source"], serde_json::json!("focal_35mm"));
+    // Module 1's footprint travels with the payload: 4000 × 0.03 m by 3000 × 0.03 m.
+    let bounds: [f64; 4] = serde_json::from_value(full["bounds"].clone()).unwrap();
+    let (width_m, height_m) = aap_geo::ground_size_m(bounds);
+    assert!((width_m - 120.0).abs() < 1e-6 && (height_m - 90.0).abs() < 1e-6);
+    assert!(bounds[0] < 116.85 && bounds[2] > 116.85);
 }

@@ -58,7 +58,9 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            crates/aap-geo
 
       - name: rustfmt
         run: npm run format:rust:check
@@ -68,6 +70,9 @@ jobs:
 
       - name: Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Tests (shared geometry crate)
+        run: cargo test --manifest-path crates/aap-geo/Cargo.toml
 
   build:
     name: Build (${{ matrix.os }})

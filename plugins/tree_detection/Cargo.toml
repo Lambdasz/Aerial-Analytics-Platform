@@ -14,6 +14,7 @@ name = "main"
 path = "src/main.rs"
 
 [dependencies]
+aap-geo = { path = "../../crates/aap-geo" }
 font8x8 = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
 serde = { version = "1", features = ["derive"] }
