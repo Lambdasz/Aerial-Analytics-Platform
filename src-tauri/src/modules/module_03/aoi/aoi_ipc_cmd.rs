@@ -1,46 +1,20 @@
 //! Berkas ini berisi implementasi endpoint Tauri IPC Command untuk Area of Interest (AOI).
 //!
 //! Komponen dan fungsi command yang didefinisikan dalam berkas ini:
-//! - `create_aoi_cmd`: Command untuk memvalidasi dan membuat objek AOI Feature di memori.
-//! - `save_new_aoi_cmd`: Command untuk memvalidasi, membuat, dan menyimpan AOI baru ke disk secara atomik.
-//! - `save_aoi`: Command untuk menyimpan pembaruan objek AOI yang ada ke disk.
-//! - `get_saved_aois`: Command untuk mengambil daftar seluruh AOI yang tersimpan di disk.
-//! - `delete_saved_aoi`: Command untuk menghapus AOI tertentu dari disk berdasarkan ID.
+//! - `save_new_aoi_cmd`: Command untuk memvalidasi, membuat, dan menyimpan AOI baru ke SQLite secara atomik.
+//! - `save_aoi`: Command untuk menyimpan pembaruan objek AOI yang ada ke SQLite.
+//! - `get_saved_aois`: Command untuk mengambil daftar seluruh AOI yang tersimpan di SQLite.
+//! - `delete_saved_aoi`: Command untuk menghapus AOI tertentu dari SQLite berdasarkan ID.
 
 use super::aoi_builder_logic;
 use super::aoi_entity_struct::CreateAoiInput;
 use super::aoi_ipc_struct::{
-    AoiFeatureResponse, CreateAoiRequest, DeleteAoiRequest, DeleteAoiResponse,
-    GetSavedAoisResponse, SaveAoiRequest, SaveNewAoiRequest,
+    AoiFeatureResponse, DeleteAoiRequest, DeleteAoiResponse, GetSavedAoisResponse, SaveAoiRequest,
+    SaveNewAoiRequest,
 };
 use super::aoi_storage_io;
 use crate::modules::module_03::{error::MapControllerError, geometry, ipc_handler};
 use crate::plugin_manager::error::CommandError;
-
-/// Membuat validated AOI (Area of Interest) GeoJSON Feature secara fungsional.
-#[tauri::command]
-pub fn create_aoi_cmd(request: CreateAoiRequest) -> Result<AoiFeatureResponse, CommandError> {
-    ipc_handler::handle_command(|| -> Result<AoiFeatureResponse, MapControllerError> {
-        geometry::validate_polygon(&request.polygon)?;
-
-        let area_sq_m = geometry::calculate_area(&request.polygon);
-        let perimeter_m = geometry::calculate_perimeter(&request.polygon);
-
-        let aoi = aoi_builder_logic::create_aoi(CreateAoiInput {
-            aoi_id: request.aoi_id,
-            project_id: request.project_id,
-            session_id: request.session_id,
-            name: request.name,
-            aoi_type: request.aoi_type,
-            polygon: request.polygon,
-            created_at: request.created_at,
-            area_sq_m,
-            perimeter_m,
-        });
-
-        Ok(AoiFeatureResponse { aoi })
-    })
-}
 
 /// Membuat validated AOI GeoJSON Feature dan langsung menyimpannya ke database SQLite secara atomik.
 #[tauri::command]

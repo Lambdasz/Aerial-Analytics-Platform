@@ -16,16 +16,5 @@ pub mod orchestrator_option_a;
 pub mod orchestrator_option_b;
 pub mod pipeline_validation_logic;
 
-// Alias kompatibilitas mundur
-pub use adaptive_encoder_io as encoding;
-pub use image_resampling_logic as resampling;
-pub use orchestrator_option_a as orchestrator_a;
-pub use orchestrator_option_b as orchestrator_b;
-pub use pipeline_validation_logic as validation;
-
-pub use adaptive_encoder_io::*;
-pub use image_decoder_io::*;
-pub use image_resampling_logic::*;
-pub use orchestrator_option_a::*;
-pub use orchestrator_option_b::*;
-pub use pipeline_validation_logic::*;
+pub use orchestrator_option_a::execute_import_option_a;
+pub use orchestrator_option_b::execute_import_option_b;

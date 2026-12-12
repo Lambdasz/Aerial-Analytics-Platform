@@ -18,7 +18,6 @@ import type {
   DeleteOrthoSummary,
   GeotiffInspectionResult,
   ImportDualModeParams,
-  ImportImageParams,
   JobRecord,
   StoredImageMetadata,
   UpdateOrthoImageParams,
@@ -88,26 +87,6 @@ export async function saveNewAoi(args: {
   createdAt?: string;
 }): Promise<AoiFeature> {
   const res = await invokeMap<AoiFeature | { aoi: AoiFeature }>("save_new_aoi_cmd", {
-    request: args,
-    ...args,
-  });
-  return res && "aoi" in res ? res.aoi : res;
-}
-
-/**
- * Creates a validated AOI GeoJSON Feature.
- *
- * The backend validates the polygon, computes area & perimeter, and
- * assembles the complete {@link AoiFeature}.
- */
-export async function createAoi(args: {
-  aoiId: string;
-  name: string;
-  aoiType?: string;
-  polygon: Polygon;
-  createdAt: string;
-}): Promise<AoiFeature> {
-  const res = await invokeMap<AoiFeature | { aoi: AoiFeature }>("create_aoi_cmd", {
     request: args,
     ...args,
   });
@@ -331,14 +310,6 @@ export async function getProjectImageMarkers(
   return rows.map(normalizePhotoMetadata);
 }
 
-/**
- * Mengimpor foto drone dari path lokal, mengekstrak EXIF GPS, dan menyimpannya ke SQLite.
- */
-export async function importPhoto(sourcePath: string): Promise<DroneImageMetadata> {
-  const raw = await invokeMap<RawPhotoMetadata>("import_photo", { sourcePath });
-  return normalizePhotoMetadata(raw);
-}
-
 export interface InstanceStatus {
   is_primary: boolean;
   is_read_only: boolean;
@@ -363,30 +334,6 @@ export async function getInitialMapLayers(): Promise<LayerState[]> {
   ).catch(() => []);
   if (Array.isArray(res)) return res;
   return (res as { layers?: LayerState[] })?.layers ?? [];
-}
-
-export function saveImageFromPath(sourcePath: string): Promise<StoredImageMetadata> {
-  return invokeMap<StoredImageMetadata>("save_image_from_path", { sourcePath });
-}
-
-export function getSavedImages(): Promise<StoredImageMetadata[]> {
-  return invokeMap<StoredImageMetadata[]>("get_saved_images");
-}
-
-export function deleteSavedImage(category: string, filename: string): Promise<boolean> {
-  return invokeMap<boolean>("delete_saved_image", { category, filename });
-}
-
-export function importOrthoImage(params: ImportImageParams): Promise<StoredImageMetadata> {
-  return invokeMap<StoredImageMetadata>("import_ortho_image", {
-    payload: {
-      file_path: params.filePath,
-      west: params.west,
-      south: params.south,
-      east: params.east,
-      north: params.north,
-    },
-  });
 }
 
 /**

@@ -43,11 +43,6 @@ impl PixelBBox {
     pub fn height(&self) -> u32 {
         self.max_row.saturating_sub(self.min_row)
     }
-
-    /// Total jumlah piksel.
-    pub fn area_pixels(&self) -> u64 {
-        self.width() as u64 * self.height() as u64
-    }
 }
 
 /// Jendela potongan sub-citra (slice) untuk pemrosesan sekuensial.

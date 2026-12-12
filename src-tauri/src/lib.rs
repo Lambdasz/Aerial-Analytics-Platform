@@ -474,13 +474,13 @@
 //! | Command | Description |
 //! |---------|-------------|
 //! | `measure_distance` / `measure_area` / `measure_perimeter` | Geometry & spatial measurement |
-//! | `create_aoi_cmd` / `save_aoi` / `get_saved_aois` / `delete_saved_aoi` | AOI lifecycle |
+//! | `save_new_aoi_cmd` / `save_aoi` / `get_saved_aois` / `delete_saved_aoi` | AOI lifecycle |
 //! | `get_saved_layers` | Layer management |
 //! | `create_annotation_cmd` / `get_saved_annotations` / `update_annotation_cmd` / `delete_annotation_cmd` | Annotation CRUD |
 //! | `save_spatial_result` / `get_saved_spatial_results` / `delete_saved_spatial_result` | Spatial result integration |
-//! | `list_ortho_images` / `import_ortho_image` / `start_import_ortho_job` / `delete_ortho_image` | Ortho image management |
+//! | `list_ortho_images` / `start_import_ortho_job` / `delete_ortho_image` | Ortho image management |
 //! | `prepare_aoi_ortho_clip` | AOI-scoped orthomosaic single-image clipping for plugin execution |
-//! | `get_photos` / `import_photo` | Geotagged photo markers |
+//! | `get_photos` | Geotagged photo markers |
 //! | `get_storage_root_path` | Storage root resolution |
 //!
 //! **Status**: Fully implemented. AOI, annotations, geometry, layers, ortho
@@ -1351,7 +1351,6 @@ pub fn run() {
             map_controller::geometry::commands::measure_area,
             map_controller::geometry::commands::measure_perimeter,
             // Module 3 — AOI
-            map_controller::aoi::commands::create_aoi_cmd,
             map_controller::aoi::commands::save_new_aoi_cmd,
             map_controller::aoi::commands::save_aoi,
             map_controller::aoi::commands::get_saved_aois,
@@ -1398,10 +1397,6 @@ pub fn run() {
             map_controller::ortho_source::commands::update_ortho_image,
             map_controller::ortho_source::commands::get_ortho_cascade_summary,
             map_controller::ortho_source::commands::delete_ortho_image,
-            map_controller::ortho_source::commands::save_image_from_path,
-            map_controller::ortho_source::commands::get_saved_images,
-            map_controller::ortho_source::commands::delete_saved_image,
-            map_controller::ortho_source::commands::import_ortho_image,
             map_controller::ortho_source::commands::start_import_ortho_job,
             map_controller::ortho_source::commands::cancel_import_job,
             map_controller::ortho_source::commands::get_import_job_status,
@@ -1409,7 +1404,6 @@ pub fn run() {
             map_controller::ortho_source::commands::inspect_geotiff_header,
             // Module 3 — Photos
             map_controller::photos::commands::get_photos,
-            map_controller::photos::commands::import_photo,
             // Module 3 — Storage Root
             map_controller::ortho_source::commands::get_storage_root_path,
             // Flight session

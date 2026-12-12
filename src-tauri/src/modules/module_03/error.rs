@@ -144,17 +144,6 @@ impl OrthoImportError {
         }
     }
 
-    /// Menentukan apakah error ini dapat dipulihkan oleh pengguna (misal dengan mengubah input manual).
-    pub fn is_recoverable(&self) -> bool {
-        matches!(
-            self,
-            Self::KoordinatTidakValid(_)
-                | Self::CrsTidakDidukung(_)
-                | Self::DiskPenuh(_)
-                | Self::JobSedangBerjalan(_)
-        )
-    }
-
     /// Mengembalikan pesan ramah pengguna dalam Bahasa Indonesia sesuai matriks dokumen desain.
     pub fn user_friendly_message(&self) -> String {
         match self {

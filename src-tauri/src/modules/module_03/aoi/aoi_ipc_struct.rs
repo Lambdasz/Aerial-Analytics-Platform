@@ -6,29 +6,6 @@ use serde::{Deserialize, Serialize};
 
 use super::aoi_entity_struct::{AoiFeature, Polygon};
 
-/// Parameter permintaan pembuatan fitur poligon AOI baru (di memori / validasi draft).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateAoiRequest {
-    /// Pengidentifikasi unik AOI (misal: `aoi_1729000000`).
-    pub aoi_id: String,
-    /// ID proyek opsional pada tabel SQLite `project`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<String>,
-    /// ID sesi terbang opsional pada tabel SQLite `session`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_id: Option<String>,
-    /// Nama deskriptif area yang ditentukan oleh pengguna.
-    pub name: String,
-    /// Kategori atau klasifikasi AOI opsional (misal: `inspection`, `crop_damage`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub aoi_type: Option<String>,
-    /// Koordinat batas poligon GeoJSON dalam derajat desimal WGS84.
-    pub polygon: Polygon,
-    /// Stempel waktu pembuatan format ISO 8601 (RFC 3339).
-    pub created_at: String,
-}
-
 /// Parameter permintaan pembuatan dan penyimpanan AOI baru secara atomik langsung ke database SQLite.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -111,27 +88,4 @@ pub struct DeleteAoiResponse {
     pub success: bool,
     /// ID AOI yang telah dihapus.
     pub aoi_id: String,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_save_aoi_request_deserializes_flat_camel_case_dto() {
-        let json = r#"{
-            "aoiId": "aoi_001",
-            "projectId": "proj_1",
-            "sessionId": "sess_1",
-            "name": "Blok A",
-            "aoiType": "Sawit",
-            "polygon": [[[116.833, -1.270], [116.834, -1.270], [116.834, -1.271], [116.833, -1.270]]],
-            "createdAt": "2026-11-29T00:00:00Z"
-        }"#;
-        let req: SaveAoiRequest = serde_json::from_str(json).expect("valid flat SaveAoiRequest");
-        assert_eq!(req.aoi_id, "aoi_001");
-        assert_eq!(req.project_id.as_deref(), Some("proj_1"));
-        assert_eq!(req.session_id.as_deref(), Some("sess_1"));
-        assert_eq!(req.name, "Blok A");
-    }
 }

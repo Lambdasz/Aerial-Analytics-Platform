@@ -2,8 +2,6 @@
 
 use std::collections::VecDeque;
 
-use crate::modules::module_03::error::OrthoImportError;
-
 /// Konfigurasi kanal format citra.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelCount {
@@ -16,19 +14,6 @@ impl ChannelCount {
     /// Returns the integer number of channels.
     pub fn channels(self) -> usize {
         self as usize
-    }
-
-    /// Converts an integer channel count (1, 3, or 4) into a `ChannelCount` enum variant.
-    pub fn from_usize(n: usize) -> Result<Self, OrthoImportError> {
-        match n {
-            1 => Ok(ChannelCount::Gray),
-            3 => Ok(ChannelCount::Rgb),
-            4 => Ok(ChannelCount::Rgba),
-            other => Err(OrthoImportError::FormatTidakDidukung(format!(
-                "Jumlah kanal {} tidak didukung oleh streaming resampler (hanya 1, 3, atau 4).",
-                other
-            ))),
-        }
     }
 }
 
@@ -71,7 +56,6 @@ impl ActiveRowAccumulator {
 pub struct ResampledImage {
     pub width: u32,
     pub height: u32,
-    pub channels: usize,
     pub data: Vec<u8>,
 }
 
@@ -87,6 +71,4 @@ pub struct StreamingResampler {
     pub(crate) active_rows: VecDeque<ActiveRowAccumulator>,
     pub(crate) final_output: Vec<u8>,
     pub(crate) next_expected_y_in: u32,
-    pub(crate) u16_range_min: f64,
-    pub(crate) u16_range_max: f64,
 }

@@ -87,12 +87,5 @@ pub fn read_world_file_envelope(
         .filter(|p| p.is_file())
         .and_then(|p| fs::read_to_string(p).ok());
 
-    compute_world_file_envelope(
-        &content,
-        prj_text.as_deref(),
-        width_px,
-        height_px,
-        world_file_path.to_path_buf(),
-        prj_file_path.map(|p| p.to_path_buf()),
-    )
+    compute_world_file_envelope(&content, prj_text.as_deref(), width_px, height_px)
 }

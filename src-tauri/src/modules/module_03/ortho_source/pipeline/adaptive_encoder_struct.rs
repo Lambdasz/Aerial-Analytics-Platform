@@ -2,18 +2,16 @@
 //!
 //! Komponen yang didefinisikan dalam berkas ini:
 //! - `AdaptiveEncodeResult`: Hasil akhir loop kompresi adaptif display.
-//! - `CancellableWriter`: Wrapper `Write + Seek` yang memeriksa `CancellationToken` di setiap blok I/O.
+//! - `CancellableWriter`: Wrapper `Write` yang memeriksa `CancellationToken` di setiap blok I/O.
 //! - `PngEncodeSettings`: Parameter kompresi dan filter untuk encoding PNG.
 
-use std::io::{Seek, Write};
-use std::path::PathBuf;
+use std::io::Write;
 
 use crate::modules::module_03::ortho_source::job_manager::CancellationToken;
 
 /// Hasil dari loop kompresi adaptif display.
 #[derive(Debug, Clone)]
 pub struct AdaptiveEncodeResult {
-    pub display_path: PathBuf,
     pub display_size_bytes: u64,
     pub final_dimensions: [u32; 2],
     pub format: String,
@@ -56,20 +54,6 @@ impl<'a, W: Write> Write for CancellableWriter<'a, W> {
             }
         }
         self.inner.flush()
-    }
-}
-
-impl<'a, W: Write + Seek> Seek for CancellableWriter<'a, W> {
-    /// Menggeser posisi cursor writer internal dan mengembalikan error jika dibatalkan.
-    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
-        if let Some(t) = self.token {
-            if t.is_cancelled() {
-                return Err(std::io::Error::other(
-                    "Operasi dibatalkan saat proses kompresi display",
-                ));
-            }
-        }
-        self.inner.seek(pos)
     }
 }
 

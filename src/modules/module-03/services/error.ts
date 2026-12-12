@@ -97,11 +97,6 @@ function handleBrowserFallback<T>(cmd: string, args?: Record<string, unknown>): 
     return aois as unknown as T;
   }
 
-  if (cmd === "get_saved_images") {
-    const images = Object.values(imageModules);
-    return images as unknown as T;
-  }
-
   if (cmd === "list_ortho_images") {
     const images = Object.values(imageModules);
     return images as unknown as T;

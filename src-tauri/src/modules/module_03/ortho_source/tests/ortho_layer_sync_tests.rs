@@ -4,16 +4,18 @@ use std::fs;
 
 use diesel::prelude::*;
 
-use super::ortho_layer_sync_io::{
-    get_ortho_cascade_summary_with_conn, reconcile_storage_layers_in_dir,
-};
-use super::ortho_metadata_struct::{ImageCategory, StoredImageMetadata};
 use crate::modules::module_03::annotations::annotation_entity_struct::AnnotationFeature;
 use crate::modules::module_03::annotations::annotation_storage_io as anno_store;
-use crate::modules::module_03::db_io::open_in_memory_orm_db;
 use crate::modules::module_03::layers::layer_state_struct::LayerState;
 use crate::modules::module_03::layers::layer_storage_io as layer_store;
 use crate::modules::module_03::orm_schema::{image, project, session};
+use crate::modules::module_03::ortho_source::ortho_layer_sync_io::{
+    get_ortho_cascade_summary_with_conn, reconcile_storage_layers_in_dir,
+};
+use crate::modules::module_03::ortho_source::ortho_metadata_struct::{
+    ImageCategory, StoredImageMetadata,
+};
+use crate::modules::module_03::tests::open_in_memory_orm_db;
 use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 
 #[test]

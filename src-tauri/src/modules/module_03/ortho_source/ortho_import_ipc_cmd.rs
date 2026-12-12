@@ -7,10 +7,6 @@
 //! - `get_ortho_cascade_summary`: Menghitung data dependensi cascade sebelum penghapusan citra.
 //! - `delete_ortho_image`: Menghapus satu citra ortomosaik beserta layer/anotasi terikat.
 //! - `get_instance_status`: Memeriksa status instansi aplikasi (primer / sekunder baca-saja).
-//! - `import_ortho_image`: Endpoint sinkron lama (dinonaktifkan).
-//! - `save_image_from_path`: Endpoint sinkron lama (dinonaktifkan).
-//! - `get_saved_images`: Mengambil seluruh citra tersimpan (legacy).
-//! - `delete_saved_image`: Menghapus citra tersimpan (legacy).
 //! - `start_import_ortho_job`: Memulai pekerjaan impor citra asinkron (Dual-mode: Opsi A atau Opsi B).
 //! - `cancel_import_job`: Membatalkan pekerjaan impor citra yang sedang berjalan.
 //! - `get_import_job_status`: Memeriksa progres dan status pekerjaan impor.
@@ -19,7 +15,7 @@
 
 pub use super::ortho_import_ipc_struct::{GeotiffInspectionResult, InstanceStatus};
 use super::ortho_metadata_struct::{
-    DeleteOrthoSummary, ImportImagePayload, StoredImageMetadata, UpdateOrthoImagePayload,
+    DeleteOrthoSummary, StoredImageMetadata, UpdateOrthoImagePayload,
 };
 use crate::modules::module_03::ipc_handler;
 use crate::modules::module_03::state::get_global_state;
@@ -70,47 +66,6 @@ pub fn get_instance_status() -> Result<InstanceStatus, CommandError> {
     })
 }
 
-/// Mengimpor berkas citra orthomosaic JPG/PNG secara sinkron (DINONAKTIFKAN).
-/// Jalur ini dinonaktifkan demi keamanan staging, cancel token, dan single job guard.
-#[tauri::command]
-pub fn import_ortho_image(
-    _payload: ImportImagePayload,
-) -> Result<StoredImageMetadata, CommandError> {
-    ipc_handler::handle_write_command(|| {
-        Err(CommandError {
-            code: "LEGACY_ENDPOINT_DISABLED".to_string(),
-            message: "Endpoint import_ortho_image lama telah dinonaktifkan. Gunakan start_import_ortho_job untuk proses asinkron yang aman dengan staging dan pembatalan.".to_string(),
-        })
-    })
-}
-
-/// Menyimpan file citra ke storage dari path file yang sudah ada di sistem (DINONAKTIFKAN).
-#[tauri::command]
-pub fn save_image_from_path(_source_path: String) -> Result<StoredImageMetadata, CommandError> {
-    ipc_handler::handle_write_command(|| {
-        Err(CommandError {
-            code: "LEGACY_ENDPOINT_DISABLED".to_string(),
-            message: "Endpoint save_image_from_path lama telah dinonaktifkan. Gunakan start_import_ortho_job untuk proses asinkron yang aman.".to_string(),
-        })
-    })
-}
-
-/// Mengambil daftar seluruh citra yang tersimpan di storage Modul 3 (legacy).
-#[tauri::command]
-pub fn get_saved_images() -> Result<Vec<StoredImageMetadata>, CommandError> {
-    ipc_handler::handle_command(|| -> Result<Vec<StoredImageMetadata>, CommandError> {
-        Ok(get_global_state().get_saved_images())
-    })
-}
-
-/// Menghapus citra dari storage berdasarkan kategori dan nama file / image_id (legacy).
-#[tauri::command]
-pub fn delete_saved_image(category: String, filename: String) -> Result<bool, CommandError> {
-    ipc_handler::handle_write_command(|| {
-        get_global_state().delete_saved_image(&category, &filename)
-    })
-}
-
 /// Memulai job impor citra orthomosaic secara asinkron (Dual-mode: Opsi A atau Opsi B).
 /// Mengembalikan `job_id` unik untuk memantau status atau membatalkan proses.
 #[tauri::command]
@@ -145,12 +100,12 @@ pub fn start_import_ortho_job(
                 let _job_guard =
                     super::job_manager::JobRegistrationGuard::new(worker_job_id.clone());
                 let res = match worker_payload.mode.as_str() {
-                    "A" | "a" => super::image_pipeline::execute_import_option_a(
+                    "A" | "a" => super::pipeline::execute_import_option_a(
                         &worker_job_id,
                         worker_payload,
                         token,
                     ),
-                    "B" | "b" => super::image_pipeline::execute_import_option_b(
+                    "B" | "b" => super::pipeline::execute_import_option_b(
                         &worker_job_id,
                         worker_payload,
                         token,

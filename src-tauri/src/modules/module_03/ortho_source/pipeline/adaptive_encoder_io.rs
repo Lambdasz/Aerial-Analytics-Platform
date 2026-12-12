@@ -181,7 +181,6 @@ pub fn adaptive_encode_png(
                 ));
             }
             return Ok(AdaptiveEncodeResult {
-                display_path: display_png,
                 display_size_bytes: size,
                 final_dimensions: [tw, th],
                 format: "png".to_string(),
@@ -296,7 +295,6 @@ pub fn adaptive_encode_display(
                         ));
                     }
                     return Ok(AdaptiveEncodeResult {
-                        display_path: display_jpg,
                         display_size_bytes: size,
                         final_dimensions: [tw, th],
                         format: "jpg".to_string(),
@@ -308,7 +306,6 @@ pub fn adaptive_encode_display(
 
         let size = fs::metadata(&display_jpg).map(|m| m.len()).unwrap_or(0);
         Ok(AdaptiveEncodeResult {
-            display_path: display_jpg,
             display_size_bytes: size,
             final_dimensions: [orig_w, orig_h],
             format: "jpg".to_string(),

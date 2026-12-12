@@ -2,7 +2,6 @@
 //!
 //! Komponen dan tipe data yang didefinisikan dalam berkas ini:
 //! - `PhotoMetadata`: Struct metadata foto drone (ID, nama file, koordinat GPS, altitude AGL, heading derajat, thumbnail path).
-//! - `DroneImageMetadata`: Type alias untuk kompatibilitas DTO foto drone ke frontend.
 
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +40,3 @@ pub struct PhotoMetadata {
     pub gsd_m: Option<f64>,
     pub created_at: String,
 }
-
-/// Type alias untuk kompatibilitas backward DTO DroneImageMetadata.
-pub type DroneImageMetadata = PhotoMetadata;

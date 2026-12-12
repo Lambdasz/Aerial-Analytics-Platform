@@ -2,7 +2,6 @@
 //!
 //! Daftar Tipe Data & Struktur:
 //! - `ImageCategory`: Enum kategori citra (`Ortho`, `Raster`, `Tiff`).
-//! - `ImportImagePayload`: Payload impor citra orthomosaic dengan koordinat bounding box.
 //! - `ImportBoundsPayload`: Parameter bounds manual (west, south, east, north).
 //! - `ImportDualModePayload`: Payload fleksibel untuk mode impor Opsi A (citra+georef) dan Opsi B (GeoTIFF).
 //! - `GeorefSource`: Enum sumber georeferensi citra (`WorldFile`, `Exif`, `Sidecar`, `InternalGeoTiff`, `Manual`).
@@ -27,16 +26,6 @@ pub enum ImageCategory {
     /// Backward-compatibility fallback jika ada entitas lama
     #[serde(rename = "tiff")]
     Tiff,
-}
-
-/// Parameter input impor citra orthomosaic baru (JPG/PNG + Bounding Box WGS84).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct ImportImagePayload {
-    pub file_path: String,
-    pub west: f64,
-    pub south: f64,
-    pub east: f64,
-    pub north: f64,
 }
 
 /// Parameter koordinat bounding box manual untuk impor citra.
@@ -82,19 +71,6 @@ pub struct JobRecord {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result_image_id: Option<String>,
-}
-
-/// Event progres impor yang dikirim via IPC `ortho_import_progress`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct ImportJobProgressPayload {
-    pub job_id: String,
-    pub stage: String,
-    pub progress_percent: f64,
-    pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bytes_processed: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub total_bytes: Option<u64>,
 }
 
 /// Ringkasan metadata EXIF kamera drone (hanya titik posisi kamera, bukan bounding box).
