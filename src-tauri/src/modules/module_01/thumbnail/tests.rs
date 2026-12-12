@@ -95,6 +95,72 @@ fn thumbnail_reuses_an_embedded_exif_thumbnail_without_decoding() {
     assert_eq!(thumb, embedded);
 }
 
+/// A 160×120 JPEG like a DJI EXIF thumbnail: a lit 160×90 picture with
+/// black bands above and below it.
+fn letterboxed_jpeg() -> Vec<u8> {
+    let source = image::RgbImage::from_fn(160, 120, |_, y| {
+        if (15..105).contains(&y) {
+            image::Rgb([120, 150, 90])
+        } else {
+            image::Rgb([0, 0, 0])
+        }
+    });
+    let mut bytes = Vec::new();
+    image::DynamicImage::ImageRgb8(source)
+        .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Jpeg)
+        .expect("encode jpeg");
+    bytes
+}
+
+/// A real `frame` JPEG with an EXIF block carrying `thumbnail`.
+fn frame_with_exif_thumbnail(frame: &[u8], thumbnail: &[u8]) -> Vec<u8> {
+    let container = jpeg_with_exif_thumbnail(thumbnail);
+    // SOI + APP1 of the container, then everything after the frame's SOI.
+    let mut out = container[..container.len() - 2].to_vec();
+    out.extend_from_slice(&frame[2..]);
+    out
+}
+
+#[test]
+fn thumbnail_skips_a_letterboxed_exif_thumbnail() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let cache = tempfile::tempdir().expect("cache");
+    let embedded = letterboxed_jpeg();
+    let path = dir.path().join("dji.jpg");
+    std::fs::write(&path, frame_with_exif_thumbnail(&jpeg(320, 240), &embedded)).expect("write");
+
+    let thumb = thumbnail_jpeg(&path, cache.path()).expect("thumbnail");
+    assert_ne!(thumb, embedded, "the banded EXIF thumbnail is not reused");
+    assert_eq!(dimensions(&thumb), (THUMB_LONG_EDGE, 120));
+    let luma = image::load_from_memory(&thumb).expect("decode").to_luma8();
+    assert!(luma.get_pixel(80, 2).0[0] > 40, "no black band at the top");
+}
+
+#[test]
+fn letterbox_check_needs_bands_on_both_sides_and_a_lit_picture() {
+    let lit = image::GrayImage::from_pixel(160, 120, image::Luma([100]));
+    assert!(!has_letterbox_bands(&lit));
+
+    let banded = image::GrayImage::from_fn(160, 120, |_, y| {
+        image::Luma([if (15..105).contains(&y) { 100 } else { 0 }])
+    });
+    assert!(has_letterbox_bands(&banded));
+
+    let pillarboxed = image::GrayImage::from_fn(160, 120, |x, _| {
+        image::Luma([if (20..140).contains(&x) { 100 } else { 0 }])
+    });
+    assert!(has_letterbox_bands(&pillarboxed));
+
+    // Only the top is dark (a shadow, say): not a letterbox.
+    let top_only =
+        image::GrayImage::from_fn(160, 120, |_, y| image::Luma([if y < 15 { 0 } else { 100 }]));
+    assert!(!has_letterbox_bands(&top_only));
+
+    // A night photo is dark everywhere: not a letterbox either.
+    let dark = image::GrayImage::from_pixel(160, 120, image::Luma([5]));
+    assert!(!has_letterbox_bands(&dark));
+}
+
 #[test]
 fn thumbnail_shrinks_a_jpeg_without_an_exif_thumbnail() {
     let dir = tempfile::tempdir().expect("tempdir");
