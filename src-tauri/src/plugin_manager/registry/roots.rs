@@ -13,10 +13,11 @@
 //! [`builtin_plugins_dir`] hold the decided built-in folder for later
 //! rescans, like `executor::init_job_root` does for run folders.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use super::super::models::PluginBundle;
+use super::super::models::{PluginBundle, PluginSource, PluginStateRecord, PluginStateStore};
 
 /// File name of the persisted plugin state, kept in the user folder.
 pub const STATE_FILE: &str = "plugin_state.yaml";
@@ -123,6 +124,40 @@ pub fn merge_root_bundles(
         merged.push(bundle);
     }
     (merged, warnings)
+}
+
+/// Marks as `user` every `builtin` record of `plugin_state.yaml` whose id no
+/// built-in plugin uses any more; `None` when there is none.
+///
+/// A record keeps the source the plugin had when it was written. Plugins
+/// that came with an older version of the app, or from the repository in a
+/// debug build, stay `builtin` after the app stops shipping them. Install and
+/// removal both refuse a `builtin` id, so such a record would block the
+/// plugin's `.zip` for good. Only the built-in folder decides what is built in.
+///
+/// # Purity
+/// Pure deterministic projection; clones the store only when a record changes.
+pub fn release_stale_builtin_records(
+    store: &PluginStateStore,
+    builtin_ids: &HashSet<&str>,
+) -> Option<PluginStateStore> {
+    let is_stale = |id: &str, record: &PluginStateRecord| {
+        record.source == PluginSource::Builtin && !builtin_ids.contains(id)
+    };
+    if !store
+        .plugins
+        .iter()
+        .any(|(id, record)| is_stale(id, record))
+    {
+        return None;
+    }
+    let mut next = store.clone();
+    for (id, record) in next.plugins.iter_mut() {
+        if is_stale(id, record) {
+            record.source = PluginSource::User;
+        }
+    }
+    Some(next)
 }
 
 static BUILTIN_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();

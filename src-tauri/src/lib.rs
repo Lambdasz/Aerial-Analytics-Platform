@@ -420,6 +420,8 @@
 //!   `plugin_state.yaml` in `<app-data-dir>/plugins`; a debug build also reads the
 //!   repository's `plugins/` as read-only built-ins ([`init_plugin_registry_from_roots`]).
 //!   Release builds ship without plugins; `npm run plugins:pack` makes the installable zips.
+//!   Only the built-in folder decides what is built in: a `builtin` record left in
+//!   `plugin_state.yaml` by an older version is rewritten as `user` at startup.
 //! - [`plugin_manager::assets`] — model weights and other large files a plugin lists under
 //!   `assets:` (https URL, SHA-256, size): downloaded only after the user confirms, as a
 //!   `PluginAssetDownload` background task, into `<app-data-dir>/plugin_assets/<id>/`,
@@ -869,15 +871,18 @@ pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
 /// Discovers the built-in plugins and the user's installed plugins, then
 /// restores `plugin_state.yaml` from the user folder.
 ///
-/// With no built-in folder, or one that is the user folder itself, this is
+/// With no built-in folder (a release build) every plugin in `user` is a user
+/// plugin. A `builtin` record in the state whose id no built-in plugin uses is
+/// rewritten as `user` and saved, so its `.zip` can be installed and removed
+/// ([`plugin_manager::registry::roots::release_stale_builtin_records`]).
+/// With a built-in folder that is the user folder itself, this is
 /// [`init_plugin_registry_from_dir`] on `user`. See
 /// [`plugin_manager::registry::roots`] for where the two folders are.
 pub fn init_plugin_registry_from_roots(
     builtin: Option<&std::path::Path>,
     user: &std::path::Path,
 ) -> PluginRegistry {
-    let separate = builtin.is_some_and(|dir| !same_dir(dir, user));
-    if !separate {
+    if builtin.is_some_and(|dir| same_dir(dir, user)) {
         return init_plugin_registry_from_dir(user);
     }
     let discover =
@@ -888,12 +893,35 @@ pub fn init_plugin_registry_from_roots(
     for warning in warnings {
         eprintln!("{warning}");
     }
+    let builtin_ids: std::collections::HashSet<&str> = bundles
+        .iter()
+        .filter(|bundle| bundle.source == "builtin")
+        .map(|bundle| bundle.manifest.metadata.id.as_str())
+        .collect();
+    let state_file = user.join(plugin_manager::registry::roots::STATE_FILE);
+    let store = plugin_manager::lifecycle::load_plugin_state(&state_file)
+        .ok()
+        .map(|store| {
+            match plugin_manager::registry::roots::release_stale_builtin_records(
+                &store,
+                &builtin_ids,
+            ) {
+                Some(released) => {
+                    if let Err(err) =
+                        plugin_manager::lifecycle::save_plugin_state(&state_file, &released)
+                    {
+                        eprintln!("warning: cannot save the released plugin state: {err}");
+                    }
+                    released
+                }
+                None => store,
+            }
+        });
     let mut registry = PluginRegistry::new();
     for bundle in bundles {
         registry.register(bundle);
     }
-    let state_file = user.join(plugin_manager::registry::roots::STATE_FILE);
-    if let Ok(store) = plugin_manager::lifecycle::load_plugin_state(&state_file) {
+    if let Some(store) = store {
         plugin_manager::lifecycle::apply_state_to_registry(&mut registry, &store);
     }
     registry

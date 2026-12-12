@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::super::roots::{
-    merge_root_bundles, plan_plugin_roots, plan_state_migration, PluginRoots, RootCandidates,
-    STATE_FILE,
+    merge_root_bundles, plan_plugin_roots, plan_state_migration, release_stale_builtin_records,
+    PluginRoots, RootCandidates, STATE_FILE,
 };
 use super::fixtures::{mock_bundle, valid_plugin_yaml};
 
@@ -151,4 +151,69 @@ fn same_folder_for_both_roots_reads_it_once() {
     let registry = crate::init_plugin_registry_from_roots(Some(dir.path()), dir.path());
     assert_eq!(registry.plugins.len(), 1);
     assert_eq!(registry.plugins["only"].source, "builtin");
+}
+
+const STALE_STATE: &str = "schema_version: 1\nupdated_at: \"2026-01-01T00:00:00Z\"\nplugins:\n  shipped:\n    version: \"1.0.0\"\n    source: builtin\n    enabled: true\n    installed_at: \"2026-01-01T00:00:00Z\"\n  gone:\n    version: \"1.0.0\"\n    source: builtin\n    enabled: true\n    installed_at: \"2026-01-01T00:00:00Z\"\n  added:\n    version: \"1.0.0\"\n    source: builtin\n    enabled: false\n    installed_at: \"2026-01-01T00:00:00Z\"\n";
+
+fn read_state(dir: &Path) -> crate::plugin_manager::models::PluginStateStore {
+    crate::plugin_manager::lifecycle::load_plugin_state(&dir.join(STATE_FILE)).unwrap()
+}
+
+#[test]
+fn stale_builtin_records_become_user_records() {
+    use crate::plugin_manager::models::{PluginSource, PluginStateStore};
+    let store: PluginStateStore = serde_yaml::from_str(STALE_STATE).unwrap();
+    let builtin_ids: HashSet<&str> = ["shipped"].into_iter().collect();
+
+    let released = release_stale_builtin_records(&store, &builtin_ids).expect("records change");
+
+    assert_eq!(released.plugins["shipped"].source, PluginSource::Builtin);
+    assert_eq!(released.plugins["gone"].source, PluginSource::User);
+    assert_eq!(released.plugins["added"].source, PluginSource::User);
+    assert!(
+        !released.plugins["added"].enabled,
+        "only the source changes"
+    );
+    assert!(
+        release_stale_builtin_records(&released, &builtin_ids).is_none(),
+        "a released store needs no further change"
+    );
+}
+
+#[test]
+fn release_build_treats_old_builtin_state_as_user_plugins() {
+    use crate::plugin_manager::models::PluginSource;
+    let user = tempfile::tempdir().unwrap();
+    write_plugin(user.path(), "added");
+    std::fs::write(user.path().join(STATE_FILE), STALE_STATE).unwrap();
+
+    let registry = crate::init_plugin_registry_from_roots(None, user.path());
+
+    let added = registry.plugins.get("added").expect("installed plugin");
+    assert_eq!(added.source, "user");
+    assert!(!added.enabled, "state from the user folder is applied");
+    let saved = read_state(user.path());
+    assert!(
+        saved
+            .plugins
+            .values()
+            .all(|record| record.source == PluginSource::User),
+        "no id is built in without a built-in folder, so the saved state frees every id"
+    );
+}
+
+#[test]
+fn real_builtin_records_stay_builtin() {
+    use crate::plugin_manager::models::PluginSource;
+    let builtin = tempfile::tempdir().unwrap();
+    let user = tempfile::tempdir().unwrap();
+    write_plugin(builtin.path(), "shipped");
+    std::fs::write(user.path().join(STATE_FILE), STALE_STATE).unwrap();
+
+    let registry = crate::init_plugin_registry_from_roots(Some(builtin.path()), user.path());
+
+    assert_eq!(registry.plugins["shipped"].source, "builtin");
+    let saved = read_state(user.path());
+    assert_eq!(saved.plugins["shipped"].source, PluginSource::Builtin);
+    assert_eq!(saved.plugins["gone"].source, PluginSource::User);
 }
