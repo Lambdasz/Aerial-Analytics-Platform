@@ -23,7 +23,6 @@ The Aerial Analytics Platform is designed to process and analyze RGB aerial imag
 [![Husky](https://img.shields.io/badge/Husky-9-D2691E?style=for-the-badge&logo=husky&logoColor=white)](https://typicode.github.io/husky/)
 [![Node](https://img.shields.io/badge/Node.js-%3E%3D24-8B0000?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-D2691E?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE.md)
-[![HuggingFace](https://img.shields.io/badge/HuggingFace-lambdaz2404-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black)](https://huggingface.co/lambdaz2404)
 
 ## Table of Contents
 
