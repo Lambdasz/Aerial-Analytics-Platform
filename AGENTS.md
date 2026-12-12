@@ -30,6 +30,7 @@ npm run plugins:pack                                                          # 
 npx vitest run src/modules/module-09/plotAnalytics.test.ts                    # one Vitest file
 cargo test --manifest-path src-tauri/Cargo.toml                               # Rust unit + doc tests
 cargo test --manifest-path src-tauri/Cargo.toml <name_filter>                 # Rust tests matching a name
+cargo test --manifest-path crates/aap-geo/Cargo.toml                          # shared geometry crate
 cargo doc --manifest-path src-tauri/Cargo.toml --document-private-items --open  # generate rustdoc
 ```
 
@@ -43,7 +44,7 @@ cargo doc --manifest-path src-tauri/Cargo.toml --document-private-items --open  
 npm run lint:fix && npm run format && npm run format:rust
 ```
 
-Commit messages are validated by commitlint (Conventional Commits). CI (`.github/workflows/ci.yml`) runs the same checks, `cargo test` (Ubuntu only, in the Rust lint job), and `npm run build` + `tauri build --no-bundle` on Ubuntu and Windows (macOS was dropped from the gate). Plugin crates and Vitest are not built or tested in CI.
+Commit messages are validated by commitlint (Conventional Commits). CI (`.github/workflows/ci.yml`) runs the same checks, `cargo test` for `src-tauri` and `crates/aap-geo` (Ubuntu only, in the Rust lint job; `lint:rust` and `format:rust*` cover both), and `npm run build` + `tauri build --no-bundle` on Ubuntu and Windows (macOS was dropped from the gate). Plugin crates and Vitest are not built or tested in CI.
 
 ## Git Conventions
 
@@ -87,6 +88,7 @@ Commit messages are validated by commitlint (Conventional Commits). CI (`.github
   - `plot.rs` / `plot_api.rs` — the original Module 9 GeoJSON importer and a legacy cross-module contract; the implementation now lives in `modules/module_09/` (its `todo!()` stubs are superseded).
   - `plugins/` — empty placeholder (`.gitkeep` only, no `mod` declaration).
 - `plugins/` — Plugin implementations (rgb-vegetation-detection, rgb-landcover-classification, tree_detection, vegetation_coverage_analytics, vegetation_condition_analysis, template). Every shipped plugin is a Rust `binary` plugin; `template/` is the only Python one. Module 7 runs DeepForest inference through a Python bridge (`plugins/tree_detection/bridge/`) and needs its `requirements.txt` installed. Module 8 is a Rust binary with ONNX inference behind the optional `onnx` cargo feature (`--features onnx`); weights are not trained, and its `main.py`/`train.py`/`export_onnx.py` are the earlier Python implementation and model tooling. `npm run plugins:build` builds every Rust plugin (shared target `plugins/target`, `--bin <entrypoint name>` because some crates also have an `experiment` binary) and copies each binary to its `runtime.entrypoint` (usually `bin/main`; `bin/` is gitignored); `npm run tauri dev` runs it for missing binaries only. **The released app ships without plugins**: `tauri build` builds only the app, and users install plugins as `.zip` files from the Plugin Manager. `npm run plugins:pack` writes one installable zip per plugin to `plugins/dist/<id>-<version>-<os>-<arch>.zip` (`plugin.yaml` at the root, binary or script, `bridge/`, `models/` without weights, `config.yaml`, the dependencies file; run `plugins:build` first; needs `zip`).
+- `crates/aap-geo/` — the one shared implementation of WGS84 photo-sized geometry, used as a path dependency by `src-tauri` and every Rust plugin: the `111_320 · cos(lat)` local frame, north-up photo footprints (`photo_bounds`), pixel ↔ lon/lat, ray casting and pixel masks, GeoJSON/AOI/`image_bounds` parsing, and `resolve_photo_bounds` (the bounds order every plugin uses). Never re-implement these in a plugin or module; add to the crate. Pure functions only.
 - `schemas/` — YAML schemas for plugin manifests (`plugin.schema.yaml`), execution payloads and results.
 
 ### UI localization (English default, Indonesian)
