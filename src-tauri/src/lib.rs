@@ -410,6 +410,11 @@
 //! - [`plugin_manager::models`] — pure domain models, DTOs, and `plugin.schema.yaml`-conforming types.
 //! - [`plugin_manager::registry`] — discovery I/O (`plugin.yaml`; plugins tagged `demo` start disabled), registry indexing, compatibility queries, and health checks.
 //! - [`plugin_manager::lifecycle`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
+//! - [`plugin_manager::registry::roots`] — where plugins live: built-in plugins in a
+//!   read-only folder (the repository's `plugins/` in a debug build, `<resources>/plugins`
+//!   when installed, bundled from `src-tauri/plugins-dist` by `npm run plugins:stage`),
+//!   `.zip` installs and `plugin_state.yaml` in `<app-data-dir>/plugins`
+//!   ([`init_plugin_registry_from_roots`]).
 //! - [`plugin_manager::executor`] — request validation against `plugin.yaml` (parameter types/ranges/options and MIME type, before any process starts), async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
 //! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale ones no stored result references.
@@ -848,6 +853,95 @@ pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
     registry
 }
 
+/// Discovers the built-in plugins and the user's installed plugins, then
+/// restores `plugin_state.yaml` from the user folder.
+///
+/// With no built-in folder, or one that is the user folder itself, this is
+/// [`init_plugin_registry_from_dir`] on `user`. See
+/// [`plugin_manager::registry::roots`] for where the two folders are.
+pub fn init_plugin_registry_from_roots(
+    builtin: Option<&std::path::Path>,
+    user: &std::path::Path,
+) -> PluginRegistry {
+    let separate = builtin.is_some_and(|dir| !same_dir(dir, user));
+    if !separate {
+        return init_plugin_registry_from_dir(user);
+    }
+    let discover =
+        |dir: &std::path::Path| plugin_manager::registry::discover_plugins(dir).unwrap_or_default();
+    let builtin_bundles = builtin.map(discover).unwrap_or_default();
+    let (bundles, warnings) =
+        plugin_manager::registry::roots::merge_root_bundles(builtin_bundles, discover(user), true);
+    for warning in warnings {
+        eprintln!("{warning}");
+    }
+    let mut registry = PluginRegistry::new();
+    for bundle in bundles {
+        registry.register(bundle);
+    }
+    let state_file = user.join(plugin_manager::registry::roots::STATE_FILE);
+    if let Ok(store) = plugin_manager::lifecycle::load_plugin_state(&state_file) {
+        plugin_manager::lifecycle::apply_state_to_registry(&mut registry, &store);
+    }
+    registry
+}
+
+/// Whether two paths name the same folder (compared after canonicalising).
+fn same_dir(a: &std::path::Path, b: &std::path::Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// Decides the built-in and user plugin folders at startup, creates the user
+/// folder, copies a legacy `plugin_state.yaml` into it once, and records the
+/// built-in folder for later rescans.
+fn resolve_plugin_roots(
+    app: &tauri::App,
+    app_data: &std::path::Path,
+) -> plugin_manager::registry::roots::PluginRoots {
+    use plugin_manager::registry::roots;
+    let dev_repo = cfg!(debug_assertions)
+        .then(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins"));
+    let candidates = roots::RootCandidates {
+        dev_repo,
+        resource: app
+            .path()
+            .resource_dir()
+            .ok()
+            .map(|dir| dir.join("plugins")),
+        legacy: ["plugins", "../plugins", "../../plugins"]
+            .iter()
+            .map(PathBuf::from)
+            .collect(),
+        user: app_data.join("plugins"),
+    };
+    let mut plugin_roots = roots::plan_plugin_roots(&candidates, std::path::Path::is_dir);
+    // Absolute, so spawned plugins never resolve against a changed cwd.
+    plugin_roots.builtin = plugin_roots
+        .builtin
+        .map(|dir| dir.canonicalize().unwrap_or(dir));
+    if let Err(err) = std::fs::create_dir_all(&plugin_roots.user) {
+        eprintln!(
+            "warning: cannot create the plugin folder {:?}: {err}",
+            plugin_roots.user
+        );
+    }
+    if let Some((from, to)) = roots::plan_state_migration(&plugin_roots, std::path::Path::is_file) {
+        match std::fs::copy(&from, &to) {
+            Ok(_) => eprintln!("info: copied plugin state from {from:?} to {to:?}"),
+            Err(err) => eprintln!("warning: cannot copy plugin state from {from:?}: {err}"),
+        }
+    }
+    match &plugin_roots.builtin {
+        Some(dir) => eprintln!("info: built-in plugins from {dir:?}"),
+        None => eprintln!("warning: no built-in plugin folder found"),
+    }
+    roots::init_builtin_plugins_dir(plugin_roots.builtin.clone());
+    plugin_roots
+}
+
 /// Bootstraps discovery across candidate directory locations at application startup.
 pub fn init_plugin_registry() -> PluginRegistry {
     let candidate_dirs = [
@@ -1041,6 +1135,7 @@ pub fn run() {
             // Plugin runs are written here, not to the OS temp folder, so the
             // artifact paths stored with published results survive a reboot.
             plugin_manager::executor::init_job_root(app_data.join("plugin_runs"));
+            let plugin_roots = resolve_plugin_roots(app, &app_data);
 
             // Penguncian single instance aplikasi pada <app-data-dir>/map_storage/.app.lock
             let is_primary_instance = match map_controller::ortho_source::instance_lock::acquire_global_instance_lock() {
@@ -1166,8 +1261,11 @@ pub fn run() {
             let sweep_db = Arc::clone(&db);
             let sweep_root = Arc::clone(&library_root);
 
-            let state_path = plugin_manager::lifecycle::default_state_path();
-            let registry = init_plugin_registry();
+            let state_path = plugin_roots.state_file();
+            let registry = init_plugin_registry_from_roots(
+                plugin_roots.builtin.as_deref(),
+                &plugin_roots.user,
+            );
 
             app.manage(services::background_tasks::BackgroundTasks::default());
             app.manage(modules::module_01::orm::SessionStore::new(db_path));
