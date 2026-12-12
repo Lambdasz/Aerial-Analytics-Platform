@@ -3,7 +3,7 @@ manifest_version: 1
 metadata:
   id: tree-detection-counting
   name: Tree Detection & Counting
-  version: 1.2.0
+  version: 1.2.1
   author: PBL Team 2026 - Module 7
   license: GPL-3.0
   description: >-
