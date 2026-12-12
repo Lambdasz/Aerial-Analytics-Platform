@@ -2,7 +2,7 @@ manifest_version: 1
 metadata:
   id: rgb-landcover-classification
   name: RGB Land-Cover Classification (DeepLabV3+)
-  version: 1.0.0
+  version: 1.3.0
   author: Aerial Analytics Platform
   description: Classify visible land-cover types from RGB aerial imagery.
   category: land_cover
