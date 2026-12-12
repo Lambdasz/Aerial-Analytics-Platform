@@ -1,3 +1,0 @@
-# Staged built-in plugins (npm run plugins:stage); bundled as <resources>/plugins.
-*
-!.gitignore

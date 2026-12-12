@@ -19,7 +19,7 @@
     "commitlint": "commitlint --edit",
     "test:unit": "vitest run",
     "plugins:build": "node scripts/plugins.mjs build",
-    "plugins:stage": "node scripts/plugins.mjs stage"
+    "plugins:pack": "node scripts/plugins.mjs pack"
   },
   "dependencies": {
     "@blueprintjs/core": "^6.18.0",

@@ -3,10 +3,10 @@ set -eu
 
 # Runs offline at install time inside org.gnome.Platform. The release .deb is a
 # plain FHS tree built by `tauri build`. Kept: usr/bin/aerial-analytics-platform
-# (at the fixed path the wrapper runs) and usr/lib/aerial-analytics-platform,
-# the bundled resources holding the built-in plugins. Tauri finds resources at
+# (at the fixed path the wrapper runs) and, when a build has bundled resources,
+# usr/lib/aerial-analytics-platform. Tauri finds resources at
 # <exe dir>/../lib/<product>, so the two keep their relative layout under
-# /app/extra. The desktop file, icon and metainfo come from the manifest at
+# /app/extra. The app ships without plugins; users install them as zips. The desktop file, icon and metainfo come from the manifest at
 # build time, not from this payload.
 
 extra_root="${EXTRA_ROOT:-/app/extra}"

@@ -44,9 +44,9 @@ become `registry/com.lambdasz.aerial-analytics-platform/` in a fork of
 
 ## Known gaps before the PR
 
-- The built-in analysis plugins are bundled in the `.deb` (`usr/lib/aerial-analytics-platform/plugins`)
-  and kept by `apply_extra.sh`. Plugins that need model weights (tree detection, land cover) still
-  report unhealthy until their models are installed.
+- The app ships without analysis plugins. Users install a plugin's `.zip` from the Plugin Manager
+  (into the app's data folder), and a plugin with model weights downloads them there on request.
+  Tree detection still needs Python with DeepForest, which the Flatpak sandbox does not provide.
 - The default screenshot (`screenshots/map-explorer.png`, a PNG copy of
   `docs/images/screenshots/map-explorer.webp`, since AppStream takes PNG or JPEG only) is linked from
   this repo's `main` branch, so its URL only resolves after this folder is merged.
