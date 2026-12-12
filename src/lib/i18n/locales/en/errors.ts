@@ -106,4 +106,16 @@ export const errors = {
   "errors.THUMBNAIL_JOIN_ERROR": "The thumbnail could not be generated.",
   "errors.TEMPORAL_TASK_JOIN_ERROR": "The temporal analysis stopped unexpectedly.",
   "errors.IPC_EMIT_FAILED": "The app could not report progress to the window.",
+  "errors.INVALID_YAML": "The recipe is not valid YAML: {detail}",
+  "errors.INVALID_RECIPE": "The recipe has an unknown step, field or value type: {detail}",
+  "errors.UNSUPPORTED_SCHEMA": "The recipe uses an unsupported schema: {detail}",
+  "errors.MISSING_IDENTITY": "The recipe's drone make or model is missing: {detail}",
+  "errors.EMPTY_RECIPE": "The recipe has no steps.",
+  "errors.TOO_MANY_STEPS": "The recipe has too many steps: {detail}",
+  "errors.INVALID_VALUE": "A recipe value is out of range: {detail}",
+  "errors.SAME_FIELD": "A copy step reads and writes the same field: {detail}",
+  "errors.CONTRIBUTOR_NAME_REQUIRED":
+    "Type a name or pseudonym with at least one letter or digit, or choose anonymous.",
+  "errors.DRONE_PROFILE_NOT_FOUND": "The drone profile no longer exists.",
+  "errors.NO_READABLE_IMAGES": "No image of this drone in the session could be read.",
 };

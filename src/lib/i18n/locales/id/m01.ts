@@ -293,4 +293,98 @@ export const m01: Translation<typeof en> = {
   "m01.dup.openSessionFor": "Buka sesi {session} untuk {name}",
   "m01.dup.matchFailed": "Kecocokan gagal dimuat.",
   "m01.dup.notFound": "Citra tersimpan tidak ditemukan di proyek ini.",
+  "m01.drone.open": "Profil drone",
+  "m01.drone.title": "Profil metadata drone",
+  "m01.drone.intro":
+    "Sebagian drone menulis heading, ketinggian, atau focal length di tag yang tidak dikenal aplikasi. Profil (resep) memberi tahu aplikasi cara membacanya. Buat dengan AI chat apa saja: aplikasi tidak menyimpan API key.",
+  "m01.drone.loading": "Membaca drone di sesi ini…",
+  "m01.drone.none": "Tidak ada gambar di sesi ini yang punya make dan model kamera.",
+  "m01.drone.images_other": "{count} gambar",
+  "m01.drone.missing":
+    "tanpa heading: {heading} · tanpa ketinggian relatif: {altitude} · tanpa GSD: {gsd}",
+  "m01.drone.hasProfile": "Profil tersimpan",
+  "m01.drone.noProfile": "Belum ada profil",
+  "m01.drone.deleteProfile": "Hapus profil",
+  "m01.drone.profileDeleted":
+    "Profil {drone} dihapus. Gambar yang sudah diperbarui tetap memakai nilainya.",
+  "m01.drone.step1": "1. Salin permintaan untuk AI chat",
+  "m01.drone.step1Help":
+    "Tempel ke ChatGPT, Gemini, Claude, atau LLM lain. Nilai posisi, nomor seri, dan pemilik disamarkan.",
+  "m01.drone.copyPrompt": "Salin permintaan (YAML)",
+  "m01.drone.copied": "Tersalin",
+  "m01.drone.copyFailed": "Gagal menyalin ke clipboard.",
+  "m01.drone.step2": "2. Tempel resep dari AI chat",
+  "m01.drone.step2Help":
+    "Tempel seluruh balasannya; pagar ```yaml tidak masalah. Belum ada yang disimpan sampai kamu memilih menyimpan.",
+  "m01.drone.recipePlaceholder":
+    "schema: aap-drone-recipe/v1\ndrone:\n  make: …\nrecipe:\n  - map: { from: …, to: heading_deg }",
+  "m01.drone.check": "Periksa resep",
+  "m01.drone.rejected": "Resep ditolak",
+  "m01.drone.copyFeedback": "Salin umpan balik untuk AI chat",
+  "m01.drone.step3": "3. Hasil pemeriksaan",
+  "m01.drone.tried": "Dicoba pada {sampled} dari {matched} gambar drone ini.",
+  "m01.drone.status.pass": "Semua pemeriksaan lolos.",
+  "m01.drone.status.skipped": "Sebagian pemeriksaan tidak bisa jalan karena datanya kurang.",
+  "m01.drone.status.warn": "Ada pemeriksaan yang mencurigakan. Tinjau dulu sebelum menyimpan.",
+  "m01.drone.status.fail": "Resep ini hampir pasti salah. Tidak bisa disimpan atau dibagikan.",
+  "m01.drone.checkTitle.MATCHING_IMAGES": "Gambar yang cocok",
+  "m01.drone.checkTitle.REQUIRED_FIELDS": "Field wajib",
+  "m01.drone.checkTitle.HEADING_VS_TRACK": "Heading vs arah terbang",
+  "m01.drone.checkTitle.GSD_RANGE": "Ground sample distance",
+  "m01.drone.checkTitle.FOOTPRINT_OVERLAP": "Overlap footprint",
+  "m01.drone.checkTitle.STEP_NOTES": "Langkah resep",
+  "m01.drone.check.matching": "{count} gambar sesi cocok dengan drone di resep.",
+  "m01.drone.check.noMatching":
+    "Tidak ada gambar di sesi ini yang diambil drone di resep (make, model, dan firmware harus cocok).",
+  "m01.drone.check.required":
+    "{count} dari {total} gambar punya heading, ketinggian relatif, dan focal 35 mm.",
+  "m01.drone.check.headingPass": "Heading searah lintasan terbang (selisih median {value}°).",
+  "m01.drone.check.headingWarn":
+    "Heading berbeda median {value}° dari arah terbang. Wajar kalau drone sengaja terbang menyamping; selain itu acuan atau offset heading kemungkinan salah.",
+  "m01.drone.check.headingSkipped":
+    "Gambar dengan GPS dan heading terlalu sedikit untuk dibandingkan.",
+  "m01.drone.check.gsd":
+    "GSD median {value} cm/px; {count} dari {total} gambar dalam rentang 0,2–20 cm/px.",
+  "m01.drone.check.gsdMissing":
+    "GSD tidak bisa dihitung: ketinggian relatif atau lebar gambar kosong.",
+  "m01.drone.check.overlap": "Overlap maju median {value}% (survei biasanya 30–95%).",
+  "m01.drone.check.overlapSkipped":
+    "Gambar berurutan dengan GPS dan GSD terlalu sedikit untuk mengukur overlap.",
+  "m01.drone.check.notesPass": "Semua langkah berjalan di semua gambar.",
+  "m01.drone.check.notesWarn": "{count} dari {total} gambar punya langkah yang tidak bisa jalan.",
+  "m01.drone.notes": "Langkah yang tidak bisa jalan",
+  "m01.drone.noteRow": "Langkah {step}: {reason} ({detail}) di {images} gambar",
+  "m01.drone.note.TAG_NOT_FOUND": "tag tidak ditemukan",
+  "m01.drone.note.TAG_NOT_NUMERIC": "tag bukan angka",
+  "m01.drone.note.FIELD_EMPTY": "field kosong",
+  "m01.drone.note.VALUE_OUT_OF_RANGE": "nilai di luar rentang",
+  "m01.drone.footprints": "Footprint (abu-abu putus-putus: sebelum, biru: sesudah resep)",
+  "m01.drone.noFootprints": "Footprint tidak bisa digambar: gambar tidak punya GPS.",
+  "m01.drone.save": "Simpan profil dan terapkan ke sesi ini",
+  "m01.drone.saved": "Profil {drone} tersimpan. {updated} gambar diperbarui.",
+  "m01.drone.savedUnreadable":
+    "Profil {drone} tersimpan. {updated} gambar diperbarui; {unreadable} tidak bisa dibaca.",
+  "m01.drone.share.title": "4. Jadikan kontribusi publik?",
+  "m01.drone.share.help":
+    "Pengguna lain dengan drone yang sama akan mendapat resep ini. Yang dikirim hanya resep, nama tag (tanpa nilai), angka hasil pemeriksaan, dan kredit pilihanmu: tidak pernah foto, posisi, atau path file.",
+  "m01.drone.share.yes": "Ya",
+  "m01.drone.share.no": "Tidak",
+  "m01.drone.share.later": "Nanti",
+  "m01.drone.share.declined": "Tidak dibagikan. Kamu bisa membagikannya nanti dari dialog ini.",
+  "m01.drone.share.credit": "Kredit",
+  "m01.drone.share.anonymous": "Anonim",
+  "m01.drone.share.name": "Nama asli",
+  "m01.drone.share.pseudonym": "Nama samaran",
+  "m01.drone.share.namePlaceholder": "Nama yang tampil di daftar publik",
+  "m01.drone.share.permanent":
+    "Setelah diterima, nama ini tersimpan di riwayat repo publik dan tidak bisa benar-benar dihapus.",
+  "m01.drone.share.cleaned": "Akan tampil sebagai: {name}",
+  "m01.drone.share.preview": "Lihat yang akan dikirim",
+  "m01.drone.share.payload": "Persis yang akan dikirim",
+  "m01.drone.share.queue": "Masukkan ke antrean kontribusi",
+  "m01.drone.share.queued":
+    "Tersimpan di antrean lokal. Akan dikirim begitu server komunitas tersedia.",
+  "m01.drone.share.copyPayload": "Salin YAML kontribusi",
+  "m01.drone.share.queueCount_other": "{count} kontribusi menunggu dikirim",
+  "m01.drone.share.blocked": "Resep yang gagal pemeriksaan tidak bisa dibagikan.",
 };
