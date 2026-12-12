@@ -146,7 +146,7 @@ mod tests {
     #[test]
     fn writers_produce_files() {
         let dir = tempfile::tempdir().unwrap();
-        let conn = Connection::open_in_memory().unwrap();
+        let conn = Connection::open(dir.path().join("exports-test.db")).unwrap();
         crate::modules::module_09::plots::migrate_plot_schema(&conn).unwrap();
         crate::modules::module_09::indicators::migrate_indicator_schema(&conn).unwrap();
         crate::modules::module_01::flight_session::migrate_image_schema(&conn).unwrap();

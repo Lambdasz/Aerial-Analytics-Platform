@@ -106,8 +106,9 @@ mod tests {
     use rusqlite::Connection;
     use serde_json::json;
 
-    fn seeded_db() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
+    fn seeded_db() -> (tempfile::TempDir, Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = Connection::open(dir.path().join("report-test.db")).unwrap();
         crate::modules::module_01::flight_session::migrate_image_schema(&conn).unwrap();
         migrate_plot_schema(&conn).unwrap();
         crate::modules::module_09::indicators::migrate_indicator_schema(&conn).unwrap();
@@ -159,12 +160,12 @@ mod tests {
             }],
         )
         .unwrap();
-        conn
+        (dir, conn)
     }
 
     #[test]
     fn report_contains_sections_and_escaped_title() {
-        let conn = seeded_db();
+        let (_db_dir, conn) = seeded_db();
         let dir = tempfile::tempdir().unwrap();
         let path = write_report(&conn, "p1", dir.path(), ReportLang::Id).unwrap();
         let html = std::fs::read_to_string(&path).unwrap();
@@ -182,7 +183,7 @@ mod tests {
 
     #[test]
     fn report_follows_the_requested_language() {
-        let conn = seeded_db();
+        let (_db_dir, conn) = seeded_db();
         let english = render_report_string(&conn, "p1", ReportLang::En).unwrap();
         assert!(english.contains("<html lang=\"en\">"));
         assert!(english.contains("Aerial Analytics Report"));
@@ -195,7 +196,7 @@ mod tests {
 
     #[test]
     fn payload_carries_indicators() {
-        let conn = seeded_db();
+        let (_db_dir, conn) = seeded_db();
         let dashboard = build_project_dashboard(&conn, "p1").unwrap();
         let report = report_payload("Demo", &dashboard, &[], &[]);
         assert_eq!(report["dashboard"]["plots"], 1);

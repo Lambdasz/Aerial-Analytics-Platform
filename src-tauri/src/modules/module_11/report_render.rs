@@ -67,25 +67,23 @@ pub fn render_bar_chart(items: &[(String, f64)], text: &ReportText) -> String {
 
 type Ring = Vec<(f64, f64)>;
 
+fn parse_coord(point: &Value) -> Option<(f64, f64)> {
+    let coords = point.as_array()?;
+    let lon = coords.first()?.as_f64()?;
+    let lat = coords.get(1)?.as_f64()?;
+    (lon.is_finite() && lat.is_finite()).then_some((lon, lat))
+}
+
+fn parse_ring(ring: &Value) -> Ring {
+    ring.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(parse_coord)
+        .collect()
+}
+
 /// Extracts exterior polygon rings `(lon, lat)` from a GeoJSON geometry value. Pure.
 fn extract_polygon_rings(geometry: &Value) -> Vec<Ring> {
-    let parse_ring = |ring: &Value| -> Ring {
-        ring.as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|pt| {
-                let coords = pt.as_array()?;
-                let lon = coords.first()?.as_f64()?;
-                let lat = coords.get(1)?.as_f64()?;
-                if lon.is_finite() && lat.is_finite() {
-                    Some((lon, lat))
-                } else {
-                    None
-                }
-            })
-            .collect()
-    };
-
     match geometry.get("type").and_then(Value::as_str) {
         Some("Polygon") => geometry
             .get("coordinates")
@@ -105,6 +103,32 @@ fn extract_polygon_rings(geometry: &Value) -> Vec<Ring> {
             .collect(),
         _ => Vec::new(),
     }
+}
+
+fn render_ring_polygon(
+    ring: &Ring,
+    color: &str,
+    project: &impl Fn((f64, f64)) -> (f64, f64),
+) -> String {
+    let points: String = ring
+        .iter()
+        .map(|&coord| project(coord))
+        .map(|(x, y)| format!("{x:.1},{y:.1}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "<polygon points=\"{points}\" fill=\"{color}\" fill-opacity=\"0.22\" \
+         stroke=\"{color}\" stroke-width=\"2\"/>"
+    )
+}
+
+fn ring_centroid(ring: &Ring, project: &impl Fn((f64, f64)) -> (f64, f64)) -> (f64, f64) {
+    let count = ring.len() as f64;
+    let (sx, sy) = ring
+        .iter()
+        .map(|&coord| project(coord))
+        .fold((0.0, 0.0), |(ax, ay), (x, y)| (ax + x, ay + y));
+    (sx / count, sy / count)
 }
 
 /// Renders an inline SVG overview map of all plot boundaries. Pure, no JS or tiles.
@@ -163,32 +187,11 @@ pub fn render_plots_map_svg(plots: &[PlotRecord], text: &ReportText) -> String {
             let color = PALETTE[index % PALETTE.len()];
             let polygons: String = rings
                 .iter()
-                .map(|ring| {
-                    let points: String = ring
-                        .iter()
-                        .map(|&coord| {
-                            let (x, y) = project(coord);
-                            format!("{x:.1},{y:.1}")
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    format!(
-                        "<polygon points=\"{points}\" fill=\"{color}\" fill-opacity=\"0.22\" \
-                         stroke=\"{color}\" stroke-width=\"2\"/>"
-                    )
-                })
+                .map(|ring| render_ring_polygon(ring, color, &project))
                 .collect();
-
             let (cx, cy) = rings
                 .first()
-                .map(|ring| {
-                    let count = ring.len() as f64;
-                    let (sx, sy) = ring
-                        .iter()
-                        .map(|&coord| project(coord))
-                        .fold((0.0, 0.0), |(ax, ay), (x, y)| (ax + x, ay + y));
-                    (sx / count, sy / count)
-                })
+                .map(|ring| ring_centroid(ring, &project))
                 .unwrap_or((width * 0.5, height * 0.5));
 
             format!(

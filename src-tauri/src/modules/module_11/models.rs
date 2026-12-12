@@ -20,6 +20,12 @@ use crate::modules::module_10::comparisons::ComparisonRecord;
 pub enum Module11Error {
     #[error(transparent)]
     Database(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Orm(#[from] diesel::result::Error),
+    #[error("database connection failed: {0}")]
+    Connection(String),
+    #[error("database lock poisoned: {0}")]
+    Lock(String),
     #[error("{0}")]
     Plot(String),
     #[error(transparent)]

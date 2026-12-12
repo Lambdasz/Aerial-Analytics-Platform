@@ -80,15 +80,15 @@ pub fn group_plugin_results_for_csv(
             .clone()
             .filter(|id| !id.is_empty())
             .unwrap_or_else(|| run.created_at.clone());
-        flatten_plugin_run(run)
-            .into_iter()
-            .map(move |metric_row| PendingRow {
-                run_key: (
-                    "image".to_string(),
-                    target.clone(),
-                    metric_row.plugin_id.clone(),
-                    exec_key.clone(),
-                ),
+        flatten_plugin_run(run).into_iter().map(move |metric_row| {
+            let run_key = (
+                "image".to_string(),
+                target.clone(),
+                metric_row.plugin_id.clone(),
+                exec_key.clone(),
+            );
+            PendingRow {
+                run_key,
                 source: "image".to_string(),
                 target: target.clone(),
                 plugin: metric_row.plugin_id,
@@ -97,7 +97,8 @@ pub fn group_plugin_results_for_csv(
                 value: metric_row.value,
                 text_value: metric_row.text_value,
                 created_at: metric_row.created_at,
-            })
+            }
+        })
     });
 
     let mut pending: Vec<PendingRow> = from_plots.chain(from_images).collect();
