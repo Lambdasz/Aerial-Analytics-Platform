@@ -1,14 +1,14 @@
 //! Resolusi georeferensi spasial (terintegrasi Modul 4) dan uji *point-in-polygon* fungsional murni.
 //!
-//! Mendelegasikan kalkulasi GSD dan kotak batas WGS84 kepada `rgb_vegetation`,
-//! dilengkapi *ray-casting* fungsional murni melalui iterator `zip` + `cycle` + `fold`.
+//! Kalkulasi GSD didelegasikan kepada `rgb_vegetation` (Modul 4); kotak batas WGS84,
+//! urutan resolusi batas, dan *ray-casting* memakai crate bersama `aap_geo`, implementasi
+//! yang sama dengan inti aplikasi dan plugin lain.
 
 use serde_json::Value;
 
 use crate::models::{GeoBounds, GeoPoint, PluginError, RasterExtent, Result, ASSUMED_HFOV_DEG};
-use crate::utils::{cartesian, parse_bounds_override};
 
-/// Menghitung [`GeoBounds`] dari geometri GeoJSON Polygon melalui `rgb_vegetation::calculate_bounds_from_geometry`.
+/// Menghitung [`GeoBounds`] dari geometri GeoJSON Polygon/MultiPolygon melalui `aap_geo::geometry_bounds`.
 ///
 /// # Arguments
 /// * `geometry` - Objek geometri GeoJSON.
@@ -30,15 +30,9 @@ use crate::utils::{cartesian, parse_bounds_override};
 /// # Ok::<(), vegetation_condition::models::PluginError>(())
 /// ```
 pub fn bounds_from_geometry(geometry: &Value) -> Result<GeoBounds> {
-    rgb_vegetation::calculate_bounds_from_geometry(geometry)
-        .map_err(PluginError::from_module4)
-        .and_then(|vals| {
-            if vals.len() == 4 {
-                Ok(GeoBounds([vals[0], vals[1], vals[2], vals[3]]))
-            } else {
-                Err(PluginError::Value("Invalid bounds vector length".into()))
-            }
-        })
+    aap_geo::geometry_bounds(geometry)
+        .map(GeoBounds)
+        .ok_or_else(|| PluginError::Value("Invalid polygon coordinates".into()))
 }
 
 /// Menghitung *Ground Sample Distance* (meter/piksel) melalui `rgb_vegetation::calculate_gsd` atau `calculate_gsd_from_hfov`.
@@ -83,7 +77,7 @@ pub fn resolve_gsd(metadata: &Value, image_dims: (usize, usize)) -> Option<f64> 
     (gsd.is_finite() && gsd > 0.0).then_some(gsd)
 }
 
-/// Menghitung kotak batas WGS84 citra dari GPS + GSD melalui `rgb_vegetation::calculate_bounds_from_gps`.
+/// Menghitung kotak batas WGS84 citra dari GPS + GSD melalui `aap_geo::photo_bounds`.
 ///
 /// # Arguments
 /// * `metadata` - Objek `target.metadata` berisi `gps.lat`, `gps.lon`, dan ketinggian.
@@ -101,19 +95,16 @@ pub fn resolve_gsd(metadata: &Value, image_dims: (usize, usize)) -> Option<f64> 
 /// assert!(bounds_from_gps_metadata(&meta, (4000, 3000)).is_some());
 /// ```
 pub fn bounds_from_gps_metadata(metadata: &Value, image_dims: (usize, usize)) -> Option<GeoBounds> {
-    let gsd = resolve_gsd(metadata, image_dims)?;
-    let lat = metadata["gps"]["lat"].as_f64()?;
-    let lon = metadata["gps"]["lon"].as_f64()?;
-    if !lat.is_finite() || !lon.is_finite() {
-        return None;
-    }
-    let bounds =
-        rgb_vegetation::calculate_bounds_from_gps(lat, lon, gsd, image_dims.0, image_dims.1);
-    if bounds.len() == 4 && bounds.iter().all(|v| v.is_finite()) {
-        Some(GeoBounds([bounds[0], bounds[1], bounds[2], bounds[3]]))
-    } else {
-        None
-    }
+    let (lon, lat) = aap_geo::metadata_gps(metadata)?;
+    aap_geo::photo_bounds(&aap_geo::FootprintInput {
+        lat: Some(lat),
+        lon: Some(lon),
+        width_px: u32::try_from(image_dims.0).ok(),
+        height_px: u32::try_from(image_dims.1).ok(),
+        gsd_m: Some(resolve_gsd(metadata, image_dims)?),
+        altitude_m: None,
+    })
+    .map(GeoBounds)
 }
 
 /// Mengekstrak batas georeferensi dari objek AOI (poligon GeoJSON maupun larik bbox 4 angka).
@@ -133,20 +124,12 @@ pub fn bounds_from_gps_metadata(metadata: &Value, image_dims: (usize, usize)) ->
 /// assert!(bounds_from_aoi(&payload).is_some());
 /// ```
 pub fn bounds_from_aoi(payload: &Value) -> Option<GeoBounds> {
-    let geometry = &payload["aoi"]["geometry"];
-    if let Ok(bounds) = bounds_from_geometry(geometry) {
-        return Some(bounds);
-    }
-    let bbox = geometry["coordinates"].as_array()?;
-    let values: Vec<f64> = bbox.iter().filter_map(Value::as_f64).collect();
-    if values.len() == 4 && values.iter().all(|v| v.is_finite()) {
-        Some(GeoBounds([values[0], values[1], values[2], values[3]]))
-    } else {
-        None
-    }
+    aap_geo::aoi_bounds(payload).map(GeoBounds)
 }
 
-/// Menentukan batas georeferensi citra: `image_bounds` override → AOI → GPS + GSD Modul 4.
+/// Menentukan batas georeferensi citra dengan urutan bersama semua plugin
+/// (`aap_geo::resolve_photo_bounds`): `image_bounds` override → AOI → `metadata.bounds`
+/// dari aplikasi → GPS + GSD.
 ///
 /// # Arguments
 /// * `payload` - Referensi payload eksekusi lengkap.
@@ -165,9 +148,17 @@ pub fn bounds_from_aoi(payload: &Value) -> Option<GeoBounds> {
 /// assert_eq!(resolve_bounds(&p, (100, 100)), Some(GeoBounds([10.0, 20.0, 11.0, 21.0])));
 /// ```
 pub fn resolve_bounds(payload: &Value, image_dims: (usize, usize)) -> Option<GeoBounds> {
-    parse_bounds_override(&payload["parameters"])
-        .or_else(|| bounds_from_aoi(payload))
-        .or_else(|| bounds_from_gps_metadata(&payload["target"]["metadata"], image_dims))
+    let metadata = &payload["target"]["metadata"];
+    aap_geo::resolve_photo_bounds(&aap_geo::BoundsSources {
+        payload,
+        parameters: &payload["parameters"],
+        metadata,
+        gsd_m: resolve_gsd(metadata, image_dims),
+        gsd_overridden: false,
+        width_px: image_dims.0,
+        height_px: image_dims.1,
+    })
+    .map(GeoBounds)
 }
 
 /// Menguji apakah satu titik koordinat berada di dalam poligon melalui *ray-casting* fungsional murni.
@@ -189,33 +180,10 @@ pub fn resolve_bounds(payload: &Value, image_dims: (usize, usize)) -> Option<Geo
 /// assert!(!point_in_polygon(GeoPoint { lon: 3.0, lat: 1.0 }, &sq));
 /// ```
 pub fn point_in_polygon(point: GeoPoint, ring: &[(f64, f64)]) -> bool {
-    if ring.len() < 3 {
-        return false;
-    }
-    ring.iter()
-        .zip(ring.iter().cycle().skip(ring.len().saturating_sub(1)))
-        .fold(false, |inside, (&(xi, yi), &(xj, yj))| {
-            let intersects = ((yi > point.lat) != (yj > point.lat))
-                && (point.lon < (xj - xi) * (point.lat - yi) / (yj - yi) + xi);
-            if intersects {
-                !inside
-            } else {
-                inside
-            }
-        })
+    aap_geo::point_in_ring((point.lon, point.lat), ring)
 }
 
-/// Memetakan koordinat piksel 2D `(x, y)` menjadi titik tengah geografis [`GeoPoint`].
-fn pixel_center_geo(extent: &RasterExtent, coord: (usize, usize)) -> GeoPoint {
-    let [min_lon, min_lat, max_lon, max_lat] = extent.bounds.as_array();
-    let (x, y) = coord;
-    GeoPoint {
-        lon: min_lon + (max_lon - min_lon) * ((x as f64 + 0.5) / extent.width as f64),
-        lat: max_lat - (max_lat - min_lat) * ((y as f64 + 0.5) / extent.height as f64),
-    }
-}
-
-/// Membangun mask boolean selektor piksel *row-major* di dalam poligon geografis menggunakan produk Kartesius murni.
+/// Membangun mask boolean selektor piksel *row-major* (titik tengah piksel) di dalam poligon geografis melalui `aap_geo::polygon_pixel_mask`.
 ///
 /// # Arguments
 /// * `extent` - Batas geografis dan dimensi citra raster ([`RasterExtent`]).
@@ -234,10 +202,10 @@ fn pixel_center_geo(extent: &RasterExtent, coord: (usize, usize)) -> GeoPoint {
 /// assert_eq!(polygon_pixel_mask(&extent, &ring).iter().filter(|&&k| k).count(), 4);
 /// ```
 pub fn polygon_pixel_mask(extent: &RasterExtent, ring: &[(f64, f64)]) -> Vec<bool> {
-    if extent.width == 0 || extent.height == 0 {
-        return Vec::new();
-    }
-    cartesian(0..extent.height, 0..extent.width)
-        .map(|(y, x)| point_in_polygon(pixel_center_geo(extent, (x, y)), ring))
-        .collect()
+    aap_geo::polygon_pixel_mask(
+        extent.bounds.as_array(),
+        extent.width,
+        extent.height,
+        &[ring.to_vec()],
+    )
 }

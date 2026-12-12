@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "aap-geo"
+version = "1.0.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -283,6 +290,7 @@ dependencies = [
 name = "rgb-vegetation-detection"
 version = "1.0.0"
 dependencies = [
+ "aap-geo",
  "image",
  "rayon",
  "serde_json",
@@ -431,6 +439,7 @@ checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 name = "vegetation-condition-analysis"
 version = "1.0.0"
 dependencies = [
+ "aap-geo",
  "image",
  "rgb-vegetation-detection",
  "serde",

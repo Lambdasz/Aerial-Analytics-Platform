@@ -103,6 +103,12 @@ fn test_get_photos_reads_module_01_image_source() {
     assert!((list[0].latitude - (-1.250)).abs() < 1e-6);
     assert!((list[0].altitude_agl - 95.0).abs() < 1e-6);
     assert!((list[0].heading_deg - 45.0).abs() < 1e-6);
+    // The footprint the map draws is aap_geo's, centred on the photo.
+    let bounds = list[0].footprint_bounds.expect("footprint from altitude");
+    let (width_m, height_m) = aap_geo::ground_size_m(bounds);
+    assert!((width_m - 2.0 * 95.0 * 30f64.to_radians().tan()).abs() < 1e-6);
+    assert!((height_m / width_m - 0.75).abs() < 1e-9);
+    assert!(bounds[0] < 116.85 && bounds[2] > 116.85);
 }
 
 #[test]

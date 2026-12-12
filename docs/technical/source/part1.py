@@ -251,7 +251,7 @@ def chapter_technology():
     story += [P(
         "CI repeats the gates and adds work the hook cannot do: rustfmt, Clippy and " +
         cin("cargo test") + " on Ubuntu 24.04, then a Vite build and a Tauri build with " +
-        cin("--no-bundle") + " on Ubuntu and Windows. The build matrix runs only after "
+        cin("--no-bundle") + " on Ubuntu. The build matrix runs only after "
         "both lint jobs pass. Plugin crates and Vitest are not built in CI, so a plugin or a pure "
         "TypeScript helper can be committed broken; running them is the developer's own "
         "responsibility, and section 19.3 treats that as a gap rather than a feature.")]

@@ -23,6 +23,7 @@ onnx = ["dep:ort"]
 release-features = ["onnx"]
 
 [dependencies]
+aap-geo = { path = "../../crates/aap-geo" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

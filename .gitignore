@@ -34,6 +34,7 @@ dist-ssr
 target/
 **/target/
 plugins/**/bin/
+crates/*/Cargo.lock
 
 # Full-resolution sample photos and raw drone material: never commit
 # these (privacy + repo size).

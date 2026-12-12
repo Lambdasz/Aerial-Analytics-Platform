@@ -20,6 +20,7 @@ The plugin emits `PROGRESS:{json}` lines for the Module 2 supervisor. Standard c
 
 ## Features
 
+- **Georeference**: `image_bounds` parameter, else WGS84 `metadata.georeference`, else the app's `target.metadata.bounds` (Module 1's footprint, skipped when `gsd_m_per_px` is set), else the GPS point plus GSD. Footprint, AOI rasterization and `image_bounds` parsing come from the shared `aap-geo` crate (`crates/aap-geo`).
 - **Auto-GSD resolution**: Uses explicit `gsd_m_per_px` when provided; otherwise the app's per-image `target.metadata.gsd_m` (computed once by Module 1 at import); otherwise estimates GSD from WGS84 `target.metadata.georeference.bounds` and image resolution, from camera optics metadata (`relative_altitude` or `altitude`, `sensor_width_mm`, `focal_length_mm`), or from altitude with an assumed 60° horizontal field of view (the same assumption as the other RGB plugins; the legacy Python `core/scale.py` still assumes 78.8°).
 - **AOI masking**: Supports GeoJSON `Polygon`, `MultiPolygon` (including holes), and `geojson_bbox` in either pixel coordinates or WGS84 `[longitude, latitude]` when `target.metadata.georeference` is provided.
 - **Contour boundary vectorization**: Traces exact class contour polygons (with holes) into `boundary.geojson` (pixel coordinates by default, or transformed to `WGS84`/`EPSG:4326` when georeferenced).

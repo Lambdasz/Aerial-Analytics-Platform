@@ -7,6 +7,8 @@ export interface ImageObservation {
   altitudeM: number | null;
   /** Module 1's ground sample distance (m/px), when stored. */
   gsdM?: number | null;
+  /** North-up footprint `[min_lon, min_lat, max_lon, max_lat]` from the backend. */
+  footprintBounds?: readonly [number, number, number, number] | null;
   width: number | null;
   height: number | null;
 }

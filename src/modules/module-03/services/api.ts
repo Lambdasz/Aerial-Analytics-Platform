@@ -7,6 +7,7 @@
  * @module
  */
 
+import { lonLatBounds } from "../../../lib/geo";
 import { invokeMap } from "./error";
 import type { AoiFeature, Coordinate, Polygon } from "../types/aoi";
 import type { AnnotationFeature, LayerState } from "../types/layer";
@@ -262,6 +263,7 @@ interface RawPhotoMetadata {
   width?: number | null;
   height?: number | null;
   gsd_m?: number | null;
+  footprint_bounds?: number[] | null;
 }
 
 function normalizePhotoMetadata(row: RawPhotoMetadata): DroneImageMetadata {
@@ -281,6 +283,7 @@ function normalizePhotoMetadata(row: RawPhotoMetadata): DroneImageMetadata {
     width: row.width ?? null,
     height: row.height ?? null,
     gsd_m: typeof row.gsd_m === "number" && row.gsd_m > 0 ? row.gsd_m : null,
+    footprint_bounds: lonLatBounds(row.footprint_bounds),
   };
 }
 

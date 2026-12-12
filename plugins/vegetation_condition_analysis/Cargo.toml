@@ -19,6 +19,7 @@ name = "experiment"
 path = "src/bin/experiment.rs"
 
 [dependencies]
+aap-geo = { path = "../../crates/aap-geo" }
 rgb-vegetation-detection = { path = "../rgb-vegetation-detection" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
 serde = { version = "1", features = ["derive"] }

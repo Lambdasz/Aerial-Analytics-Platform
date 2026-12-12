@@ -52,6 +52,11 @@ pub(super) fn autofill_image_metadata(
             metadata.insert("gsd_source".to_string(), serde_json::json!(source));
         }
     }
+    // Module 1's north-up footprint; plugins map pixels onto it instead of
+    // rebuilding it from GPS and GSD.
+    if let Some(bounds) = image.footprint_bounds {
+        metadata.insert("bounds".to_string(), serde_json::json!(bounds));
+    }
     if let Some(captured_at) = image.captured_at {
         metadata.insert(
             "timestamp".to_string(),

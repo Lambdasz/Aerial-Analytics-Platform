@@ -84,6 +84,11 @@ export interface StoredImage {
   gsdM?: number | null;
   /** How `gsdM` was obtained: focal_35mm, hfov_assumed, gps_altitude_msl or unavailable. */
   gsdSource?: string | null;
+  /**
+   * North-up footprint `[min_lon, min_lat, max_lon, max_lat]` derived by the
+   * backend (`aap_geo::photo_bounds`), the box plugins receive as `metadata.bounds`.
+   */
+  footprintBounds?: readonly [number, number, number, number] | null;
 }
 
 export function getImagesBySession(sessionId: string) {

@@ -38,6 +38,7 @@ fn image_row(session_id: Uuid, file_path: &str) -> Image {
         relative_altitude_m: None,
         gsd_m: None,
         gsd_source: None,
+        footprint_bounds: None,
     }
 }
 
