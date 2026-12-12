@@ -7,3 +7,6 @@ storage
 map_storage
 .venv*
 plugins/plugin_state.yaml
+site/robots.txt
+site/sitemap.xml
+site/google22e000607e365bc1.html
