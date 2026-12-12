@@ -36,8 +36,15 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      # beforeBuildCommand runs `plugins.mjs build` and `stage`, so the
+      # built-in plugins are compiled and bundled as <resources>/plugins.
       - name: Build Debian and AppImage bundles
         run: npm run tauri build -- --bundles deb,appimage
+
+      - name: Check the bundle carries the plugins
+        run: |
+          ls src-tauri/plugins-dist/*/plugin.yaml
+          test -x src-tauri/plugins-dist/vegetation_coverage_analytics/bin/main
 
       - name: Check release version
         if: github.ref_type == 'tag'

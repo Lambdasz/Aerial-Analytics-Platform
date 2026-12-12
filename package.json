@@ -17,7 +17,9 @@
     "format:rust:check": "cargo fmt --manifest-path src-tauri/Cargo.toml --check",
     "prepare": "husky",
     "commitlint": "commitlint --edit",
-    "test:unit": "vitest run"
+    "test:unit": "vitest run",
+    "plugins:build": "node scripts/plugins.mjs build",
+    "plugins:stage": "node scripts/plugins.mjs stage"
   },
   "dependencies": {
     "@blueprintjs/core": "^6.18.0",

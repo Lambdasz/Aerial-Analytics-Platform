@@ -108,6 +108,10 @@ jobs:
 
       - name: Build Tauri app (no bundle)
         run: npm run tauri build -- --no-bundle
+        env:
+          # The plugins are built and bundled by linux-release.yml; this
+          # check covers the app itself.
+          AAP_SKIP_PLUGIN_BUILD: "1"
 
   ci:
     name: CI
