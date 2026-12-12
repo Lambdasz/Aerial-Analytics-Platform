@@ -1,7 +1,7 @@
 {
   "name": "aerial-analytics-platform",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.8.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,7 +17,9 @@
     "format:rust:check": "cargo fmt --manifest-path src-tauri/Cargo.toml --check",
     "prepare": "husky",
     "commitlint": "commitlint --edit",
-    "test:unit": "vitest run"
+    "test:unit": "vitest run",
+    "plugins:build": "node scripts/plugins.mjs build",
+    "plugins:pack": "node scripts/plugins.mjs pack"
   },
   "dependencies": {
     "@blueprintjs/core": "^6.18.0",

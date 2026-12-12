@@ -51,7 +51,9 @@ fn init_test_schema(conn: &mut SqliteConnection) {
              analysis_ready INTEGER,
              blur_score REAL,
              is_blurry INTEGER,
-             heading_deg REAL
+             heading_deg REAL,
+             relative_altitude_m REAL,
+             gsd_m REAL
          );",
     )
     .expect("init module 01 tables for orm test");

@@ -15,6 +15,7 @@ mod discovery_io;
 mod healthcheck_io;
 mod index;
 mod manifest_validator;
+pub mod roots;
 mod section_validators;
 #[cfg(test)]
 mod tests;

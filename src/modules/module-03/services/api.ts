@@ -11,6 +11,7 @@ import { invokeMap } from "./error";
 import type { AoiFeature, Coordinate, Polygon } from "../types/aoi";
 import type { AnnotationFeature, LayerState } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
+import { photoFrameArgs, type PhotoFrame } from "../lib/photoFootprint";
 
 import type { LayerPayload } from "../types/map";
 import type {
@@ -260,6 +261,7 @@ interface RawPhotoMetadata {
   file_size?: number | null;
   width?: number | null;
   height?: number | null;
+  gsd_m?: number | null;
 }
 
 function normalizePhotoMetadata(row: RawPhotoMetadata): DroneImageMetadata {
@@ -272,12 +274,13 @@ function normalizePhotoMetadata(row: RawPhotoMetadata): DroneImageMetadata {
     latitude: row.latitude,
     longitude: row.longitude,
     altitude_agl: typeof row.altitude_agl === "number" ? row.altitude_agl : 0,
-    heading_deg: typeof row.heading_deg === "number" ? row.heading_deg : 0,
+    heading_deg: typeof row.heading_deg === "number" ? row.heading_deg : null,
     thumbnail_url: row.thumbnail_url ?? "",
     file_path: resolvedPath,
     file_size: row.file_size ?? null,
     width: row.width ?? null,
     height: row.height ?? null,
+    gsd_m: typeof row.gsd_m === "number" && row.gsd_m > 0 ? row.gsd_m : null,
   };
 }
 
@@ -550,6 +553,8 @@ export interface PublishPluginRunParams {
   pluginId?: string | null;
   aoiId?: string | null;
   aoiName?: string | null;
+  /** Frame of the flight photo the run used; turns its output onto the map. */
+  photoFrame?: PhotoFrame | null;
 }
 
 /**
@@ -565,5 +570,6 @@ export function publishPluginRun(params: PublishPluginRunParams): Promise<LayerP
     pluginId: params.pluginId ?? null,
     aoiId: params.aoiId ?? null,
     aoiName: params.aoiName ?? null,
+    photoFrame: photoFrameArgs(params.photoFrame),
   });
 }

@@ -613,7 +613,7 @@ mod tests {
         );
         let (id, version) = load_manifest_metadata();
         assert_eq!(id, "vegetation-coverage-analytics");
-        assert_eq!(version, "1.0.0");
+        assert_eq!(version, env!("CARGO_PKG_VERSION"));
     }
 
     #[test]

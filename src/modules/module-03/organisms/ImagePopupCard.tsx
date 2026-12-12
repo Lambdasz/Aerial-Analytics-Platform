@@ -83,7 +83,9 @@ export const ImagePopupCard: React.FC<ImagePopupCardProps> = ({ image }) => {
         <span className="telemetry-value">{image.altitude_agl.toFixed(1)}m AGL</span>
 
         <span className="telemetry-label">{t("m03.popup.heading")}</span>
-        <span className="telemetry-value">{image.heading_deg}°</span>
+        <span className="telemetry-value">
+          {image.heading_deg === null ? "—" : `${Math.round(image.heading_deg)}°`}
+        </span>
       </div>
 
       <div style={{ margin: "12px 0", borderBottom: "1px solid var(--color-hairline-silver)" }} />

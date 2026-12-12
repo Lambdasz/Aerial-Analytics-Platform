@@ -2,7 +2,7 @@
 
 Plugin for the Aerial Analytics Platform, written in Rust in a functional style
 (pure calculation functions, `Result`-based errors, side effects only at the I/O edges).
-It follows the Module 2 plugin contract (`plugins/template`, `plugins/mock_rust`) and
+It follows the Module 2 plugin contract (`plugins/template`) and
 supports the ExG / ExR / VARI vegetation indices.
 
 ## Struktur dan alur analisis
@@ -12,7 +12,7 @@ supports the ExG / ExR / VARI vegetation indices.
 | `plugin.yaml`                           | Kontrak plugin dengan Modul 2 dan contoh payload serta hasil.                                                                                                                                                               |
 | `src/main.rs` dan `src/cli.rs`          | Baca flag CLI dan teruskan `--input` serta `--output` ke controller.                                                                                                                                                        |
 | `src/controller.rs`                     | Baca payload, panggil perhitungan dan I/O, lalu tulis hasil YAML.                                                                                                                                                           |
-| `src/payload.rs`                        | Baca parameter dan metadata dari payload. Urutan batas peta adalah `image_bounds`, AOI, lalu GPS dan GSD.                                                                                                                   |
+| `src/payload.rs`                        | Baca parameter dan metadata dari payload. Urutan batas peta adalah `image_bounds`, AOI, lalu GPS dan GSD. GSD diambil dari `metadata.gsd_m` (dihitung Module 1), baru kalau tidak ada diestimasi dari ketinggian.           |
 | `src/domain/analysis.rs`                | Hitung indeks ExG, ExR, atau VARI, threshold menjadi mask, hitung statistik, dan bentuk overlay.                                                                                                                            |
 | `src/domain/geometry.rs`                | Hitung batas polygon atau batas foto dari GPS dan GSD.                                                                                                                                                                      |
 | `src/io/image_io.rs`                    | Buka JPEG, PNG, atau TIFF dan simpan mask serta overlay sebagai PNG.                                                                                                                                                        |

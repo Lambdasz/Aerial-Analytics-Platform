@@ -118,6 +118,10 @@ pub enum LayerDisplayMode {
         image_url: String,
         opacity: f64,
         bounds: [[f64; 2]; 2],
+        /// Degrees the picture is turned clockwise about the centre of
+        /// `bounds` (a flight photo's camera heading); absent for north-up.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rotation_deg: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fields: Option<Vec<FieldDef>>,
     },

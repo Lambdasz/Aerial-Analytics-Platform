@@ -5,7 +5,7 @@ metadata:
   name: RGB Vegetation Detection
   version: 1.0.0
   author: PBL Team 2026
-  license: MIT
+  license: GPL-3.0
   description: Extracts vegetation masks and calculates coverage using RGB Excess
     Green (ExG), Excess Red (ExR), and VARI indices.
   category: vegetation

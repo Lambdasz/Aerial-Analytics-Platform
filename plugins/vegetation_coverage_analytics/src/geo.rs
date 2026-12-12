@@ -140,6 +140,11 @@ pub fn resolve_gsd(
     if let Some(gsd) = number_param(parameters, "gsd_m").filter(|g| *g > 0.0) {
         return Some(gsd);
     }
+    // Module 1 computes one GSD per image at import; prefer it so every
+    // module measures area at the same scale.
+    if let Some(gsd) = metadata_number(metadata, "gsd_m").filter(|g| *g > 0.0) {
+        return Some(gsd);
+    }
     let altitude = metadata_number(metadata, "relative_altitude")
         .or_else(|| metadata_number(metadata, "altitude"));
     let altitude = altitude.filter(|a| *a > 0.0)?;
@@ -212,6 +217,24 @@ mod tests {
         let hfov = calculate_gsd_from_hfov(100.0, 60.0, 4000).unwrap();
         assert!((hfov - (2.0 * 100.0 * 30.0_f64.to_radians().tan() / 4000.0)).abs() < 1e-12);
         assert!(calculate_gsd_from_hfov(-1.0, 60.0, 4000).is_none());
+    }
+
+    #[test]
+    fn gsd_priority_is_parameter_then_app_metadata_then_estimate() {
+        let metadata =
+            json!({ "gsd_m": 0.02, "relative_altitude": 100.0, "focal_length_35mm": 24.0 });
+        assert_eq!(resolve_gsd(&json!({}), &metadata, 4000, 3000), Some(0.02));
+        assert_eq!(
+            resolve_gsd(&json!({ "gsd_m": 0.05 }), &metadata, 4000, 3000),
+            Some(0.05)
+        );
+        let estimated = resolve_gsd(
+            &json!({}),
+            &json!({ "relative_altitude": 100.0 }),
+            4000,
+            3000,
+        );
+        assert!(estimated.is_some_and(|g| g != 0.02));
     }
 
     #[test]

@@ -84,6 +84,11 @@ fn image_row(session_id: Uuid, file_path: &str, hash: &str) -> Image {
         is_blurry: None,
         heading_deg: None,
         exposure_status: None,
+        focal_length_mm: None,
+        focal_length_35mm: None,
+        relative_altitude_m: None,
+        gsd_m: None,
+        gsd_source: None,
     }
 }
 
@@ -986,6 +991,11 @@ fn failed_insert_deletes_the_copy() {
         is_blurry: None,
         heading_deg: None,
         exposure_status: None,
+        focal_length_mm: None,
+        focal_length_35mm: None,
+        relative_altitude_m: None,
+        gsd_m: None,
+        gsd_source: None,
     };
     {
         let conn = db.lock().expect("db lock");
@@ -1100,6 +1110,7 @@ fn pair_with_an_unpersistable_jpeg_still_imports_the_dng() {
         db: &db,
         dest_dir: &dest_dir,
         session_id,
+        profiles: &[],
     }
     .pair(&jpeg_candidate, &dng_candidate);
     assert!(matches!(&outcomes[0], CandidateOutcome::Rejected { .. }));
@@ -1140,6 +1151,7 @@ fn pair_with_an_unpersistable_dng_still_imports_the_jpeg() {
         db: &db,
         dest_dir: &dest_dir,
         session_id,
+        profiles: &[],
     }
     .pair(&jpeg_candidate, &dng_candidate);
     assert!(matches!(
@@ -1770,6 +1782,7 @@ fn pair_survivor_case(lossing_side: PairSide) {
         db: &db,
         dest_dir: &dest_dir,
         session_id,
+        profiles: &[],
     }
     .pair(&jpeg_candidate, &dng_candidate);
     let duplicate = outcomes
@@ -2548,6 +2561,11 @@ fn legacy_dng_row_is_not_analysis_ready() {
         is_blurry: None,
         heading_deg: None,
         exposure_status: None,
+        focal_length_mm: None,
+        focal_length_35mm: None,
+        relative_altitude_m: None,
+        gsd_m: None,
+        gsd_source: None,
     };
     insert_image(&conn, &legacy).expect("legacy row");
     assert!(matches!(
@@ -2576,4 +2594,221 @@ fn metadata_merge_fills_only_missing_fields() {
     assert_eq!(jpeg.height, Some(3000));
     assert_eq!(jpeg.gps_latitude, Some(-7.5));
     assert_eq!(jpeg.format, Some(ImageFormat::Jpeg));
+}
+
+/// A JPEG carrying EXIF `Make`/`Model` and an XMP packet, as a non-DJI
+/// drone would write them.
+fn write_tagged_jpeg(dir: &Path, name: &str, make: &str, model: &str, xmp: &str) -> PathBuf {
+    let plain = fs::read(write_jpeg(dir, &format!("plain-{name}"))).expect("read plain jpeg");
+    // TIFF (little endian): IFD0 with Make (0x010F) and Model (0x0110).
+    let strings = [make, model];
+    let data_start = 8 + 2 + 12 * strings.len() + 4;
+    let mut tiff = vec![0x49, 0x49, 0x2A, 0x00];
+    tiff.extend_from_slice(&8u32.to_le_bytes());
+    tiff.extend_from_slice(&(strings.len() as u16).to_le_bytes());
+    let mut data = Vec::new();
+    for (tag, text) in [0x010Fu16, 0x0110].into_iter().zip(strings) {
+        tiff.extend_from_slice(&tag.to_le_bytes());
+        tiff.extend_from_slice(&2u16.to_le_bytes()); // ASCII
+        tiff.extend_from_slice(&(text.len() as u32 + 1).to_le_bytes());
+        tiff.extend_from_slice(&((data_start + data.len()) as u32).to_le_bytes());
+        data.extend_from_slice(text.as_bytes());
+        data.push(0);
+    }
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    tiff.extend_from_slice(&data);
+    let segment = |payload: Vec<u8>| {
+        let mut out = vec![0xFF, 0xE1];
+        out.extend_from_slice(&((payload.len() + 2) as u16).to_be_bytes());
+        out.extend_from_slice(&payload);
+        out
+    };
+    let exif = segment([b"Exif\0\0".as_slice(), &tiff].concat());
+    let xmp = segment([b"http://ns.adobe.com/xap/1.0/\0".as_slice(), xmp.as_bytes()].concat());
+    let bytes = [&plain[..2], &exif, &xmp, &plain[2..]].concat();
+    let path = dir.join(name);
+    fs::write(&path, bytes).expect("write tagged jpeg");
+    path
+}
+
+#[test]
+fn import_applies_the_matching_drone_profile() {
+    use crate::models::drone_profile::DroneProfileSource;
+    use crate::modules::module_01::drone_profile_store::{
+        migrate_drone_profile_schema, save_profile,
+    };
+
+    let source_dir = tempfile::tempdir().expect("source dir");
+    let library = tempfile::tempdir().expect("library");
+    let db = test_db();
+    let session_id = session(&db);
+    {
+        let conn = db.lock().expect("db lock");
+        migrate_drone_profile_schema(&conn).expect("profile schema");
+        save_profile(
+            &conn,
+            "schema: aap-drone-recipe/v1
+drone: { make: Autel Robotics, model: XT705 }
+recipe:
+  - map: { from: 'XMP:Camera:Yaw', to: heading_deg }
+  - offset: { field: heading_deg, add: 90 }
+  - map: { from: 'XMP:Camera:AboveGround', to: relative_altitude_m }
+",
+            DroneProfileSource::User,
+            "profile-1",
+            "2026-12-12T00:00:00Z",
+        )
+        .expect("save profile");
+    }
+    let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF><rdf:Description Camera:Yaw="300" Camera:AboveGround="+60.5"/></rdf:RDF></x:xmpmeta>"#;
+    let autel = write_tagged_jpeg(
+        source_dir.path(),
+        "AUTEL.JPG",
+        "Autel Robotics",
+        "XT705",
+        packet,
+    );
+    let other = write_tagged_jpeg(source_dir.path(), "OTHER.JPG", "Other Corp", "Z1", packet);
+
+    let report = run_import(
+        &db,
+        library.path(),
+        session_id,
+        &sources(&[autel, other]),
+        false,
+        |_, _, _| {},
+    )
+    .expect("import");
+    assert_eq!(report.imported_image_ids.len(), 2, "{:?}", report.rejected);
+
+    let conn = db.lock().expect("db lock");
+    let images = get_images_by_session(&conn, session_id).expect("images");
+    let by_make = |make: &str| {
+        images
+            .iter()
+            .find(|image| image.make.as_deref() == Some(make))
+            .unwrap_or_else(|| panic!("no {make} image"))
+    };
+    let autel = by_make("Autel Robotics");
+    assert_eq!(autel.heading_deg, Some(30.0));
+    assert_eq!(autel.relative_altitude_m, Some(60.5));
+    let other = by_make("Other Corp");
+    assert_eq!(other.heading_deg, None);
+    assert_eq!(other.relative_altitude_m, None);
+}
+
+#[test]
+fn profiles_preview_and_apply_to_an_imported_session() {
+    use crate::models::drone_profile::{CheckCode, CheckStatus, DroneProfileSource};
+    use crate::modules::module_01::drone_profile_io::{
+        apply_profiles_to_session, build_session_prompt, list_session_drones, preview_recipe,
+    };
+    use crate::modules::module_01::drone_profile_store::{
+        migrate_drone_profile_schema, save_profile,
+    };
+
+    let source_dir = tempfile::tempdir().expect("source dir");
+    let library = tempfile::tempdir().expect("library");
+    let db = test_db();
+    let session_id = session(&db);
+    migrate_drone_profile_schema(&db.lock().unwrap()).expect("profile schema");
+    let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:Description Camera:Yaw="300" Camera:AboveGround="+60.5" Camera:SerialNumber="SN-9"/></x:xmpmeta>"#;
+    let sources_list: Vec<PathBuf> = (0..2)
+        .map(|i| {
+            write_tagged_jpeg(
+                source_dir.path(),
+                &format!("A{i}.JPG"),
+                "Autel Robotics",
+                "XT705",
+                // Distinct bytes, or the second file is a duplicate.
+                &packet.replace("/>", &format!(" Camera:Index=\"{i}\"/>")),
+            )
+        })
+        .collect();
+    run_import(
+        &db,
+        library.path(),
+        session_id,
+        &sources(&sources_list),
+        false,
+        |_, _, _| {},
+    )
+    .expect("import");
+
+    // Imported before any profile: telemetry missing.
+    let drones = list_session_drones(&db.lock().unwrap(), session_id).expect("drones");
+    assert_eq!(drones.len(), 1);
+    assert_eq!((drones[0].image_count, drones[0].missing_heading), (2, 2));
+    assert!(drones[0].profile.is_none());
+
+    let prompt = build_session_prompt(&db, session_id, "Autel Robotics", "XT705").expect("prompt");
+    assert!(
+        prompt.contains("XMP:Camera:Yaw") && !prompt.contains("SN-9"),
+        "{prompt}"
+    );
+
+    let recipe = "```yaml
+schema: aap-drone-recipe/v1
+drone: { make: Autel Robotics, model: XT705 }
+recipe:
+  - map: { from: 'XMP:Camera:Yaw', to: heading_deg }
+  - map: { from: 'XMP:Camera:AboveGround', to: relative_altitude_m }
+  - map: { from: 'XMP:Camera:Missing', to: gimbal_pitch_degree }
+```";
+    let preview = preview_recipe(&db, session_id, recipe).expect("preview");
+    assert_eq!((preview.matched_images, preview.sampled_images), (2, 2));
+    // The synthetic images are 8 px wide, so 60 m altitude gives a GSD of
+    // metres per pixel: the check must refuse it.
+    let gsd = preview
+        .checks
+        .iter()
+        .find(|c| c.code == CheckCode::GsdRange)
+        .unwrap();
+    assert_eq!(gsd.status, CheckStatus::Fail);
+    assert_eq!(preview.status, CheckStatus::Fail);
+    assert_eq!(preview.notes.len(), 1);
+    assert_eq!((preview.notes[0].step, preview.notes[0].images), (3, 2));
+    let notes = preview
+        .checks
+        .iter()
+        .find(|c| c.code == CheckCode::StepNotes)
+        .unwrap();
+    assert_eq!(notes.status, CheckStatus::Warn);
+    // A dry run stores nothing.
+    assert!(
+        list_session_drones(&db.lock().unwrap(), session_id).unwrap()[0]
+            .profile
+            .is_none()
+    );
+
+    save_profile(
+        &db.lock().unwrap(),
+        recipe,
+        DroneProfileSource::User,
+        "p1",
+        "2026-12-12T00:00:00Z",
+    )
+    .expect("save");
+    let report = apply_profiles_to_session(&db, session_id).expect("apply");
+    assert_eq!(
+        (report.updated, report.unmatched, report.unreadable),
+        (2, 0, 0)
+    );
+    let images = get_images_by_session(&db.lock().unwrap(), session_id).unwrap();
+    assert!(images
+        .iter()
+        .all(|i| i.heading_deg == Some(300.0) && i.relative_altitude_m == Some(60.5)));
+    // GSD was re-estimated (implausible for 8 px images, so "unavailable").
+    assert!(images
+        .iter()
+        .all(|i| i.gsd_source.as_deref() == Some("unavailable")));
+    // Running it again changes nothing.
+    assert_eq!(
+        apply_profiles_to_session(&db, session_id).unwrap().updated,
+        2
+    );
+    assert_eq!(
+        get_images_by_session(&db.lock().unwrap(), session_id).unwrap(),
+        images
+    );
 }

@@ -81,9 +81,7 @@ def chapter_module7():
     ])
     story += [H2("Status and limits")]
     story += mk.bullets([
-        "All eight brief features are implemented in Rust around the detector interface; a mock demo "
-        "plugin (" + cin("tree-canopy-density") + ") demonstrates the pipeline with fixed values and "
-        "is discovered disabled.",
+        "All eight brief features are implemented in Rust around the detector interface.",
         "The pre-trained model is general-purpose. It was not trained on the project's study area, "
         "and no accuracy figure is claimed here; a defensible count needs a labelled sample and a "
         "stated precision and recall.",

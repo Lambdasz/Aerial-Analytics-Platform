@@ -17,6 +17,8 @@ pub enum TaskKind {
     BlurScoring,
     /// Exporting Module 11 dashboard data or reports to disk.
     DashboardExport,
+    /// Downloading a plugin's model weights or other assets.
+    PluginAssetDownload,
 }
 
 /// Where a task is in its life.

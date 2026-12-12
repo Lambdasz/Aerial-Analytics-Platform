@@ -76,6 +76,7 @@ pub(super) fn mock_bundle(id: &str) -> PluginBundle {
                 concurrency: "sequential".to_string(),
                 gpu: None,
             }),
+            assets: Vec::new(),
         },
         inputs_spec: default_inputs_spec(),
         inputs_raw: serde_json::json!({

@@ -14,6 +14,7 @@ import {
   isCountIndicator,
   LOWER_IS_BETTER,
   photoBounds,
+  plotInPhotoFrame,
   plotTouchesBounds,
   rankEntries,
   runIssueKind,
@@ -319,5 +320,38 @@ describe("Pesan hasil analisis di dialog", () => {
     const skipped = "tes3: not covered by this photo (skipped)";
     expect(runIssueKind([skipped])).toBe("skipped");
     expect(runIssueKind([skipped, "tes1: No module named 'numpy'"])).toBe("failed");
+  });
+});
+
+describe("Plot di frame foto yang berputar", () => {
+  // Foto 115 m × 86 m di ekuator; plot kecil 40 m di timur pusat foto (di luar sisi
+  // utara-selatan foto saat diputar 90°, tetapi masih di dalam bila tidak berputar).
+  const meters = (m: number) => m / 111_320;
+  const eastPlot = ringPlot([
+    [meters(50), meters(-2)],
+    [meters(54), meters(-2)],
+    [meters(54), meters(2)],
+    [meters(50), meters(2)],
+    [meters(50), meters(-2)],
+  ]);
+
+  it("plot tidak berubah bila foto tidak punya heading", () => {
+    expect(plotInPhotoFrame(eastPlot, makeImage(100))).toBe(eastPlot);
+  });
+
+  it("uji sentuh mengikuti foto yang berputar", () => {
+    const image = makeImage(100);
+    const bounds = photoBounds(image) as LonLatBounds;
+    expect(plotTouchesBounds(plotInPhotoFrame(eastPlot, image), bounds)).toBe(true);
+    // Diputar 90°, sisi panjang foto (115 m) membujur utara-selatan dan lebarnya ±43 m.
+    const turned = { ...image, headingDeg: 90 };
+    expect(plotTouchesBounds(plotInPhotoFrame(eastPlot, turned), bounds)).toBe(false);
+  });
+
+  it("titik di timur pusat foto berpindah ke atas foto setelah diputar 90°", () => {
+    const turned = { ...makeImage(100), headingDeg: 90 };
+    const [lon, lat] = plotInPhotoFrame(eastPlot, turned).geometry.coordinates[0][0];
+    expect(lon).toBeCloseTo(meters(2), 9);
+    expect(lat).toBeCloseTo(meters(50), 9);
   });
 });

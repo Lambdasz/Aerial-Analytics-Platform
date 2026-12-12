@@ -136,17 +136,18 @@ export function comparabilityBadge(status: SpatialComparability): {
 export function estimateObservationBounds(
   obs: ImageObservation | null,
 ): [[number, number], [number, number]] | null {
-  if (
-    !obs ||
-    obs.latitude === null ||
-    obs.longitude === null ||
-    obs.altitudeM === null ||
-    obs.altitudeM <= 0
-  ) {
-    return null;
+  if (!obs || obs.latitude === null || obs.longitude === null) return null;
+  const hasPixels = !!obs.width && !!obs.height && obs.width > 0;
+  const gsd = obs.gsdM;
+  let widthM: number;
+  if (typeof gsd === "number" && gsd > 0 && hasPixels) {
+    // Same scale Module 1 stored and the plugins used.
+    widthM = obs.width! * gsd;
+  } else {
+    if (obs.altitudeM === null || obs.altitudeM <= 0) return null;
+    widthM = 2 * obs.altitudeM * Math.tan(((60 / 2) * Math.PI) / 180);
   }
-  const widthM = 2 * obs.altitudeM * Math.tan(((60 / 2) * Math.PI) / 180);
-  const aspect = obs.width && obs.height && obs.width > 0 ? obs.height / obs.width : 0.75;
+  const aspect = hasPixels ? obs.height! / obs.width! : 0.75;
   const heightM = widthM * aspect;
   const dLat = heightM / 111_320;
   const dLon = widthM / (111_320 * Math.cos((obs.latitude * Math.PI) / 180));

@@ -81,6 +81,19 @@ export function formatNumber(
   return numberFormat(locale, options).format(value);
 }
 
+/** A file size in the UI language, e.g. `226.2 MB` / `226,2 MB` (1 MB = 10^6 bytes). */
+export function formatBytes(locale: Locale, bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = Math.max(0, bytes);
+  let unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit += 1;
+  }
+  const digits = unit === 0 ? 0 : 1;
+  return `${formatNumber(locale, value, { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${units[unit]}`;
+}
+
 /** Locale-aware string comparison for sorting by name. */
 export function compareText(locale: Locale, a: string, b: string): number {
   let collator = collatorCache.get(locale);

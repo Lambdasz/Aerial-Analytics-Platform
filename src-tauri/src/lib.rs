@@ -281,6 +281,41 @@
 //!   because NULL also means *too small*, *undecodable* or *imported before
 //!   scoring existed*; only queued ids are pending, so an unscorable image is
 //!   dequeued for good and a restart resumes exactly the unfinished work.
+//! - `modules::module_01::gsd` — `estimate_gsd`, the single ground sample
+//!   distance (m/px) estimate, from relative altitude (GPS altitude only as a
+//!   flagged fallback) and the 35 mm-equivalent focal length, else an assumed
+//!   60° field of view. Import stores it on the `image` row (`gsd_m`,
+//!   `gsd_source`) with the camera tags; the executor sends it to plugins as
+//!   `metadata.gsd_m`, and Module 3/9/10 footprints scale by it.
+//!   `modules::module_01::gsd_backfill` fills older rows once at startup.
+//! - `modules::module_01::drone_recipe` — drone metadata recipes (pure):
+//!   a closed YAML step language (`aap-drone-recipe/v1`: `map`, `copy`,
+//!   `offset`, `scale`, `focal_35mm_from_sensor`, types in
+//!   `models::drone_profile`) that reads a non-DJI drone's own tags into the
+//!   heading, altitude, gimbal and focal fields. Parsing gives stable error
+//!   codes (`INVALID_YAML`, `INVALID_RECIPE`, …) and accepts a
+//!   Markdown-fenced LLM reply; a step that cannot act on one image leaves
+//!   the field and adds a note. `metadata_extractor::read_raw_tags` lists
+//!   every EXIF/XMP tag the recipes read. Import applies the profile that
+//!   matches an image's make/model (firmware-pinned first) before the row
+//!   and its GSD are built; an image without one is untouched.
+//! - `modules::module_01::drone_profile_store` — the `drone_profile` table
+//!   (one recipe per make/model/firmware, canonical YAML) and the
+//!   `drone_contribution` queue.
+//! - `modules::module_01::drone_prompt`, `drone_checks`,
+//!   `drone_contribution` (pure) and `drone_profile_io` (shell) — the
+//!   no-API-key LLM workflow: a YAML request the user copies into any LLM
+//!   (position, serial and owner values redacted), a dry run whose checks
+//!   compare the recipe's heading with the GPS track and its GSD and
+//!   footprint overlap with a survey flight, follow-up YAML for a refused
+//!   recipe, re-applying profiles to a stored session, and the contribution
+//!   payload (recipe, tag names, check numbers, a cleaned name, pseudonym
+//!   or `anonymous`; never photos, positions or ids).
+//! - `modules::module_01::camera_heading` — `camera_heading_deg`, the camera
+//!   direction stored as `image.heading_deg`: EXIF `GPSImgDirection`, else the
+//!   XMP gimbal yaw, else the flight yaw. Module 3 and 9 rotate photo
+//!   footprints by it. `modules::module_01::heading_backfill` reads it once
+//!   for older rows at startup (`heading_checked` marks rows already read).
 //! - `modules::module_01::blur_task` — `score_pending`, which drains one
 //!   session's queue on up to 4 scoped worker threads with a cooperative
 //!   cancel flag checked between images.
@@ -295,6 +330,7 @@
 //!   `get_analysis_input`) and the `import-progress` event.
 //! - `commands::image_preview` — serves a `.jpg`/`.jpeg`/`.dng` as a
 //!   base64-encoded JPEG preview over IPC.
+//! - `commands::drone_profiles` — drone profile and raw tag commands.
 //! - `commands::background_tasks` — list, cancel and clear background tasks.
 //!   It also supports retrying durable blur finalization.
 //!
@@ -321,12 +357,30 @@
 //! | `move_image_to_session` | Move one image (row and file) into another session of the same project |
 //! | `copy_image_to_session` | Copy one image (row and file) into another session of the same project |
 //! | `get_image_metadata` | Read EXIF and XMP from a stored image's file (exposure and DJI tags the row does not keep) |
+//! | `get_image_raw_tags` | List every EXIF and XMP tag of a stored image as text (`EXIF:<Tag>`, `XMP:<prefix>:<Name>`), GPS included |
+//! | `list_drone_profiles` | List the stored drone metadata profiles |
+//! | `save_drone_profile` | Validate recipe YAML and store it as the profile of its drone (replacing the old one) |
+//! | `delete_drone_profile` | Delete one drone metadata profile |
+//! | `list_session_drones` | List a session's drones (make/model) with images lacking telemetry and their stored profile |
+//! | `build_drone_prompt` | Build the YAML request a user pastes into any external LLM (position, serial and owner values redacted) |
+//! | `build_drone_feedback` | Build the follow-up YAML for the LLM after a refused or flagged recipe |
+//! | `preview_drone_recipe` | Dry-run recipe YAML on a session's images: heading vs GPS track, GSD range, footprint overlap, required fields, step notes |
+//! | `apply_drone_profiles_to_session` | Re-apply stored profiles to a session's images and update heading, altitudes, focal lengths and GSD |
+//! | `build_drone_contribution` | Show exactly what sharing a profile would send (recipe, tag names, check numbers, credit) |
+//! | `queue_drone_contribution` | Queue that payload locally until the community server exists (refused for a failing recipe) |
+//! | `list_drone_contributions` | List queued contributions |
+//! | `delete_drone_contribution` | Delete one queued contribution |
 //! | `list_background_tasks` | List background tasks (blur scoring), live ones first |
 //! | `cancel_background_task` | Ask a running task to stop; unfinished images stay queued for the next launch |
 //! | `retry_blur_task` | Retry queued scoring or durable blur finalization for a session |
 //! | `clear_finished_background_tasks` | Forget finished tasks and return their ids |
 //!
-//! **Status**: Flight session commands, metadata extraction (JPEG and DNG),
+//! **Status**: Drone metadata profiles are implemented and unit tested:
+//! recipe language, raw tags, storage, import-time and per-session
+//! application, the copy/paste LLM workflow with dry-run checks, and a
+//! local contribution queue (the session view's Drone profiles dialog).
+//! Sending queued contributions to a community server is not built yet.
+//! Flight session commands, metadata extraction (JPEG and DNG),
 //! import planning, copy-on-import I/O and the schema migration are
 //! implemented and unit tested. `import_images` copies picked images into the
 //! app-owned library (`<app-data-dir>/library`, override `AAP_LIBRARY_ROOT`)
@@ -356,6 +410,14 @@
 //! - [`plugin_manager::models`] — pure domain models, DTOs, and `plugin.schema.yaml`-conforming types.
 //! - [`plugin_manager::registry`] — discovery I/O (`plugin.yaml`; plugins tagged `demo` start disabled), registry indexing, compatibility queries, and health checks.
 //! - [`plugin_manager::lifecycle`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
+//! - [`plugin_manager::registry::roots`] — where plugins live: `.zip` installs and
+//!   `plugin_state.yaml` in `<app-data-dir>/plugins`; a debug build also reads the
+//!   repository's `plugins/` as read-only built-ins ([`init_plugin_registry_from_roots`]).
+//!   Release builds ship without plugins; `npm run plugins:pack` makes the installable zips.
+//! - [`plugin_manager::assets`] — model weights and other large files a plugin lists under
+//!   `assets:` (https URL, SHA-256, size): downloaded only after the user confirms, as a
+//!   `PluginAssetDownload` background task, into `<app-data-dir>/plugin_assets/<id>/`,
+//!   which every plugin process gets in `AAP_PLUGIN_ASSETS_DIR`.
 //! - [`plugin_manager::executor`] — request validation against `plugin.yaml` (parameter types/ranges/options and MIME type, before any process starts), async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
 //! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale ones no stored result references.
@@ -374,6 +436,8 @@
 //! | `get_plugin_details` | Retrieve full unified `plugin.yaml` contract schemas for a specific plugin |
 //! | `query_compatible_plugins` | Filter enabled plugins compatible with target imagery or AOI |
 //! | `check_plugin_health` | Execute fast pre-flight dependency healthcheck |
+//! | `get_plugin_assets` | List a plugin's downloadable assets and whether each is on disk |
+//! | `download_plugin_assets` | Download a plugin's missing assets as a background task (checked against size and SHA-256) |
 //! | `start_plugin_job` | Launch an async plugin subprocess |
 //! | `abort_plugin_job` | Kill a running plugin subprocess |
 //! | `get_job_status` | Poll the lifecycle state of a job |
@@ -397,6 +461,13 @@
 //!   reference.
 //! - `map_controller` — facade re-export of `modules::module_03` for
 //!   backward-compatible call sites.
+//! - Turned photo footprints — a flight photo is its north-up box
+//!   (`image_bounds`, what plugins map pixels onto) turned clockwise by
+//!   `image.heading_deg` about its centre. The map draws photos turned; AOIs
+//!   and plots are moved into the photo's frame before a plugin runs, and
+//!   `publish_plugin_run` turns the output back with a `models::photo_frame::PhotoFrame`
+//!   (`modules::module_03::sp_result::photo_frame_logic`: vector features
+//!   turned, raster overlays stored with `rotation_deg`). Plugins are unchanged.
 //!
 //! ### Tauri Commands
 //!
@@ -543,9 +614,7 @@
 //! all eight features in Rust, `deepforest` (pre-trained RetinaNet, optional
 //! fine-tuned checkpoint) and `stub` detectors, PNG overlay, unit and CLI tests.
 //! The bridge needs the plugin's Python packages (`requirements.txt`); without
-//! them only `stub` runs, and `--healthcheck` reports `unhealthy`. The
-//! `mock_rust` demo binary (`tree-canopy-density`, fixed sample values) lives
-//! at `plugins/mock_rust/` and is discovered disabled.
+//! them only `stub` runs, and `--healthcheck` reports `unhealthy`.
 //!
 //! ---
 //!
@@ -644,6 +713,9 @@
 //! - `modules::module_10::coverage` — ExG coverage from an image file.
 //! - `modules::module_10::spatial_change` — mask diff, resampling, connected
 //!   change regions and GeoJSON ([`modules::module_10::spatial_change::build_report`]).
+//!   Masks are laid over each photo's unrotated box and turned by its camera
+//!   heading; the diff samples both through that turn and skips cells outside
+//!   either footprint.
 //! - `modules::module_10::comparisons` — `temporal_comparison` history table.
 //! - `modules::module_10::visualization` — 10.8 summary lines and payload.
 //! - `modules::module_10::aggregator` — pure adapters extracting stored
@@ -784,6 +856,105 @@ pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
     }
 
     registry
+}
+
+/// Discovers the built-in plugins and the user's installed plugins, then
+/// restores `plugin_state.yaml` from the user folder.
+///
+/// With no built-in folder, or one that is the user folder itself, this is
+/// [`init_plugin_registry_from_dir`] on `user`. See
+/// [`plugin_manager::registry::roots`] for where the two folders are.
+pub fn init_plugin_registry_from_roots(
+    builtin: Option<&std::path::Path>,
+    user: &std::path::Path,
+) -> PluginRegistry {
+    let separate = builtin.is_some_and(|dir| !same_dir(dir, user));
+    if !separate {
+        return init_plugin_registry_from_dir(user);
+    }
+    let discover =
+        |dir: &std::path::Path| plugin_manager::registry::discover_plugins(dir).unwrap_or_default();
+    let builtin_bundles = builtin.map(discover).unwrap_or_default();
+    let (bundles, warnings) =
+        plugin_manager::registry::roots::merge_root_bundles(builtin_bundles, discover(user), true);
+    for warning in warnings {
+        eprintln!("{warning}");
+    }
+    let mut registry = PluginRegistry::new();
+    for bundle in bundles {
+        registry.register(bundle);
+    }
+    let state_file = user.join(plugin_manager::registry::roots::STATE_FILE);
+    if let Ok(store) = plugin_manager::lifecycle::load_plugin_state(&state_file) {
+        plugin_manager::lifecycle::apply_state_to_registry(&mut registry, &store);
+    }
+    registry
+}
+
+/// Whether two paths name the same folder (compared after canonicalising).
+fn same_dir(a: &std::path::Path, b: &std::path::Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// Decides the built-in and user plugin folders at startup, creates the user
+/// folder, copies a legacy `plugin_state.yaml` into it once, and records the
+/// built-in folder for later rescans.
+fn resolve_plugin_roots(
+    app: &tauri::App,
+    app_data: &std::path::Path,
+) -> plugin_manager::registry::roots::PluginRoots {
+    use plugin_manager::registry::roots;
+    let dev_repo = cfg!(debug_assertions)
+        .then(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins"));
+    let candidates = roots::RootCandidates {
+        dev_repo,
+        resource: app
+            .path()
+            .resource_dir()
+            .ok()
+            .map(|dir| dir.join("plugins")),
+        // Only a debug build looks for a `plugins/` folder near the working
+        // directory: a release build must not pick up whatever folder of that
+        // name happens to sit where the user started it.
+        legacy: if cfg!(debug_assertions) {
+            ["plugins", "../plugins", "../../plugins"]
+                .iter()
+                .map(PathBuf::from)
+                .collect()
+        } else {
+            Vec::new()
+        },
+        user: app_data.join("plugins"),
+    };
+    let mut plugin_roots = roots::plan_plugin_roots(&candidates, std::path::Path::is_dir);
+    // Absolute, so spawned plugins never resolve against a changed cwd.
+    plugin_roots.builtin = plugin_roots
+        .builtin
+        .map(|dir| dir.canonicalize().unwrap_or(dir));
+    if let Err(err) = std::fs::create_dir_all(&plugin_roots.user) {
+        eprintln!(
+            "warning: cannot create the plugin folder {:?}: {err}",
+            plugin_roots.user
+        );
+    }
+    if let Some((from, to)) = roots::plan_state_migration(&plugin_roots, std::path::Path::is_file) {
+        match std::fs::copy(&from, &to) {
+            Ok(_) => eprintln!("info: copied plugin state from {from:?} to {to:?}"),
+            Err(err) => eprintln!("warning: cannot copy plugin state from {from:?}: {err}"),
+        }
+    }
+    match &plugin_roots.builtin {
+        Some(dir) => eprintln!("info: built-in plugins from {dir:?}"),
+        // Normal for a release build, which ships without plugins.
+        None => {
+            eprintln!("info: no built-in plugins; plugins are installed from the Plugin Manager")
+        }
+    }
+    roots::init_builtin_plugins_dir(plugin_roots.builtin.clone());
+    plugin_roots
 }
 
 /// Bootstraps discovery across candidate directory locations at application startup.
@@ -979,6 +1150,10 @@ pub fn run() {
             // Plugin runs are written here, not to the OS temp folder, so the
             // artifact paths stored with published results survive a reboot.
             plugin_manager::executor::init_job_root(app_data.join("plugin_runs"));
+            let plugin_roots = resolve_plugin_roots(app, &app_data);
+            // Downloaded model weights and other plugin assets; never inside
+            // a plugin's own folder, which may be read-only.
+            plugin_manager::assets::init_asset_root(app_data.join("plugin_assets"));
 
             // Penguncian single instance aplikasi pada <app-data-dir>/map_storage/.app.lock
             let is_primary_instance = match map_controller::ortho_source::instance_lock::acquire_global_instance_lock() {
@@ -1016,6 +1191,11 @@ pub fn run() {
             // app from opening: Modules 2-11 do not need it.
             if let Err(err) = modules::module_01::init_schema(&db_conn) {
                 eprintln!("warning: could not initialize the session/image schema: {err}");
+            }
+            if let Err(err) =
+                modules::module_01::drone_profile_store::migrate_drone_profile_schema(&db_conn)
+            {
+                eprintln!("warning: could not initialize the drone profile schema: {err}");
             }
             if let Err(err) = modules::module_09::migrate_plot_schema(&db_conn) {
                 eprintln!("warning: could not initialize the plot schema: {err}");
@@ -1081,11 +1261,29 @@ pub fn run() {
                     eprintln!("info: removed {removed} stale plugin run folder(s)");
                 }
             });
+            // Rows imported before GSD was stored get it from their library
+            // copy, off the startup path.
+            // The heading backfill runs after it on the same thread, so the
+            // library is never read by both at once.
+            let gsd_db = Arc::clone(&db);
+            std::thread::spawn(move || {
+                let filled = modules::module_01::gsd_backfill::backfill_gsd(&gsd_db);
+                if filled > 0 {
+                    eprintln!("info: estimated GSD for {filled} existing image(s)");
+                }
+                let headed = modules::module_01::heading_backfill::backfill_heading(&gsd_db);
+                if headed > 0 {
+                    eprintln!("info: read the camera heading of {headed} existing image(s)");
+                }
+            });
             let sweep_db = Arc::clone(&db);
             let sweep_root = Arc::clone(&library_root);
 
-            let state_path = plugin_manager::lifecycle::default_state_path();
-            let registry = init_plugin_registry();
+            let state_path = plugin_roots.state_file();
+            let registry = init_plugin_registry_from_roots(
+                plugin_roots.builtin.as_deref(),
+                &plugin_roots.user,
+            );
 
             app.manage(services::background_tasks::BackgroundTasks::default());
             app.manage(modules::module_01::orm::SessionStore::new(db_path));
@@ -1142,6 +1340,8 @@ pub fn run() {
             commands::plugins::get_plugin_details,
             commands::plugins::query_compatible_plugins,
             commands::plugins::check_plugin_health,
+            commands::plugins::get_plugin_assets,
+            commands::plugins::download_plugin_assets,
             commands::plugins::set_plugin_status,
             commands::plugins::install_plugin,
             commands::plugins::remove_plugin,
@@ -1214,6 +1414,20 @@ pub fn run() {
             commands::session::update_session_status,
             commands::session::get_images_by_session,
             commands::session::get_image_metadata,
+            // Module 1 — Drone metadata profiles
+            commands::drone_profiles::list_drone_profiles,
+            commands::drone_profiles::save_drone_profile,
+            commands::drone_profiles::delete_drone_profile,
+            commands::drone_profiles::get_image_raw_tags,
+            commands::drone_profiles::list_session_drones,
+            commands::drone_profiles::build_drone_prompt,
+            commands::drone_profiles::build_drone_feedback,
+            commands::drone_profiles::preview_drone_recipe,
+            commands::drone_profiles::apply_drone_profiles_to_session,
+            commands::drone_profiles::build_drone_contribution,
+            commands::drone_profiles::queue_drone_contribution,
+            commands::drone_profiles::list_drone_contributions,
+            commands::drone_profiles::delete_drone_contribution,
             commands::session::assign_image_to_session,
             commands::session::recalculate_session_date_range,
             commands::session::delete_session,
@@ -1295,7 +1509,6 @@ outputs:
         let registry = init_plugin_registry();
         for expected_id in [
             "template-analysis-plugin",
-            "tree-canopy-density",
             "rgb-vegetation-detection",
             "vegetation-coverage-analytics",
             "vegetation-condition-analysis",

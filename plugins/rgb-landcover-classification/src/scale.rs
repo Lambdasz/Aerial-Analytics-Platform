@@ -3,7 +3,8 @@
 use crate::types::{ScaleConfidence, ScaleInfo, ScaleSource};
 
 const METERS_PER_DEG_LAT: f64 = 111_320.0;
-const DEFAULT_DRONE_HFOV_DEG: f64 = 78.8;
+/// Same assumed field of view as Module 1 and the other RGB plugins.
+const DEFAULT_DRONE_HFOV_DEG: f64 = 60.0;
 
 #[derive(Debug, Clone, Default)]
 pub struct ScaleMetadata {
@@ -13,6 +14,8 @@ pub struct ScaleMetadata {
     pub altitude_m: Option<f64>,
     pub sensor_width_mm: Option<f64>,
     pub focal_length_mm: Option<f64>,
+    /// `metadata.gsd_m`: the app's per-image GSD (Module 1, or the AOI clip).
+    pub app_gsd_m: Option<f64>,
 }
 
 /// Pure priority cascade for GSD resolution:
@@ -27,6 +30,14 @@ pub fn resolve_gsd(explicit_gsd: f64, meta: &ScaleMetadata) -> ScaleInfo {
             gsd_m_per_px: Some(explicit_gsd),
             source: ScaleSource::ExplicitParameter,
             confidence: ScaleConfidence::Measured,
+        };
+    }
+
+    if let Some(gsd) = meta.app_gsd_m.filter(|g| g.is_finite() && *g > 0.0) {
+        return ScaleInfo {
+            gsd_m_per_px: Some(gsd),
+            source: ScaleSource::AppMetadata,
+            confidence: ScaleConfidence::Estimated,
         };
     }
 

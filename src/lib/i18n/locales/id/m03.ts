@@ -18,6 +18,8 @@ export const m03: Translation<typeof en> = {
   "m03.legend.button": "Legenda",
   "m03.layer.listTitle": "Daftar Layer",
   "m03.layer.count_other": "{count} Layer",
+  "m03.layer.dragHandle": "Seret untuk mengubah urutan tampilan (atau gunakan tombol panah)",
+  "m03.layer.orderHint": "Layer paling atas ditampilkan paling atas di peta.",
   "m03.control.zoomIn": "Perbesar",
   "m03.control.zoomOut": "Perkecil",
   "m03.control.closeMeasure": "Tutup Alat Ukur Spasial",

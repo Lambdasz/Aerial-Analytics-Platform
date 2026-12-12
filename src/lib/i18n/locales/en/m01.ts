@@ -265,6 +265,13 @@ export const m01 = {
   "m01.import.noSources": "Choose files or a folder to import.",
   "m01.import.batchFailed": "{name} failed: {error}",
   "m01.detail.overExposed": "over-exposed",
+  "m01.detail.gsd": "GSD {value} cm/px",
+  "m01.detail.gsdSource.focal35mm":
+    "Estimated from the relative altitude and the 35 mm-equivalent focal length",
+  "m01.detail.gsdSource.hfovAssumed":
+    "Estimated from the relative altitude and an assumed 60° field of view (no focal length in the photo)",
+  "m01.detail.gsdSource.gpsAltitudeMsl":
+    "Estimated from the GPS altitude above sea level; only accurate when the ground is near sea level",
   "m01.detail.underExposed": "under-exposed",
   "m01.summary.averageSharpness": "Average sharpness",
   "m01.summary.sharpnessUnavailable": "Sharpness not available yet",
@@ -287,4 +294,99 @@ export const m01 = {
   "m01.dup.openSessionFor": "Open session {session} for {name}",
   "m01.dup.matchFailed": "The match could not be loaded.",
   "m01.dup.notFound": "The stored image was not found in this project.",
+  "m01.drone.open": "Drone profiles",
+  "m01.drone.title": "Drone metadata profiles",
+  "m01.drone.intro":
+    "Some drones write heading, altitude or focal length under tags the app does not know. A profile (recipe) tells the app how to read them. Get one from any AI chat: no API key is stored in the app.",
+  "m01.drone.loading": "Reading the session's drones…",
+  "m01.drone.none": "No image in this session has a camera make and model.",
+  "m01.drone.images_one": "{count} image",
+  "m01.drone.images_other": "{count} images",
+  "m01.drone.missing":
+    "without heading: {heading} · without relative altitude: {altitude} · without GSD: {gsd}",
+  "m01.drone.hasProfile": "Profile saved",
+  "m01.drone.noProfile": "No profile",
+  "m01.drone.deleteProfile": "Delete profile",
+  "m01.drone.profileDeleted":
+    "Profile for {drone} deleted. Images already updated keep their values.",
+  "m01.drone.step1": "1. Copy the request for an AI chat",
+  "m01.drone.step1Help":
+    "Paste it into ChatGPT, Gemini, Claude or any other LLM. Position, serial-number and owner values are hidden.",
+  "m01.drone.copyPrompt": "Copy request (YAML)",
+  "m01.drone.copied": "Copied",
+  "m01.drone.copyFailed": "Could not copy to the clipboard.",
+  "m01.drone.step2": "2. Paste the recipe from the AI chat",
+  "m01.drone.step2Help":
+    "Paste the whole reply; a ```yaml fence is fine. Nothing is saved until you choose to.",
+  "m01.drone.recipePlaceholder":
+    "schema: aap-drone-recipe/v1\ndrone:\n  make: …\nrecipe:\n  - map: { from: …, to: heading_deg }",
+  "m01.drone.check": "Check recipe",
+  "m01.drone.rejected": "The recipe was refused",
+  "m01.drone.copyFeedback": "Copy feedback for the AI chat",
+  "m01.drone.step3": "3. Check results",
+  "m01.drone.tried": "Tried on {sampled} of {matched} images of this drone.",
+  "m01.drone.status.pass": "All checks passed.",
+  "m01.drone.status.skipped": "Some checks could not run for lack of data.",
+  "m01.drone.status.warn": "Some checks look suspicious. Review them before saving.",
+  "m01.drone.status.fail": "The recipe is very likely wrong. It cannot be saved or shared.",
+  "m01.drone.checkTitle.MATCHING_IMAGES": "Matching images",
+  "m01.drone.checkTitle.REQUIRED_FIELDS": "Required fields",
+  "m01.drone.checkTitle.HEADING_VS_TRACK": "Heading vs flight direction",
+  "m01.drone.checkTitle.GSD_RANGE": "Ground sample distance",
+  "m01.drone.checkTitle.FOOTPRINT_OVERLAP": "Footprint overlap",
+  "m01.drone.checkTitle.STEP_NOTES": "Recipe steps",
+  "m01.drone.check.matching": "{count} session images match the recipe's drone.",
+  "m01.drone.check.noMatching":
+    "No image in this session was taken by the recipe's drone (make, model and firmware must match).",
+  "m01.drone.check.required":
+    "{count} of {total} images have heading, relative altitude and 35 mm focal length.",
+  "m01.drone.check.headingPass":
+    "Heading follows the flight direction (median difference {value}°).",
+  "m01.drone.check.headingWarn":
+    "Heading differs from the flight direction by a median {value}°. Fine if the drone flew sideways on purpose; otherwise the heading reference or offset is wrong.",
+  "m01.drone.check.headingSkipped": "Not enough images with GPS and heading to compare.",
+  "m01.drone.check.gsd": "Median GSD {value} cm/px; {count} of {total} images within 0.2–20 cm/px.",
+  "m01.drone.check.gsdMissing":
+    "GSD cannot be computed: relative altitude or image width is missing.",
+  "m01.drone.check.overlap": "Median forward overlap {value}% (a survey usually has 30–95%).",
+  "m01.drone.check.overlapSkipped":
+    "Not enough consecutive images with GPS and GSD to measure overlap.",
+  "m01.drone.check.notesPass": "Every step worked on every image.",
+  "m01.drone.check.notesWarn": "{count} of {total} images had a step that could not act.",
+  "m01.drone.notes": "Steps that could not act",
+  "m01.drone.noteRow": "Step {step}: {reason} ({detail}) in {images} images",
+  "m01.drone.note.TAG_NOT_FOUND": "tag not found",
+  "m01.drone.note.TAG_NOT_NUMERIC": "tag is not a number",
+  "m01.drone.note.FIELD_EMPTY": "field is empty",
+  "m01.drone.note.VALUE_OUT_OF_RANGE": "value out of range",
+  "m01.drone.footprints": "Footprints (grey dashed: before, blue: after the recipe)",
+  "m01.drone.noFootprints": "No footprint can be drawn: the images have no GPS.",
+  "m01.drone.save": "Save profile and apply to this session",
+  "m01.drone.saved": "Profile saved for {drone}. Updated {updated} images.",
+  "m01.drone.savedUnreadable":
+    "Profile saved for {drone}. Updated {updated} images; {unreadable} could not be read.",
+  "m01.drone.share.title": "4. Share as a public contribution?",
+  "m01.drone.share.help":
+    "Other users with the same drone would get this recipe. Only the recipe, the tag names (no values), the check numbers and your chosen credit are sent: never photos, positions or file paths.",
+  "m01.drone.share.yes": "Yes",
+  "m01.drone.share.no": "No",
+  "m01.drone.share.later": "Later",
+  "m01.drone.share.declined": "Not shared. You can share it later from this dialog.",
+  "m01.drone.share.credit": "Credit",
+  "m01.drone.share.anonymous": "Anonymous",
+  "m01.drone.share.name": "Real name",
+  "m01.drone.share.pseudonym": "Pseudonym",
+  "m01.drone.share.namePlaceholder": "Name shown in the public list",
+  "m01.drone.share.permanent":
+    "Once accepted, the name stays in the public repository's history and cannot be fully removed.",
+  "m01.drone.share.cleaned": "Will appear as: {name}",
+  "m01.drone.share.preview": "Show what will be sent",
+  "m01.drone.share.payload": "Exactly what will be sent",
+  "m01.drone.share.queue": "Add to contribution queue",
+  "m01.drone.share.queued":
+    "Saved in the local queue. It will be sent once the community server is available.",
+  "m01.drone.share.copyPayload": "Copy contribution YAML",
+  "m01.drone.share.queueCount_one": "{count} contribution waiting to be sent",
+  "m01.drone.share.queueCount_other": "{count} contributions waiting to be sent",
+  "m01.drone.share.blocked": "A recipe that fails the checks cannot be shared.",
 };

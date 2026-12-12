@@ -30,7 +30,7 @@ pub fn health_report(plugin_id: &str, version: &str, probe: &HealthProbe) -> Val
     }
     if !probe.weights_found {
         problems.push(format!(
-            "model weights not found at '{}'; export them with export_onnx.py",
+            "model weights not found at '{}'; download them from the Plugin Manager",
             probe.weights_path
         ));
     }

@@ -1,6 +1,6 @@
 [package]
 name = "aerial-analytics-platform"
-version = "1.0.0"
+version = "2.8.0"
 description = "Platform to process and analyze RGB aerial imagery captured using standard drones"
 authors = ["you"]
 edition = "2021"
@@ -35,6 +35,8 @@ uuid = { version = "1", features = ["v4", "serde"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 walkdir = "2"
 sha2 = "0.10"
+# Plugin asset downloads (model weights): rustls, so no system OpenSSL is needed.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 dunce = "1"
 tempfile = "3"
 chrono = { version = "0.4", features = ["serde"] }

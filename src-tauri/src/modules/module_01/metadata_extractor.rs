@@ -43,6 +43,7 @@
 //! | [`read_dng`] | Module 1 → other modules | Reads one DNG into `ImageMetadata` without exposing the TIFF parsers |
 //! | `super::dng_preview::read_dng_preview` | Module 1 → other modules | The stored JPEG preview of one DNG, so a browser can display it |
 
+use crate::models::drone_profile::RawTags;
 use crate::models::image::{ImageFormat, ImageMetadata};
 use crate::modules::module_01::error::MetadataError;
 use chrono::NaiveDateTime;
@@ -186,6 +187,26 @@ pub(crate) fn extract_metadata(path: &Path) -> Result<ImageMetadata, MetadataErr
 pub(super) fn extract_with_diagnostic(
     path: &Path,
 ) -> Result<(ImageMetadata, Option<&'static str>), MetadataError> {
+    extract_with_raw_tags(path).map(|(metadata, _, diagnostic)| (metadata, diagnostic))
+}
+
+/// Reads every EXIF and XMP tag of an image as text, keyed
+/// `EXIF:<TagName>` / `XMP:<prefix>:<Name>` (see `raw_tags`).
+///
+/// Used to show what a drone writes and to run drone recipes. The result
+/// includes GPS tags: redact them before anything leaves the app.
+///
+/// # Errors
+///
+/// The same as `extract_metadata`: only an unreadable or unsupported file.
+pub fn read_raw_tags(path: &Path) -> Result<RawTags, MetadataError> {
+    extract_with_raw_tags(path).map(|(_, tags, _)| tags)
+}
+
+/// [`extract_with_diagnostic`] plus every raw tag, from one read of the file.
+pub(super) fn extract_with_raw_tags(
+    path: &Path,
+) -> Result<(ImageMetadata, RawTags, Option<&'static str>), MetadataError> {
     let mut file = std::fs::File::open(path)?;
     let extension = path
         .extension()
@@ -223,13 +244,17 @@ pub(super) fn extract_with_diagnostic(
     // extraction (see `read_exif`): whatever was recovered composes into
     // the tags, the rest stay `None`.
     let (exif, diagnostic) = read_exif(&bytes);
+    let packet = xmp_packet(&bytes, format);
+    let raw_tags = raw_tags::collect_raw_tags(exif.as_ref(), packet);
     let exif = exif.map(|exif| from_exif(&exif)).unwrap_or_default();
     // Never fails: a malformed XMP packet leaves flight telemetry unset
     // instead of discarding the EXIF, GPS and dimensions above.
-    let xmp = xmp_packet(&bytes, format)
-        .map(parse_xmp_dji)
-        .unwrap_or_default();
-    Ok((merge_tags(exif, xmp, dimensions, format), diagnostic))
+    let xmp = packet.map(parse_xmp_dji).unwrap_or_default();
+    Ok((
+        merge_tags(exif, xmp, dimensions, format),
+        raw_tags,
+        diagnostic,
+    ))
 }
 
 /// Reads a single DNG file from disk and returns its metadata.
@@ -1516,6 +1541,8 @@ pub(crate) fn to_plugin_metadata(
             .map_or_else(String::new, |f| f.as_str().to_string()),
     }
 }
+
+mod raw_tags;
 
 #[cfg(test)]
 mod tests;

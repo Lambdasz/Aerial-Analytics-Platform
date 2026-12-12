@@ -113,6 +113,21 @@ impl TryFrom<(&Path, &crate::models::ImageMetadata)> for ExecutionTarget {
         if let Some(alt) = exif.gps_altitude_m.or(exif.absolute_altitude_m) {
             meta.insert("altitude".to_string(), serde_json::json!(alt));
         }
+        if let Some(relative) = exif.relative_altitude_m {
+            meta.insert("relative_altitude".to_string(), serde_json::json!(relative));
+        }
+        if let Some(focal) = exif.focal_length_35mm {
+            meta.insert("focal_length_35mm".to_string(), serde_json::json!(focal));
+        }
+        if let Some(gsd) = crate::modules::module_01::gsd::estimate_gsd(
+            &crate::modules::module_01::gsd::GsdInput::from_metadata(exif),
+        ) {
+            meta.insert("gsd_m".to_string(), serde_json::json!(gsd.gsd_m));
+            meta.insert(
+                "gsd_source".to_string(),
+                serde_json::json!(gsd.source.as_str()),
+            );
+        }
 
         if let Some(dt) = exif.date_time_original {
             meta.insert(

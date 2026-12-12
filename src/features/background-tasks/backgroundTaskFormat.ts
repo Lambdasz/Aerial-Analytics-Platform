@@ -1,5 +1,5 @@
 import { getLocale, type MessageKey, type TFunction } from "../../lib/i18n";
-import { formatTime } from "../../lib/i18n/format";
+import { formatBytes, formatTime } from "../../lib/i18n/format";
 import { isLive, type TaskSnapshot, type TaskState } from "../../lib/backgroundTasks";
 
 /** Which panel group a task state belongs to. */
@@ -31,6 +31,9 @@ const EXPORT_TITLE_KEYS: Readonly<Record<string, MessageKey>> = {
 /** The task title in the UI language. */
 export function taskTitle(task: Pick<TaskSnapshot, "kind" | "title">, t: TFunction): string {
   if (task.kind === "blur_scoring") return t("tasks.title.blurScoring");
+  // The Rust side sends the plugin's own name, which is not translated.
+  if (task.kind === "plugin_asset_download")
+    return t("tasks.title.assetDownload", { name: task.title });
   const key = EXPORT_TITLE_KEYS[task.title];
   return key ? t(key) : task.title;
 }
@@ -90,6 +93,23 @@ export function metaText(task: TaskSnapshot, now: number, t: TFunction): string 
   const took = formatDuration(elapsedMs(task, now), t);
   const clock = formatClock(task.finishedAt);
   const error = task.error ?? t("tasks.meta.unknownError");
+  if (task.kind === "plugin_asset_download") {
+    const done = formatBytes(getLocale(), task.done);
+    const total = formatBytes(getLocale(), task.total);
+    switch (task.state) {
+      case "queued":
+        return t("tasks.meta.waiting");
+      case "running":
+        return t("tasks.asset.meta.running", { done, total, took });
+      case "done":
+      case "warn":
+        return t("tasks.asset.meta.done", { total, clock });
+      case "cancelled":
+        return t("tasks.asset.meta.cancelled", { took });
+      case "failed":
+        return t("tasks.asset.meta.failed", { error });
+    }
+  }
   if (task.kind === "dashboard_export") {
     switch (task.state) {
       case "queued":
@@ -135,6 +155,24 @@ export function metaText(task: TaskSnapshot, now: number, t: TFunction): string 
 
 /** The "Current work" strip shown when a task card is expanded. */
 export function currentWork(task: TaskSnapshot, t: TFunction): { title: string; sub: string } {
+  if (task.kind === "plugin_asset_download") {
+    const progress = t("tasks.asset.work.progress", {
+      done: formatBytes(getLocale(), task.done),
+      total: formatBytes(getLocale(), task.total),
+    });
+    switch (task.state) {
+      case "queued":
+      case "running":
+        return { title: t("tasks.asset.work.running"), sub: progress };
+      case "done":
+      case "warn":
+        return { title: t("tasks.asset.work.done"), sub: t("tasks.asset.work.doneSub") };
+      case "cancelled":
+        return { title: t("tasks.asset.work.cancelled"), sub: t("tasks.asset.work.cancelledSub") };
+      case "failed":
+        return { title: t("tasks.asset.work.failed"), sub: task.error ?? progress };
+    }
+  }
   if (task.kind === "dashboard_export") {
     switch (task.state) {
       case "queued":

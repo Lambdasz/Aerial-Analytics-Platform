@@ -271,6 +271,20 @@ fn test_autofill_image_metadata_from_sqlite_fixture() {
         serde_json::json!({ "lat": -1.25, "lon": 116.85 })
     );
     assert_eq!(full["altitude"], serde_json::json!(82.5));
-    assert_eq!(full["relative_altitude"], serde_json::json!(82.5));
+    // Sea-level GPS altitude is never passed off as height above ground.
+    assert!(full.get("relative_altitude").is_none());
+    assert!(full.get("gsd_m").is_none());
     assert_eq!(full["timestamp"], serde_json::json!("2026-05-01 08:30:00"));
+
+    conn.execute(
+        "UPDATE image SET relative_altitude_m = 80.0, focal_length_35mm = 24, \
+            gsd_m = 0.03, gsd_source = 'focal_35mm' WHERE id = ?1",
+        [&full_img_id],
+    )
+    .unwrap();
+    let full = autofill_image_metadata(&conn, "/lib/full.jpg").expect("metadata expected");
+    assert_eq!(full["relative_altitude"], serde_json::json!(80.0));
+    assert_eq!(full["focal_length_35mm"], serde_json::json!(24));
+    assert_eq!(full["gsd_m"], serde_json::json!(0.03));
+    assert_eq!(full["gsd_source"], serde_json::json!("focal_35mm"));
 }

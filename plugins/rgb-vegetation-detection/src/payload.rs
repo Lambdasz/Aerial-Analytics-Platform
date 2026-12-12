@@ -67,25 +67,17 @@ impl<'a> AnalysisRequest<'a> {
             return calculate_bounds_from_geometry(self.geometry).map(Some);
         }
 
-        let (gps, resolution, altitude, focal) = (
-            &self.metadata["gps"],
-            &self.metadata["resolution"],
-            &self.metadata["relative_altitude"],
-            &self.metadata["focal_length_35mm"],
-        );
-        if ![gps, resolution, altitude].into_iter().all(truthy) {
+        let (gps, resolution) = (&self.metadata["gps"], &self.metadata["resolution"]);
+        if ![gps, resolution].into_iter().all(truthy) {
             return Ok(None);
         }
-
         let number = |value: &Value, name: &str| {
             value
                 .as_f64()
                 .ok_or_else(|| AnalysisError::Value(format!("invalid {name}")))
         };
-        let distance = number(altitude, "relative_altitude")?;
-        let gsd = match focal.as_f64() {
-            Some(focal) if focal > 0.0 => calculate_gsd(distance, focal, width, height),
-            _ => calculate_gsd_from_hfov(distance, 60.0, width),
+        let Some(gsd) = self.gsd_m(width, height)? else {
+            return Ok(None);
         };
         Ok(Some(calculate_bounds_from_gps(
             number(&gps["lat"], "gps.lat")?,
@@ -94,6 +86,29 @@ impl<'a> AnalysisRequest<'a> {
             width,
             height,
         )))
+    }
+}
+
+impl AnalysisRequest<'_> {
+    /// GSD in m/px: the app's `metadata.gsd_m` (Module 1 computes it once
+    /// per image) when present, otherwise an estimate from
+    /// `relative_altitude` and the focal length, or an assumed 60° field of
+    /// view. `None` when neither is available.
+    pub fn gsd_m(&self, width: usize, height: usize) -> Result<Option<f64>> {
+        if let Some(gsd) = self.metadata["gsd_m"].as_f64().filter(|g| *g > 0.0) {
+            return Ok(Some(gsd));
+        }
+        let altitude = &self.metadata["relative_altitude"];
+        if !truthy(altitude) {
+            return Ok(None);
+        }
+        let distance = altitude
+            .as_f64()
+            .ok_or_else(|| AnalysisError::Value("invalid relative_altitude".into()))?;
+        Ok(Some(match self.metadata["focal_length_35mm"].as_f64() {
+            Some(focal) if focal > 0.0 => calculate_gsd(distance, focal, width, height),
+            _ => calculate_gsd_from_hfov(distance, 60.0, width),
+        }))
     }
 }
 

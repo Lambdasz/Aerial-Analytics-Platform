@@ -55,6 +55,8 @@ export type LayerDisplayMode =
       image_url: string;
       opacity: number;
       bounds: [[number, number], [number, number]];
+      /** Clockwise turn about the centre of `bounds` (a flight photo's heading). */
+      rotation_deg?: number | null;
       fields?: FieldDef[] | null;
     };
 
