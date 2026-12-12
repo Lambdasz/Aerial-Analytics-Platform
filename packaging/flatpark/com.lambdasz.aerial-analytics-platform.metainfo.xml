@@ -26,6 +26,12 @@
     <p>flatpak override --user --filesystem=home:ro com.lambdasz.aerial-analytics-platform</p>
     <p>To undo every override: flatpak override --user --reset com.lambdasz.aerial-analytics-platform</p>
   </description>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Map explorer with flight photos, analysis layers and an area of interest</caption>
+      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/main/packaging/flatpark/screenshots/map-explorer.png</image>
+    </screenshot>
+  </screenshots>
   <launchable type="desktop-id">com.lambdasz.aerial-analytics-platform.desktop</launchable>
   <categories>
     <category>Science</category>

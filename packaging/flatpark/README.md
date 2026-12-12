@@ -15,6 +15,7 @@ become `registry/com.lambdasz.aerial-analytics-platform/` in a fork of
 | `com.lambdasz.aerial-analytics-platform.metainfo.xml` | AppStream metadata; the newest `<release>` is the pinned version        |
 | `com.lambdasz.aerial-analytics-platform.png`          | 512×512 icon (copy of `src-tauri/icons/icon.png`)                       |
 | `resolve-update.sh`                                   | Prints the latest release `.deb` as JSON for FlatPark's updater         |
+| `screenshots/map-explorer.png`                        | Default AppStream screenshot                                            |
 | `pin-release.sh`                                      | Local helper, **not** copied into the registry: pins the latest release |
 
 ## Steps to submit
@@ -44,6 +45,8 @@ become `registry/com.lambdasz.aerial-analytics-platform/` in a fork of
 ## Known gaps before the PR
 
 - Analysis plugins (`plugins/`) are not part of the `.deb`, so the packaged app runs without them.
-- No screenshot yet: the metainfo needs exactly one `<screenshot type="default">` hosted in this repo.
+- The default screenshot (`screenshots/map-explorer.png`, a PNG copy of
+  `docs/images/screenshots/map-explorer.webp`, since AppStream takes PNG or JPEG only) is linked from
+  this repo's `main` branch, so its URL only resolves after this folder is merged.
 - As the developer you can ask FlatPark for `catalog.upstream_approved: true`; then the bugtracker
   link points at this repo's issues instead of FlatPark's.
