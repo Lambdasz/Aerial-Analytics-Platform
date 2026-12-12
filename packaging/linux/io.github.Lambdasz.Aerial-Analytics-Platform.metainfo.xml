@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.Lambdasz.Aerial-Analytics-Platform</id>
+  <name>Aerial Analytics Platform</name>
+  <summary>An linux app to analyze photos from drones</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.lambdasz">
+    <name>Lambdasz</name>
+  </developer>
+  <url type="homepage">https://github.com/Lambdasz/Aerial-Analytics-Platform</url>
+  <url type="vcs-browser">https://github.com/Lambdasz/Aerial-Analytics-Platform</url>
+  <url type="bugtracker">https://github.com/Lambdasz/Aerial-Analytics-Platform/issues</url>
+  <url type="help">https://github.com/Lambdasz/Aerial-Analytics-Platform/issues</url>
+  <description>
+    <p>Aerial Analytics Platform can import RGB photos such as JPGS and DNGs that are captured by drones. If metadata are not the same as the app provides, user can copy YAML that provided by app and then they can send it to LLM so the LLM would help to align the metadatas from various drone vendors (if its just a different naming).
+    </p>
+
+    <p>This desktop linux app could analyze images that has been imported using a plugins. For the starter plugins could be checked at github.com/Lambdasz/ repositories. Donwload the zip in the release, and assign it to the plugin menu on the application.</p>
+
+    <p>The result of the application are shown in map explorer, export the results, data and provides other features such as AOI analysis and Temporal Analysis if user needs to analyze only a specific time or areas.</p>
+    
+    <p>This app could read photos from Pictures folder and from other removable medias. For the export its saves to Downloads.</p>
+        
+  </description>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The screenshot of the App, featured map explorer</caption>
+      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.9.5/packaging/linux/screenshots/map-explorer.png</image>
+    </screenshot>
+  </screenshots>
+  <launchable type="desktop-id">io.github.Lambdasz.Aerial-Analytics-Platform.desktop</launchable>
+  <categories>
+    <category>Science</category>
+    <category>Geography</category>
+  </categories>
+  <keywords>
+    <keyword>drone</keyword>
+    <keyword>aerial</keyword>
+    <keyword>gis</keyword>
+    <keyword>vegetation</keyword>
+  </keywords>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </recommends>
+  <content_rating type="oars-1.1" />
+  <provides>
+    <binary>aerial-analytics-platform</binary>
+  </provides>
+  <releases>
+    <release version="2.9.5" date="2026-12-13">
+      <description>
+        <p>First release on flatpak</p>
+      </description>
+    </release>
+  </releases>
+</component>

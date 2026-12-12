@@ -95,3 +95,7 @@ trailer/
 
 # Local flatpak-builder cache
 .flatpak-builder/
+
+# Local flatpak-builder output
+build-dir/
+repo/
