@@ -37,9 +37,9 @@ modules:
         filename: aerial-analytics-platform.deb
         only-arches:
           - x86_64
-        url: https://github.com/Lambdasz/Aerial-Analytics-Platform/releases/download/v2.9.3/aerial-analytics-platform_2.9.1_amd64.deb
-        sha256: b88d10f9645d339d7d11a56959c252be539bdfb6e01d687d6bbb52d125c031ef
-        size: 11180892
+        url: https://github.com/Lambdasz/Aerial-Analytics-Platform/releases/download/v2.9.4/aerial-analytics-platform_2.9.4_amd64.deb
+        sha256: a2c5ee1238221b7c14c4146dbc8e4c8d3cee38795c18b04c72f98b1789824dfc
+        size: 11242508
       # END MANAGED EXTRA-DATA
       - type: file
         path: apply_extra.sh
