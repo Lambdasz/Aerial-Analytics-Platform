@@ -17,8 +17,7 @@ use crate::plots::{
     calculate_plot_coverage, compare_plots, parse_plots, plots_geojson, polygon_pixel_mask,
 };
 use crate::types::{
-    BinaryMask, Coverage, GridCell, PlotResult, PluginError, Result, RgbArray,
-    METERS_PER_DEGREE_LAT, VALID_METHODS,
+    BinaryMask, Coverage, GridCell, PlotResult, PluginError, Result, RgbArray, VALID_METHODS,
 };
 use crate::zonation::{generate_zonation, round6, zonation_geojson};
 
@@ -271,9 +270,7 @@ pub fn analyze(payload: &Value, output_path: &Path, start: Instant) -> Result<Va
     let area_gsd = bounds
         .filter(|_| parse_bounds_override(parameters).is_some())
         .and_then(|b| {
-            let center_lat = (b[1] + b[3]) / 2.0;
-            let width_m = (b[2] - b[0]) * METERS_PER_DEGREE_LAT * center_lat.to_radians().cos();
-            let height_m = (b[3] - b[1]) * METERS_PER_DEGREE_LAT;
+            let (width_m, height_m) = aap_geo::ground_size_m(b);
             let pixels = (mask.width * mask.height) as f64;
             (pixels > 0.0).then(|| (width_m * height_m / pixels).sqrt())
         })

@@ -208,28 +208,7 @@ pub fn parse_canopy_source(parameters: &Value) -> Result<CanopyMaskSource> {
 /// assert_eq!(parse_bounds_override(&p), Some(GeoBounds([115.0, 29.0, 116.0, 30.0])));
 /// ```
 pub fn parse_bounds_override(parameters: &Value) -> Option<GeoBounds> {
-    let raw = &parameters["image_bounds"];
-    let parsed = match raw {
-        Value::Array(_) => raw.clone(),
-        Value::String(text) if !text.trim().is_empty() => {
-            serde_json::from_str::<Value>(text).ok()?
-        }
-        _ => return None,
-    };
-    let values: Vec<f64> = parsed
-        .as_array()?
-        .iter()
-        .filter_map(Value::as_f64)
-        .collect();
-    if values.len() == 4
-        && values.iter().all(|v| v.is_finite())
-        && values[2] > values[0]
-        && values[3] > values[1]
-    {
-        Some(GeoBounds([values[0], values[1], values[2], values[3]]))
-    } else {
-        None
-    }
+    aap_geo::parse_bounds_value(&parameters["image_bounds"]).map(GeoBounds)
 }
 
 /// Mengekstrak cincin poligon luar AOI dalam koordinat `(lon, lat)` dari payload.
@@ -249,11 +228,7 @@ pub fn parse_bounds_override(parameters: &Value) -> Option<GeoBounds> {
 /// assert_eq!(aoi_ring(&p).map(|r| r.len()), Some(3));
 /// ```
 pub fn aoi_ring(payload: &Value) -> Option<Vec<(f64, f64)>> {
-    let ring = payload["aoi"]["geometry"]["coordinates"]
-        .as_array()?
-        .first()?
-        .as_array()?;
-    extract_lon_lat_ring(ring)
+    aap_geo::aoi_ring(payload)
 }
 
 /// Mem-parsing parameter `plots` (array YAML/JSON atau string JSON) menjadi daftar [`PlotRequest`].

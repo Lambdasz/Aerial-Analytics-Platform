@@ -25,7 +25,6 @@ impl fmt::Display for PluginError {
 
 impl std::error::Error for PluginError {}
 
-pub const METERS_PER_DEGREE_LAT: f64 = 111_320.0;
 pub const EPSILON: f64 = 1e-6;
 /// Fallback horizontal field of view when metadata carries no focal length.
 pub const ASSUMED_HFOV_DEG: f64 = 60.0;

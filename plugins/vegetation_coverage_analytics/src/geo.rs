@@ -4,7 +4,7 @@
 
 use serde_json::Value;
 
-use crate::types::{ASSUMED_HFOV_DEG, METERS_PER_DEGREE_LAT};
+use crate::types::ASSUMED_HFOV_DEG;
 
 /// Ground sample distance from altitude and 35 mm-equivalent focal length. Pure.
 pub fn calculate_gsd(
@@ -37,7 +37,8 @@ pub fn calculate_gsd_from_hfov(
     Some(ground_width_m / image_width_px as f64)
 }
 
-/// `[min_lon, min_lat, max_lon, max_lat]` centered on a GPS point. Pure.
+/// Footprint `[min_lon, min_lat, max_lon, max_lat]` from the GPS centre and
+/// GSD, via the shared `aap_geo::photo_bounds`. Pure.
 pub fn bounds_from_gps(
     lat: f64,
     lon: f64,
@@ -45,76 +46,26 @@ pub fn bounds_from_gps(
     image_width_px: usize,
     image_height_px: usize,
 ) -> Option<[f64; 4]> {
-    if gsd_m <= 0.0 || image_width_px == 0 || image_height_px == 0 {
-        return None;
-    }
-    let ground_width = image_width_px as f64 * gsd_m;
-    let ground_height = image_height_px as f64 * gsd_m;
-    let delta_lat = (ground_height / 2.0) / METERS_PER_DEGREE_LAT;
-    let delta_lon = (ground_width / 2.0) / (METERS_PER_DEGREE_LAT * lat.to_radians().cos());
-    Some([
-        lon - delta_lon,
-        lat - delta_lat,
-        lon + delta_lon,
-        lat + delta_lat,
-    ])
-}
-
-/// Pixel centers expressed in WGS84 lon/lat across the image bounds. Pure.
-pub fn pixel_centers(
-    bounds: [f64; 4],
-    width: usize,
-    height: usize,
-) -> impl Iterator<Item = (usize, f64, f64)> {
-    let [min_lon, min_lat, max_lon, max_lat] = bounds;
-    let lon_span = max_lon - min_lon;
-    let lat_span = max_lat - min_lat;
-    (0..height).flat_map(move |y| {
-        (0..width).map(move |x| {
-            let lon = min_lon + lon_span * ((x as f64 + 0.5) / width as f64);
-            let lat = max_lat - lat_span * ((y as f64 + 0.5) / height as f64);
-            (y * width + x, lon, lat)
-        })
+    aap_geo::photo_bounds(&aap_geo::FootprintInput {
+        lat: Some(lat),
+        lon: Some(lon),
+        width_px: u32::try_from(image_width_px).ok(),
+        height_px: u32::try_from(image_height_px).ok(),
+        gsd_m: Some(gsd_m).filter(|g| *g > 0.0),
+        altitude_m: None,
     })
 }
 
-/// Outer ring of an AOI geometry (`Polygon`) as lon/lat pairs. Pure.
+pub use aap_geo::pixel_centers;
+
+/// Outer ring of the payload AOI as lon/lat pairs (`aap_geo::aoi_ring`). Pure.
 pub fn aoi_ring(payload: &Value) -> Option<Vec<(f64, f64)>> {
-    let geometry = &payload["aoi"]["geometry"];
-    let coordinates = geometry["coordinates"].as_array()?;
-    let ring = coordinates.first()?.as_array()?;
-    let points: Vec<(f64, f64)> = ring
-        .iter()
-        .filter_map(|point| {
-            let pair = point.as_array()?;
-            Some((pair.first()?.as_f64()?, pair.get(1)?.as_f64()?))
-        })
-        .collect();
-    (points.len() >= 3).then_some(points)
+    aap_geo::aoi_ring(payload)
 }
 
-/// Bounds of an AOI: polygon ring or bbox array. Pure.
+/// Bounds of the payload AOI: polygon or bbox array (`aap_geo::aoi_bounds`). Pure.
 pub fn bounds_from_aoi(payload: &Value) -> Option<[f64; 4]> {
-    if let Some(ring) = aoi_ring(payload) {
-        let init = [
-            f64::INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::NEG_INFINITY,
-        ];
-        let bounds = ring.into_iter().fold(init, |acc, (lon, lat)| {
-            [
-                acc[0].min(lon),
-                acc[1].min(lat),
-                acc[2].max(lon),
-                acc[3].max(lat),
-            ]
-        });
-        return Some(bounds);
-    }
-    let bbox = payload["aoi"]["geometry"]["coordinates"].as_array()?;
-    let values: Vec<f64> = bbox.iter().filter_map(Value::as_f64).collect();
-    (values.len() == 4).then(|| [values[0], values[1], values[2], values[3]])
+    aap_geo::aoi_bounds(payload)
 }
 
 pub fn metadata_number(metadata: &Value, key: &str) -> Option<f64> {
@@ -160,26 +111,13 @@ pub fn resolve_gsd(
 /// caller (the app sends the visible flight-photo tile so the grid lines up
 /// with the imagery instead of the full camera footprint). Pure.
 pub fn parse_bounds_override(parameters: &Value) -> Option<[f64; 4]> {
-    let raw = &parameters["image_bounds"];
-    let parsed = match raw {
-        Value::Array(_) => raw.clone(),
-        Value::String(text) if !text.trim().is_empty() => {
-            serde_json::from_str::<Value>(text).ok()?
-        }
-        _ => return None,
-    };
-    let values: Vec<f64> = parsed
-        .as_array()?
-        .iter()
-        .filter_map(Value::as_f64)
-        .collect();
-    if values.len() != 4 || values[2] <= values[0] || values[3] <= values[1] {
-        return None;
-    }
-    Some([values[0], values[1], values[2], values[3]])
+    aap_geo::parse_bounds_value(&parameters["image_bounds"])
 }
 
-/// Bounds from the explicit override, else AOI, else GPS + GSD. Pure.
+/// Bounds in the order shared by every plugin
+/// (`aap_geo::resolve_photo_bounds`): `image_bounds` override, AOI, the app's
+/// `metadata.bounds` (unless a `gsd_m` parameter changed the scale), then
+/// GPS + GSD. Pure.
 pub fn resolve_bounds(
     payload: &Value,
     parameters: &Value,
@@ -188,20 +126,15 @@ pub fn resolve_bounds(
     width: usize,
     height: usize,
 ) -> Option<[f64; 4]> {
-    if let Some(bounds) = parse_bounds_override(parameters) {
-        return Some(bounds);
-    }
-    if let Some(bounds) = bounds_from_aoi(payload) {
-        return Some(bounds);
-    }
-    let gps = &metadata["gps"];
-    bounds_from_gps(
-        gps["lat"].as_f64()?,
-        gps["lon"].as_f64()?,
-        gsd_m?,
-        width,
-        height,
-    )
+    aap_geo::resolve_photo_bounds(&aap_geo::BoundsSources {
+        payload,
+        parameters,
+        metadata,
+        gsd_m,
+        gsd_overridden: number_param(parameters, "gsd_m").is_some_and(|g| g > 0.0),
+        width_px: width,
+        height_px: height,
+    })
 }
 
 #[cfg(test)]
@@ -267,5 +200,20 @@ mod tests {
             resolve_bounds(&json!({}), &parameters, &metadata, Some(1.0), 100, 50).unwrap();
         assert!(gps_only[0] < 0.0 && gps_only[2] > 0.0);
         assert!(gps_only[1] < 0.0 && gps_only[3] > 0.0);
+    }
+
+    #[test]
+    fn app_footprint_is_used_unless_the_gsd_is_overridden() {
+        let metadata = json!({
+            "gps": { "lat": 0.0, "lon": 100.0 },
+            "gsd_m": 0.02,
+            "bounds": [99.9, -0.1, 100.1, 0.1]
+        });
+        let payload = json!({});
+        let app = resolve_bounds(&payload, &json!({}), &metadata, Some(0.02), 4000, 3000);
+        assert_eq!(app, Some([99.9, -0.1, 100.1, 0.1]));
+        let overridden = json!({ "gsd_m": 0.05 });
+        let own = resolve_bounds(&payload, &overridden, &metadata, Some(0.05), 4000, 3000);
+        assert_eq!(own, bounds_from_gps(0.0, 100.0, 0.05, 4000, 3000));
     }
 }

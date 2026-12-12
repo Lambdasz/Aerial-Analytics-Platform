@@ -59,12 +59,19 @@ impl<'a> AnalysisRequest<'a> {
         }
     }
 
+    /// Image bounds in the order shared by every plugin
+    /// (`aap_geo::resolve_photo_bounds`): `image_bounds` parameter, AOI,
+    /// the app's `metadata.bounds`, then GPS + GSD.
     pub fn bounds(&self, width: usize, height: usize) -> Result<Option<Vec<f64>>> {
-        if let Some(bounds) = parse_bounds_override(&self.parameters["image_bounds"]) {
-            return Ok(Some(bounds));
+        if let Some(bounds) = aap_geo::parse_bounds_value(&self.parameters["image_bounds"]) {
+            return Ok(Some(bounds.to_vec()));
         }
         if truthy(self.geometry) {
             return calculate_bounds_from_geometry(self.geometry).map(Some);
+        }
+        // Module 1's footprint, built from the same GSD as `metadata.gsd_m`.
+        if let Some(bounds) = aap_geo::metadata_bounds(self.metadata) {
+            return Ok(Some(bounds.to_vec()));
         }
 
         let (gps, resolution) = (&self.metadata["gps"], &self.metadata["resolution"]);
@@ -79,13 +86,14 @@ impl<'a> AnalysisRequest<'a> {
         let Some(gsd) = self.gsd_m(width, height)? else {
             return Ok(None);
         };
-        Ok(Some(calculate_bounds_from_gps(
+        let bounds = calculate_bounds_from_gps(
             number(&gps["lat"], "gps.lat")?,
             number(&gps["lon"], "gps.lon")?,
             gsd,
             width,
             height,
-        )))
+        );
+        Ok((!bounds.is_empty()).then_some(bounds))
     }
 }
 
@@ -126,18 +134,4 @@ fn truthy(value: &Value) -> bool {
         Value::Array(items) => !items.is_empty(),
         Value::Object(fields) => !fields.is_empty(),
     }
-}
-
-fn parse_bounds_override(raw: &Value) -> Option<Vec<f64>> {
-    let decoded;
-    let items = match raw {
-        Value::Array(items) => items,
-        Value::String(text) if !text.trim().is_empty() => {
-            decoded = serde_json::from_str::<Value>(text).ok()?;
-            decoded.as_array()?
-        }
-        _ => return None,
-    };
-    let values: Vec<f64> = items.iter().filter_map(Value::as_f64).collect();
-    (values.len() == 4 && values[2] > values[0] && values[3] > values[1]).then_some(values)
 }
