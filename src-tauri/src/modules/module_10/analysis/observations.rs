@@ -135,6 +135,9 @@ pub struct ImageObservation {
     /// Module 1's ground sample distance (m/px); the footprint uses it
     /// before the assumed field of view.
     pub gsd_m: Option<f64>,
+    /// Module 1's camera heading, degrees clockwise from north: the footprint
+    /// is turned by it.
+    pub heading_deg: Option<f64>,
 }
 
 impl ImageObservation {
@@ -149,6 +152,15 @@ impl ImageObservation {
             width: None,
             height: None,
             gsd_m: None,
+            heading_deg: None,
+        }
+    }
+
+    /// Attaches Module 1's camera heading.
+    pub fn with_heading(self, heading_deg: Option<f64>) -> Self {
+        Self {
+            heading_deg,
+            ..self
         }
     }
 
@@ -205,7 +217,8 @@ pub fn observation_from_image(image: &Image) -> Result<ImageObservation, Observa
                 image.width,
                 image.height,
             )
-            .with_gsd(image.gsd_m),
+            .with_gsd(image.gsd_m)
+            .with_heading(image.heading_deg),
     )
 }
 

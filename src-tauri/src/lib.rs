@@ -288,6 +288,11 @@
 //!   `gsd_source`) with the camera tags; the executor sends it to plugins as
 //!   `metadata.gsd_m`, and Module 3/9/10 footprints scale by it.
 //!   `modules::module_01::gsd_backfill` fills older rows once at startup.
+//! - `modules::module_01::camera_heading` — `camera_heading_deg`, the camera
+//!   direction stored as `image.heading_deg`: EXIF `GPSImgDirection`, else the
+//!   XMP gimbal yaw, else the flight yaw. Module 3 and 9 rotate photo
+//!   footprints by it. `modules::module_01::heading_backfill` reads it once
+//!   for older rows at startup (`heading_checked` marks rows already read).
 //! - `modules::module_01::blur_task` — `score_pending`, which drains one
 //!   session's queue on up to 4 scoped worker threads with a cooperative
 //!   cancel flag checked between images.
@@ -404,6 +409,13 @@
 //!   reference.
 //! - `map_controller` — facade re-export of `modules::module_03` for
 //!   backward-compatible call sites.
+//! - Turned photo footprints — a flight photo is its north-up box
+//!   (`image_bounds`, what plugins map pixels onto) turned clockwise by
+//!   `image.heading_deg` about its centre. The map draws photos turned; AOIs
+//!   and plots are moved into the photo's frame before a plugin runs, and
+//!   `publish_plugin_run` turns the output back with a `models::photo_frame::PhotoFrame`
+//!   (`modules::module_03::sp_result::photo_frame_logic`: vector features
+//!   turned, raster overlays stored with `rotation_deg`). Plugins are unchanged.
 //!
 //! ### Tauri Commands
 //!
@@ -649,6 +661,9 @@
 //! - `modules::module_10::coverage` — ExG coverage from an image file.
 //! - `modules::module_10::spatial_change` — mask diff, resampling, connected
 //!   change regions and GeoJSON ([`modules::module_10::spatial_change::build_report`]).
+//!   Masks are laid over each photo's unrotated box and turned by its camera
+//!   heading; the diff samples both through that turn and skips cells outside
+//!   either footprint.
 //! - `modules::module_10::comparisons` — `temporal_comparison` history table.
 //! - `modules::module_10::visualization` — 10.8 summary lines and payload.
 //! - `modules::module_10::aggregator` — pure adapters extracting stored
@@ -1088,11 +1103,17 @@ pub fn run() {
             });
             // Rows imported before GSD was stored get it from their library
             // copy, off the startup path.
+            // The heading backfill runs after it on the same thread, so the
+            // library is never read by both at once.
             let gsd_db = Arc::clone(&db);
             std::thread::spawn(move || {
                 let filled = modules::module_01::gsd_backfill::backfill_gsd(&gsd_db);
                 if filled > 0 {
                     eprintln!("info: estimated GSD for {filled} existing image(s)");
+                }
+                let headed = modules::module_01::heading_backfill::backfill_heading(&gsd_db);
+                if headed > 0 {
+                    eprintln!("info: read the camera heading of {headed} existing image(s)");
                 }
             });
             let sweep_db = Arc::clone(&db);

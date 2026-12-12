@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type L from "leaflet";
 import { ImageOverlay, Pane, Popup, useMap } from "react-leaflet";
 import type { LayerState } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
-import { estimatePhotoBounds } from "../lib/photoFootprint";
+import { estimatePhotoBounds, photoRotationDeg } from "../lib/photoFootprint";
+import { setOverlayRotation } from "../lib/leaflet/rotatedImageOverlay";
 import { loadImageThumbnail } from "../../../lib/imagePreview";
 import { FLIGHT_PHOTOS_LAYER_ID, MIN_FLIGHT_PHOTO_ZOOM } from "../config/mapConfig";
 import { useImageSync } from "../store/ImageSyncContext";
@@ -23,9 +25,53 @@ export interface FlightPhotoLayerProps {
   hiddenPhotoIds?: ReadonlySet<string>;
 }
 
+interface PhotoOverlayProps {
+  image: DroneImageMetadata;
+  bounds: [[number, number], [number, number]];
+  url: string;
+  opacity: number;
+  onSelect: (imageId: string) => void;
+}
+
+/**
+ * One flight photo: the unrotated footprint box, turned by the camera heading
+ * about its centre. Memoised so a thumbnail arriving for one photo does not
+ * reset every other overlay.
+ */
+const PhotoOverlay = memo(function PhotoOverlay({
+  image,
+  bounds,
+  url,
+  opacity,
+  onSelect,
+}: PhotoOverlayProps) {
+  const overlayRef = useRef<L.ImageOverlay | null>(null);
+  const rotation = photoRotationDeg(image);
+  useEffect(() => {
+    if (overlayRef.current) setOverlayRotation(overlayRef.current, rotation);
+  }, [rotation]);
+  return (
+    <ImageOverlay
+      ref={overlayRef}
+      url={url}
+      bounds={bounds}
+      opacity={opacity}
+      interactive
+      eventHandlers={{
+        click: () => onSelect(image.image_id),
+      }}
+    >
+      <Popup pane="popupPane">
+        <ImagePopupCard image={image} />
+      </Popup>
+    </ImageOverlay>
+  );
+});
+
 /**
  * Renders session flight photos as estimated-footprint image overlays
- * (one rectangle per frame) when valid GPS altitude is available, and falls
+ * (one frame per photo, turned by its camera heading) when a footprint can be
+ * estimated, and falls
  * back to `<DroneImageMarker />` point markers when altitude is missing or
  * thumbnail loading fails — so geotagged Module 1 photos never disappear
  * silently on the map.
@@ -40,6 +86,10 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
 }) => {
   const map = useMap();
   const { setActiveImage } = useImageSync();
+  const selectFromMap = useCallback(
+    (imageId: string) => setActiveImage(imageId, "map"),
+    [setActiveImage],
+  );
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
   const [currentZoom, setCurrentZoom] = useState<number>(() => map.getZoom());
@@ -150,20 +200,14 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
         className="aap-raster-click-layer"
       >
         {overlayImages.map(({ image, bounds, url }) => (
-          <ImageOverlay
+          <PhotoOverlay
             key={image.image_id}
-            url={url}
+            image={image}
             bounds={bounds}
+            url={url}
             opacity={opacity}
-            interactive
-            eventHandlers={{
-              click: () => setActiveImage(image.image_id, "map"),
-            }}
-          >
-            <Popup pane="popupPane">
-              <ImagePopupCard image={image} />
-            </Popup>
-          </ImageOverlay>
+            onSelect={selectFromMap}
+          />
         ))}
       </Pane>
 

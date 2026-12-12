@@ -33,6 +33,7 @@ import {
   errorSummary,
   type LonLatBounds,
   photoBounds,
+  plotInPhotoFrame,
   plotTouchesBounds,
   runIssueKind,
   type RunIssueKind,
@@ -287,6 +288,7 @@ export function AnalysePlotsDialog({
     image: StoredImage,
     bounds: LonLatBounds,
     plot: PlotRecord,
+    geometry: PlotRecord["geometry"],
   ): Promise<string | null> => {
     setCurrentPlot(plot.name);
     return startPluginJob({
@@ -296,7 +298,7 @@ export function AnalysePlotsDialog({
       mime_type: mimeFor(image),
       aoi: {
         type: "geojson_polygon",
-        geometry: plot.geometry,
+        geometry,
       },
       parameters: { image_bounds: [...bounds] },
     })
@@ -315,15 +317,21 @@ export function AnalysePlotsDialog({
       });
   };
 
-  /** Plot job, or a skip message when the plot does not touch the photo footprint. */
+  /**
+   * Plot job, or a skip message when the plot does not touch the photo footprint.
+   * The plot is moved into the photo's frame first (see `plotInPhotoFrame`), where the
+   * photo is the unrotated `bounds` box the plugin maps its pixels onto.
+   */
   const runOrSkip = (
     image: StoredImage,
     bounds: LonLatBounds,
     plot: PlotRecord,
-  ): Promise<string | null> =>
-    plotTouchesBounds(plot, bounds)
-      ? runPlotJob(image, bounds, plot)
+  ): Promise<string | null> => {
+    const framed = plotInPhotoFrame(plot, image);
+    return plotTouchesBounds(framed, bounds)
+      ? runPlotJob(image, bounds, plot, framed.geometry)
       : Promise.resolve(`${plot.name}: not covered by this photo ${SKIPPED_SUFFIX}`);
+  };
 
   /** Ends a flight-session run with the collected failure and skip messages. */
   const finishSession = (failures: string[]) => {

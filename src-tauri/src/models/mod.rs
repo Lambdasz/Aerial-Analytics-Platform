@@ -6,6 +6,7 @@
 pub mod background_task;
 pub mod duplicate_match;
 pub mod image;
+pub mod photo_frame;
 pub mod session;
 
 pub use image::ImageFormat;
