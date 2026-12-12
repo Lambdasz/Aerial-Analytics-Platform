@@ -67,7 +67,10 @@ pub(crate) async fn start_plugin_job_internal(
             message: format!("Plugin executable resolution task failed: {}", e),
         });
         match cmd_res {
-            Ok(Ok(c)) => c,
+            Ok(Ok(mut c)) => {
+                crate::plugin_manager::assets::apply_assets_env(&mut c, &request.plugin_id);
+                c
+            }
             Ok(Err(err)) => {
                 let _ = tokio::fs::remove_dir_all(&output_dir).await;
                 return Err(err.into());

@@ -9,7 +9,7 @@ import { invoke } from "@tauri-apps/api/core";
 export const BACKGROUND_TASK_EVENT = "background-task-updated";
 
 /** Mirrors the Rust `TaskKind` enum (snake_case). */
-export type TaskKind = "blur_scoring" | "dashboard_export";
+export type TaskKind = "blur_scoring" | "dashboard_export" | "plugin_asset_download";
 
 /** Mirrors the Rust `TaskState` enum (lowercase). */
 export type TaskState = "queued" | "running" | "done" | "warn" | "cancelled" | "failed";

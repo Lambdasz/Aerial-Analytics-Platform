@@ -4,6 +4,7 @@ pub mod geo;
 pub mod health;
 pub mod inference;
 pub mod params;
+pub mod paths;
 pub mod pipeline;
 pub mod plots;
 pub mod refinement;

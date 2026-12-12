@@ -119,6 +119,7 @@ fn test_assemble_plugin_bundle_pure() {
             healthcheck_flag: None,
         },
         execution: None,
+        assets: Vec::new(),
     };
 
     let inputs_spec = InputsSpec {
@@ -170,6 +171,7 @@ fn test_demo_tagged_plugins_start_disabled() {
             healthcheck_flag: None,
         },
         execution: None,
+        assets: Vec::new(),
     };
     assert!(default_enabled(&manifest(&[])));
     assert!(default_enabled(&manifest(&["vegetation", "rust"])));

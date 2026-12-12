@@ -111,7 +111,10 @@ pub(crate) async fn execute_healthcheck(bundle: &PluginBundle) -> HealthStatusDt
     .await;
 
     let mut cmd = match cmd_res {
-        Ok(Ok(c)) => c,
+        Ok(Ok(mut c)) => {
+            crate::plugin_manager::assets::apply_assets_env(&mut c, &plugin_id);
+            c
+        }
         Ok(Err(err)) => {
             return HealthStatusDto {
                 status: "unhealthy".to_string(),

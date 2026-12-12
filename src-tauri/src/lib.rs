@@ -415,6 +415,10 @@
 //!   when installed, bundled from `src-tauri/plugins-dist` by `npm run plugins:stage`),
 //!   `.zip` installs and `plugin_state.yaml` in `<app-data-dir>/plugins`
 //!   ([`init_plugin_registry_from_roots`]).
+//! - [`plugin_manager::assets`] — model weights and other large files a plugin lists under
+//!   `assets:` (https URL, SHA-256, size): downloaded only after the user confirms, as a
+//!   `PluginAssetDownload` background task, into `<app-data-dir>/plugin_assets/<id>/`,
+//!   which every plugin process gets in `AAP_PLUGIN_ASSETS_DIR`.
 //! - [`plugin_manager::executor`] — request validation against `plugin.yaml` (parameter types/ranges/options and MIME type, before any process starts), async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
 //! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale ones no stored result references.
@@ -433,6 +437,8 @@
 //! | `get_plugin_details` | Retrieve full unified `plugin.yaml` contract schemas for a specific plugin |
 //! | `query_compatible_plugins` | Filter enabled plugins compatible with target imagery or AOI |
 //! | `check_plugin_health` | Execute fast pre-flight dependency healthcheck |
+//! | `get_plugin_assets` | List a plugin's downloadable assets and whether each is on disk |
+//! | `download_plugin_assets` | Download a plugin's missing assets as a background task (checked against size and SHA-256) |
 //! | `start_plugin_job` | Launch an async plugin subprocess |
 //! | `abort_plugin_job` | Kill a running plugin subprocess |
 //! | `get_job_status` | Poll the lifecycle state of a job |
@@ -1136,6 +1142,9 @@ pub fn run() {
             // artifact paths stored with published results survive a reboot.
             plugin_manager::executor::init_job_root(app_data.join("plugin_runs"));
             let plugin_roots = resolve_plugin_roots(app, &app_data);
+            // Downloaded model weights and other plugin assets; never inside
+            // a plugin's own folder, which may be read-only.
+            plugin_manager::assets::init_asset_root(app_data.join("plugin_assets"));
 
             // Penguncian single instance aplikasi pada <app-data-dir>/map_storage/.app.lock
             let is_primary_instance = match map_controller::ortho_source::instance_lock::acquire_global_instance_lock() {
@@ -1322,6 +1331,8 @@ pub fn run() {
             commands::plugins::get_plugin_details,
             commands::plugins::query_compatible_plugins,
             commands::plugins::check_plugin_health,
+            commands::plugins::get_plugin_assets,
+            commands::plugins::download_plugin_assets,
             commands::plugins::set_plugin_status,
             commands::plugins::install_plugin,
             commands::plugins::remove_plugin,
