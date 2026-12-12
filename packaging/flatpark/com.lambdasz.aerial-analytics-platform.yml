@@ -33,14 +33,13 @@ modules:
       - install -Dm644 com.lambdasz.aerial-analytics-platform.png /app/share/icons/hicolor/512x512/apps/com.lambdasz.aerial-analytics-platform.png
     sources:
       # BEGIN MANAGED EXTRA-DATA
-      # Placeholder until a release carries the .deb: run ./pin-release.sh <version>.
       - type: extra-data
         filename: aerial-analytics-platform.deb
         only-arches:
           - x86_64
-        url: https://github.com/Lambdasz/Aerial-Analytics-Platform/releases/download/vVERSION/aerial-analytics-platform_VERSION_amd64.deb
-        sha256: "0000000000000000000000000000000000000000000000000000000000000000"
-        size: 0
+        url: https://github.com/Lambdasz/Aerial-Analytics-Platform/releases/download/v2.9.1/aerial-analytics-platform_2.9.1_amd64.deb
+        sha256: b88d10f9645d339d7d11a56959c252be539bdfb6e01d687d6bbb52d125c031ef
+        size: 11180892
       # END MANAGED EXTRA-DATA
       - type: file
         path: apply_extra.sh
