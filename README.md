@@ -421,9 +421,6 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 └── LICENSE.md                    # GNU GPL v3.0 License
 ```
 
-See [CONTRIBUTING.md § Architecture Notes](CONTRIBUTING.md#architecture-notes) for rules on where new
-commands, models, helpers, and UI belong within this layout.
-
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before working on development. Use the
@@ -432,10 +429,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before working on development. Use the
 ## Security
 
 See [SECURITY.md](SECURITY.md) for how to report vulnerabilities.
-
-## Socials
-
-- [HuggingFace](https://huggingface.co/lambdaz2404) — model weights and datasets
 
 ## Copyright & License
 
