@@ -393,7 +393,7 @@ impl StoredImage {
             })
             .transpose()?;
 
-        Ok(Image {
+        Ok(super::footprint::with_footprint(Image {
             id: Uuid::parse_str(&id)
                 .map_err(|err| conversion_err(0, rusqlite::types::Type::Text, err))?,
             session_id: Uuid::parse_str(&session_id)
@@ -424,7 +424,8 @@ impl StoredImage {
             relative_altitude_m,
             gsd_m,
             gsd_source,
-        })
+            footprint_bounds: None,
+        }))
     }
 }
 

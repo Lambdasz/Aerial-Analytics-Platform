@@ -27,6 +27,11 @@ mod exif_bridge_tests {
         assert_eq!(meta["gps"]["lat"], -7.25);
         assert_eq!(meta["gps"]["lon"], 112.75);
         assert_eq!(meta["altitude"], 120.5);
+        // The footprint is built from the same GSD the payload carries.
+        let gsd = meta["gsd_m"].as_f64().expect("gsd_m from the GPS altitude");
+        let bounds: [f64; 4] = serde_json::from_value(meta["bounds"].clone()).unwrap();
+        let (width_m, _) = aap_geo::ground_size_m(bounds);
+        assert!((width_m - 4000.0 * gsd).abs() < 1e-6);
     }
 
     #[test]

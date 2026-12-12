@@ -1,23 +1,25 @@
+import {
+  lonLatBounds,
+  metersPerDegreeLon,
+  METERS_PER_DEG_LAT,
+  rotateLonLat,
+  toLatLngBox,
+} from "../../../lib/geo";
+import type { LonLat } from "../../../lib/geo";
 import type { DroneImageMetadata } from "../types/marker";
 
-const METERS_PER_DEG_LAT = 111_320;
-
-/** Assumed horizontal field of view of the mapping camera (no sensor data in DB). */
-const ASSUMED_HFOV_DEG = 60;
-
-/** Fallback height/width ratio when the row has no dimensions (4:3). */
-const DEFAULT_ASPECT = 0.75;
+export { rotateLonLat };
+export type { LonLat };
 
 /**
- * Footprint for one flight photo.
+ * Footprint for one flight photo, as a Leaflet `[[south, west], [north, east]]` box.
  *
- * When Module 1 stored a GSD for the image (from its focal length and
- * altitude), the footprint is `width_px · gsd_m` by `height_px · gsd_m`, the
- * same scale the plugins use. Otherwise it is an estimate:
- * `width_m = 2 · altitude · tan(HFOV/2)`, with height from the pixel aspect
- * ratio. Neighbouring frames overlap heavily — that is how mapping surveys
- * are flown — and the overlap is kept on purpose: shrinking frames to tile
- * edge to edge would misplace analysis results on the map.
+ * The box comes from the backend (`footprint_bounds`, computed once by
+ * `aap_geo::photo_bounds` from the photo's position, pixel size and Module 1's
+ * GSD, else its altitude with an assumed 60° field of view). Plugins receive
+ * the same box, so map overlays line up with plugin output. Neighbouring
+ * frames overlap heavily, which is how mapping surveys are flown; the overlap
+ * is kept on purpose.
  *
  * This box is the *unrotated* footprint: north-up, centred on the photo, with
  * the photo's ground width east–west. It is what plugins receive as
@@ -25,40 +27,14 @@ const DEFAULT_ASPECT = 0.75;
  * The true footprint is this box turned by the camera heading about its
  * centre: see {@link photoFootprintCorners} and {@link photoRotationDeg}.
  *
- * Null when altitude or position is missing.
+ * Null when the backend could not build one (no position or scale).
  */
 export function estimatePhotoBounds(
-  image: DroneImageMetadata,
+  image: Pick<DroneImageMetadata, "footprint_bounds">,
 ): [[number, number], [number, number]] | null {
-  const alt = image.altitude_agl;
-  const hasPosition = Number.isFinite(image.latitude) && Number.isFinite(image.longitude);
-  if (!hasPosition) return null;
-
-  const gsd = image.gsd_m;
-  const hasPixels = !!image.width && !!image.height && image.width > 0 && image.height > 0;
-  let widthM: number;
-  let heightM: number;
-  if (typeof gsd === "number" && gsd > 0 && hasPixels) {
-    widthM = image.width! * gsd;
-    heightM = image.height! * gsd;
-  } else {
-    if (!Number.isFinite(alt) || alt <= 0) return null;
-    widthM = 2 * alt * Math.tan(((ASSUMED_HFOV_DEG / 2) * Math.PI) / 180);
-    const aspect = hasPixels ? image.height! / image.width! : DEFAULT_ASPECT;
-    heightM = widthM * aspect;
-  }
-
-  const dLat = heightM / METERS_PER_DEG_LAT;
-  const dLon = widthM / (METERS_PER_DEG_LAT * Math.cos((image.latitude * Math.PI) / 180));
-
-  return [
-    [image.latitude - dLat / 2, image.longitude - dLon / 2],
-    [image.latitude + dLat / 2, image.longitude + dLon / 2],
-  ];
+  const bounds = lonLatBounds(image.footprint_bounds);
+  return bounds ? toLatLngBox(bounds) : null;
 }
-
-/** A `[longitude, latitude]` pair. */
-export type LonLat = [number, number];
 
 /**
  * Degrees the photo is turned clockwise from north on the map: the camera
@@ -82,9 +58,9 @@ export function photoFootprintCorners(image: DroneImageMetadata): LonLat[] | nul
   const box = estimatePhotoBounds(image);
   if (!box) return null;
   const [[south, west], [north, east]] = box;
-  const cosLat = Math.cos((image.latitude * Math.PI) / 180);
+  const lonScale = metersPerDegreeLon(image.latitude);
   const halfHeightM = ((north - south) / 2) * METERS_PER_DEG_LAT;
-  const halfWidthM = ((east - west) / 2) * METERS_PER_DEG_LAT * cosLat;
+  const halfWidthM = ((east - west) / 2) * lonScale;
   const theta = (photoRotationDeg(image) * Math.PI) / 180;
   // Unit vectors of the image's right and up directions in (east, north).
   const right = [Math.cos(theta), -Math.sin(theta)];
@@ -92,10 +68,7 @@ export function photoFootprintCorners(image: DroneImageMetadata): LonLat[] | nul
   const corner = (x: number, y: number): LonLat => {
     const eastM = x * halfWidthM * right[0] + y * halfHeightM * up[0];
     const northM = x * halfWidthM * right[1] + y * halfHeightM * up[1];
-    return [
-      image.longitude + eastM / (METERS_PER_DEG_LAT * cosLat),
-      image.latitude + northM / METERS_PER_DEG_LAT,
-    ];
+    return [image.longitude + eastM / lonScale, image.latitude + northM / METERS_PER_DEG_LAT];
   };
   return [corner(-1, 1), corner(1, 1), corner(1, -1), corner(-1, -1)];
 }
@@ -114,23 +87,6 @@ export function photoFrame(
 ): PhotoFrame | null {
   if (!Number.isFinite(image.latitude) || !Number.isFinite(image.longitude)) return null;
   return { center: [image.longitude, image.latitude], rotationDeg: photoRotationDeg(image) };
-}
-
-/**
- * Turns a `[lon, lat]` point by `degrees` clockwise about `center`, in a local
- * metric (equirectangular) frame so ground distances and angles are kept.
- * Pure.
- */
-export function rotateLonLat(point: LonLat, center: LonLat, degrees: number): LonLat {
-  if (degrees % 360 === 0) return point;
-  const cosLat = Math.cos((center[1] * Math.PI) / 180);
-  const east = (point[0] - center[0]) * cosLat;
-  const north = point[1] - center[1];
-  const theta = (degrees * Math.PI) / 180;
-  // Clockwise on the map: north turns toward east.
-  const rotatedEast = east * Math.cos(theta) + north * Math.sin(theta);
-  const rotatedNorth = -east * Math.sin(theta) + north * Math.cos(theta);
-  return [center[0] + rotatedEast / cosLat, center[1] + rotatedNorth];
 }
 
 /**

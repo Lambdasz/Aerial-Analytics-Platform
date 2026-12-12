@@ -130,3 +130,46 @@ fn app_gsd_alone_is_enough_for_gps_bounds() {
     let request = crate::payload::AnalysisRequest::from_payload(&payload);
     assert!(request.bounds(4000, 3000).unwrap().is_some());
 }
+
+#[test]
+fn app_footprint_wins_over_gps_and_parameters_win_over_it() {
+    let metadata = json!({
+        "resolution": [4000, 3000],
+        "gps": {"lat": 0.0, "lon": 100.0},
+        "gsd_m": 0.02,
+        "bounds": [99.9, -0.1, 100.1, 0.1]
+    });
+    let payload = json!({"target": {"metadata": metadata}});
+    let request = crate::payload::AnalysisRequest::from_payload(&payload);
+    assert_eq!(
+        request.bounds(4000, 3000).unwrap(),
+        Some(vec![99.9, -0.1, 100.1, 0.1])
+    );
+    let payload = json!({
+        "target": {"metadata": metadata},
+        "parameters": {"image_bounds": "[1, 2, 3, 4]"}
+    });
+    let request = crate::payload::AnalysisRequest::from_payload(&payload);
+    assert_eq!(
+        request.bounds(4000, 3000).unwrap(),
+        Some(vec![1.0, 2.0, 3.0, 4.0])
+    );
+}
+
+#[test]
+fn gps_bounds_match_the_shared_footprint() {
+    let shared = aap_geo::photo_bounds(&aap_geo::FootprintInput {
+        lat: Some(-7.0),
+        lon: Some(110.0),
+        width_px: Some(4000),
+        height_px: Some(3000),
+        gsd_m: Some(0.02),
+        altitude_m: None,
+    })
+    .unwrap();
+    assert_eq!(
+        calculate_bounds_from_gps(-7.0, 110.0, 0.02, 4000, 3000),
+        shared.to_vec()
+    );
+    assert!(calculate_bounds_from_gps(-7.0, 110.0, 0.0, 4000, 3000).is_empty());
+}

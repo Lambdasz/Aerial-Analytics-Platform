@@ -429,16 +429,16 @@ fn footprints(ordered: &[&CheckSample], gsd_after: &[Option<f64>]) -> Vec<Footpr
         return Vec::new();
     };
     let step = ordered.len().div_ceil(MAX_FOOTPRINTS).max(1);
-    let metres_per_deg_lon = 111_320.0 * origin.0.to_radians().cos();
     ordered
         .iter()
         .enumerate()
         .step_by(step)
         .filter_map(|(index, sample)| {
             let (lat, lon) = position(&sample.after)?;
+            let (x, y) = aap_geo::lon_lat_to_offset_m((origin.1, origin.0), (lon, lat));
             Some(FootprintPair {
-                x: (lon - origin.1) * metres_per_deg_lon,
-                y: (lat - origin.0) * 110_540.0,
+                x,
+                y,
                 before: footprint_of(&sample.before, gsd_of(&sample.before)),
                 after: footprint_of(&sample.after, gsd_after[index]),
             })

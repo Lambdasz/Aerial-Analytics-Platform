@@ -9,31 +9,31 @@ use serde_json::{json, Value};
 
 use crate::model::{Detection, GeoCoordinate, ImageGeoreference, LocatedTree};
 
-const METERS_PER_DEGREE_LAT: f64 = 111_320.0;
 pub const OUTPUT_CRS: &str = "EPSG:4326";
 
-fn meters_per_degree_lon(latitude: f64) -> f64 {
-    METERS_PER_DEGREE_LAT * latitude.to_radians().cos()
+fn center(georef: &ImageGeoreference) -> aap_geo::Position {
+    (georef.center.longitude, georef.center.latitude)
 }
 
-/// Pixel (x right, y down) to latitude/longitude.
+/// Pixel (x right, y down) to latitude/longitude. The metre ↔ degree step is
+/// the shared local frame of `aap_geo`.
 pub fn pixel_to_geo(x: f64, y: f64, georef: &ImageGeoreference) -> GeoCoordinate {
     let right_m = (x - f64::from(georef.width_px) / 2.0) * georef.gsd_m;
     let up_m = (f64::from(georef.height_px) / 2.0 - y) * georef.gsd_m;
     let (sin, cos) = georef.rotation_deg.to_radians().sin_cos();
     let east_m = right_m * cos + up_m * sin;
     let north_m = -right_m * sin + up_m * cos;
+    let (longitude, latitude) = aap_geo::offset_m_to_lon_lat(center(georef), east_m, north_m);
     GeoCoordinate {
-        latitude: georef.center.latitude + north_m / METERS_PER_DEGREE_LAT,
-        longitude: georef.center.longitude + east_m / meters_per_degree_lon(georef.center.latitude),
+        latitude,
+        longitude,
     }
 }
 
 /// Inverse of [`pixel_to_geo`].
 pub fn geo_to_pixel(coord: GeoCoordinate, georef: &ImageGeoreference) -> (f64, f64) {
-    let north_m = (coord.latitude - georef.center.latitude) * METERS_PER_DEGREE_LAT;
-    let east_m =
-        (coord.longitude - georef.center.longitude) * meters_per_degree_lon(georef.center.latitude);
+    let (east_m, north_m) =
+        aap_geo::lon_lat_to_offset_m(center(georef), (coord.longitude, coord.latitude));
     let (sin, cos) = georef.rotation_deg.to_radians().sin_cos();
     let right_m = east_m * cos - north_m * sin;
     let up_m = east_m * sin + north_m * cos;
@@ -46,12 +46,11 @@ pub fn geo_to_pixel(coord: GeoCoordinate, georef: &ImageGeoreference) -> (f64, f
 /// `[min_lon, min_lat, max_lon, max_lat]` of the image corners.
 pub fn image_bounds(georef: &ImageGeoreference) -> [f64; 4] {
     let (w, h) = (f64::from(georef.width_px), f64::from(georef.height_px));
-    let corners = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].map(|(x, y)| pixel_to_geo(x, y, georef));
-    let lons = corners.map(|c| c.longitude);
-    let lats = corners.map(|c| c.latitude);
-    let min = |values: [f64; 4]| values.into_iter().fold(f64::INFINITY, f64::min);
-    let max = |values: [f64; 4]| values.into_iter().fold(f64::NEG_INFINITY, f64::max);
-    [min(lons), min(lats), max(lons), max(lats)]
+    let corners = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].map(|(x, y)| {
+        let c = pixel_to_geo(x, y, georef);
+        (c.longitude, c.latitude)
+    });
+    aap_geo::bounds_of_positions(corners).unwrap_or([f64::NAN; 4])
 }
 
 pub fn locate(detection: Detection, georef: &ImageGeoreference) -> LocatedTree {

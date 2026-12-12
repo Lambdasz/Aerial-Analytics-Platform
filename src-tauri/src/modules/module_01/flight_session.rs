@@ -997,7 +997,7 @@ pub fn image_from_metadata(
     metadata: &ImageMetadata,
 ) -> Image {
     let gsd = super::gsd::estimate_gsd(&super::gsd::GsdInput::from_metadata(metadata));
-    Image {
+    super::footprint::with_footprint(Image {
         id: image_id,
         session_id,
         file_path,
@@ -1027,7 +1027,8 @@ pub fn image_from_metadata(
             gsd.map_or(super::gsd::GSD_UNAVAILABLE, |g| g.source.as_str())
                 .to_string(),
         ),
-    }
+        footprint_bounds: None,
+    })
 }
 
 /// Persists one image record built by [`image_from_metadata`].

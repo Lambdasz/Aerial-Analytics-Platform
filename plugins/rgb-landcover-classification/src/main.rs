@@ -197,6 +197,7 @@ fn run_execution(input_path: &Path, output_path: &Path) -> ExitCode {
         &metadata,
         params.image_bounds,
         pre_scale.gsd_m_per_px,
+        params.gsd_m_per_px > 0.0,
         width,
         height,
     );

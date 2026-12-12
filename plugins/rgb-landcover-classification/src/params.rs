@@ -53,45 +53,10 @@ pub fn parse_classes(raw: &str) -> Result<Vec<ClassSpec>, PluginError> {
     Ok(classes)
 }
 
+/// `image_bounds` as a JSON array or `min_lon,min_lat,max_lon,max_lat`, checked
+/// against WGS84 ranges (`aap_geo::parse_bounds_text`).
 pub fn parse_image_bounds(raw: &str) -> Result<Option<[f64; 4]>, PluginError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    let values: Vec<f64> = if trimmed.starts_with('[') {
-        serde_json::from_str(trimmed)
-            .map_err(|e| PluginError::InvalidGeoReference(format!("invalid image_bounds: {e}")))?
-    } else {
-        trimmed
-            .split(',')
-            .map(|part| {
-                part.trim().parse::<f64>().map_err(|e| {
-                    PluginError::InvalidGeoReference(format!("invalid image_bounds number: {e}"))
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?
-    };
-
-    if values.len() != 4 {
-        return Err(PluginError::InvalidGeoReference(
-            "image_bounds must contain 4 numbers: min_lon,min_lat,max_lon,max_lat".into(),
-        ));
-    }
-
-    let [min_lon, min_lat, max_lon, max_lat] = [values[0], values[1], values[2], values[3]];
-    if !(-180.0..=180.0).contains(&min_lon)
-        || !(-180.0..=180.0).contains(&max_lon)
-        || !(-90.0..=90.0).contains(&min_lat)
-        || !(-90.0..=90.0).contains(&max_lat)
-        || min_lon >= max_lon
-        || min_lat >= max_lat
-    {
-        return Err(PluginError::InvalidGeoReference(
-            "image_bounds must satisfy -180<=min_lon<max_lon<=180 and -90<=min_lat<max_lat<=90"
-                .into(),
-        ));
-    }
-    Ok(Some([min_lon, min_lat, max_lon, max_lat]))
+    aap_geo::parse_bounds_text(raw).map_err(PluginError::InvalidGeoReference)
 }
 
 pub fn validate_parameters(raw: &Value) -> Result<ValidatedParams, PluginError> {

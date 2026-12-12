@@ -4,26 +4,12 @@ use serde_json::Value;
 
 use super::models::{AnalysisError, Result};
 
-/// Menghitung [min_lon, min_lat, max_lon, max_lat] dari GeoJSON Polygon. Pure function.
+/// Menghitung [min_lon, min_lat, max_lon, max_lat] dari GeoJSON Polygon
+/// (atau MultiPolygon) melalui `aap_geo::geometry_bounds`. Pure function.
 pub fn calculate_bounds_from_geometry(geometry: &Value) -> Result<Vec<f64>> {
-    let ring = geometry["coordinates"][0]
-        .as_array()
-        .filter(|r| !r.is_empty())
-        .ok_or_else(|| AnalysisError::Value("Invalid polygon coordinates".into()))?;
-
-    let coords = ring
-        .iter()
-        .map(|pt| {
-            pt[0]
-                .as_f64()
-                .zip(pt[1].as_f64())
-                .ok_or_else(|| AnalysisError::Value("Invalid polygon coordinate point".into()))
-        })
-        .collect::<Result<Vec<(f64, f64)>>>()?;
-
-    let min = |f: fn(&(f64, f64)) -> f64| coords.iter().map(f).fold(f64::INFINITY, f64::min);
-    let max = |f: fn(&(f64, f64)) -> f64| coords.iter().map(f).fold(f64::NEG_INFINITY, f64::max);
-    Ok(vec![min(|p| p.0), min(|p| p.1), max(|p| p.0), max(|p| p.1)])
+    aap_geo::geometry_bounds(geometry)
+        .map(|bounds| bounds.to_vec())
+        .ok_or_else(|| AnalysisError::Value("Invalid polygon coordinates".into()))
 }
 
 /// Menghitung Ground Sample Distance (meter/pixel). Pure function.
@@ -48,7 +34,9 @@ pub fn calculate_gsd_from_hfov(
     ground_width_m / image_width_px as f64
 }
 
-/// Menghitung [min_lon, min_lat, max_lon, max_lat] dari titik GPS pusat + GSD, tanpa AOI. Pure function.
+/// Menghitung [min_lon, min_lat, max_lon, max_lat] dari titik GPS pusat + GSD,
+/// tanpa AOI, melalui `aap_geo::photo_bounds` (rumus footprint yang sama dengan
+/// inti aplikasi). Vektor kosong bila GSD atau dimensi tidak valid. Pure function.
 pub fn calculate_bounds_from_gps(
     lat: f64,
     lon: f64,
@@ -56,17 +44,14 @@ pub fn calculate_bounds_from_gps(
     image_width_px: usize,
     image_height_px: usize,
 ) -> Vec<f64> {
-    const METERS_PER_DEGREE_LAT: f64 = 111_320.0;
-    let ground_width_m = image_width_px as f64 * gsd_m_per_px;
-    let ground_height_m = image_height_px as f64 * gsd_m_per_px;
-
-    let delta_lat = (ground_height_m / 2.0) / METERS_PER_DEGREE_LAT;
-    let delta_lon = (ground_width_m / 2.0) / (METERS_PER_DEGREE_LAT * lat.to_radians().cos());
-
-    vec![
-        lon - delta_lon,
-        lat - delta_lat,
-        lon + delta_lon,
-        lat + delta_lat,
-    ]
+    aap_geo::photo_bounds(&aap_geo::FootprintInput {
+        lat: Some(lat),
+        lon: Some(lon),
+        width_px: u32::try_from(image_width_px).ok(),
+        height_px: u32::try_from(image_height_px).ok(),
+        gsd_m: Some(gsd_m_per_px),
+        altitude_m: None,
+    })
+    .map(|bounds| bounds.to_vec())
+    .unwrap_or_default()
 }

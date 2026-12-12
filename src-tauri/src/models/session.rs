@@ -213,4 +213,12 @@ pub struct Image {
     /// failed. `None` for rows not yet processed.
     #[serde(default)]
     pub gsd_source: Option<String>,
+    /// The photo's north-up footprint `[min_lon, min_lat, max_lon, max_lat]`
+    /// from its position, pixel size and `gsd_m` (see
+    /// [`crate::modules::module_01::footprint`]). Derived when the row is
+    /// read, never stored, so it follows a re-applied GSD. Plugins receive it
+    /// as `metadata.bounds`; Modules 3, 9 and 10 draw it. `None` without a
+    /// position or a scale.
+    #[serde(default)]
+    pub footprint_bounds: Option<[f64; 4]>,
 }

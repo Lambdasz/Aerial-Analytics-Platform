@@ -17,6 +17,7 @@ name = "experiment"
 path = "src/bin/experiment.rs"
 
 [dependencies]
+aap-geo = { path = "../../crates/aap-geo" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
 rayon = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
