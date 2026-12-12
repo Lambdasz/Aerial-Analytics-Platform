@@ -27,21 +27,28 @@ runtime:
   dependencies_file: requirements.txt
   healthcheck_flag: --healthcheck
 # DeepForest weights, downloaded once from the Plugin Manager into the app's
-# asset folder (see src/assets.rs). URLs are pinned to a commit, so the file
-# behind them cannot change.
+# asset folder (see src/assets.rs). Hosted on the project's Hugging Face repo,
+# with the original sources (weecology/deepforest-tree, download.pytorch.org)
+# as mirrors. URLs are pinned to a commit, so the file behind them cannot change.
 assets:
   - path: models/deepforest-tree/config.json
-    url: https://huggingface.co/weecology/deepforest-tree/resolve/cc21436bc5d572dde8ff5f93c1e71a32f563cace/config.json
+    url: https://huggingface.co/lambdaz2404/aerial-tree-detection-and-counting-deepforest/resolve/539c777d9c4f339b406b5624c12e5f10f9b1bc16/config.json
+    mirrors:
+      - https://huggingface.co/weecology/deepforest-tree/resolve/cc21436bc5d572dde8ff5f93c1e71a32f563cace/config.json
     sha256: 521e0149f0b060237c6994a69bffdff53ce5deb3beb854dad2752a3f8dd49bc4
     size_bytes: 235
     description: DeepForest tree-crown model configuration (weecology/deepforest-tree)
   - path: models/deepforest-tree/model.safetensors
-    url: https://huggingface.co/weecology/deepforest-tree/resolve/cc21436bc5d572dde8ff5f93c1e71a32f563cace/model.safetensors
+    url: https://huggingface.co/lambdaz2404/aerial-tree-detection-and-counting-deepforest/resolve/539c777d9c4f339b406b5624c12e5f10f9b1bc16/model.safetensors
+    mirrors:
+      - https://huggingface.co/weecology/deepforest-tree/resolve/cc21436bc5d572dde8ff5f93c1e71a32f563cace/model.safetensors
     sha256: d37a7af0b5ba2754282a80d41b4c7b66e8c7149234df5bf3f41bdaf57d329fc8
     size_bytes: 129049980
     description: DeepForest tree-crown model weights, RetinaNet (weecology/deepforest-tree)
   - path: models/torch/hub/checkpoints/resnet50-0676ba61.pth
-    url: https://download.pytorch.org/models/resnet50-0676ba61.pth
+    url: https://huggingface.co/lambdaz2404/aerial-tree-detection-and-counting-deepforest/resolve/539c777d9c4f339b406b5624c12e5f10f9b1bc16/resnet50-0676ba61.pth
+    mirrors:
+      - https://download.pytorch.org/models/resnet50-0676ba61.pth
     sha256: 0676ba61b6795bbe1773cffd859882e5e297624d384b6993f7c9e683e722fb8a
     size_bytes: 102530333
     description: ResNet-50 backbone torchvision loads while it builds RetinaNet
