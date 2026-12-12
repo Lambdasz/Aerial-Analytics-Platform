@@ -58,7 +58,7 @@ fn plugin_yaml_contract_exists_without_manifest_json_and_uses_valid_layer_types(
 
     let (id, version) = load_manifest_metadata();
     assert_eq!(id, "vegetation-condition-analysis");
-    assert_eq!(version, "1.0.0");
+    assert_eq!(version, env!("CARGO_PKG_VERSION"));
     assert_eq!(healthcheck_info()["status"], "healthy");
 }
 
