@@ -91,3 +91,6 @@ opencode.json
 
 # Local HyperFrames trailer workspace (media + scratch renders)
 trailer/
+
+# Local flatpak-builder cache
+.flatpak-builder/
