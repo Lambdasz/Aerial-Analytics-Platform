@@ -31,7 +31,7 @@ pub fn make_condition_classifier(
         0 => ConditionClass::NonVegetation,
         _ if vari_val >= thresholds.vigorous => ConditionClass::Vigorous,
         _ if vari_val >= thresholds.moderate => ConditionClass::ModerateStress,
-        _ => ConditionClass::SevereStress,
+    _ => ConditionClass::Sever{eStress,
     }
 }
 

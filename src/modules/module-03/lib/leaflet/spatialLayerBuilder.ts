@@ -242,10 +242,13 @@ export interface LayerGroupBuildResult {
  * dan sub-layer area/poligon secara terpisah untuk mendukung filter LOD berbasis geometri.
  * Mengatur hierarki z-order otomatis: Poligon terluas di bawah, area dalam (lebih kecil)
  * di atas, garis di tengah, dan titik/dot di paling atas.
+ * `rasterPane` is the Leaflet pane for an image-overlay result, so the layer list can
+ * set its stacking order (see `lib/layerOrder.ts`).
  */
 export function buildLayerGroupWithPoints(
   payload: LayerPayload,
   initialPointVisible: boolean = true,
+  rasterPane: string = "orthoPane",
 ): LayerGroupBuildResult {
   const group = L.layerGroup();
   const polygonGroup = L.layerGroup();
@@ -258,7 +261,7 @@ export function buildLayerGroupWithPoints(
       const layer = L.imageOverlay(resolvedUrl, payload.display_preference.bounds, {
         opacity: payload.display_preference.opacity,
         interactive: true,
-        pane: "orthoPane",
+        pane: rasterPane,
       });
       if (payload.spatial_results && payload.spatial_results.length > 0) {
         layer.bindPopup(() =>

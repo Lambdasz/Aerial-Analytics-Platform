@@ -496,11 +496,11 @@ def chapter_module4():
     story += [H2("The three indices")]
     story += [mk.table([
         ["Method", "Formula", "Behaviour"],
-        ["ExG (excess green)", "2g − r − b, normalised channels",
+        ["ExG (excess green)", "2g – r – b, normalised channels",
          "Default. Strong on healthy turf and canopy; sensitive to exposure in deep shade"],
-        ["ExR (excess red)", "1.4r − g",
+        ["ExR (excess red)", "1.4r – g",
          "Separates senescent and built surfaces from green cover; used as a cross-check"],
-        ["VARI (visible atmospherical resistant index)", "(g − r) / (g + r − b)",
+        ["VARI (visible atmospherical resistant index)", "(g – r) / (g + r – b)",
          "Normalises against brightness, so it holds up better on hazy or unevenly lit frames"],
     ], [22, 34, 44])]
     story += [P(
