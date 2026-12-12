@@ -26,6 +26,25 @@ runtime:
   entrypoint: bin/main
   dependencies_file: requirements.txt
   healthcheck_flag: --healthcheck
+# DeepForest weights, downloaded once from the Plugin Manager into the app's
+# asset folder (see src/assets.rs). URLs are pinned to a commit, so the file
+# behind them cannot change.
+assets:
+  - path: models/deepforest-tree/config.json
+    url: https://huggingface.co/weecology/deepforest-tree/resolve/cc21436bc5d572dde8ff5f93c1e71a32f563cace/config.json
+    sha256: 521e0149f0b060237c6994a69bffdff53ce5deb3beb854dad2752a3f8dd49bc4
+    size_bytes: 235
+    description: DeepForest tree-crown model configuration (weecology/deepforest-tree)
+  - path: models/deepforest-tree/model.safetensors
+    url: https://huggingface.co/weecology/deepforest-tree/resolve/cc21436bc5d572dde8ff5f93c1e71a32f563cace/model.safetensors
+    sha256: d37a7af0b5ba2754282a80d41b4c7b66e8c7149234df5bf3f41bdaf57d329fc8
+    size_bytes: 129049980
+    description: DeepForest tree-crown model weights, RetinaNet (weecology/deepforest-tree)
+  - path: models/torch/hub/checkpoints/resnet50-0676ba61.pth
+    url: https://download.pytorch.org/models/resnet50-0676ba61.pth
+    sha256: 0676ba61b6795bbe1773cffd859882e5e297624d384b6993f7c9e683e722fb8a
+    size_bytes: 102530333
+    description: ResNet-50 backbone torchvision loads while it builds RetinaNet
 execution:
   timeout_seconds: 300
   concurrency: sequential

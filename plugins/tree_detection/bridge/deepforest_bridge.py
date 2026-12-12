@@ -4,11 +4,17 @@ The Rust binary does everything else (payload, image views, canopy filtering,
 georeferencing, counting, overlay). This script only runs the RetinaNet model,
 because DeepForest exists only for PyTorch. See ``src/bridge.rs`` for the caller.
 
+The weights are never fetched here: the app downloads them once as plugin
+assets (``src/assets.rs``). ``weights_dir`` is the downloaded snapshot folder
+(config.json + model.safetensors) and the caller sets TORCH_HOME to the folder
+holding torchvision's ResNet-50 backbone, plus HF_HUB_OFFLINE=1.
+
     python deepforest_bridge.py --healthcheck
         stdout: {"numpy": true, "torch": true, "deepforest": true}
 
     python deepforest_bridge.py < request.json
-        stdin:  {"model_path": "", "patch_px": 400, "patch_overlap": 0.4,
+        stdin:  {"weights_dir": "...", "model_path": "", "patch_px": 400,
+                 "patch_overlap": 0.4,
                  "views": [{"path": "...", "width": 800, "height": 600, "tiled": true}]}
         stdout: one line per view, in request order,
                 {"boxes": [[x_min, y_min, x_max, y_max, score], ...]}
@@ -26,7 +32,6 @@ import sys
 import warnings
 from typing import Any, TextIO
 
-PRETRAINED_MODEL = "weecology/deepforest-tree"
 PACKAGES = ("numpy", "torch", "deepforest")
 BOX_COLUMNS = ["xmin", "ymin", "xmax", "ymax", "score"]
 
@@ -36,18 +41,25 @@ def find_packages() -> dict[str, bool]:
     return {name: importlib.util.find_spec(name) is not None for name in PACKAGES}
 
 
-def load_model(model_path: str) -> Any:
-    """The released weights, or a fine-tuned checkpoint from training/train_deepforest.py."""
+def load_model(weights_dir: str, model_path: str) -> Any:
+    """The released weights in ``weights_dir``, or a fine-tuned checkpoint from
+    training/train_deepforest.py, which DeepForest builds on top of them."""
     from deepforest import main as deepforest_main
 
+    # The constructor loads config.model.name: a local snapshot folder is read
+    # from disk, where a Hub repository id would be downloaded.
+    local_weights = {"model": {"name": weights_dir}}
     if model_path:
-        unset_data = {"train": {"csv_file": None}, "validation": {"csv_file": None}}
+        config_args = {
+            **local_weights,
+            "train": {"csv_file": None},
+            "validation": {"csv_file": None},
+        }
         model = deepforest_main.deepforest.load_from_checkpoint(
-            model_path, map_location="cpu", config_args=unset_data
+            model_path, map_location="cpu", config_args=config_args
         )
     else:
-        model = deepforest_main.deepforest()
-        model.load_model(PRETRAINED_MODEL)
+        model = deepforest_main.deepforest(config_args=local_weights)
     model.create_trainer(enable_progress_bar=False, logger=False)
     return model
 
@@ -68,7 +80,7 @@ def predict(model: Any, rgb: Any, tiled: bool, patch_px: int, patch_overlap: flo
 
 
 def serve(request: dict[str, Any], protocol: TextIO) -> None:
-    model = load_model(request["model_path"])
+    model = load_model(request["weights_dir"], request["model_path"])
     for view in request["views"]:
         boxes = predict(
             model, read_view(view), view["tiled"], request["patch_px"], request["patch_overlap"]

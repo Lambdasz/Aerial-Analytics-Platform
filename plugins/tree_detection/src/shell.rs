@@ -11,6 +11,7 @@ use image::{DynamicImage, ImageDecoder, ImageReader, RgbImage};
 use serde_json::{json, Value};
 
 use crate::analysis::analyze;
+use crate::assets::{locate_weights, Weights, ASSETS_ENV};
 use crate::bridge;
 use crate::detection::{detect_trees, DetectorSettings};
 use crate::error::{PluginError, Result};
@@ -140,6 +141,17 @@ fn read_photo(path: &Path) -> Result<RgbImage> {
     Ok(photo.into_rgb8())
 }
 
+/// The DeepForest weights: the app's asset folder (`AAP_PLUGIN_ASSETS_DIR`)
+/// first, then the plugin folder.
+fn weights(root: &Path) -> Weights {
+    let assets = std::env::var_os(ASSETS_ENV)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .map(|dir| std::path::absolute(&dir).unwrap_or(dir));
+    let root = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
+    locate_weights(assets.as_deref(), Some(&root), Path::is_file)
+}
+
 /// Absolute checkpoint path, `""` for the released weights.
 fn checkpoint(parameters: &RunParameters) -> Result<String> {
     let raw = parameters.model_path.trim();
@@ -191,9 +203,16 @@ fn execute(root: &Path, payload: &Value, result_path: &Path, started: Instant) -
         gsd_cm: request.georef.gsd_m * 100.0,
     };
     let detection = detect_trees(&photo, &request.image_id, settings, |enhanced, views| {
-        bridge::predict(root, &model_path, enhanced, views, |done, total| {
-            emit_progress(id, 25 + 45 * done / total, "detecting_trees");
-        })
+        bridge::predict(
+            root,
+            &weights(root),
+            &model_path,
+            enhanced,
+            views,
+            |done, total| {
+                emit_progress(id, 25 + 45 * done / total, "detecting_trees");
+            },
+        )
     })?;
     let processing_time_s = detect_started.elapsed().as_secs_f64();
 
@@ -305,9 +324,10 @@ pub fn healthcheck(root: &Path) -> ExitCode {
         .flatten()
         .map(|e| e.to_string())
         .collect();
-    let python_bridge = bridge::probe(root);
+    let weights = weights(root);
+    let python_bridge = bridge::probe(root, &weights);
     let deepforest_ready = python_bridge["deepforest_ready"].as_bool().unwrap_or(false);
-    let (status, error) = health_verdict(&file_problems, deepforest_ready);
+    let (status, error) = health_verdict(&file_problems, deepforest_ready, &weights);
     let report = json!({
         "status": status,
         "plugin_id": plugin_id,
@@ -328,12 +348,14 @@ pub fn healthcheck(root: &Path) -> ExitCode {
 
 /// Health verdict from what the probe found. Pure.
 ///
-/// Healthy only when the plugin's files are usable and DeepForest can run,
-/// since `deepforest` is the default detector; the `stub` detector alone is a
-/// pipeline check, not a working plugin.
+/// Healthy only when the plugin's files are usable and DeepForest can run
+/// (packages installed, weights downloaded), since `deepforest` is the
+/// default detector; the `stub` detector alone is a pipeline check, not a
+/// working plugin.
 pub fn health_verdict(
     file_problems: &[String],
     deepforest_ready: bool,
+    weights: &Weights,
 ) -> (&'static str, Option<String>) {
     let mut problems = file_problems.to_vec();
     if !deepforest_ready {
@@ -342,6 +364,9 @@ pub fn health_verdict(
              (only 'stub' works); run pip install -r requirements.txt"
                 .to_string(),
         );
+    }
+    if !weights.ready() {
+        problems.push(weights.missing_message());
     }
     if problems.is_empty() {
         ("healthy", None)
@@ -354,15 +379,40 @@ pub fn health_verdict(
 mod tests {
     use super::*;
 
+    fn downloaded(missing: &[&str]) -> Weights {
+        Weights {
+            pretrained_dir: PathBuf::from("/assets/models/deepforest-tree"),
+            torch_home: PathBuf::from("/assets/models/torch"),
+            missing: missing.iter().map(PathBuf::from).collect(),
+        }
+    }
+
     #[test]
-    fn health_requires_files_and_deepforest() {
-        assert_eq!(health_verdict(&[], true), ("healthy", None));
-        let (status, error) = health_verdict(&[], false);
+    fn health_requires_files_deepforest_and_weights() {
+        let ready = downloaded(&[]);
+        assert_eq!(health_verdict(&[], true, &ready), ("healthy", None));
+        let (status, error) = health_verdict(&[], false, &ready);
         assert_eq!(status, "unhealthy");
         assert!(error.unwrap().contains("DeepForest is not installed"));
-        let (status, error) = health_verdict(&["bad config".to_string()], true);
+        let (status, error) = health_verdict(&["bad config".to_string()], true, &ready);
         assert_eq!(status, "unhealthy");
         assert_eq!(error.as_deref(), Some("bad config"));
+        let (status, error) = health_verdict(&[], true, &downloaded(&["/assets/w.safetensors"]));
+        assert_eq!(status, "unhealthy");
+        let error = error.unwrap();
+        assert!(error.contains("/assets/w.safetensors") && error.contains("Plugin Manager"));
+    }
+
+    #[test]
+    fn plugin_yaml_declares_every_weight_file_as_an_asset() {
+        let manifest = read_yaml(&root().join("plugin.yaml"));
+        let declared: Vec<&str> = manifest["assets"]
+            .as_array()
+            .expect("plugin.yaml lists the weights under assets:")
+            .iter()
+            .filter_map(|asset| asset["path"].as_str())
+            .collect();
+        assert_eq!(declared, crate::assets::REQUIRED);
     }
 
     #[test]

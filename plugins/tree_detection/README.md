@@ -54,6 +54,16 @@ py -3.10 -m venv plugins\tree_detection\.venv
 pip install -r plugins\tree_detection\requirements.txt
 ```
 
+The model weights are not shipped with the plugin. `plugin.yaml` lists them under `assets:` (the
+DeepForest tree-crown model, about 129 MB, and the ResNet-50 backbone torchvision loads while
+building it, about 103 MB, each pinned by URL, SHA-256 and size). Download them once from the
+Plugin Manager: the app keeps them in `<app-data-dir>/plugin_assets/tree-detection-counting/` and
+passes that folder to every run in `AAP_PLUGIN_ASSETS_DIR`, so reinstalling or rebuilding the plugin
+keeps them, and runs never reach the network. Outside the app (CLI, source checkout), put the same
+files under `plugins/tree_detection/models/` (gitignored) at the `path` each asset names, or set
+`AAP_PLUGIN_ASSETS_DIR` to a folder that holds them. Where the files are looked up is in
+[`src/assets.rs`](src/assets.rs).
+
 ## Running
 
 ```bash
@@ -66,17 +76,18 @@ plugins/tree_detection/bin/main --input <payload.yaml> --output <result.yaml>
 
 The healthcheck reports `healthy` when `plugin.yaml` and `config.yaml` are usable, and lists under
 `python_bridge` which interpreter it found and whether `numpy`, `torch` and `deepforest` are
-installed (`deepforest_ready`).
+installed (`deepforest_ready`) and whether the weights are downloaded (`weights_ready`, with the
+missing files in `weights_missing`). Either one missing makes the plugin `unhealthy`.
 
 A failing run (missing image, broken GeoJSON, DeepForest not installed, and so on) still writes
 `result.yaml` with `status: failure` and the reason in `error`, then exits with code 1.
 
 ## Detectors
 
-| `detector`   | Requires                                                  | When to use                                               |
-| :----------- | :-------------------------------------------------------- | :-------------------------------------------------------- |
-| `deepforest` | bridge packages (`requirements.txt`); optional `.pt` file | default; pre-trained RGB tree-crown detection (RetinaNet) |
-| `stub`       | -                                                         | pipeline checks without the model; reports a `warning`    |
+| `detector`   | Requires                                                             | When to use                                               |
+| :----------- | :------------------------------------------------------------------- | :-------------------------------------------------------- |
+| `deepforest` | bridge packages, downloaded weights (`assets:`); optional `.pt` file | default; pre-trained RGB tree-crown detection (RetinaNet) |
+| `stub`       | -                                                                    | pipeline checks without the model; reports a `warning`    |
 
 `deepforest` rescales the photo toward the model's 10 cm/px training resolution (from `gsd_m` in
 the metadata, or the `gsd_cm` parameter), enhances contrast (CLAHE), and runs a four-level scale
