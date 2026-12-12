@@ -543,9 +543,7 @@
 //! all eight features in Rust, `deepforest` (pre-trained RetinaNet, optional
 //! fine-tuned checkpoint) and `stub` detectors, PNG overlay, unit and CLI tests.
 //! The bridge needs the plugin's Python packages (`requirements.txt`); without
-//! them only `stub` runs, and `--healthcheck` reports `unhealthy`. The
-//! `mock_rust` demo binary (`tree-canopy-density`, fixed sample values) lives
-//! at `plugins/mock_rust/` and is discovered disabled.
+//! them only `stub` runs, and `--healthcheck` reports `unhealthy`.
 //!
 //! ---
 //!
@@ -1301,7 +1299,6 @@ outputs:
         let registry = init_plugin_registry();
         for expected_id in [
             "template-analysis-plugin",
-            "tree-canopy-density",
             "rgb-vegetation-detection",
             "vegetation-coverage-analytics",
             "vegetation-condition-analysis",

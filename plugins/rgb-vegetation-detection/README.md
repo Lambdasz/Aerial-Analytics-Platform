@@ -2,7 +2,7 @@
 
 Plugin for the Aerial Analytics Platform, written in Rust in a functional style
 (pure calculation functions, `Result`-based errors, side effects only at the I/O edges).
-It follows the Module 2 plugin contract (`plugins/template`, `plugins/mock_rust`) and
+It follows the Module 2 plugin contract (`plugins/template`) and
 supports the ExG / ExR / VARI vegetation indices.
 
 ## Struktur dan alur analisis

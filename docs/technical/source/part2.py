@@ -335,9 +335,8 @@ def chapter_module2():
 
     story += [H2("Demo plugins and defaults")]
     story += [P(
-        "A manifest tagged " + cin("demo") + " is registered disabled. Two plugins carry that tag: " +
-        cin("mock_rust") + " (id " + cin("tree-canopy-density") + "), which returns fixed sample "
-        "metrics against any input, and " + cin("template") + ", the canonical starter. The rule "
+        "A manifest tagged " + cin("demo") + " is registered disabled. One plugin carries that tag: " +
+        cin("template") + ", the canonical starter. The rule "
         "exists so a fresh checkout never shows fabricated analysis as if it were real, while still "
         "exercising the whole pipeline in a demo. A saved state entry still wins: a user who "
         "deliberately enables a demo plugin gets it back enabled on the next start.")]

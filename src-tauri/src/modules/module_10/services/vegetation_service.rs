@@ -17,7 +17,7 @@ use crate::plugin_manager::error::CommandError;
 use crate::plugin_manager::result_store::{self, ImagePluginResult};
 use crate::AppState;
 
-/// Allowed plugin sources for vegetation coverage percentage (excludes `mock_rust`).
+/// Allowed plugin sources for vegetation coverage percentage (excludes demo plugins).
 const VEGETATION_PLUGIN_IDS: [&str; 3] = [
     "vegetation-coverage-analytics",
     "rgb-vegetation-detection",
