@@ -42,13 +42,20 @@ become `registry/com.lambdasz.aerial-analytics-platform/` in a fork of
 (com.lambdasz.aerial-analytics-platform)`. Body sections: What, Packaging, Sandbox, Tested, Screenshots,
    Flathub, Prior requests. Say you are the app's developer.
 
-## Known gaps before the PR
+## Status
+
+Submitted as [flatpark/flatpark#2040](https://github.com/flatpark/flatpark/pull/2040) (fork branch
+`add/com.lambdasz.aerial-analytics-platform` on `Lambdasz/flatpark`). The files here mirror that branch's
+`registry/com.lambdasz.aerial-analytics-platform/`; change them in both places.
 
 - The app ships without analysis plugins. Users install a plugin's `.zip` from the Plugin Manager
   (into the app's data folder), and a plugin with model weights downloads them there on request.
-  Tree detection still needs Python with DeepForest, which the Flatpak sandbox does not provide.
+  Tree detection runs on ONNX Runtime without Python and was tested inside the Flatpak.
+- `catalog.upstream_approved: true` is set, with a row in FlatPark's `docs/reference/upstream-approvals.md`
+  citing the PR, so the metainfo bugtracker and help links point at this repo's issues.
 - The default screenshot (`screenshots/map-explorer.png`, a PNG copy of
   `docs/images/screenshots/map-explorer.webp`, since AppStream takes PNG or JPEG only) is linked from
-  this repo's `main` branch, so its URL only resolves after this folder is merged.
-- As the developer you can ask FlatPark for `catalog.upstream_approved: true`; then the bugtracker
-  link points at this repo's issues instead of FlatPark's.
+  this repo's `main` branch.
+- After a release, `./pin-release.sh` pins it here; FlatPark's updater (`resolve-update.sh`) pins it in the
+  registry once the package is merged. Do not change the release URL by hand: the `.deb` file name carries
+  the version too.
