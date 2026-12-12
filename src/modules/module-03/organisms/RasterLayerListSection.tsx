@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Button, NonIdealState, Tooltip, Tag, InputGroup } from "@blueprintjs/core";
 import type { LayerState } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
@@ -10,6 +10,8 @@ export interface RasterLayerListSectionProps {
   visibleLayers: LayerState[];
   onToggleVisibility: (layer: LayerState) => void;
   onOpacityChange: (layer: LayerState, value: number) => void;
+  /** Moves a layer to `targetIndex` of `visibleLayers` (counted without the moved layer). */
+  onReorder?: (layerId: string, targetIndex: number) => void;
   markers?: ReadonlyArray<DroneImageMetadata>;
   hiddenPhotoIds?: ReadonlySet<string>;
   onTogglePhotoHidden?: (imageId: string) => void;
@@ -19,11 +21,95 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
   visibleLayers,
   onToggleVisibility,
   onOpacityChange,
+  onReorder,
   markers,
   hiddenPhotoIds,
   onTogglePhotoHidden,
 }) => {
   const { t } = useI18n();
+  const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  // Pointer-driven drag (HTML5 drag-and-drop is unreliable inside the Tauri webview,
+  // whose native file-drop handler can swallow drag events).
+  const [drag, setDrag] = useState<{
+    layerId: string;
+    startY: number;
+    offsetY: number;
+    targetIndex: number;
+    originIndex: number;
+  } | null>(null);
+
+  /** Drop index among the other layers: how many of them sit above the pointer. */
+  const dropIndexAt = (layerId: string, clientY: number): number =>
+    visibleLayers
+      .filter((l) => l.layer_id !== layerId)
+      .filter((l) => {
+        const rect = itemRefs.current.get(l.layer_id)?.getBoundingClientRect();
+        return rect !== undefined && rect.top + rect.height / 2 < clientY;
+      }).length;
+
+  const handleProps = (
+    layerId: string,
+    index: number,
+  ): React.ButtonHTMLAttributes<HTMLButtonElement> | undefined =>
+    onReorder && visibleLayers.length > 1
+      ? {
+          onPointerDown: (event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            setDrag({
+              layerId,
+              startY: event.clientY,
+              offsetY: 0,
+              targetIndex: index,
+              originIndex: index,
+            });
+          },
+          onPointerMove: (event) => {
+            if (!drag || drag.layerId !== layerId) return;
+            setDrag({
+              ...drag,
+              offsetY: event.clientY - drag.startY,
+              targetIndex: dropIndexAt(layerId, event.clientY),
+            });
+          },
+          onPointerUp: (event) => {
+            if (!drag || drag.layerId !== layerId) return;
+            event.currentTarget.releasePointerCapture(event.pointerId);
+            if (drag.targetIndex !== drag.originIndex) {
+              onReorder(layerId, drag.targetIndex);
+            }
+            setDrag(null);
+          },
+          onPointerCancel: () => setDrag(null),
+          onKeyDown: (event) => {
+            const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+            if (step === 0) return;
+            event.preventDefault();
+            const next = index + step;
+            if (next >= 0 && next < visibleLayers.length) {
+              onReorder(layerId, next);
+            }
+          },
+        }
+      : undefined;
+
+  /** Thin drop marker shown above the layer that the dragged one will land before. */
+  const dropMarker = (
+    <div style={{ position: "relative", height: 0 }}>
+      <div
+        style={{
+          position: "absolute",
+          left: "8px",
+          right: "8px",
+          top: "-8px",
+          height: "3px",
+          borderRadius: "2px",
+          background: "var(--color-apple-blue, #007aff)",
+        }}
+      />
+    </div>
+  );
   const [isPhotoListOpen, setIsPhotoListOpen] = useState(false);
   const [photoFilter, setPhotoFilter] = useState("");
 
@@ -46,14 +132,59 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
           description={t("m03.raster.noLayersInCategory")}
         />
       ) : (
-        visibleLayers.map((layer) => (
-          <LayerItem
-            key={layer.layer_id}
-            layer={layer}
-            onToggleVisibility={onToggleVisibility}
-            onOpacityChange={onOpacityChange}
-          />
-        ))
+        <>
+          {onReorder && visibleLayers.length > 1 && (
+            <div style={{ fontSize: "11px", color: "#64748b", margin: "0 0 8px 2px" }}>
+              {t("m03.layer.orderHint")}
+            </div>
+          )}
+          {visibleLayers.map((layer, index) => {
+            const isDragging = drag?.layerId === layer.layer_id;
+            // Position of this layer among the non-dragged ones, for the drop marker.
+            const restIndex =
+              drag && index > visibleLayers.findIndex((l) => l.layer_id === drag.layerId)
+                ? index - 1
+                : index;
+            const showMarker =
+              drag !== null &&
+              !isDragging &&
+              drag.targetIndex !== drag.originIndex &&
+              restIndex === drag.targetIndex;
+            return (
+              <React.Fragment key={layer.layer_id}>
+                {showMarker && dropMarker}
+                <div
+                  ref={(el) => {
+                    if (el) itemRefs.current.set(layer.layer_id, el);
+                    else itemRefs.current.delete(layer.layer_id);
+                  }}
+                  style={
+                    isDragging
+                      ? {
+                          position: "relative",
+                          zIndex: 2,
+                          transform: `translateY(${drag.offsetY}px)`,
+                        }
+                      : undefined
+                  }
+                >
+                  <LayerItem
+                    layer={layer}
+                    onToggleVisibility={onToggleVisibility}
+                    onOpacityChange={onOpacityChange}
+                    dragHandleProps={handleProps(layer.layer_id, index)}
+                    isDragging={isDragging}
+                  />
+                </div>
+              </React.Fragment>
+            );
+          })}
+          {drag !== null &&
+            drag.targetIndex !== drag.originIndex &&
+            drag.targetIndex >= visibleLayers.length - 1 && (
+              <div style={{ marginTop: "-4px", marginBottom: "12px" }}>{dropMarker}</div>
+            )}
+        </>
       )}
 
       {/* Daftar Per-Foto (Anak Layer Flight Photos) */}

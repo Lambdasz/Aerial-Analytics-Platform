@@ -9,6 +9,7 @@ import { getCachedStorageRoot, subscribeStorageRoot } from "../lib/fieldResoluti
 import { MAX_DISPLAY_FILE_SIZE_BYTES, MIN_ORTHO_ZOOM } from "../config/mapConfig";
 import { buildOrthoPopupHtml } from "../lib/popupHtml";
 import { showToast } from "../lib/toaster";
+import { ensureLayerPane } from "../lib/layerOrder";
 import { translate } from "../../../lib/i18n";
 
 export interface SavedOrthoImageLayerProps {
@@ -197,6 +198,10 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
       const isEnabled = matchingLayer ? matchingLayer.is_visible : (displayModes[imgKey] ?? true);
 
       const opacity = matchingLayer ? matchingLayer.opacity : 1.0;
+      // Each listed ortho has its own pane, stacked by its position in the layer list.
+      const pane = matchingLayer
+        ? ensureLayerPane(map, matchingLayer.layer_id, matchingLayer.z_index)
+        : "orthoPane";
       visibleKeys.add(imgKey);
 
       if (isEnabled) {
@@ -229,7 +234,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
             opacity,
             interactive: true,
             className: "ortho-image-overlay",
-            pane: "orthoPane",
+            pane,
           });
 
           overlay.bindPopup(() => buildOrthoPopupHtml(img, true), {
@@ -270,7 +275,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
             fillOpacity: 0,
             interactive: true,
             className: "ortho-outline-rect",
-            pane: "orthoPane",
+            pane,
           });
 
           // Ketika mouse menghover area citra: muncul border outline garis biru

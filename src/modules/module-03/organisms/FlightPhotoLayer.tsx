@@ -72,6 +72,14 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
   const layerState = layers.find((l) => l.layer_id === FLIGHT_PHOTOS_LAYER_ID);
   const visible = layerState ? layerState.is_visible : true;
   const opacity = layerState?.opacity ?? 0.5;
+  const paneZIndex = layerState?.z_index ?? 260;
+
+  // Stack the photos by their position in the layer list (react-leaflet's <Pane>
+  // applies its style only once, so the z-index is kept in sync here).
+  useEffect(() => {
+    const pane = map.getPane("flightPhotoPane");
+    if (pane) pane.style.zIndex = String(paneZIndex);
+  });
   const shouldRender = visible && currentZoom >= MIN_FLIGHT_PHOTO_ZOOM;
 
   const overlayCandidates = useMemo(
@@ -136,7 +144,11 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
 
   return (
     <>
-      <Pane name="flightPhotoPane" style={{ zIndex: 260 }} className="aap-raster-click-layer">
+      <Pane
+        name="flightPhotoPane"
+        style={{ zIndex: paneZIndex }}
+        className="aap-raster-click-layer"
+      >
         {overlayImages.map(({ image, bounds, url }) => (
           <ImageOverlay
             key={image.image_id}

@@ -11,6 +11,7 @@ import {
   resolveFeatureArea,
   resolveMultiPolygonArea,
 } from "../lib/leaflet/spatialLayerBuilder";
+import { ensureLayerPane, LAYER_PANE_Z_MAX } from "../lib/layerOrder";
 import { MIN_POLYGON_FEATURE_ZOOM, MIN_POINT_FEATURE_ZOOM } from "../config/mapConfig";
 
 interface SpatialLayerEntry {
@@ -95,6 +96,17 @@ export function useSpatialResultLayers(
     layersPropRef.current = layers;
   }, [layers]);
 
+  /** Pane for an image-overlay result, stacked by its position in the layer list. */
+  const rasterPaneFor = React.useCallback(
+    (layerId: string): string => {
+      const match = layersPropRef.current.find(
+        (l) => l.layer_id === layerId || l.source_id === layerId,
+      );
+      return ensureLayerPane(map, match?.layer_id ?? layerId, match?.z_index ?? LAYER_PANE_Z_MAX);
+    },
+    [map],
+  );
+
   // Menjaga hierarki z-order geometris:
   // 1. Poligon terluas di bawah, poligon terkecil di paling atas layar
   // 2. Garis (LineString) di atas semua poligon
@@ -144,10 +156,11 @@ export function useSpatialResultLayers(
 
   // Sinkronisasi reaktif terhadap perubahan prop `layers` (opacity & on/off)
   useEffect(() => {
-    // 1. Terapkan opacity ke seluruh layer yang ada
+    // 1. Terapkan opacity ke seluruh layer yang ada, dan urutan tumpuk (pane z-index)
     layers.forEach((layer) => {
       const entry = layersRef.current.get(layer.layer_id);
       if (entry) {
+        ensureLayerPane(map, layer.layer_id, layer.z_index);
         applyOpacityToLayer(entry.polygonGroup, layer.opacity);
         applyOpacityToLayer(entry.pointGroup, layer.opacity);
       }
@@ -298,6 +311,7 @@ export function useSpatialResultLayers(
         const { group, polygonGroup, pointGroup, pointLayers } = buildLayerGroupWithPoints(
           payload,
           true,
+          rasterPaneFor(payload.layer_id),
         );
 
         const matching = layersPropRef.current.find(
@@ -369,6 +383,7 @@ export function useSpatialResultLayers(
         const { group, polygonGroup, pointGroup, pointLayers } = buildLayerGroupWithPoints(
           payload,
           true,
+          rasterPaneFor(payload.layer_id),
         );
 
         const matching = layersPropRef.current.find(
@@ -476,7 +491,7 @@ export function useSpatialResultLayers(
       currentLayers.clear();
       setActiveLayers([]);
     };
-  }, [enforceZOrderHierarchy, map, minPolygonZoom, minPointZoom]);
+  }, [enforceZOrderHierarchy, map, minPolygonZoom, minPointZoom, rasterPaneFor]);
 
   return { activeLayers };
 }

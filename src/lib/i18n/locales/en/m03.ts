@@ -16,6 +16,8 @@ export const m03 = {
   "m03.layer.listTitle": "Layer List",
   "m03.layer.count_one": "{count} layer",
   "m03.layer.count_other": "{count} layers",
+  "m03.layer.dragHandle": "Drag to change the drawing order (or use the arrow keys)",
+  "m03.layer.orderHint": "The top layer is drawn on top of the map.",
   "m03.control.zoomIn": "Zoom in",
   "m03.control.zoomOut": "Zoom out",
   "m03.control.closeMeasure": "Close the spatial measuring tool",
