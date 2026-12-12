@@ -233,5 +233,6 @@ pub fn stored_image(id: Uuid, path: &str, captured_at: Option<NaiveDateTime>) ->
         gsd_m: None,
         gsd_source: None,
         heading_deg: None,
+        footprint_bounds: None,
     }
 }

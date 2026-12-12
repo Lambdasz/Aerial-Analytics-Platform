@@ -213,8 +213,18 @@ const ringPlot = (ring: number[][]): PlotRecord => ({
   geometry: { type: "Polygon", coordinates: [ring] },
 });
 
+// Pure function (Week 1): footprint yang dikirim backend untuk foto di ekuator pada
+// ketinggian `altitude`: lebar 2 · alt · tan(30°), tinggi 3/4 lebar (4000 × 3000 px).
+const backendFootprint = (altitude: number | null): LonLatBounds | null => {
+  if (altitude === null) return null;
+  const halfWidth = (altitude * Math.tan(Math.PI / 6)) / 111_320;
+  const halfHeight = halfWidth * 0.75;
+  return [-halfWidth, -halfHeight, halfWidth, halfHeight];
+};
+
 // Pure function (Week 1): foto session contoh; field lain tidak dipakai footprint.
 const makeImage = (altitude: number | null): StoredImage => ({
+  footprintBounds: backendFootprint(altitude),
   id: "img",
   sessionId: "s1",
   filePath: "foto.jpg",

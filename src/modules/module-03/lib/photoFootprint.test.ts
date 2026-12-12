@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { METERS_PER_DEG_LAT, metersPerDegreeLon } from "../../../lib/geo";
 import type { DroneImageMetadata } from "../types/marker";
 import {
   estimatePhotoBounds,
@@ -10,10 +11,16 @@ import {
   toPhotoFrame,
 } from "./photoFootprint";
 
-const METERS_PER_DEG_LAT = 111_320;
-
-function photo(overrides: Partial<DroneImageMetadata>): DroneImageMetadata {
-  return {
+/**
+ * A photo with the footprint the backend would send: a north-up box of
+ * `sizeM` metres (default 4000 × 3000 px at 2 cm/px) around its GPS point.
+ * `null` stands for a photo the backend could not place.
+ */
+function photo(
+  overrides: Partial<DroneImageMetadata>,
+  sizeM: [number, number] | null = [80, 60],
+): DroneImageMetadata {
+  const base: DroneImageMetadata = {
     image_id: "img",
     file_name: "a.jpg",
     latitude: 0,
@@ -25,34 +32,41 @@ function photo(overrides: Partial<DroneImageMetadata>): DroneImageMetadata {
     height: 3000,
     ...overrides,
   };
+  if (!sizeM) return { ...base, footprint_bounds: null };
+  const halfLon = sizeM[0] / 2 / metersPerDegreeLon(base.latitude);
+  const halfLat = sizeM[1] / 2 / METERS_PER_DEG_LAT;
+  return {
+    ...base,
+    footprint_bounds: [
+      base.longitude - halfLon,
+      base.latitude - halfLat,
+      base.longitude + halfLon,
+      base.latitude + halfLat,
+    ],
+  };
 }
 
 describe("estimatePhotoBounds", () => {
-  it("uses the stored GSD when present", () => {
-    const bounds = estimatePhotoBounds(photo({ gsd_m: 0.02 }))!;
-    const heightM = (bounds[1][0] - bounds[0][0]) * METERS_PER_DEG_LAT;
-    const widthM = (bounds[1][1] - bounds[0][1]) * METERS_PER_DEG_LAT;
-    expect(widthM).toBeCloseTo(4000 * 0.02, 6);
-    expect(heightM).toBeCloseTo(3000 * 0.02, 6);
+  it("draws the backend footprint as a Leaflet box", () => {
+    const image = photo({});
+    const [west, south, east, north] = image.footprint_bounds!;
+    expect(estimatePhotoBounds(image)).toEqual([
+      [south, west],
+      [north, east],
+    ]);
   });
 
-  it("needs no altitude when the GSD is known", () => {
-    expect(estimatePhotoBounds(photo({ gsd_m: 0.02, altitude_agl: 0 }))).not.toBeNull();
-  });
-
-  it("falls back to the assumed field of view without a GSD", () => {
-    const bounds = estimatePhotoBounds(photo({ gsd_m: null }))!;
-    const widthM = (bounds[1][1] - bounds[0][1]) * METERS_PER_DEG_LAT;
-    expect(widthM).toBeCloseTo(2 * 100 * Math.tan(Math.PI / 6), 6);
-    expect(estimatePhotoBounds(photo({ gsd_m: null, altitude_agl: 0 }))).toBeNull();
+  it("is null without a valid backend footprint", () => {
+    expect(estimatePhotoBounds(photo({}, null))).toBeNull();
+    expect(estimatePhotoBounds({ footprint_bounds: [1, 0, 0, 1] })).toBeNull();
+    expect(estimatePhotoBounds({})).toBeNull();
   });
 });
 
 /** Corner offset from the photo centre in metres, as [east, north]. */
 function offsetM(corner: [number, number], image: DroneImageMetadata): [number, number] {
-  const cosLat = Math.cos((image.latitude * Math.PI) / 180);
   return [
-    (corner[0] - image.longitude) * METERS_PER_DEG_LAT * cosLat,
+    (corner[0] - image.longitude) * metersPerDegreeLon(image.latitude),
     (corner[1] - image.latitude) * METERS_PER_DEG_LAT,
   ];
 }
@@ -69,7 +83,7 @@ describe("photoRotationDeg", () => {
 describe("photoFootprintCorners", () => {
   it("matches the north-up box when the heading is 0 or missing", () => {
     for (const heading_deg of [0, null]) {
-      const image = photo({ gsd_m: 0.02, heading_deg });
+      const image = photo({ heading_deg });
       const [[south, west], [north, east]] = estimatePhotoBounds(image)!;
       const corners = photoFootprintCorners(image)!;
       const expected = [
@@ -87,7 +101,7 @@ describe("photoFootprintCorners", () => {
 
   it("turns the top edge toward the heading, keeping the ground size", () => {
     // 80 m × 60 m frame facing east: its top edge runs north–south on the east side.
-    const image = photo({ gsd_m: 0.02, heading_deg: 90, latitude: -7.25 });
+    const image = photo({ heading_deg: 90, latitude: -7.25 });
     const [tl, tr, br, bl] = photoFootprintCorners(image)!.map((c) => offsetM(c, image));
     expect(tl[0]).toBeCloseTo(30, 6);
     expect(tl[1]).toBeCloseTo(40, 6);
@@ -98,20 +112,20 @@ describe("photoFootprintCorners", () => {
   });
 
   it("keeps the edge lengths for any heading", () => {
-    const image = photo({ gsd_m: 0.02, heading_deg: 37, latitude: 50 });
+    const image = photo({ heading_deg: 37, latitude: 50 });
     const [tl, tr, br] = photoFootprintCorners(image)!.map((c) => offsetM(c, image));
     expect(Math.hypot(tr[0] - tl[0], tr[1] - tl[1])).toBeCloseTo(80, 6);
     expect(Math.hypot(br[0] - tr[0], br[1] - tr[1])).toBeCloseTo(60, 6);
   });
 
   it("is null without a footprint", () => {
-    expect(photoFootprintCorners(photo({ gsd_m: null, altitude_agl: 0 }))).toBeNull();
+    expect(photoFootprintCorners(photo({}, null))).toBeNull();
   });
 });
 
 describe("photo frame", () => {
   it("maps the unrotated box corners onto the turned footprint", () => {
-    const image = photo({ gsd_m: 0.02, heading_deg: 63, latitude: -7.25 });
+    const image = photo({ heading_deg: 63, latitude: -7.25 });
     const frame = photoFrame(image)!;
     const [[south, west], [north, east]] = estimatePhotoBounds(image)!;
     const boxCorners: [number, number][] = [

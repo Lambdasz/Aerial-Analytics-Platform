@@ -26,6 +26,7 @@ export const errors: Translation<typeof en> = {
   "errors.NO_MAP_OUTPUT": "Plugin tidak menghasilkan output yang dapat ditampilkan di peta.",
   "errors.INVALID_PARAMETERS": "Parameter plugin tidak valid: {detail}",
   "errors.UNSUPPORTED_MIME_TYPE": "Plugin ini tidak menerima jenis citra ini: {detail}",
+  "errors.INVALID_AOI": "Area of interest bukan poligon yang valid: {detail}",
   "errors.SPAWN_FAILED": "Proses plugin tidak dapat dijalankan: {detail}",
   "errors.SERIALIZATION_ERROR": "Data tidak dapat dibaca atau ditulis: {detail}",
   "errors.IO_ERROR": "Operasi berkas gagal: {detail}",

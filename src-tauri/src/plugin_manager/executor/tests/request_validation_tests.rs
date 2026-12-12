@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use super::fixtures::make_bundle;
 use crate::plugin_manager::error::PluginError;
 use crate::plugin_manager::executor::request_validation::{
-    extract_request_contract, validate_mime_type, validate_parameters,
+    extract_request_contract, validate_aoi, validate_mime_type, validate_parameters,
 };
 use crate::plugin_manager::registry::PluginRegistry;
 
@@ -153,4 +153,37 @@ fn contract_comes_from_the_registered_bundle() {
         vec!["image/jpeg".to_string()]
     );
     assert!(extract_request_contract("missing", &registry).is_err());
+}
+
+#[test]
+fn aoi_must_be_a_readable_wgs84_polygon() {
+    let ring = json!([
+        [116.85, -1.25],
+        [116.86, -1.25],
+        [116.86, -1.24],
+        [116.85, -1.25]
+    ]);
+    let polygon = json!({ "type": "geojson_polygon",
+        "geometry": { "type": "Polygon", "coordinates": [ring] } });
+    let multi = json!({ "type": "geojson_polygon",
+        "geometry": { "type": "MultiPolygon", "coordinates": [[ring]] } });
+    let bbox = json!({ "type": "geojson_bbox",
+        "geometry": { "type": "Polygon", "coordinates": [116.85, -1.25, 116.86, -1.24] } });
+    assert!(validate_aoi(None).is_ok());
+    assert!(validate_aoi(Some(&Value::Null)).is_ok());
+    assert!(validate_aoi(Some(&polygon)).is_ok());
+    assert!(validate_aoi(Some(&multi)).is_ok());
+    assert!(validate_aoi(Some(&bbox)).is_ok());
+
+    let two_points = json!({ "type": "geojson_polygon",
+        "geometry": { "type": "Polygon", "coordinates": [[[0, 0], [1, 1]]] } });
+    let projected = json!({ "type": "geojson_polygon",
+        "geometry": { "type": "Polygon", "coordinates": [[[500000, 9800000], [500100, 9800000], [500100, 9800100]]] } });
+    let point = json!({ "type": "geojson_polygon",
+        "geometry": { "type": "Point", "coordinates": [0, 0] } });
+    for bad in [two_points, projected, point] {
+        let err = validate_aoi(Some(&bad)).unwrap_err();
+        assert!(matches!(err, PluginError::InvalidAoi(_)), "{bad}");
+        assert_eq!(err.code(), "INVALID_AOI");
+    }
 }

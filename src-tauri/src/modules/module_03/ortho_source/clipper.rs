@@ -143,14 +143,11 @@ pub fn pixel_bbox_to_wgs84_bounds(
 
 /// Pure: Estimasi Ground Sampling Distance (meter/piksel) dari bounds WGS84 dan dimensi potongan.
 pub fn compute_clip_gsd_m(bounds: [f64; 4], width: u32, height: u32) -> f64 {
-    const METERS_PER_DEGREE_LAT: f64 = 111_320.0;
     let pixels = (width as f64) * (height as f64);
     if pixels <= 0.0 || bounds[2] <= bounds[0] || bounds[3] <= bounds[1] {
         return 0.0;
     }
-    let center_lat = (bounds[1] + bounds[3]) / 2.0;
-    let width_m = (bounds[2] - bounds[0]) * METERS_PER_DEGREE_LAT * center_lat.to_radians().cos();
-    let height_m = (bounds[3] - bounds[1]) * METERS_PER_DEGREE_LAT;
+    let (width_m, height_m) = aap_geo::ground_size_m(bounds);
     (width_m * height_m / pixels).max(0.0).sqrt()
 }
 

@@ -1,4 +1,5 @@
 import { Intent } from "@blueprintjs/core";
+import { lonLatBounds, toLatLngBox } from "../../../lib/geo";
 
 import { getLocale, INTL_TAG, translate, type MessageKey } from "../../../lib/i18n";
 
@@ -132,27 +133,14 @@ export function comparabilityBadge(status: SpatialComparability): {
   };
 }
 
-/** Estimates a ground bounding box for an aerial frame from GPS, altitude, and pixel size. */
+/**
+ * The frame's north-up ground box as Leaflet `[[south, west], [north, east]]`:
+ * the footprint the backend derived (`aap_geo::photo_bounds`), the same box
+ * Module 10's spatial change analysis uses. Null without one.
+ */
 export function estimateObservationBounds(
   obs: ImageObservation | null,
 ): [[number, number], [number, number]] | null {
-  if (!obs || obs.latitude === null || obs.longitude === null) return null;
-  const hasPixels = !!obs.width && !!obs.height && obs.width > 0;
-  const gsd = obs.gsdM;
-  let widthM: number;
-  if (typeof gsd === "number" && gsd > 0 && hasPixels) {
-    // Same scale Module 1 stored and the plugins used.
-    widthM = obs.width! * gsd;
-  } else {
-    if (obs.altitudeM === null || obs.altitudeM <= 0) return null;
-    widthM = 2 * obs.altitudeM * Math.tan(((60 / 2) * Math.PI) / 180);
-  }
-  const aspect = hasPixels ? obs.height! / obs.width! : 0.75;
-  const heightM = widthM * aspect;
-  const dLat = heightM / 111_320;
-  const dLon = widthM / (111_320 * Math.cos((obs.latitude * Math.PI) / 180));
-  return [
-    [obs.latitude - dLat / 2, obs.longitude - dLon / 2],
-    [obs.latitude + dLat / 2, obs.longitude + dLon / 2],
-  ];
+  const bounds = lonLatBounds(obs?.footprintBounds);
+  return bounds ? toLatLngBox(bounds) : null;
 }
