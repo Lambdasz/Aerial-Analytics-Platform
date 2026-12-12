@@ -1,10 +1,11 @@
 //! Module 7 - Tree Detection & Counting Plugin.
 //!
-//! Rust does all the work; Python runs only DeepForest inference, through
-//! [`bridge`], because the model exists only for PyTorch.
+//! Everything runs in Rust: the DeepForest RetinaNet through ONNX Runtime
+//! ([`onnx`], `onnx` cargo feature), with DeepForest's tiling around it
+//! reproduced in [`deepforest`]. No Python is needed.
 //!
 //! ```text
-//! payload.yaml --payload--> RunRequest --detection(+bridge)--> DetectionOutput
+//! payload.yaml --payload--> RunRequest --detection(+onnx)--> DetectionOutput
 //!              --analysis--> PluginOutput --output--> result.yaml + artifacts
 //! ```
 //!
@@ -21,17 +22,17 @@
 //! | 7 | Detection Review | [`review::apply_review`] |
 //! | 8 | Plugin-Compatible Output | [`output::build_plugin_output`], [`output::execution_result`] |
 //!
-//! Connectors for Modules 9 and 10 live in [`integration`]. The model
-//! weights are downloaded once by the app, not shipped: see [`assets`].
+//! Connectors for Modules 9 and 10 live in [`integration`]. The model is
+//! downloaded once by the app, not shipped: see [`assets`].
 //!
-//! Every module except [`bridge`] and [`shell`] is pure: values in, values
+//! Every module except [`onnx`] and [`shell`] is pure: values in, values
 //! out, no I/O, no clock. Detection takes the model as a function argument,
-//! so tests run without Python.
+//! so tests run without the model or ONNX Runtime.
 
 pub mod analysis;
 pub mod assets;
-pub mod bridge;
 pub mod canopy;
+pub mod deepforest;
 pub mod detection;
 pub mod draw;
 pub mod error;
@@ -40,6 +41,7 @@ pub mod imaging;
 pub mod integration;
 pub mod location;
 pub mod model;
+pub mod onnx;
 pub mod output;
 pub mod overlay;
 pub mod payload;

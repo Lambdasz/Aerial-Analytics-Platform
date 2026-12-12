@@ -1,7 +1,7 @@
 //! Feature 1 - Tree Detection.
 //!
 //! [`detect_trees`] is pure: the model runs behind the `predict` function the
-//! caller passes in (the Python bridge in production, a fake in tests).
+//! caller passes in (ONNX Runtime in production, a fake in tests).
 
 use image::RgbImage;
 

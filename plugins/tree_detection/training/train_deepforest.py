@@ -32,7 +32,7 @@ from typing import Any, NamedTuple
 
 # Must match the plugin: the deepforest-tree assets in plugin.yaml (the plugin
 # runs that Hub repository's pinned commit, downloaded by the app; training
-# fetches it from the Hub), PATCH_PX in src/bridge.rs, and DEEPFOREST_GSD_CM /
+# fetches it from the Hub), PATCH_PX in src/deepforest.rs, and DEEPFOREST_GSD_CM /
 # SCALE_LIMITS in src/views.rs.
 DEEPFOREST_PRETRAINED = "weecology/deepforest-tree"
 DEEPFOREST_PATCH_PX = 400

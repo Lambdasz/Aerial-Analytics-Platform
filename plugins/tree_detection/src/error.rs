@@ -17,8 +17,8 @@ pub enum PluginError {
     ZeroArea(f64),
     /// A file could not be read or written.
     Io(String),
-    /// The DeepForest bridge could not run or reported an error.
-    Bridge(String),
+    /// The DeepForest model could not be loaded or run.
+    Inference(String),
 }
 
 impl fmt::Display for PluginError {
@@ -29,7 +29,7 @@ impl fmt::Display for PluginError {
             Self::InvalidGeometry(m) => write!(f, "Invalid geometry: {m}"),
             Self::ZeroArea(area) => write!(f, "Cannot compute density for an area of {area} m²"),
             Self::Io(m) => write!(f, "I/O error: {m}"),
-            Self::Bridge(m) => write!(f, "DeepForest bridge: {m}"),
+            Self::Inference(m) => write!(f, "DeepForest: {m}"),
         }
     }
 }
