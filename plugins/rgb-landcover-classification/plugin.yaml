@@ -18,6 +18,17 @@ runtime:
   entrypoint: bin/rgb-landcover-classification
   dependencies_file: null
   healthcheck_flag: --healthcheck
+# Model weights, downloaded by the app on request into its own data folder
+# (passed to the plugin as AAP_PLUGIN_ASSETS_DIR) instead of shipped.
+assets:
+  - path: models/deeplabv3plus_resnet101.onnx
+    # Pinned to a commit, so the file behind the URL cannot change.
+    url: https://huggingface.co/lambdaz2404/aerial-landcover-deeplabv3plus/resolve/972e15cb7e775fa0cea685b3a026f79cd4fc15d0/deeplabv3plus_resnet101.onnx
+    mirrors:
+      - https://github.com/Lambdasz/Aerial-Plugin-RGB-Landcover-Classification/releases/download/v1.1.0/deeplabv3plus_resnet101.onnx
+    sha256: 659847918c957e139ad60e4d1e91e435e08cc072686baef94aef67a6c28a3aa9
+    size_bytes: 237203757
+    description: DeepLabV3+ (ResNet-101) land-cover model, ONNX
 execution:
   timeout_seconds: 300
   provides_output_dir_arg: true

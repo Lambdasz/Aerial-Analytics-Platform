@@ -10,7 +10,8 @@
  *   (with ".exe" on Windows). All plugins share one target folder,
  *   `plugins/target`, so common crates compile once. The binary name is the
  *   entrypoint's file name, built with `--bin`, because some crates also hold
- *   an `experiment` binary. With --if-missing, only plugins whose binary is
+ *   an `experiment` binary. A crate can name cargo features for this build
+ *   in `[package.metadata.aap] release-features` (Module 8 turns on `onnx`). With --if-missing, only plugins whose binary is
  *   missing are built and a failure is a warning, so `npm run tauri dev`
  *   still starts.
  *
@@ -64,15 +65,47 @@ function binaryPath(plugin) {
   return path.join(plugin.dir, plugin.entrypoint + exe);
 }
 
+/** Features listed in a crate's `[package.metadata.aap] release-features`. */
+function releaseFeatures(plugin) {
+  const result = spawnSync(
+    "cargo",
+    [
+      "metadata",
+      "--format-version",
+      "1",
+      "--no-deps",
+      "--manifest-path",
+      path.join(plugin.dir, "Cargo.toml"),
+    ],
+    { encoding: "utf8", shell: process.platform === "win32" },
+  );
+  if (result.status !== 0) return [];
+  const metadata = JSON.parse(result.stdout);
+  const features = metadata.packages?.[0]?.metadata?.aap?.["release-features"];
+  return Array.isArray(features) ? features : [];
+}
+
 function build({ ifMissing }) {
   const failures = [];
   for (const plugin of readPlugins().filter((p) => p.isRust)) {
     if (ifMissing && fs.existsSync(binaryPath(plugin))) continue;
     const bin = path.basename(plugin.entrypoint);
-    console.log(`plugins: building ${plugin.name} (${bin})`);
+    const features = releaseFeatures(plugin);
+    const featureArgs = features.length > 0 ? ["--features", features.join(",")] : [];
+    console.log(
+      `plugins: building ${plugin.name} (${bin}${features.length ? `, ${features}` : ""})`,
+    );
     const result = spawnSync(
       "cargo",
-      ["build", "--release", "--bin", bin, "--manifest-path", path.join(plugin.dir, "Cargo.toml")],
+      [
+        "build",
+        "--release",
+        "--bin",
+        bin,
+        ...featureArgs,
+        "--manifest-path",
+        path.join(plugin.dir, "Cargo.toml"),
+      ],
       {
         stdio: "inherit",
         env: { ...process.env, CARGO_TARGET_DIR: targetDir },

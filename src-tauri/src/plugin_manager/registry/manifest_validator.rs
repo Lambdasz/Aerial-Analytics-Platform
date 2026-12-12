@@ -139,6 +139,12 @@ pub(crate) fn parse_and_validate_plugin_yaml(
     validate_parameters_value(&contract.parameters, "plugin.yaml")?;
     let inputs_spec = validate_inputs_value(&contract.inputs, "plugin.yaml")?;
     validate_outputs_value(&contract.outputs, "plugin.yaml")?;
+    crate::plugin_manager::assets::core::validate_assets(&contract.assets).map_err(|message| {
+        PluginError::SubcontractInvalid {
+            path: "plugin.yaml".to_string(),
+            message,
+        }
+    })?;
 
     Ok(ValidatedPluginContract {
         manifest,

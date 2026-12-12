@@ -41,6 +41,7 @@ pub(super) fn make_manifest(id: &str, version: &str) -> PluginManifest {
             healthcheck_flag: None,
         },
         execution: None,
+        assets: Vec::new(),
     }
 }
 

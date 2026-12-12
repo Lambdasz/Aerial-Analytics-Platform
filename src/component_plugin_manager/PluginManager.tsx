@@ -39,6 +39,7 @@ import {
 import { PluginExecutionModal, type PluginExecutionTarget } from "./PluginExecutionModal";
 import { PluginContractModal } from "./PluginContractModal";
 import { PluginConfigModal } from "./PluginConfigModal";
+import { PluginAssetsPanel } from "./PluginAssetsPanel";
 import { PluginResultCard } from "./PluginResultCard";
 import type {
   PluginSummary,
@@ -808,6 +809,12 @@ export function PluginManager() {
                     {healthResults[selectedPlugin.id].error || t("plugins.details.healthOk")}
                   </Callout>
                 )}
+
+                <PluginAssetsPanel
+                  key={selectedPlugin.id}
+                  pluginId={selectedPlugin.id}
+                  onDownloaded={() => void handleHealthCheck(selectedPlugin.id)}
+                />
 
                 {publishNotice && (
                   <Callout

@@ -4,6 +4,7 @@ use rgb_landcover_classification::geo::{rasterize_geometry_mask, resolve_wgs84_g
 use rgb_landcover_classification::health::{health_report, HealthProbe};
 use rgb_landcover_classification::inference::run_tiled_onnx_inference;
 use rgb_landcover_classification::params::validate_parameters;
+use rgb_landcover_classification::paths::resolve_from_env;
 use rgb_landcover_classification::pipeline::run_functional_core;
 use rgb_landcover_classification::plots::{analyze_plots, build_grid_plots, parse_plots};
 use rgb_landcover_classification::scale::{resolve_gsd, ScaleMetadata};
@@ -58,15 +59,7 @@ fn write_failure(path: &Path, execution_id: &str, message: &str) -> ExitCode {
 
 /// Probes the runtime (I/O) and prints the pure [`health_report`].
 fn handle_healthcheck() -> ExitCode {
-    let weights = PathBuf::from(Backbone::Resnet101.default_onnx_path());
-    let resolved = if weights.is_absolute() {
-        weights
-    } else {
-        env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().and_then(|bin| bin.parent()).map(|root| root.join(&weights)))
-            .unwrap_or(weights)
-    };
+    let resolved = resolve_from_env(Path::new(Backbone::Resnet101.default_onnx_path()));
     let probe = HealthProbe {
         onnx_compiled: cfg!(feature = "onnx"),
         weights_found: resolved.is_file(),
@@ -147,18 +140,7 @@ fn run_execution(input_path: &Path, output_path: &Path) -> ExitCode {
     let rgb_bytes = rgb_img.into_raw();
 
     report_progress(&execution_id, 35, "running_onnx_inference");
-    let resolve_rel = |candidate: PathBuf| -> PathBuf {
-        if candidate.is_absolute() {
-            candidate
-        } else {
-            env::current_exe()
-                .ok()
-                .and_then(|p| p.parent().and_then(|d| d.parent()).map(|p| p.join(&candidate)))
-                .filter(|p| p.is_file())
-                .unwrap_or(candidate)
-        }
-    };
-    let raw_model_path = resolve_rel(PathBuf::from(&params.weights_path));
+    let raw_model_path = resolve_from_env(Path::new(&params.weights_path));
     let model_path = if raw_model_path
         .extension()
         .and_then(|e| e.to_str())

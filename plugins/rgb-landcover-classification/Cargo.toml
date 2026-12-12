@@ -17,9 +17,16 @@ path = "src/main.rs"
 default = []
 onnx = ["dep:ort"]
 
+# Features `npm run plugins:build` (and so the app bundle) turns on. Not a
+# default: a plain `cargo build`/`cargo test` then needs no ONNX Runtime.
+[package.metadata.aap]
+release-features = ["onnx"]
+
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
-ort = { version = "2.0.0-rc.10", optional = true }
+# rustls instead of the default native TLS: downloading the ONNX Runtime at
+# build time then needs no system OpenSSL headers.
+ort = { version = "2.0.0-rc.10", optional = true, default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-rustls", "copy-dylibs", "api-17"] }
