@@ -56,7 +56,7 @@
     <binary>aerial-analytics-platform</binary>
   </provides>
   <releases>
-    <release version="2.9.1" date="2026-12-12">
+    <release version="2.9.2" date="2026-12-12">
       <description></description>
     </release>
   </releases>
