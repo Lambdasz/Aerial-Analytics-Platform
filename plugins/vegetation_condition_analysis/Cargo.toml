@@ -3,7 +3,7 @@ name = "vegetation-condition-analysis"
 version = "1.0.0"
 edition = "2021"
 description = "Module 6 - Pure Functional RGB Vegetation Condition Analysis Plugin"
-license = "MIT"
+license = "GPL-3.0-or-later"
 readme = "README.md"
 
 [lib]

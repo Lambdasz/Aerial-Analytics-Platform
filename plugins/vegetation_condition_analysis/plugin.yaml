@@ -5,7 +5,7 @@ metadata:
   name: RGB Vegetation Condition Analysis
   version: 1.0.0
   author: PBL Team 2026
-  license: MIT
+  license: GPL-3.0
   description: "Assesses visible vegetation condition from RGB aerial imagery: VARI green intensity,
     canopy colour statistics, vigorous/moderate/severe condition classes, yellowing (chlorosis)
     and browning (necrosis) percentages, plus zonation and per-plot comparison."

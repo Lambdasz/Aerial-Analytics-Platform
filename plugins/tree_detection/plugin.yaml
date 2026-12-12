@@ -5,7 +5,7 @@ metadata:
   name: Tree Detection & Counting
   version: 1.1.0
   author: PBL Team 2026 - Module 7
-  license: MIT
+  license: GPL-3.0
   description: >-
     Detects individual tree crowns in RGB aerial imagery using DeepForest,
     filters them by confidence, maps them to WGS84 coordinates, renders an
