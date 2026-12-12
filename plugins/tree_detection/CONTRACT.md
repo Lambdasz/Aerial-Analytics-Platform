@@ -65,6 +65,7 @@ Follows `schemas/execution_payload.schema.yaml`. Fields used by Module 7:
 | `model_path`           | string     | `""`         | optional fine-tuned DeepForest `.pt` checkpoint               |
 | `iou_threshold`        | number 0–1 | `0.35`       | overlap limit for cross-tile deduplication                    |
 | `gsd_cm`               | number     | `2.0`        | fallback when neither `gsd_m` nor valid drone altitude exists |
+| `device`               | select     | `auto`       | execution device preference: `auto`, `cuda`, or `cpu`         |
 
 `deepforest` uses the released model when `model_path` is empty, or a checkpoint produced by
 `training/train_deepforest.py` when it is set. It downscales the photo by `gsd_cm / 10` (using
@@ -90,6 +91,14 @@ Follows `schemas/execution_payload.schema.yaml`. Fields used by Module 7:
 | `execution_status`       | string  | `success` or `warning` (mirrored from `status` for DB-only readers)           |
 | `model_name`             | string  | detector backend used (`deepforest` or `stub`)                                |
 | `confidence_threshold`   | float   | confidence threshold applied during filtering (0–1)                           |
+| `execution_device`       | string  | actual compute device used (`cuda` or `cpu`)                                  |
+| `device_name`            | string  | reported GPU model name (e.g., `NVIDIA GeForce RTX 2050`) or `CPU`            |
+| `mixed_precision`        | boolean | `true` when FP16 AMP ran on CUDA hardware, `false` otherwise                  |
+| `model_cache_hit`        | boolean | `true` when weights loaded from persistent local cache without network access |
+| `preprocess_time_ms`     | float   | measured preprocessing duration (ms)                                          |
+| `model_load_time_ms`     | float   | measured model load / device transfer duration (ms, CUDA-synchronized)        |
+| `inference_time_ms`      | float   | measured inference duration across all views (ms, CUDA-synchronized)          |
+| `postprocess_time_ms`    | float   | measured postprocessing, density, and overlay rendering duration (ms)         |
 
 **Artifacts** (`artifacts`):
 

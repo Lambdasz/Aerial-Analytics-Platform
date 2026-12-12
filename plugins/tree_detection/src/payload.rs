@@ -28,6 +28,8 @@ pub struct RunParameters {
     pub model_path: String,
     pub iou_threshold: f64,
     pub gsd_cm: f64,
+    pub device: String,
+    pub review_corrections_path: String,
 }
 
 impl Default for RunParameters {
@@ -39,6 +41,8 @@ impl Default for RunParameters {
             model_path: String::new(),
             iou_threshold: 0.35,
             gsd_cm: 2.0,
+            device: "auto".to_string(),
+            review_corrections_path: String::new(),
         }
     }
 }
@@ -64,7 +68,21 @@ impl RunParameters {
                 GSD_CM_LIMITS.0, GSD_CM_LIMITS.1, self.gsd_cm
             )));
         }
-        Ok(self)
+        let device = self.device.trim().to_ascii_lowercase();
+        if !matches!(device.as_str(), "" | "auto" | "cuda" | "cpu") {
+            return Err(invalid(format!(
+                "device must be one of [auto, cuda, cpu], got '{}'",
+                self.device
+            )));
+        }
+        Ok(Self {
+            device: if device.is_empty() {
+                "auto".to_string()
+            } else {
+                device
+            },
+            ..self
+        })
     }
 }
 

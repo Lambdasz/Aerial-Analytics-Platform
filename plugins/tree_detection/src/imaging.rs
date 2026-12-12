@@ -1,8 +1,17 @@
 //! Image transforms that prepare model input. Each one takes an image and
 //! returns a new one; the source is never changed.
+//!
+//! Uses Rayon parallel iterators for pure, data-parallel LAB/CLAHE processing
+//! with deterministic pixel ordering and zero shared mutable state.
+//!
+//! REFERENCE: Pugh et al. (2024), Yield prediction in a peanut breeding program using
+//! remote sensing data and machine learning algorithms (CLAHE illumination normalization
+//! on UAV RGB canopy imagery), Frontiers in Plant Science 15:1339864,
+//! <https://doi.org/10.3389/fpls.2024.1339864> (`docs/references/pugh_2024_uav_rgb_clahe_exg_canopy.pdf`)
 
 use image::imageops::{self, FilterType};
 use image::RgbImage;
+use rayon::prelude::*;
 
 const CLAHE_CLIP_LIMIT: f64 = 2.0;
 const CLAHE_GRID: usize = 8;
@@ -10,11 +19,17 @@ const HISTOGRAM_BINS: usize = 256;
 
 /// Gentle CLAHE on the LAB lightness channel, to lift hazy or overcast
 /// imagery before inference. Colour (a, b) is kept as is.
+///
+/// Parallelized with Rayon over immutable pixel chunks (deterministic order).
 pub fn enhance_contrast(image: &RgbImage) -> RgbImage {
     let (width, height) = image.dimensions();
-    let lab: Vec<[f64; 3]> = image.pixels().map(|p| srgb_to_lab(p.0)).collect();
+    let lab: Vec<[f64; 3]> = image
+        .as_raw()
+        .par_chunks_exact(3)
+        .map(|rgb| srgb_to_lab([rgb[0], rgb[1], rgb[2]]))
+        .collect();
     let lightness: Vec<u8> = lab
-        .iter()
+        .par_iter()
         .map(|l| (l[0] * 2.55).round().clamp(0.0, 255.0) as u8)
         .collect();
     let equalized = clahe(
@@ -24,10 +39,10 @@ pub fn enhance_contrast(image: &RgbImage) -> RgbImage {
         CLAHE_CLIP_LIMIT,
         CLAHE_GRID,
     );
-    let pixels = lab
-        .iter()
-        .zip(equalized)
-        .flat_map(|(&[_, a, b], l)| lab_to_srgb([f64::from(l) / 2.55, a, b]))
+    let pixels: Vec<u8> = lab
+        .par_iter()
+        .zip(equalized.par_iter())
+        .flat_map_iter(|(&[_, a, b], &l)| lab_to_srgb([f64::from(l) / 2.55, a, b]))
         .collect();
     RgbImage::from_raw(width, height, pixels).expect("buffer matches image dimensions")
 }
@@ -244,12 +259,15 @@ pub fn clahe(plane: &[u8], width: usize, height: usize, clip_limit: f64, grid: u
     let sample = |x: usize, y: usize| plane[reflect_101(y, height) * width + reflect_101(x, width)];
 
     let luts: Vec<[u8; HISTOGRAM_BINS]> = (0..grid * grid)
+        .into_par_iter()
         .map(|tile| {
             let (tx, ty) = (tile % grid, tile / grid);
             let mut histogram = [0u32; HISTOGRAM_BINS];
-            (ty * tile_h..(ty + 1) * tile_h)
-                .flat_map(|y| (tx * tile_w..(tx + 1) * tile_w).map(move |x| (x, y)))
-                .for_each(|(x, y)| histogram[usize::from(sample(x, y))] += 1);
+            for y in ty * tile_h..(ty + 1) * tile_h {
+                for x in tx * tile_w..(tx + 1) * tile_w {
+                    histogram[usize::from(sample(x, y))] += 1;
+                }
+            }
             tile_lut(histogram, clip, tile_area)
         })
         .collect();
@@ -257,16 +275,22 @@ pub fn clahe(plane: &[u8], width: usize, height: usize, clip_limit: f64, grid: u
     let columns: Vec<(usize, usize, f64)> =
         (0..width).map(|x| tile_weights(x, tile_w, grid)).collect();
     (0..height)
+        .into_par_iter()
         .flat_map(|y| {
             let (ty1, ty2, ya) = tile_weights(y, tile_h, grid);
             let luts = &luts;
-            columns.iter().enumerate().map(move |(x, &(tx1, tx2, xa))| {
-                let value = usize::from(plane[y * width + x]);
-                let lut = |tx: usize, ty: usize| f64::from(luts[ty * grid + tx][value]);
-                let top = lut(tx1, ty1) * (1.0 - xa) + lut(tx2, ty1) * xa;
-                let bottom = lut(tx1, ty2) * (1.0 - xa) + lut(tx2, ty2) * xa;
-                (top * (1.0 - ya) + bottom * ya).round().clamp(0.0, 255.0) as u8
-            })
+            let row_offset = y * width;
+            columns
+                .iter()
+                .enumerate()
+                .map(move |(x, &(tx1, tx2, xa))| {
+                    let value = usize::from(plane[row_offset + x]);
+                    let lut = |tx: usize, ty: usize| f64::from(luts[ty * grid + tx][value]);
+                    let top = lut(tx1, ty1) * (1.0 - xa) + lut(tx2, ty1) * xa;
+                    let bottom = lut(tx1, ty2) * (1.0 - xa) + lut(tx2, ty2) * xa;
+                    (top * (1.0 - ya) + bottom * ya).round().clamp(0.0, 255.0) as u8
+                })
+                .collect::<Vec<u8>>()
         })
         .collect()
 }

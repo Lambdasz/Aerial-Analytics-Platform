@@ -2,8 +2,22 @@
 //!
 //! [`detect_trees`] is pure: the model runs behind the `predict` function the
 //! caller passes in (the Python bridge in production, a fake in tests).
+//! Candidate canopy plausibility checks are executed in parallel via Rayon over
+//! immutable image borrows (deterministic order, zero shared mutable state).
+//!
+//! REFERENCE: Weinstein et al. (2020), DeepForest: A Python package for RGB deep
+//! learning tree crown delineation, Methods in Ecology and Evolution 11(12):1743-1751,
+//! <https://doi.org/10.1111/2041-210X.13472> (`docs/references/weinstein_2020_deepforest_python_package.pdf`)
+//! REFERENCE: Solovyev et al. (2021), Weighted boxes fusion: Ensembling boxes from
+//! different object detection models (multi-view TTA box merging & IoU suppression),
+//! Image and Vision Computing 107:104117, <https://doi.org/10.1016/j.imavis.2021.104117>
+//! (docs/references/solovyev_2021_weighted_boxes_fusion.pdf)
+//! REFERENCE: Zheng et al. (2021), Enhancing Geometric Factors in Model Learning and
+//! Inference for Object Detection and Instance Segmentation (IoU & NMS), IEEE Trans.
+//! Cybernetics, arXiv:2005.03572 (docs/references/zheng_2021_iou_nms_geometric_object_detection.pdf)
 
 use image::RgbImage;
+use rayon::prelude::*;
 
 use crate::canopy::is_plausible_canopy;
 use crate::error::Result;
@@ -145,7 +159,7 @@ pub fn min_crown_px(gsd_cm: f64) -> u32 {
 
 /// Candidate crowns from DeepForest: multi-scale, flip-augmented views of the
 /// contrast-enhanced photo, mapped back to photo pixels and kept only where
-/// the original pixels look like canopy.
+/// the original pixels look like canopy (checked in parallel via Rayon).
 fn deepforest_candidates(
     photo: &RgbImage,
     gsd_cm: f64,
@@ -154,7 +168,7 @@ fn deepforest_candidates(
     let views = plan_views(&pyramid_scales(gsd_cm));
     let rows = predict(&enhance_contrast(photo), &views)?;
     let min_crown = min_crown_px(gsd_cm);
-    Ok(views
+    let projected: Vec<ScoredBox> = views
         .iter()
         .zip(rows)
         .flat_map(|(view, rows)| {
@@ -162,6 +176,9 @@ fn deepforest_candidates(
             rows.into_iter()
                 .filter_map(move |row| to_photo(row, view, size))
         })
+        .collect();
+    Ok(projected
+        .into_par_iter()
         .filter(|candidate| is_plausible_canopy(photo, candidate, min_crown))
         .collect())
 }

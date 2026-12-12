@@ -4,6 +4,14 @@
 //!
 //! The thresholds were tuned against OpenCV, so grey, HSV and Laplacian here
 //! follow OpenCV's 8-bit definitions.
+//!
+//! REFERENCE: Pugh et al. (2024), Yield prediction in a peanut breeding program using
+//! remote sensing data and machine learning algorithms (Excess Green ExG RGB canopy
+//! discrimination on UAV imagery), Frontiers in Plant Science 15:1339864,
+//! <https://doi.org/10.3389/fpls.2024.1339864> (`docs/references/pugh_2024_uav_rgb_clahe_exg_canopy.pdf`)
+//! REFERENCE: Gan, Wang & Iio (2023), Tree Crown Detection and Delineation in a Temperate
+//! Deciduous Forest from UAV RGB Imagery Using Deep Learning Approaches, Remote Sensing
+//! 15(3):778, <https://doi.org/10.3390/rs15030778> (`docs/references/gan_2023_uav_rgb_deepforest_tree_crown.pdf`)
 
 use image::RgbImage;
 

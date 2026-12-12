@@ -85,6 +85,17 @@ parameters:
     description: >-
       Used only when image metadata has no gsd_m value. DeepForest rescales the
       photo by gsd_cm / 10 to match its 10 cm/px training resolution.
+  - name: device
+    label: Execution Device
+    type: select
+    options:
+      - auto
+      - cuda
+      - cpu
+    default: auto
+    description: >-
+      Hardware device for RetinaNet inference. 'auto' obeys execution.gpu
+      (uses NVIDIA CUDA when available and falls back safely to CPU).
 inputs:
   granularity: single_image
   supported_mime_types:
@@ -145,6 +156,42 @@ outputs:
       label: Confidence Threshold Used
       type: float
       description: Confidence threshold applied to filter detections (0.0-1.0).
+    - key: execution_device
+      label: Execution Device
+      type: string
+      description: Actual hardware backend used for model inference (cuda or cpu).
+    - key: device_name
+      label: Device Name
+      type: string
+      description: Verified GPU hardware name (e.g. NVIDIA GeForce RTX 2050) or CPU.
+    - key: mixed_precision
+      label: Mixed Precision (FP16)
+      type: boolean
+      description: Whether CUDA FP16 automatic mixed precision was enabled during inference.
+    - key: model_cache_hit
+      label: Model Cache Hit
+      type: boolean
+      description: Whether pretrained model weights were loaded directly from the persistent local cache.
+    - key: preprocess_time_ms
+      label: Preprocessing Time
+      type: float
+      unit: ms
+      description: Measured preprocessing duration (image decode, CLAHE contrast enhancement, and view pyramid preparation).
+    - key: model_load_time_ms
+      label: Model Load Time
+      type: float
+      unit: ms
+      description: Measured model cache verification and weight loading duration on the execution device.
+    - key: inference_time_ms
+      label: Inference Time
+      type: float
+      unit: ms
+      description: CUDA-synchronized RetinaNet inference and on-device NMS duration across all views.
+    - key: postprocess_time_ms
+      label: Postprocessing Time
+      type: float
+      unit: ms
+      description: Measured canopy filtering, deduplication, georeferencing, AOI counting, density calculation, and overlay rendering time.
   artifacts:
     - key: detection_overlay
       label: Detection Visualization Overlay

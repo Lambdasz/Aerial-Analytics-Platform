@@ -26,10 +26,13 @@ plugins/tree_detection/
 │   ├── shell.rs                 # Impure shell: files, clock, progress, exit codes
 │   ├── bridge.rs                # Runs bridge/deepforest_bridge.py (the only Python call)
 │   └── …                        # Pure modules, one per concern (see src/lib.rs)
-├── bridge/deepforest_bridge.py  # DeepForest inference, nothing else
-├── requirements.txt             # Python packages for the bridge
+├── bridge/
+│   ├── model_cache.py           # Persistent SHA-256 model cache with atomic downloads & lock
+│   ├── inference_engine.py      # Direct torchvision RetinaNet CUDA/CPU batched FP16 inference
+│   └── deepforest_bridge.py     # Streaming JSON bridge + hardware/cache --healthcheck
+├── requirements.txt             # Minimal Python runtime packages (numpy, torch, torchvision, safetensors, filelock)
 ├── training/                    # Fetch UAV-VisLoc, label, fine-tune DeepForest (Python, offline)
-└── tests/                       # Python tests for training/
+└── tests/                       # Python unit tests for bridge, cache, GPU fallback & training/
 ```
 
 ## Setup

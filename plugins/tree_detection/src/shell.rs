@@ -1,6 +1,7 @@
 //! The impure shell: files, clock, stdout progress, the Python bridge and exit
 //! codes. Everything it computes it gets from the pure modules.
 
+use std::cell::RefCell;
 use std::fs;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
@@ -10,16 +11,17 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbImage};
 use serde_json::{json, Value};
 
-use crate::analysis::analyze;
-use crate::bridge;
+use crate::analysis::analyze_with_context;
+use crate::bridge::{self, BridgeTelemetry};
 use crate::detection::{detect_trees, DetectorSettings};
 use crate::error::{PluginError, Result};
 use crate::imaging::check_jpeg_integrity;
 use crate::location::image_bounds;
-use crate::model::Detector;
-use crate::output::{execution_result, failure_result, Artifact};
+use crate::model::{Detector, ImageGeoreference};
+use crate::output::{execution_result, failure_result, Artifact, ExecutionTimings, PluginOutput};
 use crate::overlay::{parse_overlay_style, render_overlay};
 use crate::payload::{execution_id_of, parse_payload, RunParameters};
+use crate::review::ReviewCorrections;
 
 const DEFAULT_PLUGIN_ID: &str = "tree-detection-counting";
 
@@ -42,7 +44,9 @@ fn io_error(path: &Path, error: impl std::fmt::Display) -> PluginError {
 }
 
 fn read_text(path: &Path) -> Result<String> {
-    fs::read_to_string(path).map_err(|e| io_error(path, e))
+    fs::read_to_string(path)
+        .map(|s| s.trim_start_matches('\u{feff}').to_string())
+        .map_err(|e| io_error(path, e))
 }
 
 fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -175,11 +179,35 @@ fn resolve_output_dir(requested: &str, result_path: &Path) -> PathBuf {
     }
 }
 
+fn load_optional_review(parameters: &RunParameters) -> Result<Option<ReviewCorrections>> {
+    let raw = parameters.review_corrections_path.trim();
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    let path = Path::new(raw);
+    let text = read_text(path)?;
+    serde_json::from_str::<ReviewCorrections>(&text)
+        .map(Some)
+        .map_err(|e| PluginError::InvalidInput(format!("Invalid review corrections JSON: {e}")))
+}
+
 fn execute(root: &Path, payload: &Value, result_path: &Path, started: Instant) -> Result<Value> {
-    let request = parse_payload(payload)?;
+    let mut request = parse_payload(payload)?;
     let id = request.execution_id.as_str();
+
+    let photo_started = Instant::now();
     let photo = read_photo(Path::new(&request.image_path))?;
+    let photo_load_ms = photo_started.elapsed().as_secs_f64() * 1000.0;
+
+    // Keep georeference dimensions aligned with EXIF-oriented decoded pixels.
+    let (actual_w, actual_h) = photo.dimensions();
+    if actual_w > 0 && actual_h > 0 {
+        request.georef.width_px = actual_w;
+        request.georef.height_px = actual_h;
+    }
+
     let model_path = checkpoint(&request.parameters)?;
+    let review_corrections = load_optional_review(&request.parameters)?;
     let style = parse_overlay_style(&read_text(&root.join("config.yaml"))?)?;
     let (_, version) = manifest_metadata(&read_text(&root.join("plugin.yaml"))?);
 
@@ -190,15 +218,54 @@ fn execute(root: &Path, payload: &Value, result_path: &Path, started: Instant) -
         iou_threshold: request.parameters.iou_threshold,
         gsd_cm: request.georef.gsd_m * 100.0,
     };
+
+    let telemetry_cell = RefCell::new(BridgeTelemetry::default());
+    let clahe_ms_cell = RefCell::new(0.0_f64);
+    let after_bridge_cell: RefCell<Option<Instant>> = RefCell::new(None);
+    let device_pref = request.parameters.device.as_str();
+
     let detection = detect_trees(&photo, &request.image_id, settings, |enhanced, views| {
-        bridge::predict(root, &model_path, enhanced, views, |done, total| {
-            emit_progress(id, 25 + 45 * done / total, "detecting_trees");
-        })
+        *clahe_ms_cell.borrow_mut() = detect_started.elapsed().as_secs_f64() * 1000.0;
+        let (rows, telemetry) = bridge::predict(
+            root,
+            &model_path,
+            device_pref,
+            enhanced,
+            views,
+            |done, total| {
+                emit_progress(id, 25 + 45 * done / total, "detecting_trees");
+            },
+        )?;
+        *telemetry_cell.borrow_mut() = telemetry;
+        *after_bridge_cell.borrow_mut() = Some(Instant::now());
+        Ok(rows)
     })?;
+    let canopy_and_dedup_ms = after_bridge_cell
+        .borrow()
+        .map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0);
     let processing_time_s = detect_started.elapsed().as_secs_f64();
+    let telemetry = telemetry_cell.into_inner();
+    let preprocess_time_ms = photo_load_ms + *clahe_ms_cell.borrow() + telemetry.view_prep_time_ms;
 
     emit_progress(id, 70, "analyzing_detections");
-    let output = analyze(&request, detection, &now_utc(), &version, processing_time_s)?;
+    let post_started = Instant::now();
+    let preliminary_timings = ExecutionTimings {
+        preprocess_time_ms,
+        model_load_time_ms: telemetry.model_load_time_ms,
+        inference_time_ms: telemetry.inference_time_ms,
+        postprocess_time_ms: canopy_and_dedup_ms,
+        total_time_ms: started.elapsed().as_secs_f64() * 1000.0,
+    };
+    let mut output = analyze_with_context(
+        &request,
+        detection,
+        &now_utc(),
+        &version,
+        processing_time_s,
+        &telemetry,
+        preliminary_timings,
+        review_corrections,
+    )?;
 
     emit_progress(id, 85, "rendering_overlay");
     let output_dir = resolve_output_dir(&request.output_dir, result_path);
@@ -243,6 +310,17 @@ fn execute(root: &Path, payload: &Value, result_path: &Path, started: Instant) -
     .save(&overlay_path)
     .map_err(|e| io_error(&overlay_path, e))?;
     write_bytes(&points_path, output.geojson.as_bytes())?;
+
+    let postprocess_time_ms = canopy_and_dedup_ms + post_started.elapsed().as_secs_f64() * 1000.0;
+    let total_time_ms = started.elapsed().as_secs_f64() * 1000.0;
+    output.metadata.timings = ExecutionTimings {
+        preprocess_time_ms,
+        model_load_time_ms: telemetry.model_load_time_ms,
+        inference_time_ms: telemetry.inference_time_ms,
+        postprocess_time_ms,
+        total_time_ms,
+    };
+
     write_document(
         &output_path,
         &serde_json::to_value(&output).map_err(|e| io_error(&output_path, e))?,
@@ -254,6 +332,58 @@ fn execute(root: &Path, payload: &Value, result_path: &Path, started: Instant) -
         elapsed_ms(started),
         &artifacts,
     ))
+}
+
+/// Re-renders `detection_overlay.png` from an updated `plugin_output.json`
+/// (used after manual review corrections in the GUI without re-running the model).
+pub fn render_overlay_from_output(
+    root: &Path,
+    plugin_output_path: &Path,
+    overlay_path: &Path,
+) -> ExitCode {
+    let result = (|| -> Result<()> {
+        let output: PluginOutput = serde_json::from_str(&read_text(plugin_output_path)?)
+            .map_err(|e| PluginError::InvalidInput(format!("Invalid plugin_output.json: {e}")))?;
+        let source_path = output
+            .metadata
+            .source_image_path
+            .as_deref()
+            .ok_or_else(|| {
+                PluginError::InvalidInput("Missing metadata.source_image_path".into())
+            })?;
+        let georef_snap = output
+            .metadata
+            .georeference
+            .ok_or_else(|| PluginError::InvalidInput("Missing metadata.georeference".into()))?;
+        let photo = read_photo(Path::new(source_path))?;
+        let style = parse_overlay_style(&read_text(&root.join("config.yaml"))?)?;
+        let georef = ImageGeoreference {
+            center: georef_snap.center,
+            gsd_m: georef_snap.gsd_m,
+            width_px: georef_snap.width_px,
+            height_px: georef_snap.height_px,
+            rotation_deg: georef_snap.rotation_deg,
+        };
+        render_overlay(
+            &photo,
+            &output.detections,
+            &georef,
+            None,
+            &output.metadata.model_name,
+            &style,
+        )
+        .save(overlay_path)
+        .map_err(|e| io_error(overlay_path, e))?;
+        Ok(())
+    })();
+
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Overlay render failed: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// `--input <payload> --output <result>`: always writes a result file; a

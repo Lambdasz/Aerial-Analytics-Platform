@@ -2,6 +2,7 @@ import { common } from "./common";
 import { errors } from "./errors";
 import { m01 } from "./m01";
 import { m03 } from "./m03";
+import { m07 } from "./m07";
 import { m09 } from "./m09";
 import { m10 } from "./m10";
 import { m11 } from "./m11";
@@ -17,6 +18,7 @@ export const en = {
   ...m01,
   ...plugins,
   ...m03,
+  ...m07,
   ...m09,
   ...m10,
   ...m11,

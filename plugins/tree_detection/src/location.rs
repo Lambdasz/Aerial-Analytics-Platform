@@ -4,6 +4,11 @@
 //! distance and rotation. A flat-earth approximation that holds for a single
 //! nadir drone photo a few hundred metres across. Orthomosaics would need the
 //! GeoTIFF affine transform instead.
+//!
+//! REFERENCE: Liu et al. (2022), Accuracy Assessment of a UAV Direct Georeferencing
+//! Method and Impact of the Configuration of Ground Control Points (nadir GSD & GNSS
+//! direct georeferencing geometry), Drones 6(2):30, <https://doi.org/10.3390/drones6020030>
+//! (`docs/references/liu_2022_uav_direct_georeferencing_gsd.pdf`)
 
 use serde_json::{json, Value};
 

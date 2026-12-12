@@ -518,34 +518,52 @@
 //!
 //! ## Module 7 — Tree Detection & Counting Plugin
 //!
-//! Computer-vision plugin for detecting and counting individual trees or tree
-//! crowns from aerial RGB imagery. Returns spatial locations, confidence
-//! values, and density metrics.
+//! Computer-vision plugin and dedicated interactive review workbench for detecting,
+//! counting, georeferencing, computing stand density (`trees/ha`, `trees/m²`),
+//! manually reviewing, and exporting individual tree crowns from aerial RGB imagery.
+//!
+//! - `modules::module_07` — pure review/density/GeoJSON/CSV core (`review_core`) and
+//!   disk/SQLite/Map Explorer sync shell (`service_io`).
+//! - `commands::tree_detection` — thin IPC command wrappers registered in `run()`.
+//! - `plugins/tree_detection/` — Rayon-accelerated Rust binary plugin + lightweight
+//!   direct-torchvision Python GPU bridge (`bridge/model_cache.py`, `inference_engine.py`,
+//!   `deepforest_bridge.py`) with persistent SHA-256 model caching and NVIDIA CUDA FP16 inference.
 //!
 //! ### Plugin Contract
 //!
 //! | Item | Value |
 //! |------|-------|
-//! | Architecture | Rust binary plugin (`plugins/tree_detection/`); DeepForest inference via a Python bridge |
-//! | Interface | `plugin.yaml` |
+//! | Architecture | Rust binary plugin (`plugins/tree_detection/`); direct PyTorch RetinaNet inference via Python bridge |
+//! | Interface | `plugin.yaml` (`execution.gpu` forwarded via `AAP_GPU_SUPPORT` / `AAP_GPU_DRIVER`) |
 //! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` |
-//! | Execution | isolated subprocess via the Module 2 supervisor; the binary starts `bridge/deepforest_bridge.py` as its own child for model inference only |
-//! | Progress | stdout `PROGRESS: {json}` lines parsed by Module 2 |
+//! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` \| `--render-overlay <plugin_output.json> <overlay.png>` |
+//! | Execution | isolated subprocess via the Module 2 supervisor; child Python bridge uses `<app-data-dir>/model_cache` (`AAP_MODEL_CACHE_DIR`) |
+//! | Progress | stdout `PROGRESS: {json}` lines parsed by Module 2; real stage timings (`preprocess`, `model_load`, `inference`, `postprocess`) emitted in `result.yaml` |
 //!
 //! Entrypoint:
 //!
 //! ```rust,ignore
-//! fn main() -> ExitCode { /* --healthcheck | --input / --output */ }
+//! fn main() -> ExitCode { /* --healthcheck | --input / --output | --render-overlay */ }
 //! ```
 //!
-//! **Status**: Implemented (`tree-detection-counting`) at `plugins/tree_detection/`:
-//! all eight features in Rust, `deepforest` (pre-trained RetinaNet, optional
-//! fine-tuned checkpoint) and `stub` detectors, PNG overlay, unit and CLI tests.
-//! The bridge needs the plugin's Python packages (`requirements.txt`); without
-//! them only `stub` runs, and `--healthcheck` reports `unhealthy`. The
-//! `mock_rust` demo binary (`tree-canopy-density`, fixed sample values) lives
-//! at `plugins/mock_rust/` and is discovered disabled.
+//! ### Tauri Commands
+//!
+//! | Command | Description |
+//! |---------|-------------|
+//! | `get_tree_detection_status` | Probes real CUDA/CPU hardware, Module 2 GPU policy, and persistent model cache status |
+//! | `list_tree_detection_runs` | Lists stored Module 7 runs with execution device, timings, and tree density metrics |
+//! | `load_tree_detection_run` | Loads detections, statistics, timings, review audit record, and overlay preview |
+//! | `save_tree_detection_review` | Persists GUI edits/removals/additions, recalculates density, regenerates overlay, and syncs SQLite + Map Explorer |
+//! | `export_tree_detection_results` | Exports current or reviewed detections and density metrics to GeoJSON, JSON, or CSV |
+//!
+//! **Status**: Fully implemented end-to-end (`tree-detection-counting` v1.1.0): all
+//! eight features available through the dedicated Module 7 two-panel GUI (left data
+//! & review inspector, right interactive Leaflet map with clustering, density grid,
+//! and click-to-add crowns), persistent SHA-256 model caching, verified NVIDIA CUDA
+//! acceleration with FP16 AMP and safe CPU fallback, real backend execution timing
+//! telemetry, and verified 2020–2024 open-access references in `docs/references/`.
+//! The `mock_rust` demo binary (`tree-canopy-density`) lives at `plugins/mock_rust/`
+//! and is discovered disabled.
 //!
 //! ---
 //!
@@ -1253,6 +1271,12 @@ pub fn run() {
             commands::temporal::get_change_summary,
             commands::temporal::export_comparison_json,
             commands::temporal::detect_change_areas,
+            // Tree detection review, telemetry, and export (Module 7)
+            commands::tree_detection::get_tree_detection_status,
+            commands::tree_detection::list_tree_detection_runs,
+            commands::tree_detection::load_tree_detection_run,
+            commands::tree_detection::save_tree_detection_review,
+            commands::tree_detection::export_tree_detection_results,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

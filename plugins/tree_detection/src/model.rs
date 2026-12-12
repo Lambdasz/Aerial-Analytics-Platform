@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Crown box in image pixel coordinates (x right, y down).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct BBox {
     pub x_min: f64,
     pub y_min: f64,
@@ -41,14 +41,14 @@ pub struct ScoredBox {
 }
 
 /// WGS84 position.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct GeoCoordinate {
     pub latitude: f64,
     pub longitude: f64,
 }
 
 /// One detected tree in pixel space.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Detection {
     pub detection_id: String,
     pub bbox: BBox,
@@ -56,7 +56,7 @@ pub struct Detection {
 }
 
 /// A detection placed on the map: crown center in WGS84 and crown box area.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LocatedTree {
     #[serde(flatten)]
     pub detection: Detection,

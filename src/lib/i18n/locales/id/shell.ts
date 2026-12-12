@@ -6,6 +6,7 @@ export const shell: Translation<typeof en> = {
   "shell.module.imageProjectManager": "Manajer Gambar & Proyek",
   "shell.module.pluginSystem": "Sistem Plugin",
   "shell.module.mapExplorer": "Penjelajah Peta",
+  "shell.module.treeDetection": "Deteksi Pohon",
   "shell.module.temporalChange": "Perubahan Temporal",
   "shell.module.dashboardReporting": "Dasbor & Laporan",
   "shell.module.examples": "Contoh",

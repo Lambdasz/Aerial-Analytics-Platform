@@ -1,17 +1,32 @@
 //! Features 2 (Counting), 3 (Confidence Filtering) and 6 (Density), and
-//! [`analyze`], which composes them with Features 4, 5 and 8 on the
+//! [`analyze`], which composes them with Features 4, 5, 7 and 8 on the
 //! detector's output. All pure: the clock and plugin version come in as
 //! arguments.
+//!
+//! REFERENCE: Weinstein et al. (2020), DeepForest: A Python package for RGB deep
+//! learning tree crown delineation, Methods in Ecology and Evolution 11(12):1743-1751,
+//! <https://doi.org/10.1111/2041-210X.13472> (`docs/references/weinstein_2020_deepforest_python_package.pdf`)
+//! REFERENCE: Gan, Wang & Iio (2023), Tree Crown Detection and Delineation in a Temperate
+//! Deciduous Forest from UAV RGB Imagery Using Deep Learning Approaches (UAV RGB tree
+//! crown counting and stand density per hectare), Remote Sensing 15(3):778,
+//! <https://doi.org/10.3390/rs15030778> (`docs/references/gan_2023_uav_rgb_deepforest_tree_crown.pdf`)
+//! REFERENCE: Zheng et al. (2023), A Review of Individual Tree Crown Detection and
+//! Delineation from Optical Remote Sensing Images, arXiv:2310.13481
+//! (docs/references/zheng_2023_itcd_optical_remote_sensing_review.pdf)
 
 use serde::Serialize;
 
+use crate::bridge::BridgeTelemetry;
 use crate::detection::DetectionOutput;
 use crate::error::{PluginError, Result};
 use crate::geometry::{contains, count_in_polygons, polygon_area_m2, AreaCount};
 use crate::location::locate;
 use crate::model::{DensityUnit, Detection, Detector, LocatedTree};
-use crate::output::{build_plugin_output, PluginOutput, RunMetadata};
+use crate::output::{
+    build_plugin_output, ExecutionTimings, GeoreferenceSnapshot, PluginOutput, RunMetadata,
+};
 use crate::payload::RunRequest;
+use crate::review::{apply_review, ReviewCorrections};
 
 const SQUARE_METERS_PER_HECTARE: f64 = 10_000.0;
 
@@ -108,7 +123,7 @@ fn within_aoi(
     }
 }
 
-/// Run Features 2-6 and 8 on the detector's output.
+/// Run Features 2-6 and 8 on the detector's output (CPU default telemetry).
 pub fn analyze(
     request: &RunRequest,
     detection: DetectionOutput,
@@ -116,14 +131,41 @@ pub fn analyze(
     plugin_version: &str,
     processing_time_s: f64,
 ) -> Result<PluginOutput> {
+    analyze_with_context(
+        request,
+        detection,
+        counted_at,
+        plugin_version,
+        processing_time_s,
+        &BridgeTelemetry::default(),
+        ExecutionTimings::default(),
+        None,
+    )
+}
+
+/// Run Features 2-8 on the detector's output with real hardware telemetry,
+/// measured stage timings, and optional manual review corrections.
+#[allow(clippy::too_many_arguments)]
+pub fn analyze_with_context(
+    request: &RunRequest,
+    detection: DetectionOutput,
+    counted_at: &str,
+    plugin_version: &str,
+    processing_time_s: f64,
+    telemetry: &BridgeTelemetry,
+    timings: ExecutionTimings,
+    review: Option<ReviewCorrections>,
+) -> Result<PluginOutput> {
     let filtered = filter_by_confidence(
         detection.detections,
         request.parameters.confidence_threshold,
     );
-    let located = filtered
-        .kept
-        .iter()
-        .cloned()
+    let reviewed = match review {
+        Some(corrections) => apply_review(filtered.kept.clone(), corrections).final_detections,
+        None => filtered.kept.clone(),
+    };
+    let located = reviewed
+        .into_iter()
         .map(|d| locate(d, &request.georef))
         .collect();
     let (counted, area_count, area_m2) = within_aoi(request, located);
@@ -135,12 +177,21 @@ pub fn analyze(
     let metadata = RunMetadata {
         plugin_version: plugin_version.to_string(),
         model_name: detection.model_name.to_string(),
-        model_version: None,
+        model_version: telemetry.model_version.clone(),
         executed_at: counted_at.to_string(),
-        device: "cpu".to_string(),
+        device: telemetry.device.clone(),
+        device_name: telemetry.device_name.clone(),
+        cuda_available: telemetry.cuda_available,
+        mixed_precision: telemetry.mixed_precision,
+        cache_hit: telemetry.cache_hit,
+        cache_dir: telemetry.cache_dir.clone(),
+        fallback_reason: telemetry.fallback_reason.clone(),
         image_id: request.image_id.clone(),
         project_id: request.project_id.clone(),
         processing_time_s,
+        timings,
+        georeference: Some(GeoreferenceSnapshot::from(&request.georef)),
+        source_image_path: Some(request.image_path.clone()),
         warnings,
     };
 

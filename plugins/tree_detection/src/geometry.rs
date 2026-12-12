@@ -1,5 +1,12 @@
 //! GeoJSON polygons in WGS84: parsing, point-in-polygon and area.
 //! Feature 5 (Area-Based Tree Counting) and the area used by Feature 6.
+//!
+//! REFERENCE: Liu et al. (2022), Accuracy Assessment of a UAV Direct Georeferencing
+//! Method and Impact of the Configuration of Ground Control Points, Drones 6(2):30,
+//! <https://doi.org/10.3390/drones6020030> (`docs/references/liu_2022_uav_direct_georeferencing_gsd.pdf`)
+//! REFERENCE: Gan, Wang & Iio (2023), Tree Crown Detection and Delineation in a Temperate
+//! Deciduous Forest from UAV RGB Imagery Using Deep Learning Approaches, Remote Sensing
+//! 15(3):778, <https://doi.org/10.3390/rs15030778> (`docs/references/gan_2023_uav_rgb_deepforest_tree_crown.pdf`)
 
 use serde::Serialize;
 use serde_json::Value;

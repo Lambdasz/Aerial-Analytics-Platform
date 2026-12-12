@@ -19,6 +19,8 @@ pub mod publish;
 pub mod session;
 #[allow(unused_imports)]
 pub mod temporal;
+#[allow(unused_imports)]
+pub mod tree_detection;
 
 #[allow(unused_imports)]
 pub use dashboard::*;
@@ -36,3 +38,5 @@ pub use publish::*;
 pub use session::*;
 #[allow(unused_imports)]
 pub use temporal::*;
+#[allow(unused_imports)]
+pub use tree_detection::*;

@@ -3,6 +3,7 @@ export const shell = {
   "shell.module.imageProjectManager": "Image & Project Manager",
   "shell.module.pluginSystem": "Plugin System",
   "shell.module.mapExplorer": "Map Explorer",
+  "shell.module.treeDetection": "Tree Detection",
   "shell.module.temporalChange": "Temporal Change",
   "shell.module.dashboardReporting": "Dashboard & Reporting",
   "shell.module.examples": "Examples",

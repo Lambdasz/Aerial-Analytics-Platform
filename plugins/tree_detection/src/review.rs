@@ -2,11 +2,14 @@
 
 use std::collections::HashSet;
 
+use serde::{Deserialize, Serialize};
+
 use crate::model::Detection;
 
 const MANUAL_PREFIX: &str = "manual-";
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ReviewCorrections {
     pub remove_detection_ids: Vec<String>,
     pub manual_additions: Vec<Detection>,
@@ -14,7 +17,7 @@ pub struct ReviewCorrections {
     pub note: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReviewOutput {
     pub final_detections: Vec<Detection>,
     /// Only ids that existed; unknown ids in the corrections are ignored.

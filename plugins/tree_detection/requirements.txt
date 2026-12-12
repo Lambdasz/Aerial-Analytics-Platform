@@ -1,4 +1,9 @@
-# Python packages for the DeepForest bridge (bridge/deepforest_bridge.py).
-# The Rust plugin itself needs none; without them only the 'stub' detector runs.
+# Python packages for the Module 7 RetinaNet inference bridge (bridge/deepforest_bridge.py).
+# The Rust plugin binary itself needs none; without them only the 'stub' detector runs.
+# For NVIDIA CUDA acceleration, install PyTorch + TorchVision from the official CUDA wheel index:
+#   pip install --index-url https://download.pytorch.org/whl/cu126 torch torchvision
 numpy>=1.26
-deepforest>=2.1,<3
+torch>=2.4
+torchvision>=0.19
+safetensors>=0.4
+filelock>=3.12

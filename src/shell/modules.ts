@@ -7,12 +7,14 @@ import {
   LuLayoutDashboard,
   LuMap,
   LuPlug2,
+  LuTrees,
 } from "react-icons/lu";
 
 import type { MessageKey } from "../lib/i18n";
 import { Module01Page } from "../modules/module-01/Module01Page";
 import { Module02Page } from "../modules/module-02/Module02Page";
 import { Module03Page } from "../modules/module-03";
+import { Module07Page } from "../modules/module-07/Module07Page";
 import { Module10Page } from "../modules/module-10/Module10Page";
 import { Module11Page } from "../modules/module-11/Module11Page";
 import { Example } from "./example";
@@ -53,6 +55,14 @@ export const MODULES: readonly ModuleEntry[] = [
     Page: Module03Page,
   },
   {
+    id: "module-07",
+    moduleNumber: 7,
+    slug: "tree-detection",
+    labelKey: "shell.module.treeDetection",
+    icon: LuTrees,
+    Page: Module07Page,
+  },
+  {
     id: "module-10",
     moduleNumber: 10,
     slug: "temporal-change",
@@ -70,7 +80,7 @@ export const MODULES: readonly ModuleEntry[] = [
   },
   {
     id: "example",
-    moduleNumber: 7,
+    moduleNumber: 99,
     slug: "examples",
     labelKey: "shell.module.examples",
     icon: LuFlaskConical,
