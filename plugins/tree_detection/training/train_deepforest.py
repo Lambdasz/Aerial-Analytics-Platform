@@ -30,8 +30,10 @@ import zlib
 from collections.abc import Iterable, Iterator, Sequence
 from typing import Any, NamedTuple
 
-# Must match the plugin: PRETRAINED_MODEL in bridge/deepforest_bridge.py,
-# PATCH_PX in src/bridge.rs, and DEEPFOREST_GSD_CM / SCALE_LIMITS in src/views.rs.
+# Must match the plugin: the deepforest-tree assets in plugin.yaml (the plugin
+# runs that Hub repository's pinned commit, downloaded by the app; training
+# fetches it from the Hub), PATCH_PX in src/bridge.rs, and DEEPFOREST_GSD_CM /
+# SCALE_LIMITS in src/views.rs.
 DEEPFOREST_PRETRAINED = "weecology/deepforest-tree"
 DEEPFOREST_PATCH_PX = 400
 DEEPFOREST_GSD_CM = 10.0

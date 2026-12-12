@@ -8,6 +8,11 @@
 //! `{"error": "..."}` line. Its stderr (model logs) passes through to ours.
 //! The script is a child of this process, so Module 2's timeout and
 //! process-tree kill cover it too.
+//!
+//! The weights come from the plugin's downloaded assets ([`crate::assets`]):
+//! the request names their folder, `TORCH_HOME` points torchvision at the
+//! downloaded backbone, and `HF_HUB_OFFLINE` keeps the Hugging Face client
+//! from reaching the network, so a run is fully offline.
 
 use std::borrow::Cow;
 use std::fs;
@@ -20,6 +25,7 @@ use image::RgbImage;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::assets::Weights;
 use crate::error::{PluginError, Result};
 use crate::imaging::{rescaled, scaled_size};
 use crate::views::{Flip, RawRow, View};
@@ -39,6 +45,7 @@ struct ViewFile {
 
 #[derive(Serialize)]
 struct Request<'a> {
+    weights_dir: String,
     model_path: &'a str,
     patch_px: u32,
     patch_overlap: f64,
@@ -108,9 +115,11 @@ fn request<'a>(
     dir: &Path,
     enhanced: &RgbImage,
     views: &[View],
+    weights: &Weights,
     model_path: &'a str,
 ) -> Request<'a> {
     Request {
+        weights_dir: weights.pretrained_dir.to_string_lossy().into_owned(),
         model_path,
         patch_px: PATCH_PX,
         patch_overlap: PATCH_OVERLAP,
@@ -132,7 +141,7 @@ fn request<'a>(
     }
 }
 
-fn spawn(plugin_root: &Path) -> Result<Child> {
+fn spawn(plugin_root: &Path, weights: &Weights) -> Result<Child> {
     let python = python_interpreter(plugin_root);
     let script = script_path(plugin_root);
     if !script.is_file() {
@@ -144,6 +153,8 @@ fn spawn(plugin_root: &Path) -> Result<Child> {
     Command::new(&python)
         .arg(&script)
         .current_dir(plugin_root)
+        .env("TORCH_HOME", &weights.torch_home)
+        .env("HF_HUB_OFFLINE", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -185,28 +196,35 @@ fn read_replies(
         .collect()
 }
 
-/// Run DeepForest on every view of the enhanced photo; raw boxes per view, in order.
+/// Run DeepForest on every view of the enhanced photo; raw boxes per view, in
+/// order. `model_path` is a fine-tuned checkpoint, `""` for the released
+/// weights; DeepForest builds both on the downloaded `weights`.
 pub fn predict(
     plugin_root: &Path,
+    weights: &Weights,
     model_path: &str,
     enhanced: &RgbImage,
     views: &[View],
     on_view: impl FnMut(usize, usize),
 ) -> Result<Vec<Vec<RawRow>>> {
+    if !weights.ready() {
+        return Err(bridge_error(weights.missing_message()));
+    }
     let dir = tempfile::Builder::new()
         .prefix("treedet-views-")
         .tempdir()
         .map_err(|e| PluginError::Io(format!("temporary folder: {e}")))?;
     write_view_images(dir.path(), enhanced, views)?;
 
-    let mut child = spawn(plugin_root)?;
+    let mut child = spawn(plugin_root, weights)?;
     let sent = child
         .stdin
         .take()
         .ok_or_else(|| bridge_error("no stdin"))
         .and_then(|mut stdin| {
-            let body = serde_json::to_vec(&request(dir.path(), enhanced, views, model_path))
-                .map_err(|e| bridge_error(e.to_string()))?;
+            let body =
+                serde_json::to_vec(&request(dir.path(), enhanced, views, weights, model_path))
+                    .map_err(|e| bridge_error(e.to_string()))?;
             stdin
                 .write_all(&body)
                 .map_err(|e| bridge_error(format!("sending request: {e}")))
@@ -231,8 +249,10 @@ pub fn predict(
     Ok(rows)
 }
 
-/// Healthcheck report: interpreter, script, and which ML packages Python can find.
-pub fn probe(plugin_root: &Path) -> Value {
+/// Healthcheck report: interpreter, script, which ML packages Python can
+/// find (`deepforest_ready`), and whether the weights are downloaded
+/// (`weights_ready`).
+pub fn probe(plugin_root: &Path, weights: &Weights) -> Value {
     let python = python_interpreter(plugin_root);
     let script = script_path(plugin_root);
     let packages = Command::new(&python)
@@ -253,6 +273,13 @@ pub fn probe(plugin_root: &Path) -> Value {
         "script_found": script.is_file(),
         "packages": packages.unwrap_or_else(|| json!("python not runnable")),
         "deepforest_ready": ready,
+        "weights_dir": weights.pretrained_dir.display().to_string(),
+        "weights_ready": weights.ready(),
+        "weights_missing": weights
+            .missing
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>(),
     })
 }
 
@@ -277,7 +304,17 @@ mod tests {
         let views = plan_views(&[0.5, 1.0]);
         let dir = tempfile::tempdir().unwrap();
         write_view_images(dir.path(), &photo, &views).unwrap();
-        let sent = request(dir.path(), &photo, &views, "");
+        let weights = Weights {
+            pretrained_dir: PathBuf::from("/assets/models/deepforest-tree"),
+            torch_home: PathBuf::from("/assets/models/torch"),
+            missing: Vec::new(),
+        };
+        let sent = request(dir.path(), &photo, &views, &weights, "");
+        assert_eq!(
+            Path::new(&sent.weights_dir),
+            weights.pretrained_dir,
+            "the bridge loads the downloaded snapshot folder"
+        );
         for file in &sent.views {
             let bytes = fs::read(&file.path).unwrap();
             assert_eq!(bytes.len() as u32, file.width * file.height * 3);

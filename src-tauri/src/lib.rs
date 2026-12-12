@@ -619,8 +619,10 @@
 //! **Status**: Implemented (`tree-detection-counting`) at `plugins/tree_detection/`:
 //! all eight features in Rust, `deepforest` (pre-trained RetinaNet, optional
 //! fine-tuned checkpoint) and `stub` detectors, PNG overlay, unit and CLI tests.
-//! The bridge needs the plugin's Python packages (`requirements.txt`); without
-//! them only `stub` runs, and `--healthcheck` reports `unhealthy`.
+//! The bridge needs the plugin's Python packages (`requirements.txt`) and the
+//! model weights, declared as plugin assets in `plugin.yaml` (downloaded once
+//! from the Plugin Manager, loaded offline from `AAP_PLUGIN_ASSETS_DIR`);
+//! without either only `stub` runs, and `--healthcheck` reports `unhealthy`.
 //!
 //! ---
 //!

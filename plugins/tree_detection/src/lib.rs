@@ -21,13 +21,15 @@
 //! | 7 | Detection Review | [`review::apply_review`] |
 //! | 8 | Plugin-Compatible Output | [`output::build_plugin_output`], [`output::execution_result`] |
 //!
-//! Connectors for Modules 9 and 10 live in [`integration`].
+//! Connectors for Modules 9 and 10 live in [`integration`]. The model
+//! weights are downloaded once by the app, not shipped: see [`assets`].
 //!
 //! Every module except [`bridge`] and [`shell`] is pure: values in, values
 //! out, no I/O, no clock. Detection takes the model as a function argument,
 //! so tests run without Python.
 
 pub mod analysis;
+pub mod assets;
 pub mod bridge;
 pub mod canopy;
 pub mod detection;
