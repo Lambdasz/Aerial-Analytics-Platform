@@ -2,6 +2,7 @@ pub mod aoi_analysis;
 pub mod background_tasks;
 #[allow(unused_imports)]
 pub mod dashboard;
+pub mod drone_profiles;
 #[cfg(test)]
 pub mod e2e_tests;
 #[allow(unused_imports)]

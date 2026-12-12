@@ -288,6 +288,29 @@
 //!   `gsd_source`) with the camera tags; the executor sends it to plugins as
 //!   `metadata.gsd_m`, and Module 3/9/10 footprints scale by it.
 //!   `modules::module_01::gsd_backfill` fills older rows once at startup.
+//! - `modules::module_01::drone_recipe` — drone metadata recipes (pure):
+//!   a closed YAML step language (`aap-drone-recipe/v1`: `map`, `copy`,
+//!   `offset`, `scale`, `focal_35mm_from_sensor`, types in
+//!   `models::drone_profile`) that reads a non-DJI drone's own tags into the
+//!   heading, altitude, gimbal and focal fields. Parsing gives stable error
+//!   codes (`INVALID_YAML`, `INVALID_RECIPE`, …) and accepts a
+//!   Markdown-fenced LLM reply; a step that cannot act on one image leaves
+//!   the field and adds a note. `metadata_extractor::read_raw_tags` lists
+//!   every EXIF/XMP tag the recipes read. Import applies the profile that
+//!   matches an image's make/model (firmware-pinned first) before the row
+//!   and its GSD are built; an image without one is untouched.
+//! - `modules::module_01::drone_profile_store` — the `drone_profile` table
+//!   (one recipe per make/model/firmware, canonical YAML) and the
+//!   `drone_contribution` queue.
+//! - `modules::module_01::drone_prompt`, `drone_checks`,
+//!   `drone_contribution` (pure) and `drone_profile_io` (shell) — the
+//!   no-API-key LLM workflow: a YAML request the user copies into any LLM
+//!   (position, serial and owner values redacted), a dry run whose checks
+//!   compare the recipe's heading with the GPS track and its GSD and
+//!   footprint overlap with a survey flight, follow-up YAML for a refused
+//!   recipe, re-applying profiles to a stored session, and the contribution
+//!   payload (recipe, tag names, check numbers, a cleaned name, pseudonym
+//!   or `anonymous`; never photos, positions or ids).
 //! - `modules::module_01::camera_heading` — `camera_heading_deg`, the camera
 //!   direction stored as `image.heading_deg`: EXIF `GPSImgDirection`, else the
 //!   XMP gimbal yaw, else the flight yaw. Module 3 and 9 rotate photo
@@ -307,6 +330,7 @@
 //!   `get_analysis_input`) and the `import-progress` event.
 //! - `commands::image_preview` — serves a `.jpg`/`.jpeg`/`.dng` as a
 //!   base64-encoded JPEG preview over IPC.
+//! - `commands::drone_profiles` — drone profile and raw tag commands.
 //! - `commands::background_tasks` — list, cancel and clear background tasks.
 //!   It also supports retrying durable blur finalization.
 //!
@@ -333,12 +357,30 @@
 //! | `move_image_to_session` | Move one image (row and file) into another session of the same project |
 //! | `copy_image_to_session` | Copy one image (row and file) into another session of the same project |
 //! | `get_image_metadata` | Read EXIF and XMP from a stored image's file (exposure and DJI tags the row does not keep) |
+//! | `get_image_raw_tags` | List every EXIF and XMP tag of a stored image as text (`EXIF:<Tag>`, `XMP:<prefix>:<Name>`), GPS included |
+//! | `list_drone_profiles` | List the stored drone metadata profiles |
+//! | `save_drone_profile` | Validate recipe YAML and store it as the profile of its drone (replacing the old one) |
+//! | `delete_drone_profile` | Delete one drone metadata profile |
+//! | `list_session_drones` | List a session's drones (make/model) with images lacking telemetry and their stored profile |
+//! | `build_drone_prompt` | Build the YAML request a user pastes into any external LLM (position, serial and owner values redacted) |
+//! | `build_drone_feedback` | Build the follow-up YAML for the LLM after a refused or flagged recipe |
+//! | `preview_drone_recipe` | Dry-run recipe YAML on a session's images: heading vs GPS track, GSD range, footprint overlap, required fields, step notes |
+//! | `apply_drone_profiles_to_session` | Re-apply stored profiles to a session's images and update heading, altitudes, focal lengths and GSD |
+//! | `build_drone_contribution` | Show exactly what sharing a profile would send (recipe, tag names, check numbers, credit) |
+//! | `queue_drone_contribution` | Queue that payload locally until the community server exists (refused for a failing recipe) |
+//! | `list_drone_contributions` | List queued contributions |
+//! | `delete_drone_contribution` | Delete one queued contribution |
 //! | `list_background_tasks` | List background tasks (blur scoring), live ones first |
 //! | `cancel_background_task` | Ask a running task to stop; unfinished images stay queued for the next launch |
 //! | `retry_blur_task` | Retry queued scoring or durable blur finalization for a session |
 //! | `clear_finished_background_tasks` | Forget finished tasks and return their ids |
 //!
-//! **Status**: Flight session commands, metadata extraction (JPEG and DNG),
+//! **Status**: Drone metadata profiles are implemented and unit tested:
+//! recipe language, raw tags, storage, import-time and per-session
+//! application, the copy/paste LLM workflow with dry-run checks, and a
+//! local contribution queue (the session view's Drone profiles dialog).
+//! Sending queued contributions to a community server is not built yet.
+//! Flight session commands, metadata extraction (JPEG and DNG),
 //! import planning, copy-on-import I/O and the schema migration are
 //! implemented and unit tested. `import_images` copies picked images into the
 //! app-owned library (`<app-data-dir>/library`, override `AAP_LIBRARY_ROOT`)
@@ -1037,6 +1079,11 @@ pub fn run() {
             if let Err(err) = modules::module_01::init_schema(&db_conn) {
                 eprintln!("warning: could not initialize the session/image schema: {err}");
             }
+            if let Err(err) =
+                modules::module_01::drone_profile_store::migrate_drone_profile_schema(&db_conn)
+            {
+                eprintln!("warning: could not initialize the drone profile schema: {err}");
+            }
             if let Err(err) = modules::module_09::migrate_plot_schema(&db_conn) {
                 eprintln!("warning: could not initialize the plot schema: {err}");
             }
@@ -1255,6 +1302,20 @@ pub fn run() {
             commands::session::update_session_status,
             commands::session::get_images_by_session,
             commands::session::get_image_metadata,
+            // Module 1 — Drone metadata profiles
+            commands::drone_profiles::list_drone_profiles,
+            commands::drone_profiles::save_drone_profile,
+            commands::drone_profiles::delete_drone_profile,
+            commands::drone_profiles::get_image_raw_tags,
+            commands::drone_profiles::list_session_drones,
+            commands::drone_profiles::build_drone_prompt,
+            commands::drone_profiles::build_drone_feedback,
+            commands::drone_profiles::preview_drone_recipe,
+            commands::drone_profiles::apply_drone_profiles_to_session,
+            commands::drone_profiles::build_drone_contribution,
+            commands::drone_profiles::queue_drone_contribution,
+            commands::drone_profiles::list_drone_contributions,
+            commands::drone_profiles::delete_drone_contribution,
             commands::session::assign_image_to_session,
             commands::session::recalculate_session_date_range,
             commands::session::delete_session,

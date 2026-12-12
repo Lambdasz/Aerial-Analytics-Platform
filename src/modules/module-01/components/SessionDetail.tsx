@@ -23,6 +23,7 @@ import {
 import { loadImageThumbnail } from "../../../lib/imagePreview";
 import { MetadataExtractorPanel } from "./MetadataExtractorPanel";
 import { MoveCopyImageDialog } from "./SessionDialogs";
+import { DroneProfileDialog } from "./DroneProfileDialog";
 import "./SessionDetail.css";
 
 interface SessionDetailProps {
@@ -157,6 +158,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
     mode: "move" | "copy";
   } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<StoredImage | null>(null);
+  const [droneDialogOpen, setDroneDialogOpen] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -311,6 +313,14 @@ export const SessionDetail: FC<SessionDetailProps> = ({
         </div>
 
         <div className="m1-sd-header__actions">
+          <button
+            type="button"
+            className="m1-sd-btn m1-sd-btn--outline"
+            onClick={() => setDroneDialogOpen(true)}
+            disabled={busy}
+          >
+            {t("m01.drone.open")}
+          </button>
           <button
             type="button"
             className="m1-sd-btn m1-sd-btn--outline"
@@ -563,6 +573,13 @@ export const SessionDetail: FC<SessionDetailProps> = ({
       </div>
 
       <MetadataExtractorPanel image={selectedImage} onClose={() => setSelectedImage(null)} />
+
+      <DroneProfileDialog
+        isOpen={droneDialogOpen}
+        session={session}
+        onClose={() => setDroneDialogOpen(false)}
+        onImagesChanged={onImagesChanged}
+      />
 
       {actionTarget && (
         <MoveCopyImageDialog

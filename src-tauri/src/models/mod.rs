@@ -4,6 +4,7 @@
 //! `use crate::models::{ImageFormat, ImageMetadata}`.
 
 pub mod background_task;
+pub mod drone_profile;
 pub mod duplicate_match;
 pub mod image;
 pub mod photo_frame;
