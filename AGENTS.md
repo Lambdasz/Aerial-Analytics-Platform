@@ -44,7 +44,7 @@ cargo doc --manifest-path src-tauri/Cargo.toml --document-private-items --open  
 npm run lint:fix && npm run format && npm run format:rust
 ```
 
-Commit messages are validated by commitlint (Conventional Commits). CI (`.github/workflows/ci.yml`) runs the same checks, `cargo test` for `src-tauri` and `crates/aap-geo` (Ubuntu only, in the Rust lint job; `lint:rust` and `format:rust*` cover both), and `npm run build` + `tauri build --no-bundle` on Ubuntu and Windows (macOS was dropped from the gate). Plugin crates and Vitest are not built or tested in CI.
+Commit messages are validated by commitlint (Conventional Commits). CI (`.github/workflows/ci.yml`) runs the same checks, `cargo test` for `src-tauri` and `crates/aap-geo` (Ubuntu only, in the Rust lint job; `lint:rust` and `format:rust*` cover both), and `npm run build` + `tauri build --no-bundle` on Ubuntu (Windows was dropped from the gate). Plugin crates and Vitest are not built or tested in CI.
 
 ## Git Conventions
 
