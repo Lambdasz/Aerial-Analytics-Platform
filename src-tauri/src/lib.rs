@@ -410,11 +410,10 @@
 //! - [`plugin_manager::models`] — pure domain models, DTOs, and `plugin.schema.yaml`-conforming types.
 //! - [`plugin_manager::registry`] — discovery I/O (`plugin.yaml`; plugins tagged `demo` start disabled), registry indexing, compatibility queries, and health checks.
 //! - [`plugin_manager::lifecycle`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
-//! - [`plugin_manager::registry::roots`] — where plugins live: built-in plugins in a
-//!   read-only folder (the repository's `plugins/` in a debug build, `<resources>/plugins`
-//!   when installed, bundled from `src-tauri/plugins-dist` by `npm run plugins:stage`),
-//!   `.zip` installs and `plugin_state.yaml` in `<app-data-dir>/plugins`
-//!   ([`init_plugin_registry_from_roots`]).
+//! - [`plugin_manager::registry::roots`] — where plugins live: `.zip` installs and
+//!   `plugin_state.yaml` in `<app-data-dir>/plugins`; a debug build also reads the
+//!   repository's `plugins/` as read-only built-ins ([`init_plugin_registry_from_roots`]).
+//!   Release builds ship without plugins; `npm run plugins:pack` makes the installable zips.
 //! - [`plugin_manager::assets`] — model weights and other large files a plugin lists under
 //!   `assets:` (https URL, SHA-256, size): downloaded only after the user confirms, as a
 //!   `PluginAssetDownload` background task, into `<app-data-dir>/plugin_assets/<id>/`,
@@ -917,10 +916,17 @@ fn resolve_plugin_roots(
             .resource_dir()
             .ok()
             .map(|dir| dir.join("plugins")),
-        legacy: ["plugins", "../plugins", "../../plugins"]
-            .iter()
-            .map(PathBuf::from)
-            .collect(),
+        // Only a debug build looks for a `plugins/` folder near the working
+        // directory: a release build must not pick up whatever folder of that
+        // name happens to sit where the user started it.
+        legacy: if cfg!(debug_assertions) {
+            ["plugins", "../plugins", "../../plugins"]
+                .iter()
+                .map(PathBuf::from)
+                .collect()
+        } else {
+            Vec::new()
+        },
         user: app_data.join("plugins"),
     };
     let mut plugin_roots = roots::plan_plugin_roots(&candidates, std::path::Path::is_dir);
@@ -942,7 +948,10 @@ fn resolve_plugin_roots(
     }
     match &plugin_roots.builtin {
         Some(dir) => eprintln!("info: built-in plugins from {dir:?}"),
-        None => eprintln!("warning: no built-in plugin folder found"),
+        // Normal for a release build, which ships without plugins.
+        None => {
+            eprintln!("info: no built-in plugins; plugins are installed from the Plugin Manager")
+        }
     }
     roots::init_builtin_plugins_dir(plugin_roots.builtin.clone());
     plugin_roots

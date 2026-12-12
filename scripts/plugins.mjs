@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
- * Builds and stages the built-in plugins.
+ * Builds the plugins in this repository and packs them as installable zips.
+ * The app itself ships without plugins: users install a plugin's zip from
+ * the Plugin Manager.
  *
  *   node scripts/plugins.mjs build [--if-missing]   (npm run plugins:build)
- *   node scripts/plugins.mjs stage                  (npm run plugins:stage)
+ *   node scripts/plugins.mjs pack                   (npm run plugins:pack)
  *
  * build: compiles every Rust plugin (runtime.type "binary" with a Cargo.toml)
  *   in release mode and copies its binary to the path in `runtime.entrypoint`
@@ -15,13 +17,14 @@
  *   missing are built and a failure is a warning, so `npm run tauri dev`
  *   still starts.
  *
- * stage: copies what each plugin needs at run time into
- *   `src-tauri/plugins-dist/`, which Tauri bundles as `<resources>/plugins`.
- *   Sources, tests and model weights are left out (weights are downloaded,
- *   not bundled). Fails when a binary plugin has no binary.
+ * pack: writes one zip per plugin to `plugins/dist/`, named
+ *   `<id>-<version>-<os>-<arch>.zip`, with `plugin.yaml` at the root and only
+ *   what the plugin needs at run time: its binary or script, `bridge/`,
+ *   `models/` without weight files (weights are downloaded by the app),
+ *   `config.yaml` and the dependencies file. Fails when a binary plugin has
+ *   no binary; run `build` first. Needs the `zip` command.
  *
- * Set AAP_SKIP_PLUGIN_BUILD=1 to make both commands do nothing (the CI build
- * check uses it; the release workflow does not).
+ * Set AAP_SKIP_PLUGIN_BUILD=1 to make both commands do nothing.
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -32,7 +35,7 @@ import { load as loadYaml } from "js-yaml";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pluginsDir = path.join(root, "plugins");
 const targetDir = path.join(pluginsDir, "target");
-const distDir = path.join(root, "src-tauri", "plugins-dist");
+const distDir = path.join(pluginsDir, "dist");
 const exe = process.platform === "win32" ? ".exe" : "";
 
 /** Run-time files and folders copied when a plugin has them. */
@@ -52,6 +55,8 @@ function readPlugins() {
       return {
         dir,
         name: path.basename(dir),
+        id: contract?.metadata?.id ?? path.basename(dir),
+        version: contract?.metadata?.version ?? "0.0.0",
         type: runtime.type,
         entrypoint: runtime.entrypoint,
         dependenciesFile: runtime.dependencies_file ?? null,
@@ -149,28 +154,51 @@ function copyRecursive(from, to) {
   }
 }
 
-function stage() {
-  for (const name of fs.readdirSync(distDir)) {
-    if (name !== ".gitignore") fs.rmSync(path.join(distDir, name), { recursive: true });
-  }
+/** `linux-x86_64`, `windows-x86_64`, `macos-aarch64`, … */
+function platformTag() {
+  const os = { win32: "windows", darwin: "macos" }[process.platform] ?? process.platform;
+  const arch = { x64: "x86_64", arm64: "aarch64" }[process.arch] ?? process.arch;
+  return `${os}-${arch}`;
+}
+
+function pack() {
+  fs.rmSync(distDir, { recursive: true, force: true });
+  fs.mkdirSync(distDir, { recursive: true });
+  const work = fs.mkdtempSync(path.join(distDir, ".work-"));
   const missing = [];
-  for (const plugin of readPlugins()) {
-    const files = ["plugin.yaml", ...RUNTIME_EXTRAS];
-    if (plugin.type === "binary") {
-      if (!fs.existsSync(binaryPath(plugin))) {
-        missing.push(plugin.name);
-        continue;
+  try {
+    for (const plugin of readPlugins()) {
+      const files = ["plugin.yaml", ...RUNTIME_EXTRAS];
+      if (plugin.type === "binary") {
+        if (!fs.existsSync(binaryPath(plugin))) {
+          missing.push(plugin.name);
+          continue;
+        }
+        files.push(plugin.entrypoint + exe);
+      } else {
+        files.push(plugin.entrypoint);
       }
-      files.push(plugin.entrypoint + exe);
-    } else {
-      files.push(plugin.entrypoint);
+      if (plugin.dependenciesFile) files.push(plugin.dependenciesFile);
+      const staging = path.join(work, plugin.name);
+      for (const file of files) {
+        const from = path.join(plugin.dir, file);
+        if (fs.existsSync(from)) copyRecursive(from, path.join(staging, file));
+      }
+      const zipName = `${plugin.id}-${plugin.version}-${platformTag()}.zip`;
+      // -X: no extra file attributes, -y: keep links as links; entries are
+      // relative to the staging folder, so plugin.yaml sits at the root.
+      const result = spawnSync("zip", ["-q", "-r", "-X", "-y", path.join(distDir, zipName), "."], {
+        cwd: staging,
+        stdio: "inherit",
+      });
+      if (result.error || result.status !== 0) {
+        console.error(`plugins: could not zip ${plugin.name} (is the \`zip\` command installed?)`);
+        process.exit(1);
+      }
+      console.log(`plugins: packed ${zipName}`);
     }
-    if (plugin.dependenciesFile) files.push(plugin.dependenciesFile);
-    for (const file of files) {
-      const from = path.join(plugin.dir, file);
-      if (fs.existsSync(from)) copyRecursive(from, path.join(distDir, plugin.name, file));
-    }
-    console.log(`plugins: staged ${plugin.name}`);
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
   }
   if (missing.length > 0) {
     console.error(
@@ -185,9 +213,9 @@ if (process.env.AAP_SKIP_PLUGIN_BUILD === "1") {
   console.log(`plugins: AAP_SKIP_PLUGIN_BUILD=1, skipping ${command}`);
 } else if (command === "build") {
   build({ ifMissing: flags.includes("--if-missing") });
-} else if (command === "stage") {
-  stage();
+} else if (command === "pack") {
+  pack();
 } else {
-  console.error("usage: node scripts/plugins.mjs build [--if-missing] | stage");
+  console.error("usage: node scripts/plugins.mjs build [--if-missing] | pack");
   process.exit(2);
 }

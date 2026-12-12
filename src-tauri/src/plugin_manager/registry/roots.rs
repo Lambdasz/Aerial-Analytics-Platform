@@ -1,10 +1,10 @@
 //! Where plugins live: a read-only built-in folder and the user's own folder.
 //!
-//! Built-in plugins come with the app. An installed app reads them from its
-//! resource folder (`<resources>/plugins`, staged by `npm run plugins:stage`
-//! and bundled by Tauri); a debug build reads the repository's `plugins/`
-//! folder instead, so `npm run tauri dev` runs the plugins being worked on.
-//! Either may be read-only, so nothing is ever written there.
+//! A debug build reads the repository's `plugins/` folder as built-in, so
+//! `npm run tauri dev` runs the plugins being worked on. Release builds ship
+//! without plugins (users install plugin zips), but an installed app still
+//! reads `<resources>/plugins` if a build ever bundles one. Either may be
+//! read-only, so nothing is ever written there.
 //!
 //! Plugins installed from a `.zip` and `plugin_state.yaml` live in the user
 //! folder, `<app-data-dir>/plugins`, which is always writable.
