@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "rgb-vegetation-detection"
-version = "1.0.0"
+version = "1.2.1"
 dependencies = [
  "aap-geo",
  "image",
@@ -437,7 +437,7 @@ checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 
 [[package]]
 name = "vegetation-condition-analysis"
-version = "1.0.0"
+version = "1.2.1"
 dependencies = [
  "aap-geo",
  "image",
