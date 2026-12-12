@@ -88,6 +88,8 @@ use crate::plugin_manager::error::CommandError;
 use crate::plugin_manager::payload::ImageMetadata as PluginImageMetadata;
 
 use super::blur_queue;
+use super::drone_profile_store::load_prepared_profiles;
+use super::drone_recipe::{apply_matching_profile, PreparedProfile};
 use super::error::SessionError;
 use super::flight_session::{
     get_image, get_session, image_from_metadata, insert_images_and_recalculate,
@@ -98,7 +100,7 @@ use super::image_importer::{
     pair_raw_siblings,
 };
 use super::lock_db;
-use super::metadata_extractor::{extract_with_diagnostic, to_plugin_metadata};
+use super::metadata_extractor::{extract_with_raw_tags, to_plugin_metadata};
 use super::thumbnail;
 
 /// Read/write chunk size for hashing and copying.
@@ -367,6 +369,15 @@ fn import_planned(
         }
     };
     let folding = folding_for_os();
+    // Drone recipes are read once per import. Best-effort: without them the
+    // import behaves as it did before profiles existed.
+    let profiles = match lock_db(db) {
+        Ok(conn) => load_prepared_profiles(&conn),
+        Err(err) => {
+            eprintln!("warning: drone profiles not applied to this import: {err}");
+            Vec::new()
+        }
+    };
 
     for candidate in work {
         let partner = partner_of
@@ -377,6 +388,7 @@ fn import_planned(
             db,
             dest_dir,
             session_id,
+            profiles: &profiles,
         };
         let outcomes = match partner {
             Some(partner) => scope.pair(candidate, partner),
@@ -518,6 +530,8 @@ struct ImportScope<'a> {
     db: &'a Mutex<Connection>,
     dest_dir: &'a Path,
     session_id: Uuid,
+    /// Drone recipes applied to each copy's metadata.
+    profiles: &'a [PreparedProfile],
 }
 
 impl ImportScope<'_> {
@@ -640,8 +654,9 @@ impl ImportScope<'_> {
         // Read both copies, then let the DNG fill whatever tags the JPEG lacks
         // (a JPEG's EXIF is often thinner than the raw file's).
         let (mut jpeg_metadata, jpeg_warning) =
-            metadata_from_copy(&jpeg_copy.dest, ImageFormat::Jpeg);
-        let (dng_metadata, dng_warning) = metadata_from_copy(&dng_copy.dest, ImageFormat::Dng);
+            metadata_from_copy(&jpeg_copy.dest, ImageFormat::Jpeg, self.profiles);
+        let (dng_metadata, dng_warning) =
+            metadata_from_copy(&dng_copy.dest, ImageFormat::Dng, self.profiles);
         fill_missing(&mut jpeg_metadata, &dng_metadata);
 
         let jpeg_id = Uuid::new_v4();
@@ -748,7 +763,7 @@ impl ImportScope<'_> {
         sibling: Option<Uuid>,
         ready: bool,
     ) -> CandidateOutcome {
-        let (metadata, metadata_warning) = metadata_from_copy(&copy.dest, format);
+        let (metadata, metadata_warning) = metadata_from_copy(&copy.dest, format, self.profiles);
         let image_id = Uuid::new_v4();
         let image = build_image(
             image_id,
@@ -821,15 +836,24 @@ fn pair_in_request_order(
     }
 }
 
-/// Reads metadata from a copied file.
+/// Reads metadata from a copied file and applies the drone recipe that
+/// matches its make/model/firmware, if any.
 ///
 /// A failed extraction is not a failed import: the image is recorded with
 /// default (all-`None`) metadata and shows up as "incomplete metadata". The
 /// format is set from the classifier, never from the parser, so a JPEG with
-/// unreadable tags is still a JPEG.
-fn metadata_from_copy(path: &Path, format: ImageFormat) -> (ImageMetadata, Option<&'static str>) {
-    match extract_with_diagnostic(path) {
-        Ok(result) => result,
+/// unreadable tags is still a JPEG. The recipe runs before the row (and its
+/// GSD) is built, so corrected altitude and focal length reach the GSD.
+fn metadata_from_copy(
+    path: &Path,
+    format: ImageFormat,
+    profiles: &[PreparedProfile],
+) -> (ImageMetadata, Option<&'static str>) {
+    match extract_with_raw_tags(path) {
+        Ok((metadata, tags, diagnostic)) => (
+            apply_matching_profile(profiles, &tags, metadata),
+            diagnostic,
+        ),
         Err(err) => (
             ImageMetadata {
                 format: Some(format),
