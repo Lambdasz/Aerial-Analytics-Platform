@@ -282,7 +282,7 @@ Every push and pull request targeting `main` runs the [CI workflow](.github/work
 - **Lint, format & test (Rust)**: rustfmt (`npm run format:rust:check`), Clippy (`npm run lint:rust`), and
   `cargo test --manifest-path src-tauri/Cargo.toml` on `ubuntu-24.04`.
 - **Build**: verifies the Vite build (`npm run build`) and a Tauri build without bundling
-  (`npm run tauri build -- --no-bundle`) succeed on `ubuntu-24.04` and `windows-latest`.
+  (`npm run tauri build -- --no-bundle`) succeed on `ubuntu-24.04`.
 
 Plugin crates under `plugins/` and the Vitest suite are not built or tested in CI.
 
