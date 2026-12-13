@@ -860,7 +860,6 @@ mod tests {
             parameters_raw: serde_json::json!([]),
             outputs_raw: serde_json::json!({}),
             enabled,
-            source: "builtin".to_string(),
             health_status: "healthy".to_string(),
             custom_parameters: serde_json::json!({}),
         }

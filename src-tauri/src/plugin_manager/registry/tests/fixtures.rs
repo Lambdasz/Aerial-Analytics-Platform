@@ -87,7 +87,6 @@ pub(super) fn mock_bundle(id: &str) -> PluginBundle {
         parameters_raw: serde_json::json!({}),
         outputs_raw: serde_json::json!({}),
         enabled: true,
-        source: "builtin".to_string(),
         health_status: "healthy".to_string(),
         custom_parameters: serde_json::json!({}),
     }

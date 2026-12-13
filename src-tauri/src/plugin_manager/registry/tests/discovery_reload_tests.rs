@@ -195,3 +195,12 @@ async fn test_reload_plugins_internal_updates_registry_and_returns_summaries() {
     let reg = app_state.plugins.read().await;
     assert!(reg.plugins.contains_key("plugin-a"));
 }
+
+#[test]
+fn test_rescan_without_state_path_returns_empty_registry() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let app_state = test_app_state(PluginRegistry::new(), None, temp_dir.path().join("library"));
+
+    let rescanned = rescan_plugins_internal(&app_state);
+    assert!(rescanned.plugins.is_empty());
+}

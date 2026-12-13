@@ -12,8 +12,8 @@ use super::archive_io::{commit_staged_plugin, stage_plugin_archive};
 use super::install_validator::validate_custom_parameters;
 use super::state_io::{
     is_plugin_job_active, load_plugin_state, persist_state_update_blocking,
-    plugin_source_from_label, plugins_dir_from_state_path, resolve_state_path, run_blocking_io,
-    save_plugin_state, with_state_file_lock,
+    plugins_dir_from_state_path, resolve_state_path, run_blocking_io, save_plugin_state,
+    with_state_file_lock,
 };
 use super::state_planner::{
     plan_plugin_removal, with_bulk_status_update, with_config_update, with_removed_plugin,
@@ -22,7 +22,7 @@ use super::state_planner::{
 
 /// Internal helper for toggling plugin status and flushing changes to `plugin_state.yaml`.
 ///
-/// Reads a short `(version, source)` snapshot under `plugins.read().await`, computes
+/// Reads a short `version` snapshot under `plugins.read().await`, computes
 /// the next state via [`with_status_update`] and persists inside `tokio::task::spawn_blocking`,
 /// and only then mutates the in-memory registry under `plugins.write().await` so persistence
 /// failures require no in-memory rollback.
@@ -35,21 +35,18 @@ pub(crate) async fn set_plugin_status_internal(
     enabled: bool,
     app_state: &crate::AppState,
 ) -> Result<(), PluginError> {
-    let (version, source) = {
+    let version = {
         let registry = app_state.plugins.read().await;
         let bundle = registry
             .plugins
             .get(plugin_id)
             .ok_or_else(|| PluginError::NotFound(plugin_id.to_string()))?;
-        (
-            bundle.manifest.metadata.version.clone(),
-            plugin_source_from_label(&bundle.source),
-        )
+        bundle.manifest.metadata.version.clone()
     };
 
     let plugin_id_owned = plugin_id.to_string();
     persist_state_update_blocking("Status update", app_state, move |store, now_iso| {
-        with_status_update(store, &plugin_id_owned, enabled, &version, source, now_iso)
+        with_status_update(store, &plugin_id_owned, enabled, &version, now_iso)
     })
     .await?;
 
@@ -99,7 +96,7 @@ pub(crate) async fn set_plugins_status_internal(
         return Ok(registry.get_summaries());
     }
 
-    let snapshots: Vec<(String, String, crate::plugin_manager::models::PluginSource)> = {
+    let snapshots: Vec<(String, String)> = {
         let registry = app_state.plugins.read().await;
         unique_ids
             .iter()
@@ -108,11 +105,7 @@ pub(crate) async fn set_plugins_status_internal(
                     .plugins
                     .get(id)
                     .ok_or_else(|| PluginError::NotFound(id.clone()))?;
-                Ok((
-                    id.clone(),
-                    bundle.manifest.metadata.version.clone(),
-                    plugin_source_from_label(&bundle.source),
-                ))
+                Ok((id.clone(), bundle.manifest.metadata.version.clone()))
             })
             .collect::<Result<Vec<_>, PluginError>>()?
     };
@@ -121,18 +114,14 @@ pub(crate) async fn set_plugins_status_internal(
     persist_state_update_blocking("Bulk status update", app_state, move |store, now_iso| {
         let items: Vec<BulkStatusItem<'_>> = snapshots_for_disk
             .iter()
-            .map(|(plugin_id, version, source)| BulkStatusItem {
-                plugin_id,
-                version,
-                source: source.clone(),
-            })
+            .map(|(plugin_id, version)| BulkStatusItem { plugin_id, version })
             .collect();
         with_bulk_status_update(store, &items, enabled, now_iso)
     })
     .await?;
 
     let mut registry = app_state.plugins.write().await;
-    for (plugin_id, _, _) in &snapshots {
+    for (plugin_id, _) in &snapshots {
         if let Some(bundle) = registry.plugins.get_mut(plugin_id) {
             bundle.enabled = enabled;
         }
@@ -167,19 +156,10 @@ pub(crate) async fn install_plugin_internal(
 
     let plugin_id = staged.contract.manifest.metadata.id.clone();
     let is_job_active = is_plugin_job_active(app_state, &plugin_id).await;
-    let existing_reg_source = {
-        let registry = app_state.plugins.read().await;
-        registry.plugins.get(&plugin_id).map(|b| b.source.clone())
-    };
     let now_iso = chrono::Utc::now().to_rfc3339();
 
     let bundle = run_blocking_io("Plugin install commit", move || {
-        commit_staged_plugin(
-            staged,
-            is_job_active,
-            existing_reg_source.as_deref(),
-            &now_iso,
-        )
+        commit_staged_plugin(staged, is_job_active, &now_iso)
     })
     .await?;
 
@@ -210,7 +190,7 @@ pub(crate) async fn remove_plugin_internal(
 
     let configured_state_path = app_state.state_path.clone();
     let (state_path, plugins_dir, store) = run_blocking_io("State load", move || {
-        let state_path = resolve_state_path(configured_state_path);
+        let state_path = resolve_state_path(configured_state_path)?;
         let store = load_plugin_state(&state_path).unwrap_or_default();
         let plugins_dir = plugins_dir_from_state_path(&state_path);
         Ok((state_path, plugins_dir, store))
@@ -275,7 +255,7 @@ pub(crate) async fn update_plugin_config_internal(
     custom_params: serde_json::Value,
     app_state: &crate::AppState,
 ) -> Result<(), PluginError> {
-    let (version, source, enabled, parameters_raw) = {
+    let (version, enabled, parameters_raw) = {
         let registry = app_state.plugins.read().await;
         let bundle = registry
             .plugins
@@ -283,7 +263,6 @@ pub(crate) async fn update_plugin_config_internal(
             .ok_or_else(|| PluginError::NotFound(plugin_id.to_string()))?;
         (
             bundle.manifest.metadata.version.clone(),
-            plugin_source_from_label(&bundle.source),
             bundle.enabled,
             bundle.parameters_raw.clone(),
         )
@@ -297,7 +276,6 @@ pub(crate) async fn update_plugin_config_internal(
         let input = ConfigUpdateInput {
             plugin_id: &plugin_id_owned,
             version: &version,
-            source,
             enabled,
             custom_params: &params_for_state,
         };

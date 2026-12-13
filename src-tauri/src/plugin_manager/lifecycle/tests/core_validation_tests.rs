@@ -5,7 +5,6 @@ use crate::plugin_manager::lifecycle::install_validator::{
     assemble_user_plugin_bundle, resolve_staged_plugin_root, validate_custom_parameters,
     validate_installation_preconditions,
 };
-use crate::plugin_manager::models::PluginSource;
 
 use super::fixtures::{make_inputs_spec, make_manifest};
 
@@ -66,29 +65,15 @@ fn test_resolve_staged_plugin_root_requires_plugin_yaml() {
 #[test]
 fn test_validate_installation_preconditions_pure() {
     // 1. Invalid ID
-    let res = validate_installation_preconditions("INVALID_ID", false, None, None);
+    let res = validate_installation_preconditions("INVALID_ID", false);
     assert!(matches!(res, Err(PluginError::SecurityViolation(_))));
 
     // 2. Active job running
-    let res = validate_installation_preconditions("valid-id", true, None, None);
+    let res = validate_installation_preconditions("valid-id", true);
     assert!(matches!(res, Err(PluginError::ExecutionError(_))));
 
-    // 3. Cannot overwrite builtin in registry
-    let res = validate_installation_preconditions("valid-id", false, Some("builtin"), None);
-    assert!(matches!(res, Err(PluginError::SecurityViolation(_))));
-
-    // 4. Cannot overwrite builtin in state store
-    let res =
-        validate_installation_preconditions("valid-id", false, None, Some(&PluginSource::Builtin));
-    assert!(matches!(res, Err(PluginError::SecurityViolation(_))));
-
-    // 5. Valid installation (new user plugin or user plugin overwrite)
-    let res = validate_installation_preconditions(
-        "valid-id",
-        false,
-        Some("user"),
-        Some(&PluginSource::User),
-    );
+    // 3. Valid installation (new or overwrite when idle)
+    let res = validate_installation_preconditions("valid-id", false);
     assert!(res.is_ok());
 }
 
@@ -107,7 +92,6 @@ fn test_assemble_user_plugin_bundle_pure() {
     );
 
     assert_eq!(bundle.manifest.metadata.id, "user-test");
-    assert_eq!(bundle.source, "user");
     assert!(bundle.enabled);
     assert_eq!(bundle.install_path, PathBuf::from("/plugins/user-test"));
 }

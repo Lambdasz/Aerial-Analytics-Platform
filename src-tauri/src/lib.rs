@@ -416,12 +416,10 @@
 //! - [`plugin_manager::models`] — pure domain models, DTOs, and `plugin.schema.yaml`-conforming types.
 //! - [`plugin_manager::registry`] — discovery I/O (`plugin.yaml`; plugins tagged `demo` start disabled), registry indexing, compatibility queries, and health checks.
 //! - [`plugin_manager::lifecycle`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
-//! - [`plugin_manager::registry::roots`] — where plugins live: `.zip` installs and
-//!   `plugin_state.yaml` in `<app-data-dir>/plugins`; a debug build also reads the
-//!   repository's `plugins/` as read-only built-ins ([`init_plugin_registry_from_roots`]).
-//!   Release builds ship without plugins; `npm run plugins:pack` makes the installable zips.
-//!   Only the built-in folder decides what is built in: a `builtin` record left in
-//!   `plugin_state.yaml` by an older version is rewritten as `user` at startup.
+//! - Single writable plugin root — both `.zip` installs and `plugin_state.yaml` live
+//!   in `<app-data-dir>/plugins/` ([`init_plugin_registry_from_dir`]) across both debug
+//!   and release builds; all plugins are user-installed via `.zip` packages
+//!   (`npm run plugins:pack` creates installable zips from `plugins/`).
 //! - [`plugin_manager::assets`] — model weights and other large files a plugin lists under
 //!   `assets:` (https URL, SHA-256, size): downloaded only after the user confirms, as a
 //!   `PluginAssetDownload` background task, into `<app-data-dir>/plugin_assets/<id>/`,
@@ -867,7 +865,7 @@ pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
         }
     }
 
-    let state_file = dir.join("plugin_state.yaml");
+    let state_file = dir.join(plugin_manager::models::STATE_FILE);
     if let Ok(store) = plugin_manager::lifecycle::load_plugin_state(&state_file) {
         plugin_manager::lifecycle::apply_state_to_registry(&mut registry, &store);
     }
@@ -875,146 +873,14 @@ pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
     registry
 }
 
-/// Discovers the built-in plugins and the user's installed plugins, then
-/// restores `plugin_state.yaml` from the user folder.
-///
-/// With no built-in folder (a release build) every plugin in `user` is a user
-/// plugin. A `builtin` record in the state whose id no built-in plugin uses is
-/// rewritten as `user` and saved, so its `.zip` can be installed and removed
-/// ([`plugin_manager::registry::roots::release_stale_builtin_records`]).
-/// With a built-in folder that is the user folder itself, this is
-/// [`init_plugin_registry_from_dir`] on `user`. See
-/// [`plugin_manager::registry::roots`] for where the two folders are.
-pub fn init_plugin_registry_from_roots(
-    builtin: Option<&std::path::Path>,
-    user: &std::path::Path,
-) -> PluginRegistry {
-    if builtin.is_some_and(|dir| same_dir(dir, user)) {
-        return init_plugin_registry_from_dir(user);
+/// Ensures the single writable plugins directory (`<app-data-dir>/plugins`) exists.
+fn resolve_plugins_dir(app_data: &std::path::Path) -> PathBuf {
+    let plugins_dir = app_data.join("plugins");
+    if let Err(err) = std::fs::create_dir_all(&plugins_dir) {
+        eprintln!("warning: cannot create the plugin folder {plugins_dir:?}: {err}");
     }
-    let discover =
-        |dir: &std::path::Path| plugin_manager::registry::discover_plugins(dir).unwrap_or_default();
-    let builtin_bundles = builtin.map(discover).unwrap_or_default();
-    let (bundles, warnings) =
-        plugin_manager::registry::roots::merge_root_bundles(builtin_bundles, discover(user), true);
-    for warning in warnings {
-        eprintln!("{warning}");
-    }
-    let builtin_ids: std::collections::HashSet<&str> = bundles
-        .iter()
-        .filter(|bundle| bundle.source == "builtin")
-        .map(|bundle| bundle.manifest.metadata.id.as_str())
-        .collect();
-    let state_file = user.join(plugin_manager::registry::roots::STATE_FILE);
-    let store = plugin_manager::lifecycle::load_plugin_state(&state_file)
-        .ok()
-        .map(|store| {
-            match plugin_manager::registry::roots::release_stale_builtin_records(
-                &store,
-                &builtin_ids,
-            ) {
-                Some(released) => {
-                    if let Err(err) =
-                        plugin_manager::lifecycle::save_plugin_state(&state_file, &released)
-                    {
-                        eprintln!("warning: cannot save the released plugin state: {err}");
-                    }
-                    released
-                }
-                None => store,
-            }
-        });
-    let mut registry = PluginRegistry::new();
-    for bundle in bundles {
-        registry.register(bundle);
-    }
-    if let Some(store) = store {
-        plugin_manager::lifecycle::apply_state_to_registry(&mut registry, &store);
-    }
-    registry
-}
-
-/// Whether two paths name the same folder (compared after canonicalising).
-fn same_dir(a: &std::path::Path, b: &std::path::Path) -> bool {
-    match (a.canonicalize(), b.canonicalize()) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => a == b,
-    }
-}
-
-/// Decides the built-in and user plugin folders at startup, creates the user
-/// folder, copies a legacy `plugin_state.yaml` into it once, and records the
-/// built-in folder for later rescans.
-fn resolve_plugin_roots(
-    app: &tauri::App,
-    app_data: &std::path::Path,
-) -> plugin_manager::registry::roots::PluginRoots {
-    use plugin_manager::registry::roots;
-    let dev_repo = cfg!(debug_assertions)
-        .then(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins"));
-    let candidates = roots::RootCandidates {
-        dev_repo,
-        resource: app
-            .path()
-            .resource_dir()
-            .ok()
-            .map(|dir| dir.join("plugins")),
-        // Only a debug build looks for a `plugins/` folder near the working
-        // directory: a release build must not pick up whatever folder of that
-        // name happens to sit where the user started it.
-        legacy: if cfg!(debug_assertions) {
-            ["plugins", "../plugins", "../../plugins"]
-                .iter()
-                .map(PathBuf::from)
-                .collect()
-        } else {
-            Vec::new()
-        },
-        user: app_data.join("plugins"),
-    };
-    let mut plugin_roots = roots::plan_plugin_roots(&candidates, std::path::Path::is_dir);
-    // Absolute, so spawned plugins never resolve against a changed cwd.
-    plugin_roots.builtin = plugin_roots
-        .builtin
-        .map(|dir| dir.canonicalize().unwrap_or(dir));
-    if let Err(err) = std::fs::create_dir_all(&plugin_roots.user) {
-        eprintln!(
-            "warning: cannot create the plugin folder {:?}: {err}",
-            plugin_roots.user
-        );
-    }
-    if let Some((from, to)) = roots::plan_state_migration(&plugin_roots, std::path::Path::is_file) {
-        match std::fs::copy(&from, &to) {
-            Ok(_) => eprintln!("info: copied plugin state from {from:?} to {to:?}"),
-            Err(err) => eprintln!("warning: cannot copy plugin state from {from:?}: {err}"),
-        }
-    }
-    match &plugin_roots.builtin {
-        Some(dir) => eprintln!("info: built-in plugins from {dir:?}"),
-        // Normal for a release build, which ships without plugins.
-        None => {
-            eprintln!("info: no built-in plugins; plugins are installed from the Plugin Manager")
-        }
-    }
-    roots::init_builtin_plugins_dir(plugin_roots.builtin.clone());
-    plugin_roots
-}
-
-/// Bootstraps discovery across candidate directory locations at application startup.
-pub fn init_plugin_registry() -> PluginRegistry {
-    let candidate_dirs = [
-        std::path::PathBuf::from("plugins"),
-        std::path::PathBuf::from("../plugins"),
-        std::path::PathBuf::from("../../plugins"),
-    ];
-
-    for dir in &candidate_dirs {
-        if dir.is_dir() {
-            return init_plugin_registry_from_dir(dir);
-        }
-    }
-
-    PluginRegistry::new()
+    eprintln!("info: plugins folder resolved to {plugins_dir:?}");
+    plugins_dir
 }
 
 /// Makes `path` absolute without requiring it to exist yet.
@@ -1193,7 +1059,7 @@ pub fn run() {
             // Plugin runs are written here, not to the OS temp folder, so the
             // artifact paths stored with published results survive a reboot.
             plugin_manager::executor::init_job_root(app_data.join("plugin_runs"));
-            let plugin_roots = resolve_plugin_roots(app, &app_data);
+            let plugins_dir = resolve_plugins_dir(&app_data);
             // Downloaded model weights and other plugin assets; never inside
             // a plugin's own folder, which may be read-only.
             plugin_manager::assets::init_asset_root(app_data.join("plugin_assets"));
@@ -1322,11 +1188,8 @@ pub fn run() {
             let sweep_db = Arc::clone(&db);
             let sweep_root = Arc::clone(&library_root);
 
-            let state_path = plugin_roots.state_file();
-            let registry = init_plugin_registry_from_roots(
-                plugin_roots.builtin.as_deref(),
-                &plugin_roots.user,
-            );
+            let state_path = plugins_dir.join(plugin_manager::models::STATE_FILE);
+            let registry = init_plugin_registry_from_dir(&plugins_dir);
 
             app.manage(services::background_tasks::BackgroundTasks::default());
             app.manage(modules::module_01::orm::SessionStore::new(db_path));
@@ -1550,21 +1413,16 @@ outputs:
     }
 
     #[test]
-    fn test_init_plugin_registry_discovers_builtin_plugins() {
-        let registry = init_plugin_registry();
-        for expected_id in [
-            "template-analysis-plugin",
-            "rgb-vegetation-detection",
-            "vegetation-coverage-analytics",
-            "vegetation-condition-analysis",
-            "tree-detection-counting",
-            "rgb-landcover-classification",
-        ] {
-            assert!(
-                registry.plugins.contains_key(expected_id),
-                "Built-in plugin '{expected_id}' should be discovered on startup"
-            );
-        }
+    fn test_resolve_plugins_dir_starts_empty_in_fresh_app_data_dir() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let plugins_dir = resolve_plugins_dir(temp_dir.path());
+        assert!(plugins_dir.is_dir());
+
+        let registry = init_plugin_registry_from_dir(&plugins_dir);
+        assert!(
+            registry.plugins.is_empty(),
+            "Fresh <app-data-dir>/plugins must start with zero discovered plugins"
+        );
     }
 
     #[test]
@@ -1612,9 +1470,10 @@ plugins:
       status: unhealthy
       checked_at: "2026-10-20T09:30:00Z"
       message: "Missing dependencies"
-    custom_parameters: {}
+    custom_parameters:
+      p1: 2
     stats:
-      execution_count: 0
+      execution_count: 3
       last_executed_at: null
 "#;
         std::fs::write(temp_dir.path().join("plugin_state.yaml"), state_yaml).unwrap();
@@ -1627,6 +1486,7 @@ plugins:
             !details.enabled,
             "Persisted enabled: false must be restored on startup"
         );
+        assert_eq!(details.custom_parameters["p1"], 2);
 
         let summaries = registry.get_summaries();
         assert_eq!(summaries.len(), 1);
