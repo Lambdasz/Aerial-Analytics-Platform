@@ -1,6 +1,6 @@
 import { DEFAULT_LOCALE, LOCALES, type Locale } from "./types";
 
-export const LOCALE_STORAGE_KEY = "aap_locale";
+const LOCALE_STORAGE_KEY = "aap_locale";
 
 export function parseLocale(raw: string | null | undefined): Locale {
   return LOCALES.find((locale) => locale === raw) ?? DEFAULT_LOCALE;

@@ -3,7 +3,7 @@ import { createContext, useContext } from "react";
 import type { Project } from "../modules/module-01/projectCommands";
 import { isValidUuid } from "../modules/module-01/sessionStats";
 
-export const ACTIVE_PROJECT_STORAGE_KEY = "m1_last_project_id";
+const ACTIVE_PROJECT_STORAGE_KEY = "m1_last_project_id";
 
 export interface CurrentProjectContextValue {
   /** The currently selected project across the app, or `null` when none is selected. */

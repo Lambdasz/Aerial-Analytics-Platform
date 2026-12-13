@@ -5,7 +5,7 @@ import { ProjectSwitcher } from "./ProjectSwitcher";
 
 import "./style.css";
 
-export interface NavbarProps {
+interface NavbarProps {
   readonly sidebarCollapsed: boolean;
   readonly onToggleSidebar: () => void;
 }
