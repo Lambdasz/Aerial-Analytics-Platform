@@ -170,16 +170,15 @@ pub fn resolve_output_dir(payload: &Value, output_path: &Path) -> Result<PathBuf
 }
 
 pub fn artifact(path: &Path, format: &str, bounds: Option<[f64; 4]>) -> Value {
-    let mut map = Map::new();
-    map.insert(
-        "file_path".into(),
-        json!(path.to_string_lossy().into_owned()),
-    );
-    map.insert("format".into(), json!(format));
-    if let Some(b) = bounds {
-        map.insert("bounds".into(), json!(b));
-    }
-    Value::Object(map)
+    let base = [
+        (
+            "file_path".to_string(),
+            json!(path.to_string_lossy().into_owned()),
+        ),
+        ("format".to_string(), json!(format)),
+    ];
+    let optional_bounds = bounds.map(|b| ("bounds".to_string(), json!(b)));
+    Value::Object(base.into_iter().chain(optional_bounds).collect())
 }
 
 pub fn resolve_mask(payload: &Value, parameters: &Value) -> Result<(BinaryMask, String)> {
@@ -633,12 +632,25 @@ mod tests {
         let payload_path = dir.0.join("payload.yaml");
         let result_path = dir.0.join("result.yaml");
         let out_dir = dir.0.join("out");
-        let payload_yaml = format!(
-            "execution_id: \"m5-test-1\"\ntarget:\n  image_path: \"{}\"\n  metadata:\n    resolution: [4, 4]\n    gps: {{ lat: 0.0, lon: 0.0 }}\n    relative_altitude: 100.0\nparameters:\n  mask_source: \"auto\"\n  method: \"ExG\"\n  grid_size: 2\n  gsd_m: 0.05\noutput_dir: \"{}\"\n",
-            img_path.display(),
-            out_dir.display()
-        );
-        fs::write(&payload_path, payload_yaml).unwrap();
+        let payload = json!({
+            "execution_id": "m5-test-1",
+            "target": {
+                "image_path": img_path.to_string_lossy(),
+                "metadata": {
+                    "resolution": [4, 4],
+                    "gps": { "lat": 0.0, "lon": 0.0 },
+                    "relative_altitude": 100.0
+                }
+            },
+            "parameters": {
+                "mask_source": "auto",
+                "method": "ExG",
+                "grid_size": 2,
+                "gsd_m": 0.05
+            },
+            "output_dir": out_dir.to_string_lossy()
+        });
+        write_yaml_file(&payload_path, &payload).unwrap();
 
         let code = run_analysis(
             payload_path.to_str().unwrap(),

@@ -1,0 +1,70 @@
+name: Drone Profile
+description: Share a metadata recipe so other users of the same drone get heading, altitude and GSD
+title: "drone: <make> <model>"
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing a drone profile! Make it in the app first:
+        **Image & Project Manager → open a session → Drone profiles**, then follow steps 1 to 3
+        (copy the request into any AI chat, paste the recipe back, check it).
+        In step 4 choose **Yes**, pick how you want to be credited and press
+        **Copy contribution YAML**. Paste that YAML below.
+
+        The contribution YAML holds only the recipe, the tag names (no values), the check
+        results and your credit. Never attach photos or raw EXIF dumps: they contain GPS
+        positions and serial numbers.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission checks
+      options:
+        - label: I've searched existing issues and there is no profile for this drone and firmware yet.
+          required: true
+        - label: The recipe passed the in-app checks (no check is marked as failed).
+          required: true
+        - label: I did not paste photos, GPS positions, serial numbers or other personal data.
+          required: true
+
+  - type: input
+    id: drone
+    attributes:
+      label: Drone
+      description: Make, model and firmware, as shown in the Drone profiles dialog.
+      placeholder: "Autel Robotics, EVO II Pro, firmware 2.7.1"
+    validations:
+      required: true
+
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: The Aerial Analytics Platform version you made the profile with.
+      placeholder: "2.9.5"
+    validations:
+      required: true
+
+  - type: textarea
+    id: contribution
+    attributes:
+      label: Contribution YAML
+      description: Paste the output of **Copy contribution YAML** from step 4.
+      render: yaml
+    validations:
+      required: true
+
+  - type: textarea
+    id: flight
+    attributes:
+      label: Test flight
+      description: |
+        How many images did you check it on, and what kind of flight was it
+        (mapping grid, manual flight, oblique photos)? Anything the checks warned about?
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Anything else worth knowing, e.g. a camera setting the recipe depends on.
