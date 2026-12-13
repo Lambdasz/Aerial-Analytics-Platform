@@ -1,6 +1,6 @@
 /* Module 11: Dasbor & Pelaporan - unified with Sidebar & Module 01 design tokens */
 
-.m11-page {
+:root {
   --m11-bg: #f1f2f4;
   --m11-card: #ffffff;
   --m11-surface-muted: #f8f9fb;
@@ -18,11 +18,14 @@
   --m11-radius-card: 14px;
   --m11-radius-control: 10px;
   --m11-radius-pill: 999px;
+}
 
+.m11-page {
   font-family:
-    "DM Sans",
+    "Plus Jakarta Sans",
     system-ui,
     -apple-system,
+    "Segoe UI",
     sans-serif;
   color: var(--m11-ink);
   display: flex;
@@ -106,15 +109,15 @@
 }
 
 .m11-btn--primary {
-  background: var(--m11-accent);
-  border-color: var(--m11-accent);
+  background: var(--m11-accent, #1f6feb);
+  border-color: var(--m11-accent, #1f6feb);
   color: #ffffff;
   font-weight: 600;
 }
 
 .m11-btn--primary:hover:not(:disabled) {
-  background: var(--m11-accent-hover);
-  border-color: var(--m11-accent-hover);
+  background: var(--m11-accent-hover, #1a5fd0);
+  border-color: var(--m11-accent-hover, #1a5fd0);
 }
 
 .m11-btn--ghost {
