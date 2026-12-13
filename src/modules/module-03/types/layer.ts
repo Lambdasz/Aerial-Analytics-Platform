@@ -7,10 +7,14 @@ export type LayerState = {
   z_index: number;
   source_type?: string;
   source_id?: string;
+  project_id?: string | null;
+  session_id?: string | null;
 };
 
 export type AnnotationFeature = {
   id: string;
+  project_id?: string | null;
+  session_id?: string | null;
   schema_version?: number;
   text: string;
   geometry: SpatialGeometry;

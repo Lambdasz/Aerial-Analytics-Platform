@@ -1,16 +1,15 @@
-//! Unit tests untuk utilitas handler IPC & serialisasi JSON (`ipc_handler`).
+//! Unit tests for IPC handler & JSON serialization utilities (`ipc_handler`).
 
 use diesel::prelude::*;
 use diesel::sql_types::BigInt;
 use serde::{Deserialize, Serialize};
 
-use crate::modules::module_03::db_io;
+use crate::modules::module_03::db_io::MapStore;
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::ipc_handler::{
     deserialize_json, deserialize_json_optional, deserialize_json_or_default, handle_command,
-    serialize_json, serialize_json_or_default,
+    handle_db_command, serialize_json, serialize_json_or_default,
 };
-use crate::modules::module_03::tests::ensure_test_global_orm_db;
 use crate::plugin_manager::error::CommandError;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,14 +37,14 @@ fn handle_command_maps_ok_and_err() {
 }
 
 #[test]
-fn handle_db_query_via_global_orm_connection() {
-    ensure_test_global_orm_db();
+fn handle_db_command_executes_query_via_map_store() {
+    let store = MapStore::in_memory();
 
-    let val: i64 = db_io::with_global_db_connection(|c| {
+    let val: i64 = handle_db_command(&store, |c| {
         let row: ScalarVal = diesel::sql_query("SELECT 7 * 6 AS v")
             .get_result(c)
             .map_err(MapControllerError::from)?;
-        Ok(row.v)
+        Ok::<i64, MapControllerError>(row.v)
     })
     .expect("query succeeds");
     assert_eq!(val, 42);
@@ -68,11 +67,12 @@ fn serialize_and_deserialize_json_round_trip() {
 
 #[test]
 fn json_default_and_optional_helpers_handle_valid_and_invalid_input() {
-    let mut map = serde_json::Map::new();
-    map.insert(
-        "source".to_string(),
+    let map: serde_json::Map<String, serde_json::Value> = [(
+        String::from("source"),
         serde_json::Value::String("m03".into()),
-    );
+    )]
+    .into_iter()
+    .collect();
 
     let serialized = serialize_json_or_default(&map, "{}");
     assert_eq!(serialized, r#"{"source":"m03"}"#);

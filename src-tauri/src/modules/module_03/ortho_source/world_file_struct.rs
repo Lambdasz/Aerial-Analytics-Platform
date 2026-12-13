@@ -1,27 +1,27 @@
-//! Berkas ini berisi definisi struct parameter dan hasil parsing ESRI World File & `.prj`.
+//! Struct definitions for ESRI World File & `.prj` parsing parameters and results.
 
-/// Struktur parameter affine 6-baris dari World File standard ESRI.
+/// 6-line affine parameter structure from a standard ESRI World File.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorldFileParameters {
-    /// Garis 1 (A): Ukuran piksel pada sumbu X (mis. Easting atau Longitude per piksel)
+    /// Line 1 (A): Pixel size along the X axis (e.g., Easting or Longitude per pixel)
     pub a: f64,
-    /// Garis 2 (D): Komponen rotasi sumbu Y
+    /// Line 2 (D): Y-axis rotation term
     pub d: f64,
-    /// Garis 3 (B): Komponen rotasi sumbu X
+    /// Line 3 (B): X-axis rotation term
     pub b: f64,
-    /// Garis 4 (E): Ukuran piksel pada sumbu Y (biasanya bernilai negatif)
+    /// Line 4 (E): Pixel size along the Y axis (usually negative)
     pub e: f64,
-    /// Garis 5 (C): Koordinat X pusat piksel kiri-atas
+    /// Line 5 (C): X coordinate of the center of the upper-left pixel
     pub c: f64,
-    /// Garis 6 (F): Koordinat Y pusat piksel kiri-atas
+    /// Line 6 (F): Y coordinate of the center of the upper-left pixel
     pub f: f64,
 }
 
-/// Hasil pembacaan World File lengkap dengan batas WGS84 dan deteksi CRS.
+/// Complete World File parsing result with WGS84 bounds and detected CRS.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorldFileResult {
-    /// Bounding box WGS84: [[south, west], [north, east]]
+    /// WGS84 bounding box: [[south, west], [north, east]]
     pub bounds: [[f64; 2]; 2],
-    /// Kode EPSG terdeteksi (mis. 4326, 32750, 3857)
+    /// Detected EPSG code (e.g., 4326, 32750, 3857)
     pub detected_crs: u32,
 }

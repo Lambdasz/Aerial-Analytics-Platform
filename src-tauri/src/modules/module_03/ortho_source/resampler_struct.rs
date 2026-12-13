@@ -1,8 +1,8 @@
-//! Berkas ini berisi definisi struct dan enum untuk engine `StreamingResampler`.
+//! Struct and enum definitions for the `StreamingResampler` engine.
 
 use std::collections::VecDeque;
 
-/// Konfigurasi kanal format citra.
+/// Image format channel configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelCount {
     Gray = 1,
@@ -17,26 +17,26 @@ impl ChannelCount {
     }
 }
 
-/// Kontribusi horizontal sebuah piksel input terhadap piksel output tertentu.
+/// Horizontal contribution of an input pixel to a given output pixel.
 #[derive(Debug, Clone, Copy)]
 pub struct HorizContribution {
     pub in_x: usize,
     pub weight: f64,
 }
 
-/// Pemetaan horizontal untuk satu kolom output.
+/// Horizontal mapping for a single output column.
 #[derive(Debug, Clone)]
 pub struct ColMapping {
     pub contributions: Vec<HorizContribution>,
 }
 
-/// Akumulator untuk satu baris output yang sedang aktif dikumpulkan.
+/// Accumulator for a single output row currently being collected.
 #[derive(Debug, Clone)]
 pub(crate) struct ActiveRowAccumulator {
     pub(crate) y_out: u32,
-    /// Akumulator nilai kanal: panjang = `dst_width * channels`
+    /// Channel value accumulator: length = `dst_width * channels`
     pub(crate) channel_sums: Vec<f64>,
-    /// Akumulator bobot per kolom output: panjang = `dst_width`
+    /// Per-output-column weight accumulator: length = `dst_width`
     pub(crate) weight_sums: Vec<f64>,
 }
 
@@ -51,7 +51,7 @@ impl ActiveRowAccumulator {
     }
 }
 
-/// Hasil akhir citra yang di-resample.
+/// Final resampled image output.
 #[derive(Debug, Clone)]
 pub struct ResampledImage {
     pub width: u32,
@@ -59,7 +59,7 @@ pub struct ResampledImage {
     pub data: Vec<u8>,
 }
 
-/// Streaming resampler berbasis Area Averaging (Box Filter).
+/// Streaming resampler based on Area Averaging (Box Filter).
 pub struct StreamingResampler {
     pub(crate) src_width: u32,
     pub(crate) src_height: u32,

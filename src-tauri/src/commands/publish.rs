@@ -7,12 +7,15 @@
 //! copied into `map_storage/overlays/` and published as image-overlay layers.
 
 use crate::models::photo_frame::PhotoFrame;
+use crate::modules::module_03::orm_schema::{aoi, session};
+use crate::modules::module_03::photos::photo_query_logic::normalize_optional_id;
 use crate::modules::module_03::sp_result::photo_frame_logic;
 use crate::modules::module_03::sp_result::types::{
     FieldDef, LayerDisplayMode, LayerPayload, SpatialGeometry, SpatialProperties, SpatialResult,
 };
 use crate::modules::module_03::state::get_global_state;
 use crate::plugin_manager::error::CommandError;
+use diesel::prelude::*;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -22,12 +25,12 @@ use tauri::Emitter;
 
 /// Where spatial result rows and raster overlay files are persisted.
 ///
-/// Production code uses [`MapPersistTarget::Global`] (Module 3's global Diesel
-/// SQLite connection and `<app-data-dir>/map_storage`); headless tests can pass
-/// [`MapPersistTarget::Custom`] with an isolated tempdir and in-memory Diesel DB.
+/// Production code uses [`MapPersistTarget::Store`] (Module 3's lazy Diesel
+/// [`MapStore`] managed state and `<app-data-dir>/map_storage`); headless tests
+/// can pass [`MapPersistTarget::Custom`] with an isolated tempdir and in-memory Diesel DB.
 #[derive(Clone)]
 pub(crate) enum MapPersistTarget {
-    Global,
+    Store(crate::modules::module_03::MapStore),
     #[cfg(test)]
     Custom {
         storage_dir: PathBuf,
@@ -38,37 +41,35 @@ pub(crate) enum MapPersistTarget {
 impl MapPersistTarget {
     fn storage_dir(&self) -> PathBuf {
         match self {
-            Self::Global => get_global_state().storage_dir.clone(),
+            Self::Store(_) => get_global_state().storage_dir.clone(),
             #[cfg(test)]
             Self::Custom { storage_dir, .. } => storage_dir.clone(),
         }
     }
 
-    fn save_layer(
-        &self,
-        state: &crate::AppState,
-        payload: LayerPayload,
-    ) -> Result<LayerPayload, CommandError> {
+    fn with_conn<T, F>(&self, operation: F) -> Result<T, CommandError>
+    where
+        F: FnOnce(&mut diesel::sqlite::SqliteConnection) -> Result<T, CommandError>,
+    {
         match self {
-            Self::Global => crate::modules::module_03::db_io::with_db_connection(state, |conn| {
-                crate::modules::module_03::sp_result::sqlite_store::save_spatial_result(
-                    conn, &payload,
-                )
-                .map(|()| payload)
-            }),
+            Self::Store(store) => store.with_db(operation),
             #[cfg(test)]
             Self::Custom { orm_db, .. } => {
                 let mut conn = orm_db.lock().map_err(|e| CommandError {
                     code: "DATABASE_ERROR".to_string(),
                     message: format!("Failed to lock test ORM database: {e}"),
                 })?;
-                crate::modules::module_03::sp_result::sqlite_store::save_spatial_result(
-                    &mut conn, &payload,
-                )
-                .map_err(Into::<CommandError>::into)?;
-                Ok(payload)
+                operation(&mut conn)
             }
         }
+    }
+
+    fn save_layer(&self, payload: LayerPayload) -> Result<LayerPayload, CommandError> {
+        self.with_conn(|conn| {
+            crate::modules::module_03::sp_result::sqlite_store::save_spatial_result(conn, &payload)
+                .map_err(Into::<CommandError>::into)?;
+            Ok(payload)
+        })
     }
 }
 
@@ -340,14 +341,59 @@ fn build_layer_extra(
 /// heading: plugins work on the photo's unrotated north-up box, so their
 /// vector output is turned about the photo centre and raster overlays are
 /// placed and drawn turned (see `sp_result::photo_frame_logic`).
+/// Determines the effective `project_id` when publishing plugin results to `sp_result`:
+/// 1. Explicit `incoming_project_id` if non-empty.
+/// 2. Lookup of `session.project_id` in SQLite when `session_id` is provided.
+/// 3. Lookup of `aoi.project_id` in SQLite when `aoi_id` is provided.
+fn resolve_publish_project_id(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    incoming_project_id: Option<&str>,
+    session_id: Option<&str>,
+    aoi_id: Option<&str>,
+) -> Option<String> {
+    if let Some(pid) = normalize_optional_id(incoming_project_id) {
+        return Some(pid);
+    }
+
+    if let Some(sid) = normalize_optional_id(session_id) {
+        let from_session: Option<String> = session::table
+            .filter(session::id.eq(&sid))
+            .select(session::project_id)
+            .first(conn)
+            .optional()
+            .ok()
+            .flatten();
+        if let Some(pid) = normalize_optional_id(from_session.as_deref()) {
+            return Some(pid);
+        }
+    }
+
+    if let Some(aid) = normalize_optional_id(aoi_id) {
+        let from_aoi: Option<Option<String>> = aoi::table
+            .filter(aoi::id.eq(&aid))
+            .select(aoi::project_id)
+            .first(conn)
+            .optional()
+            .ok()
+            .flatten();
+        if let Some(pid) = normalize_optional_id(from_aoi.flatten().as_deref()) {
+            return Some(pid);
+        }
+    }
+
+    None
+}
+
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn publish_plugin_run(
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppState>,
+    map_store: tauri::State<'_, crate::modules::module_03::MapStore>,
     result: Value,
     layer_name: Option<String>,
     image_id: Option<String>,
+    project_id: Option<String>,
     session_id: Option<String>,
     plugin_id: Option<String>,
     aoi_id: Option<String>,
@@ -355,46 +401,18 @@ pub fn publish_plugin_run(
     photo_frame: Option<PhotoFrame>,
 ) -> Result<Vec<LayerPayload>, CommandError> {
     crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
-    publish_plugin_run_impl(
+    publish_plugin_run_with_target(
         Some(&app),
         &state,
+        &MapPersistTarget::Store(map_store.inner().clone()),
         &result,
         layer_name,
         image_id.as_deref(),
+        project_id.as_deref(),
         session_id.as_deref(),
         plugin_id.as_deref(),
         aoi_id.as_deref(),
         aoi_name.as_deref(),
-        photo_frame,
-    )
-}
-
-/// Core implementation behind [`publish_plugin_run`], callable from batch runners
-/// and headless tests using the global Module 03 SQLite & overlay storage.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn publish_plugin_run_impl(
-    app: Option<&tauri::AppHandle>,
-    state: &crate::AppState,
-    result: &Value,
-    layer_name: Option<String>,
-    image_id: Option<&str>,
-    session_id: Option<&str>,
-    plugin_id: Option<&str>,
-    aoi_id: Option<&str>,
-    aoi_name: Option<&str>,
-    photo_frame: Option<PhotoFrame>,
-) -> Result<Vec<LayerPayload>, CommandError> {
-    publish_plugin_run_with_target(
-        app,
-        state,
-        &MapPersistTarget::Global,
-        result,
-        layer_name,
-        image_id,
-        session_id,
-        plugin_id,
-        aoi_id,
-        aoi_name,
         photo_frame,
     )
 }
@@ -414,6 +432,7 @@ pub(crate) fn publish_plugin_run_with_target(
     result: &Value,
     layer_name: Option<String>,
     image_id: Option<&str>,
+    project_id: Option<&str>,
     session_id: Option<&str>,
     plugin_id: Option<&str>,
     aoi_id: Option<&str>,
@@ -427,6 +446,15 @@ pub(crate) fn publish_plugin_run_with_target(
         .to_string();
     let base_name = layer_name.unwrap_or_else(|| format!("Plugin result: {execution_id}"));
     let frame = photo_frame.filter(PhotoFrame::is_turned);
+    let normalized_session_id = normalize_optional_id(session_id);
+    let resolved_project_id = target.with_conn(|conn| {
+        Ok(resolve_publish_project_id(
+            conn,
+            project_id,
+            normalized_session_id.as_deref(),
+            aoi_id,
+        ))
+    })?;
 
     // Keep full-image runs in `plugin_image_result` BEFORE checking for map output,
     // so valid runs with 0 map geometry (e.g. `tree_count: 0` or non-geotagged images)
@@ -485,6 +513,8 @@ pub(crate) fn publish_plugin_run_with_target(
                     name,
                     &path,
                     result,
+                    resolved_project_id.clone(),
+                    normalized_session_id.clone(),
                     aoi_id,
                     aoi_name,
                     frame.as_ref(),
@@ -498,6 +528,8 @@ pub(crate) fn publish_plugin_run_with_target(
                     &path,
                     bounds,
                     result,
+                    resolved_project_id.clone(),
+                    normalized_session_id.clone(),
                     aoi_id,
                     aoi_name,
                     frame.as_ref(),
@@ -523,14 +555,16 @@ pub(crate) fn publish_plugin_run_with_target(
         });
     }
 
-    let mut saved_layers = Vec::with_capacity(payloads.len());
-    for payload in payloads {
-        let saved = target.save_layer(state, payload)?;
-        if let Some(app_handle) = app {
-            let _ = app_handle.emit("spatial_result:saved", &saved);
-        }
-        saved_layers.push(saved);
-    }
+    let saved_layers: Vec<LayerPayload> = payloads
+        .into_iter()
+        .map(|payload| {
+            let saved = target.save_layer(payload)?;
+            if let Some(app_handle) = app {
+                let _ = app_handle.emit("spatial_result:saved", &saved);
+            }
+            Ok(saved)
+        })
+        .collect::<Result<Vec<_>, CommandError>>()?;
 
     Ok(saved_layers)
 }
@@ -543,6 +577,8 @@ fn vector_payload(
     name: String,
     artifact_path: &str,
     result: &Value,
+    project_id: Option<String>,
+    session_id: Option<String>,
     aoi_id: Option<&str>,
     aoi_name: Option<&str>,
     frame: Option<&PhotoFrame>,
@@ -587,6 +623,8 @@ fn vector_payload(
 
     Ok(LayerPayload {
         layer_id: layer_id.to_string(),
+        project_id,
+        session_id,
         layer_name: name,
         display_preference: LayerDisplayMode::Polygon {
             color: LAYER_COLOR.to_string(),
@@ -613,6 +651,8 @@ fn raster_payload(
     raster_path: &str,
     bounds: [f64; 4],
     result: &Value,
+    project_id: Option<String>,
+    session_id: Option<String>,
     aoi_id: Option<&str>,
     aoi_name: Option<&str>,
     frame: Option<&PhotoFrame>,
@@ -654,6 +694,8 @@ fn raster_payload(
 
     Ok(LayerPayload {
         layer_id: layer_id.to_string(),
+        project_id,
+        session_id,
         layer_name: name,
         display_preference: LayerDisplayMode::ImageOverlay {
             image_url: format!("map_storage/overlays/{layer_id}.png"),
@@ -865,5 +907,70 @@ mod tests {
         let plain = build_layer_extra("exec_2", &result, None, None);
         assert!(!plain.contains_key("aoi_id"));
         assert!(!plain.contains_key("aoi_name"));
+    }
+
+    #[test]
+    fn resolve_publish_project_id_falls_back_from_explicit_to_session_to_aoi() {
+        use crate::modules::module_03::orm_schema::{aoi, project, session};
+        use crate::modules::module_03::tests::open_in_memory_orm_db;
+
+        // Technical reason for `let mut`: Diesel `SqliteConnection` requires a mutable reference for queries.
+        let mut conn = open_in_memory_orm_db();
+        diesel::insert_into(project::table)
+            .values((
+                project::id.eq("proj_1"),
+                project::name.eq("Proyek 1"),
+                project::created_at.eq("2026-12-01T00:00:00Z"),
+                project::updated_at.eq("2026-12-01T00:00:00Z"),
+            ))
+            .execute(&mut conn)
+            .expect("seed project");
+        diesel::insert_into(session::table)
+            .values((
+                session::id.eq("ses_1"),
+                session::project_id.eq("proj_1"),
+                session::name.eq("Sesi 1"),
+                session::status.eq("active"),
+                session::created_at.eq("2026-12-01T00:00:00Z"),
+                session::updated_at.eq("2026-12-01T00:00:00Z"),
+            ))
+            .execute(&mut conn)
+            .expect("seed session");
+        diesel::insert_into(aoi::table)
+            .values((
+                aoi::id.eq("aoi_1"),
+                aoi::project_id.eq(Some("proj_1")),
+                aoi::session_id.eq(Option::<String>::None),
+                aoi::name.eq("AOI Ortho"),
+                aoi::calculated_area_sq_m.eq(100.0),
+                aoi::perimeter_m.eq(40.0),
+                aoi::geometry.eq("[]"),
+                aoi::created_at.eq("2026-12-01T00:00:00Z"),
+                aoi::updated_at.eq("2026-12-01T00:00:00Z"),
+            ))
+            .execute(&mut conn)
+            .expect("seed aoi");
+
+        assert_eq!(
+            resolve_publish_project_id(
+                &mut conn,
+                Some("proj_explicit"),
+                Some("ses_1"),
+                Some("aoi_1")
+            ),
+            Some("proj_explicit".to_string())
+        );
+        assert_eq!(
+            resolve_publish_project_id(&mut conn, None, Some("ses_1"), None),
+            Some("proj_1".to_string())
+        );
+        assert_eq!(
+            resolve_publish_project_id(&mut conn, Some("  "), None, Some("aoi_1")),
+            Some("proj_1".to_string())
+        );
+        assert_eq!(
+            resolve_publish_project_id(&mut conn, None, None, None),
+            None
+        );
     }
 }

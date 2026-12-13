@@ -50,6 +50,19 @@ export function writeStoredProject(project: Project | null): void {
 }
 
 /**
+ * Pure reconciler matching the cached `localStorage` project against live rows
+ * from SQLite. Drops stale project IDs (e.g. after DB reset or project delete)
+ * and refreshes metadata when the project still exists.
+ */
+export function reconcileStoredProject(
+  stored: Project | null,
+  liveProjects: readonly Project[],
+): Project | null {
+  if (!stored) return null;
+  return liveProjects.find((project) => project.id === stored.id) ?? null;
+}
+
+/**
  * Access the globally selected project state.
  *
  * Any module rendered inside `AppShell` can call this hook to read

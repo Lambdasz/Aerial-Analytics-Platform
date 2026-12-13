@@ -362,6 +362,7 @@ export function PluginManager() {
         result,
         layerName: structuredLayerName,
         imageId: target?.imageId ?? null,
+        projectId: target?.projectId ?? null,
         sessionId: target?.sessionId ?? null,
         pluginId,
         photoFrame: photoFrameArgs(target?.photoFrame),

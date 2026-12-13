@@ -134,15 +134,18 @@ pub async fn export_comparison_json(
 pub async fn detect_change_areas(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
+    map_store: tauri::State<'_, crate::modules::module_03::MapStore>,
     before_session_id: Uuid,
     after_session_id: Uuid,
     min_area_m2: Option<f64>,
 ) -> Result<SpatialChangeReport, CommandError> {
     let state_clone = state.inner().clone();
+    let store = map_store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         detect_change_areas_impl(
             Some(&app),
             &state_clone,
+            Some(&store),
             before_session_id,
             after_session_id,
             min_area_m2,

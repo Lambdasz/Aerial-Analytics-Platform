@@ -22,17 +22,19 @@ export interface AoiPluginExecutionSession {
 
 export interface UseAoiPluginWorkflowParams {
   map: L.Map | null;
+  activeProjectId?: string | null;
   markers: ReadonlyArray<DroneImageMetadata>;
   hiddenPhotoIds?: ReadonlySet<string>;
   orthoImages: ReadonlyArray<StoredImageMetadata>;
 }
 
 /**
- * Orkestrator workflow klik kanan AOI -> pilihan plugin -> persiapan target (foto sesi / clip ortho)
- * -> eksekusi via PluginExecutionModal -> publikasi otomatis layer hasil ke peta Modul 03.
+ * Workflow orchestrator for AOI right-click -> plugin selection -> target preparation (session photo / ortho clip)
+ * -> execution via PluginExecutionModal -> automatic publishing of the result layer to the Module 03 map.
  */
 export function useAoiPluginWorkflow({
   map,
+  activeProjectId = null,
   markers,
   hiddenPhotoIds,
   orthoImages,
@@ -49,7 +51,7 @@ export function useAoiPluginWorkflow({
     setContextMenuRequest(null);
   }, []);
 
-  /** Memicu popup konteks yang sama dari tombol "Analisis" pada kartu AOI di sidebar. */
+  /** Triggers the same context popup from the "Analyze" button on an AOI card in the sidebar. */
   const handleAnalyzeAoiFromCard = useCallback(
     (aoi: AoiFeature, anchorRect?: DOMRect) => {
       const matchedImagery = findImageryForAoi(aoi, markers, hiddenPhotoIds, orthoImages);
@@ -131,7 +133,7 @@ export function useAoiPluginWorkflow({
         return;
       }
 
-      // Sumber = Foto Sesi (Modul 01)
+      // Source = Session photo (Module 01)
       const imagePath = imagery.marker.file_path;
       if (!imagePath) {
         void showToast(translate("m03.aoiRun.noPhotoPath"), "danger");
@@ -188,6 +190,7 @@ export function useAoiPluginWorkflow({
           result,
           layerName: `${plugin.name} · ${aoiLabel}`,
           imageId: target.imageId ?? null,
+          projectId: activeProjectId ?? aoi.properties.project_id ?? null,
           sessionId: target.sessionId ?? null,
           pluginId: plugin.id,
           aoiId: aoi.properties.aoi_id,
@@ -213,7 +216,7 @@ export function useAoiPluginWorkflow({
         );
       }
     },
-    [executionSession],
+    [activeProjectId, executionSession],
   );
 
   const handleFocusAoi = useCallback(

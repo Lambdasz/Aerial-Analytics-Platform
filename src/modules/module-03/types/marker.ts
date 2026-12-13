@@ -1,6 +1,6 @@
 export interface DroneImageMetadata {
   image_id: string;
-  /** Session ID sumber foto dari Modul 1 (opsional untuk entri mandiri). */
+  /** Source photo session ID from Module 1 (optional for standalone entries). */
   session_id?: string | null;
   file_name: string;
   latitude: number;

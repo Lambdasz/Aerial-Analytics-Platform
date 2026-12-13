@@ -1,12 +1,12 @@
-//! Sub-modul pipeline impor citra orthomosaic dan GeoTIFF untuk Module 03.
+//! Orthomosaic and GeoTIFF image import pipeline submodule for Module 03.
 //!
-//! Terdiri dari komponen-komponen terpisah dengan batas tanggung jawab yang jelas:
-//! - [`pipeline_validation_logic`]: Pemeriksaan awal fast-fail (ukuran berkas, magic bytes, dimensi, CRS bounds, preflight disk).
-//! - [`image_decoder_io`]: Operasi I/O pembukaan & dekoding berkas JPEG/PNG dari disk.
-//! - [`image_resampling_logic`]: Parsing header JPEG murni & box-filter resampling paralel (Rayon).
-//! - [`adaptive_encoder_io`]: Kompresi adaptif display (JPEG kualitas/tangga dimensi & banded chunked PNG) dengan pembatalan I/O.
-//! - [`orchestrator_option_a`]: Orkestrasi tahapan impor citra JPG/PNG dengan georeferensi eksternal/manual.
-//! - [`orchestrator_option_b`]: Orkestrasi tahapan impor citra GeoTIFF dengan dekompresi streaming IFD/tile.
+//! Composed of separate components with clear boundaries of responsibility:
+//! - [`pipeline_validation_logic`]: Fast-fail initial checks (file size, magic bytes, dimensions, CRS bounds, disk preflight).
+//! - [`image_decoder_io`]: I/O operations for opening and decoding JPEG/PNG files from disk.
+//! - [`image_resampling_logic`]: Pure JPEG header parsing and parallel box-filter resampling (Rayon).
+//! - [`adaptive_encoder_io`]: Adaptive display compression (JPEG quality/dimension ladder & banded chunked PNG) with I/O cancellation.
+//! - [`orchestrator_option_a`]: Orchestration of JPG/PNG image import stages with external/manual georeferencing.
+//! - [`orchestrator_option_b`]: Orchestration of GeoTIFF image import stages with streaming IFD/tile decompression.
 
 pub mod adaptive_encoder_io;
 pub mod adaptive_encoder_struct;

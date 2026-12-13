@@ -1,24 +1,47 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listOrthoImages } from "../services/api";
+import { filterOrthosForProject } from "../lib/sessionLayers";
 import type { StoredImageMetadata } from "../types/storage";
+import { CurrentProjectContext } from "../../../shell/currentProject";
+import { readSavedProjectId } from "./useSessionImageMarkers";
 
 /**
- * Single source of truth for saved orthomosaic metadata in Module 03.
- * Keeps `SavedOrthoImageLayer` and `SavedAoiLayer` synchronized without duplicate IPC calls.
+ * Single source of truth for saved orthomosaic metadata in Module 03, scoped to
+ * the currently active Module 1 project so creating or switching projects never
+ * leaks orthomosaics from another project.
  */
-export function useOrthoImages(): ReadonlyArray<StoredImageMetadata> {
+export function useOrthoImages(
+  explicitProjectId?: string | null,
+): ReadonlyArray<StoredImageMetadata> {
+  const projectCtx = useContext(CurrentProjectContext);
+  const activeProjectId =
+    explicitProjectId !== undefined
+      ? explicitProjectId
+      : projectCtx
+        ? projectCtx.currentProjectId
+        : readSavedProjectId();
+
   const [orthoImages, setOrthoImages] = useState<StoredImageMetadata[]>([]);
 
   useEffect(() => {
     if (!isTauri()) return;
     let cancelled = false;
 
+    if (!activeProjectId) {
+      queueMicrotask(() => {
+        if (!cancelled) setOrthoImages([]);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const load = () => {
-      listOrthoImages()
+      listOrthoImages(activeProjectId)
         .then((data) => {
           if (!cancelled) {
-            setOrthoImages(data ?? []);
+            setOrthoImages(filterOrthosForProject(data ?? [], activeProjectId));
           }
         })
         .catch((err) => {
@@ -40,7 +63,7 @@ export function useOrthoImages(): ReadonlyArray<StoredImageMetadata> {
       window.removeEventListener("ortho_image:saved", handleChanged);
       window.removeEventListener("ortho_image:deleted", handleChanged);
     };
-  }, []);
+  }, [activeProjectId]);
 
   return orthoImages;
 }

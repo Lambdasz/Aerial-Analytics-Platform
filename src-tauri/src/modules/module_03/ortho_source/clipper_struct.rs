@@ -1,30 +1,30 @@
-//! Berkas ini mendefinisikan struktur data dan tipe error untuk engine pemotongan raster (`clipper`).
+//! Data structures and error types for the raster clipping engine (`clipper`).
 //!
-//! Komponen yang didefinisikan dalam berkas ini:
-//! - `ClipperError`: Enum kesalahan operasi pemotongan raster orthomosaic.
-//! - `PixelBBox`: Bounding box pada koordinat piksel raster `[0..width, 0..height]`.
-//! - `SliceWindow`: Jendela potongan sub-citra untuk pemrosesan ubin sekuensial.
+//! Components defined in this file:
+//! - `ClipperError`: Error enum for orthomosaic raster clipping operations.
+//! - `PixelBBox`: Bounding box in raster pixel coordinates `[0..width, 0..height]`.
+//! - `SliceWindow`: Sub-image crop window for sequential tiled processing.
 
 use serde::{Deserialize, Serialize};
 
-/// Kesalahan dalam operasi pemotongan raster orthomosaic.
+/// Errors occurring during orthomosaic raster clipping operations.
 #[derive(Debug, thiserror::Error)]
 pub enum ClipperError {
-    #[error("Koordinat plot berada di luar jangkauan citra orthomosaic")]
+    #[error("Plot coordinates are outside the orthomosaic image extent")]
     OutOfBounds,
-    #[error("Geometri poligon tidak valid: {0}")]
+    #[error("Invalid polygon geometry: {0}")]
     InvalidGeometry(String),
-    #[error("Citra orthomosaic '{0}' tidak ditemukan di storage")]
+    #[error("Orthomosaic image '{0}' was not found in storage")]
     OrthoNotFound(String),
-    #[error("Metadata citra orthomosaic korup atau tidak memiliki bounds")]
+    #[error("Orthomosaic image metadata is corrupted or missing bounds")]
     MissingBounds,
-    #[error("Gagal membaca atau memproses citra: {0}")]
+    #[error("Failed to read or process image: {0}")]
     ImageError(String),
-    #[error("Kesalahan I/O: {0}")]
+    #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 }
 
-/// Bounding box pada sistem koordinat piksel raster `[0..width, 0..height]`.
+/// Bounding box in the raster pixel coordinate system `[0..width, 0..height]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PixelBBox {
     pub min_col: u32,
@@ -34,18 +34,18 @@ pub struct PixelBBox {
 }
 
 impl PixelBBox {
-    /// Lebar area dalam piksel.
+    /// Area width in pixels.
     pub fn width(&self) -> u32 {
         self.max_col.saturating_sub(self.min_col)
     }
 
-    /// Tinggi area dalam piksel.
+    /// Area height in pixels.
     pub fn height(&self) -> u32 {
         self.max_row.saturating_sub(self.min_row)
     }
 }
 
-/// Jendela potongan sub-citra (slice) untuk pemrosesan sekuensial.
+/// Sub-image crop window (slice) for sequential processing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SliceWindow {
     pub slice_index: usize,
@@ -56,13 +56,13 @@ pub struct SliceWindow {
     pub height: u32,
 }
 
-/// Hasil pemotongan tunggal sub-citra orthomosaic untuk eksekusi plugin berbasis AOI.
+/// Result of clipping a single orthomosaic sub-image for AOI-based plugin execution.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AoiOrthoClipResult {
     pub clipped_image_path: String,
     pub mime_type: String,
-    /// WGS84 `[min_lon, min_lat, max_lon, max_lat]` milik potongan citra.
+    /// WGS84 `[min_lon, min_lat, max_lon, max_lat]` of the clipped image.
     pub bounds: [f64; 4],
     pub width: u32,
     pub height: u32,

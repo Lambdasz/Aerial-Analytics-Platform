@@ -342,6 +342,8 @@ pub fn plot_layer_payload(
 
     LayerPayload {
         layer_id: plot_layer_id(project_id),
+        project_id: project_id.map(str::to_string),
+        session_id: None,
         layer_name: layer_name.unwrap_or_else(|| "Plots".to_string()),
         display_preference: LayerDisplayMode::Polygon {
             color: DEFAULT_PLOT_COLOR.to_string(),
