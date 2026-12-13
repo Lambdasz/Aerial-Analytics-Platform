@@ -82,7 +82,7 @@ pub async fn install_plugin(
         .map_err(Into::into)
 }
 
-/// Permanently uninstalls an existing user-installed plugin.
+/// Permanently uninstalls an installed plugin.
 #[tauri::command]
 pub async fn remove_plugin(
     plugin_id: String,

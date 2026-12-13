@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use crate::plugin_manager::error::PluginError;
 use crate::plugin_manager::lifecycle::state_planner::{plan_plugin_removal, RemovalPlanInput};
-use crate::plugin_manager::models::{PluginSource, PluginStateRecord, PluginStats};
+use crate::plugin_manager::models::{PluginStateRecord, PluginStats};
 use crate::plugin_manager::registry::PluginRegistry;
 
 use super::fixtures::{empty_store, make_bundle};
@@ -13,35 +13,17 @@ fn test_plan_plugin_removal_error_and_success_paths() {
     let now_iso = "2026-11-07T12:00:00Z";
 
     let mut registry = PluginRegistry::new();
-    registry.register(make_bundle(
-        "builtin-reg",
-        "builtin",
-        plugins_dir.join("builtin-reg"),
-    ));
+    registry.register(make_bundle("reg-only", plugins_dir.join("reg-only")));
     registry.register(make_bundle(
         "user-reg",
-        "user",
         PathBuf::from("/custom/path/user-reg"),
     ));
 
     let mut store = empty_store();
     store.plugins.insert(
-        "builtin-store".to_string(),
-        PluginStateRecord {
-            version: "1.0.0".to_string(),
-            source: PluginSource::Builtin,
-            enabled: true,
-            installed_at: "2026-11-01T00:00:00Z".to_string(),
-            last_healthcheck: None,
-            custom_parameters: serde_json::json!({}),
-            stats: PluginStats::default(),
-        },
-    );
-    store.plugins.insert(
         "user-reg".to_string(),
         PluginStateRecord {
             version: "1.0.0".to_string(),
-            source: PluginSource::User,
             enabled: true,
             installed_at: "2026-11-01T00:00:00Z".to_string(),
             last_healthcheck: None,
@@ -53,7 +35,6 @@ fn test_plan_plugin_removal_error_and_success_paths() {
         "user-store-only".to_string(),
         PluginStateRecord {
             version: "1.0.0".to_string(),
-            source: PluginSource::User,
             enabled: true,
             installed_at: "2026-11-01T00:00:00Z".to_string(),
             last_healthcheck: None,
@@ -104,38 +85,24 @@ fn test_plan_plugin_removal_error_and_success_paths() {
     .unwrap_err();
     assert!(matches!(err_missing, PluginError::NotFound(_)));
 
-    // 4. Builtin in registry -> SecurityViolation
-    let err_builtin_reg = plan_plugin_removal(
+    // 4. Registered without state record -> still removable via bundle.install_path
+    let plan_reg_only = plan_plugin_removal(
         &registry,
         &store,
         &RemovalPlanInput {
-            plugin_id: "builtin-reg",
+            plugin_id: "reg-only",
             is_job_active: false,
             plugins_dir: &plugins_dir,
             now_iso,
         },
     )
-    .unwrap_err();
-    assert!(matches!(err_builtin_reg, PluginError::SecurityViolation(_)));
+    .expect("registered plugin without state record should plan removal");
+    assert_eq!(
+        plan_reg_only.install_dir_to_remove,
+        plugins_dir.join("reg-only")
+    );
 
-    // 5. Builtin in store only -> SecurityViolation
-    let err_builtin_store = plan_plugin_removal(
-        &registry,
-        &store,
-        &RemovalPlanInput {
-            plugin_id: "builtin-store",
-            is_job_active: false,
-            plugins_dir: &plugins_dir,
-            now_iso,
-        },
-    )
-    .unwrap_err();
-    assert!(matches!(
-        err_builtin_store,
-        PluginError::SecurityViolation(_)
-    ));
-
-    // 6. Success when registered -> uses bundle.install_path
+    // 5. Success when registered -> uses bundle.install_path
     let plan_reg = plan_plugin_removal(
         &registry,
         &store,
@@ -146,7 +113,7 @@ fn test_plan_plugin_removal_error_and_success_paths() {
             now_iso,
         },
     )
-    .expect("registered user plugin should plan removal");
+    .expect("registered plugin should plan removal");
     assert_eq!(
         plan_reg.install_dir_to_remove,
         PathBuf::from("/custom/path/user-reg")
@@ -155,7 +122,7 @@ fn test_plan_plugin_removal_error_and_success_paths() {
     assert_eq!(plan_reg.updated_store.updated_at, now_iso);
     assert!(store.plugins.contains_key("user-reg"));
 
-    // 7. Success when store-only -> falls back to plugins_dir.join(plugin_id)
+    // 6. Success when store-only -> falls back to plugins_dir.join(plugin_id)
     let plan_store = plan_plugin_removal(
         &registry,
         &store,
@@ -166,7 +133,7 @@ fn test_plan_plugin_removal_error_and_success_paths() {
             now_iso,
         },
     )
-    .expect("store-only user plugin should plan removal");
+    .expect("store-only plugin should plan removal");
     assert_eq!(
         plan_store.install_dir_to_remove,
         plugins_dir.join("user-store-only")

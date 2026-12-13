@@ -22,11 +22,7 @@ async fn test_set_plugin_status_updates_registry_and_flushes_state_file() {
 
     {
         let mut registry = app_state.plugins.write().await;
-        registry.register(make_bundle(
-            "test-plugin",
-            "builtin",
-            temp_dir.path().to_path_buf(),
-        ));
+        registry.register(make_bundle("test-plugin", temp_dir.path().to_path_buf()));
     }
 
     let res = set_plugin_status_internal("test-plugin", false, &app_state).await;
@@ -98,26 +94,34 @@ async fn test_remove_user_plugin_success() {
 }
 
 #[tokio::test]
-async fn test_remove_builtin_plugin_rejected() {
+async fn test_remove_preexisting_plugin_with_legacy_source_state_succeeds() {
     let temp_dir = tempdir().unwrap();
     let app_state = create_test_app_state(temp_dir.path());
+    let plugin_dir = temp_dir.path().join("legacy-plugin");
+    std::fs::create_dir_all(&plugin_dir).unwrap();
+    std::fs::write(plugin_dir.join("marker.txt"), b"ok").unwrap();
 
-    // Register builtin
+    let state_path = temp_dir.path().join("plugin_state.yaml");
+    std::fs::write(
+        &state_path,
+        "schema_version: 1\nupdated_at: \"2026-10-01T00:00:00Z\"\nplugins:\n  legacy-plugin:\n    version: \"1.0.0\"\n    source: builtin\n    enabled: true\n    installed_at: \"2026-10-01T00:00:00Z\"\n",
+    )
+    .unwrap();
+
     {
         let mut reg = app_state.plugins.write().await;
-        reg.register(make_bundle(
-            "core-builtin",
-            "builtin",
-            temp_dir.path().join("core-builtin"),
-        ));
+        reg.register(make_bundle("legacy-plugin", plugin_dir.clone()));
     }
 
-    let res = remove_plugin_internal("core-builtin", &app_state).await;
-    assert!(matches!(res, Err(PluginError::SecurityViolation(_))));
+    remove_plugin_internal("legacy-plugin", &app_state)
+        .await
+        .expect("any installed plugin must be uninstallable");
 
-    // Verify still in registry
+    assert!(!plugin_dir.exists());
     let reg = app_state.plugins.read().await;
-    assert!(reg.plugins.contains_key("core-builtin"));
+    assert!(!reg.plugins.contains_key("legacy-plugin"));
+    let store = load_plugin_state(&state_path).unwrap();
+    assert!(!store.plugins.contains_key("legacy-plugin"));
 }
 
 #[tokio::test]
@@ -130,7 +134,6 @@ async fn test_remove_plugin_running_job_rejected() {
         let mut reg = app_state.plugins.write().await;
         reg.register(make_bundle(
             "busy-user-plugin",
-            "user",
             temp_dir.path().join("busy-user-plugin"),
         ));
     }
@@ -167,7 +170,6 @@ async fn test_update_plugin_config_success() {
         let mut reg = app_state.plugins.write().await;
         reg.register(mock_bundle(
             "config-plugin",
-            "user",
             temp_dir.path().join("config-plugin"),
             sample_parameters_schema(),
         ));
@@ -224,7 +226,6 @@ async fn test_update_plugin_config_invalid_parameter_rejected() {
         let mut reg = app_state.plugins.write().await;
         reg.register(mock_bundle(
             "strict-plugin",
-            "user",
             temp_dir.path().join("strict-plugin"),
             sample_parameters_schema(),
         ));

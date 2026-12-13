@@ -58,7 +58,6 @@ pub(super) fn make_inputs_spec() -> InputsSpec {
 
 pub(super) fn mock_bundle(
     id: &str,
-    source: &str,
     install_path: PathBuf,
     parameters_raw: serde_json::Value,
 ) -> PluginBundle {
@@ -70,14 +69,13 @@ pub(super) fn mock_bundle(
         parameters_raw,
         outputs_raw: serde_json::json!({}),
         enabled: true,
-        source: source.to_string(),
         health_status: "unknown".to_string(),
         custom_parameters: serde_json::json!({}),
     }
 }
 
-pub(super) fn make_bundle(id: &str, source: &str, install_path: PathBuf) -> PluginBundle {
-    mock_bundle(id, source, install_path, serde_json::json!({}))
+pub(super) fn make_bundle(id: &str, install_path: PathBuf) -> PluginBundle {
+    mock_bundle(id, install_path, serde_json::json!({}))
 }
 
 pub(super) fn test_app_state(

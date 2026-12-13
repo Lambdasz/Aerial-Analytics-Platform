@@ -142,7 +142,6 @@ fn test_assemble_plugin_bundle_pure() {
 
     assert_eq!(bundle.manifest.metadata.id, "pure-test");
     assert!(bundle.enabled);
-    assert_eq!(bundle.source, "builtin");
     assert_eq!(bundle.install_path, PathBuf::from("/path/to/plugin"));
 }
 
