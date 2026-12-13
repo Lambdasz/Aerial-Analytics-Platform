@@ -78,7 +78,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
         ? queryState.error
         : null;
 
-  // Query daftar plugin kompatibel dari Plugin Registry Modul 02 setiap kali target berubah
+  // Query compatible plugins from the Module 02 Plugin Registry whenever the target changes
   useEffect(() => {
     if (!queryKey || !selectedImagery || !tauriAvailable) {
       return;
@@ -102,7 +102,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
     };
   }, [queryKey, selectedImagery, tauriAvailable]);
 
-  // Clamp posisi popup agar tidak terpotong tepi layar
+  // Clamp popup position so it does not overflow screen edges
   useLayoutEffect(() => {
     if (!request) return;
     const el = menuRef.current;
@@ -116,7 +116,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
     });
   }, [request, plugins.length, isLoadingPlugins]);
 
-  // Tutup popup saat klik di luar atau tekan Escape
+  // Close popup on outside click or Escape key
   useEffect(() => {
     if (!request) return;
 
@@ -161,7 +161,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
       style={{ left: position.left, top: position.top }}
       onContextMenu={(ev) => ev.preventDefault()}
     >
-      {/* Header AOI */}
+      {/* AOI Header */}
       <div className="aoi-context-menu__header">
         <div className="aoi-context-menu__badge-row">
           <span className="aoi-context-menu__badge">
@@ -182,7 +182,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
         </div>
       </div>
 
-      {/* Konten Utama: Target Citra + Daftar Plugin */}
+      {/* Main Content: Target Imagery + Plugin List */}
       {matchedImagery.length === 0 ? (
         <div className="aoi-context-menu__section">
           <div className="aoi-context-menu__empty">
@@ -193,7 +193,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
         </div>
       ) : (
         <>
-          {/* Sumber Citra Target */}
+          {/* Target Imagery Source */}
           <div className="aoi-context-menu__section">
             <div className="aoi-context-menu__section-label">
               <span>{t("m03.ctx.targetSource")}</span>
@@ -238,7 +238,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
             )}
           </div>
 
-          {/* Daftar Plugin Analitik */}
+          {/* Analytics Plugin List */}
           <div style={{ padding: "8px 14px 2px" }}>
             <div className="aoi-context-menu__section-label" style={{ marginBottom: 2 }}>
               <span>{t("m03.ctx.runPlugin")}</span>
@@ -307,7 +307,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
         </>
       )}
 
-      {/* Aksi Pendukung AOI */}
+      {/* AOI Supporting Actions */}
       <div className="aoi-context-menu__footer">
         {onFocusAoi && (
           <button

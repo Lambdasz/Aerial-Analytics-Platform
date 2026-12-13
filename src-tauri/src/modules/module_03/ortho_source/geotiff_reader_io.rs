@@ -1,17 +1,18 @@
-//! Berkas ini berisi logika I/O pembacaan dan decoding GeoTIFF pure Rust menggunakan pustaka `tiff`.
+//! Pure-Rust GeoTIFF reading and decoding I/O logic using the `tiff` crate.
 //!
-//! Daftar Struktur & Fungsi:
-//! - `GeoTiffHeaderSummary`: Struktur ringkasan metadata teknis header GeoTIFF.
-//! - `GeoTiffGeoreference`: Struktur georeferensi internal (tiepoint, pixel scale, EPSG CRS, bounding box WGS84).
-//! - `validate_geotiff_header`: Validasi fast-fail header berkas TIFF (magic bytes, batas ukuran, dimensi piksel).
-//! - `extract_georeference`: Ekstraksi tag georeferensi ModelTiepoint, ModelPixelScale, dan GeoKeyDirectory CRS.
-//! - `read_geotiff_technical_details`: Ekstraksi rincian teknis kompresi, tile layout, dan photometric interpretation.
-//! - `calculate_16bit_percentiles`: Analisis persentil deterministik p0,5 - p99,5 untuk peregangan kontras citra 16-bit.
-//! - `stream_geotiff_to_resampler`: Streaming tile/strip TIFF langsung ke resampler tanpa alokasi gambar penuh.
-//! - `find_best_overview_ifd`: Deteksi dan pemilihan overview IFD piramida resolusi rendah (COG).
+//! Structs & Functions:
+//! - `GeoTiffHeaderSummary`: Summary of technical GeoTIFF header metadata.
+//! - `GeoTiffGeoreference`: Internal georeferencing data (tiepoint, pixel scale, EPSG CRS, WGS84 bounding box).
+//! - `validate_geotiff_header_fast`: Fast-fail validation of TIFF file headers (magic bytes, size limits, pixel dimensions).
+//! - `extract_geotiff_georeference`: Extraction of ModelTiepoint, ModelPixelScale, and GeoKeyDirectory CRS tags.
+//! - `extract_tiff_technical_details`: Extraction of technical details for compression, tile layout, and photometric interpretation.
+//! - `compute_16bit_percentiles`: Deterministic p0.5 - p99.5 percentile analysis for 16-bit contrast stretching.
+//! - `stream_geotiff_to_resampler`: Streams TIFF tiles/strips directly into the resampler without allocating the full image.
+//! - `find_best_overview_ifd`: Detects and selects a low-resolution overview pyramid IFD (COG).
 
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Seek};
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use tiff::decoder::ifd::Value;
@@ -31,23 +32,23 @@ use crate::modules::module_03::error::OrthoImportError;
 use crate::modules::module_03::geometry::geospatial_projection_logic::compute_wgs84_envelope_from_corners;
 
 // ============================================================================
-// 1. VALIDASI FAST-FAIL HEADER
+// 1. FAST-FAIL HEADER VALIDATION
 // ============================================================================
 
-/// Memeriksa keabsahan berkas TIFF sebelum folder staging dibuat di disk.
+/// Validates a TIFF file before any staging directory is created on disk.
 ///
-/// Memeriksa ukuran berkas (<= 250 MB), magic bytes (II*, MM*, II+, MM+),
-/// dimensi piksel (<= 25.000 px per sisi), dan batasan megapiksel (<= 500 MP).
+/// Checks file size (<= 250 MB), magic bytes (II*, MM*, II+, MM+),
+/// pixel dimensions (<= 25,000 px per side), and megapixel limit (<= 500 MP).
 pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary, OrthoImportError> {
     if !path.exists() {
         return Err(OrthoImportError::FileKorup(format!(
-            "Berkas GeoTIFF tidak ditemukan: {}",
+            "GeoTIFF file not found: {}",
             path.display()
         )));
     }
 
     let meta = fs::metadata(path).map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal membaca metadata berkas: {}", e))
+        OrthoImportError::InternalError(format!("Failed to read file metadata: {}", e))
     })?;
     let size = meta.len();
 
@@ -58,24 +59,25 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
             height: 0,
             max_dimension: 0,
             message: format!(
-                "Ukuran berkas {:.1} MB melebihi batas maksimal 250 MB untuk impor Opsi B",
+                "File size {:.1} MB exceeds the 250 MB maximum limit for Option B import",
                 size_mb
             ),
         });
     }
 
-    // Periksa magic bytes (8 byte pertama)
+    // Check magic bytes (first 8 bytes)
+    // Technical reason for `let mut file` & `let mut header`: `std::io::Read::read` requires `&mut self` & `&mut [u8]`.
     let mut file = File::open(path).map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal membuka berkas GeoTIFF: {}", e))
+        OrthoImportError::InternalError(format!("Failed to open GeoTIFF file: {}", e))
     })?;
     let mut header = [0u8; 8];
     let bytes_read = file
         .read(&mut header)
-        .map_err(|e| OrthoImportError::FileKorup(format!("Gagal membaca header berkas: {}", e)))?;
+        .map_err(|e| OrthoImportError::FileKorup(format!("Failed to read file header: {}", e)))?;
 
     if bytes_read < 4 {
         return Err(OrthoImportError::FileKorup(
-            "Berkas terlalu kecil untuk menjadi berkas TIFF yang valid".to_string(),
+            "File is too small to be a valid TIFF file".to_string(),
         ));
     }
 
@@ -90,22 +92,22 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
         && !is_big_endian_bigtiff
     {
         return Err(OrthoImportError::FormatTidakDidukung(
-            "Signature berkas bukan format TIFF atau BigTIFF yang valid".to_string(),
+            "File signature is not a valid TIFF or BigTIFF format".to_string(),
         ));
     }
 
-    // Buka berkas dengan Decoder tiff untuk membaca IFD0
-    let file = File::open(path).map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal membuka berkas TIFF: {}", e))
-    })?;
+    // Open the file with the tiff Decoder to read IFD0
+    let file = File::open(path)
+        .map_err(|e| OrthoImportError::InternalError(format!("Failed to open TIFF file: {}", e)))?;
     let reader = BufReader::new(file);
+    // Technical reason for `let mut decoder`: `tiff::decoder::Decoder` requires `&mut self` to seek/read TIFF tags.
     let mut decoder = Decoder::new(reader)?;
 
     let (width, height) = decoder.dimensions()?;
 
     if width == 0 || height == 0 {
         return Err(OrthoImportError::FileKorup(
-            "Dimensi citra TIFF bernilai nol".to_string(),
+            "TIFF image dimensions are zero".to_string(),
         ));
     }
 
@@ -115,7 +117,7 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
             height,
             max_dimension: MAX_TIFF_DIMENSION_PX,
             message: format!(
-                "Dimensi citra {}x{} piksel melebihi batas maksimal 25.000 piksel per sisi",
+                "Image dimensions {}x{} pixels exceed the 25,000-pixel per-side limit",
                 width, height
             ),
         });
@@ -128,23 +130,23 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
             height,
             max_dimension: MAX_TIFF_DIMENSION_PX,
             message: format!(
-                "Total piksel {:.1} MP melebihi batas maksimal 500 Megapiksel",
+                "Total pixel count {:.1} MP exceeds the 500 Megapixel limit",
                 total_pixels as f64 / 1_000_000.0
             ),
         });
     }
 
-    // 1. Periksa PlanarConfiguration (Tag 284): 1=Chunky (didukung), 2=Planar (ditolak)
+    // 1. Check PlanarConfiguration (Tag 284): 1=Chunky (supported), 2=Planar (rejected)
     if let Ok(val) = decoder.get_tag(Tag::PlanarConfiguration) {
         let is_planar = matches!(val, Value::Short(2) | Value::Unsigned(2));
         if is_planar {
             return Err(OrthoImportError::FormatTidakDidukung(
-                "PlanarConfiguration 2 (separate planes) tidak didukung. Harap konversi ke format Chunky (PlanarConfiguration 1).".to_string(),
+                "PlanarConfiguration 2 (separate planes) is not supported. Please convert to Chunky format (PlanarConfiguration 1).".to_string(),
             ));
         }
     }
 
-    // 2. Periksa PhotometricInterpretation (Tag 262) & Kompresi (Tag 259)
+    // 2. Check PhotometricInterpretation (Tag 262) & Compression (Tag 259)
     let comp_id = decoder.get_tag_u32(Tag::Compression).unwrap_or(1);
     let photo_val = if let Ok(val) = decoder.get_tag(Tag::PhotometricInterpretation) {
         match val {
@@ -159,17 +161,17 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
     if let Some(photo) = photo_val {
         if photo == 3 {
             return Err(OrthoImportError::FormatTidakDidukung(
-                "PhotometricInterpretation Palette (3) tidak didukung untuk ortofoto. Harap konversi ke RGB/RGBA.".to_string(),
+                "PhotometricInterpretation Palette (3) is not supported for orthophotos. Please convert to RGB/RGBA.".to_string(),
             ));
         }
         if photo == 5 {
             return Err(OrthoImportError::FormatTidakDidukung(
-                "PhotometricInterpretation CMYK (5) tidak didukung untuk tampilan peta. Harap konversi ke RGB.".to_string(),
+                "PhotometricInterpretation CMYK (5) is not supported for map display. Please convert to RGB.".to_string(),
             ));
         }
         if photo == 6 && comp_id != 7 {
             return Err(OrthoImportError::FormatTidakDidukung(
-                "PhotometricInterpretation YCbCr (6) hanya didukung dengan kompresi JPEG (7)."
+                "PhotometricInterpretation YCbCr (6) is only supported with JPEG compression (7)."
                     .to_string(),
             ));
         }
@@ -177,13 +179,13 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
 
     let is_min_is_white = photo_val == Some(0);
 
-    // 3. Validasi Kompresi: 1=None, 5=LZW, 7=JPEG, 8=Deflate, 32773=PackBits, 32946=PKZIP Deflate
+    // 3. Validate Compression: 1=None, 5=LZW, 7=JPEG, 8=Deflate, 32773=PackBits, 32946=PKZIP Deflate
     match comp_id {
         1 | 5 | 7 | 8 | 32773 | 32946 => {}
         _ => {
             let comp_name = detect_compression_name(&mut decoder);
             return Err(OrthoImportError::KompresiTidakDidukung(format!(
-                "Metode kompresi '{}' (ID {}) tidak didukung oleh decoder pure Rust. Harap gunakan Deflate, LZW, JPEG, PackBits, atau Uncompressed.",
+                "Compression method '{}' (ID {}) is not supported by the pure Rust decoder. Please use Deflate, LZW, JPEG, PackBits, or Uncompressed.",
                 comp_name, comp_id
             )));
         }
@@ -198,13 +200,13 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
         ColorType::YCbCr(b) => (b as u32, 3u32),
         ColorType::Palette(_) => {
             return Err(OrthoImportError::FormatTidakDidukung(
-                "Format warna Indexed/Palette tidak didukung untuk ortofoto. Harap konversi ke RGB."
+                "Indexed/Palette color format is not supported for orthophotos. Please convert to RGB."
                     .to_string(),
             ));
         }
         ColorType::CMYK(_) => {
             return Err(OrthoImportError::FormatTidakDidukung(
-                "Format warna CMYK tidak didukung untuk tampilan peta. Harap konversi ke RGB."
+                "CMYK color format is not supported for map display. Please convert to RGB."
                     .to_string(),
             ));
         }
@@ -212,28 +214,22 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
 
     if bit_depth != 8 && bit_depth != 16 {
         return Err(OrthoImportError::FormatTidakDidukung(format!(
-            "Kedalaman bit {} bit per kanal belum didukung. Hanya 8-bit dan 16-bit yang didukung.",
+            "Bit depth of {} bits per channel is not supported. Only 8-bit and 16-bit are supported.",
             bit_depth
         )));
     }
 
-    // Deteksi ExtraSamples (Tag 338) untuk alpha
+    // Detect ExtraSamples (Tag 338) for alpha
     let has_alpha = detect_alpha_from_tags(&mut decoder, samples_per_pixel);
 
-    // Deteksi GDAL_NODATA (Tag 42113)
-    let mut nodata_value = detect_nodata_from_tags(&mut decoder);
-
+    // Detect GDAL_NODATA (Tag 42113) then fall back to drone black-border detection
+    let raw_nodata = detect_nodata_from_tags(&mut decoder);
     let compression_name = detect_compression_name(&mut decoder);
-
-    // Jika tag GDAL_NODATA tidak ada dan citra tidak memiliki alpha eksplisit,
-    // periksa apakah sudut-sudut citra berwarna hitam pekat (0, 0, 0)
-    // yang mencerminkan padding batas NoData penerbangan drone.
-    if nodata_value.is_none()
-        && !has_alpha
-        && detect_black_border_nodata(&mut decoder, width, height, samples_per_pixel as usize)
-    {
-        nodata_value = Some(0.0);
-    }
+    let nodata_value = raw_nodata.or_else(|| {
+        (!has_alpha
+            && detect_black_border_nodata(&mut decoder, width, height, samples_per_pixel as usize))
+        .then_some(0.0)
+    });
 
     Ok(GeoTiffHeaderSummary {
         width,
@@ -247,17 +243,17 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
 }
 
 // ============================================================================
-// 2. EKSTRAKSI GEOREFERENSI & REPROYEKSI WGS84
+// 2. GEOREFERENCING EXTRACTION & WGS84 REPROJECTION
 // ============================================================================
 
-/// Mengekstrak koordinat tiepoint, pixel scale, dan direktori GeoKey untuk menghitung
-/// bounding box WGS84 `[[south, west], [north, east]]`.
+/// Extracts tiepoint coordinates, pixel scale, and GeoKey directory to compute
+/// the WGS84 bounding box `[[south, west], [north, east]]`.
 pub fn extract_geotiff_georeference<R: Read + Seek>(
     decoder: &mut Decoder<R>,
     width: u32,
     height: u32,
 ) -> Result<GeoTiffGeoreference, OrthoImportError> {
-    // 1. Periksa rotasi / affine matrix (Tag 34264)
+    // 1. Check rotation / affine matrix (Tag 34264)
     if let Ok(transform_matrix) = decoder.get_tag_f64_vec(Tag::ModelTransformationTag) {
         if transform_matrix.len() >= 16 {
             let m01 = transform_matrix[1];
@@ -269,18 +265,18 @@ pub fn extract_geotiff_georeference<R: Read + Seek>(
         }
     }
 
-    // 2. Baca ModelTiepointTag (Tag 33922)
+    // 2. Read ModelTiepointTag (Tag 33922)
     let tiepoints = decoder
         .get_tag_f64_vec(Tag::ModelTiepointTag)
         .map_err(|_| {
             OrthoImportError::CrsTidakDidukung(
-                "Tag ModelTiepointTag (33922) tidak ditemukan dalam berkas TIFF".to_string(),
+                "ModelTiepointTag (33922) was not found in the TIFF file".to_string(),
             )
         })?;
 
     if tiepoints.len() < 6 {
         return Err(OrthoImportError::FileKorup(
-            "ModelTiepointTag harus memuat minimal 6 nilai koordinat (I, J, K, X, Y, Z)"
+            "ModelTiepointTag must contain at least 6 coordinate values (I, J, K, X, Y, Z)"
                 .to_string(),
         ));
     }
@@ -290,18 +286,18 @@ pub fn extract_geotiff_georeference<R: Read + Seek>(
     let x_origin_raw = tiepoints[3];
     let y_origin_raw = tiepoints[4];
 
-    // 3. Baca ModelPixelScaleTag (Tag 33550)
+    // 3. Read ModelPixelScaleTag (Tag 33550)
     let pixel_scales = decoder
         .get_tag_f64_vec(Tag::ModelPixelScaleTag)
         .map_err(|_| {
             OrthoImportError::CrsTidakDidukung(
-                "Tag ModelPixelScaleTag (33550) tidak ditemukan dalam berkas TIFF".to_string(),
+                "ModelPixelScaleTag (33550) was not found in the TIFF file".to_string(),
             )
         })?;
 
     if pixel_scales.len() < 2 {
         return Err(OrthoImportError::FileKorup(
-            "ModelPixelScaleTag harus memuat minimal 2 nilai (ScaleX, ScaleY)".to_string(),
+            "ModelPixelScaleTag must contain at least 2 values (ScaleX, ScaleY)".to_string(),
         ));
     }
 
@@ -310,21 +306,21 @@ pub fn extract_geotiff_georeference<R: Read + Seek>(
 
     if scale_x <= 0.0 || scale_y <= 0.0 {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "Skala piksel tidak valid: ScaleX={}, ScaleY={}",
+            "Invalid pixel scale: ScaleX={}, ScaleY={}",
             scale_x, scale_y
         )));
     }
 
-    // Sesuaikan origin jika tiepoint tidak berada di (0, 0)
+    // Adjust origin if the tiepoint is not located at (0, 0)
     let x_origin = x_origin_raw - i_pixel * scale_x;
     let y_origin = y_origin_raw + j_pixel * scale_y;
 
-    // 4. Baca GeoKeyDirectoryTag (Tag 34735)
+    // 4. Read GeoKeyDirectoryTag (Tag 34735)
     let geokeys_raw = decoder
         .get_tag_u16_vec(Tag::GeoKeyDirectoryTag)
         .map_err(|_| {
             OrthoImportError::CrsTidakDidukung(
-                "GeoKeyDirectoryTag (34735) tidak ditemukan dalam berkas TIFF".to_string(),
+                "GeoKeyDirectoryTag (34735) was not found in the TIFF file".to_string(),
             )
         })?;
 
@@ -334,7 +330,7 @@ pub fn extract_geotiff_georeference<R: Read + Seek>(
     let half_x = if is_point_raster { 0.5 } else { 0.0 };
     let half_y = if is_point_raster { 0.5 } else { 0.0 };
 
-    // 5. Hitung batas 4 sudut citra dalam sistem koordinat proyeksi asal
+    // 5. Compute the 4 image corners in the source projected coordinate system
     let x_min = x_origin - half_x * scale_x;
     let x_max = x_origin + (width as f64 - half_x) * scale_x;
     let y_max = y_origin + half_y * scale_y;
@@ -347,7 +343,7 @@ pub fn extract_geotiff_georeference<R: Read + Seek>(
         (x_max, y_min), // Bottom-Right
     ];
 
-    // 6. Proyeksikan keempat sudut ke WGS84 untuk mendapatkan bounding box envelope
+    // 6. Reproject all four corners to WGS84 to obtain the bounding box envelope
     let bounds = compute_wgs84_envelope_from_corners(&corners, crs_code)?;
 
     let crs_string = format_crs_name(crs_code);
@@ -359,54 +355,41 @@ pub fn extract_geotiff_georeference<R: Read + Seek>(
     })
 }
 
-/// Mengurai pasangan GeoKey dari array `u16` GeoKeyDirectoryTag.
+/// Parses GeoKey entries from the `u16` GeoKeyDirectoryTag array.
 ///
-/// Format Header: `[DirectoryVersion, KeyRevision, MinorRevision, NumberOfKeys]`
-/// Setiap Key: `[KeyID, TIFFTagLocation, Count, Value_Offset]`
+/// Header format: `[DirectoryVersion, KeyRevision, MinorRevision, NumberOfKeys]`
+/// Each key: `[KeyID, TIFFTagLocation, Count, Value_Offset]`
 fn parse_geokeys(keys: &[u16]) -> Result<(u16, u32), OrthoImportError> {
     if keys.len() < 4 {
         return Err(OrthoImportError::FileKorup(
-            "Header GeoKeyDirectoryTag tidak lengkap (kurang dari 4 nilai)".to_string(),
+            "GeoKeyDirectoryTag header is incomplete (fewer than 4 values)".to_string(),
         ));
     }
 
     let num_keys = keys[3] as usize;
     if keys.len() < 4 + num_keys * 4 {
         return Err(OrthoImportError::FileKorup(
-            "GeoKeyDirectoryTag terpotong (jumlah key tidak sesuai)".to_string(),
+            "GeoKeyDirectoryTag is truncated (key count mismatch)".to_string(),
         ));
     }
 
-    let mut raster_type = 1u16; // Default: RasterPixelIsArea (1)
-    let mut projected_crs: Option<u32> = None;
-    let mut geographic_crs: Option<u32> = None;
-
-    for i in 0..num_keys {
-        let offset = 4 + i * 4;
-        let key_id = keys[offset];
-        let tag_loc = keys[offset + 1];
-        let val_offset = keys[offset + 3];
-
-        // Jika tag_loc == 0, nilai disimpan langsung pada val_offset
-        if tag_loc == 0 {
-            match key_id {
-                1025 => {
-                    // GTRasterTypeGeoKey (1 = PixelIsArea, 2 = PixelIsPoint)
-                    raster_type = val_offset;
-                }
-                2048 => {
-                    // GeographicTypeGeoKey (e.g. 4326)
-                    geographic_crs = Some(val_offset as u32);
-                }
-                3072 if val_offset != 32767 => {
-                    // ProjectedCSTypeGeoKey (e.g. 3857, 32601..=32660, 32701..=32760)
-                    // 32767 = user-defined, not a concrete code.
-                    projected_crs = Some(val_offset as u32);
-                }
-                _ => {}
-            }
-        }
-    }
+    let (raster_type, projected_crs, geographic_crs) = keys[4..4 + num_keys * 4]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|entry| entry[1] == 0)
+        .fold(
+            (1u16, None::<u32>, None::<u32>),
+            |(raster, proj, geo), entry| match entry[0] {
+                // GTRasterTypeGeoKey (1 = PixelIsArea, 2 = PixelIsPoint)
+                1025 => (entry[3], proj, geo),
+                // GeographicTypeGeoKey (e.g. 4326)
+                2048 => (raster, proj, Some(entry[3] as u32)),
+                // ProjectedCSTypeGeoKey (32767 = user-defined, not a concrete EPSG code)
+                3072 if entry[3] != 32767 => (raster, Some(entry[3] as u32), geo),
+                _ => (raster, proj, geo),
+            },
+        );
 
     let crs_code = if let Some(proj) = projected_crs {
         proj
@@ -414,7 +397,7 @@ fn parse_geokeys(keys: &[u16]) -> Result<(u16, u32), OrthoImportError> {
         geo
     } else {
         return Err(OrthoImportError::CrsTidakDidukung(
-            "Kode sistem koordinat (CRS) tidak ditemukan dalam GeoKeyDirectory".to_string(),
+            "Coordinate reference system (CRS) code was not found in GeoKeyDirectory".to_string(),
         ));
     };
 
@@ -433,7 +416,7 @@ fn format_crs_name(code: u32) -> String {
 }
 
 // ============================================================================
-// 3. EKSTRAKSI DETAIL TEKNIS & TAG KHUSUS
+// 3. TECHNICAL DETAILS & SPECIAL TAG EXTRACTION
 // ============================================================================
 
 /// Detects whether an image contains an alpha transparency channel by inspecting ExtraSamples tags or RGBA color type.
@@ -446,12 +429,11 @@ fn detect_alpha_from_tags<R: Read + Seek>(
         match val {
             Value::Short(1 | 2) | Value::Unsigned(1 | 2) => return true,
             Value::List(list) => {
-                for item in list {
-                    match item {
-                        Value::Short(v) if v == 1 || v == 2 => return true,
-                        Value::Unsigned(v) if v == 1 || v == 2 => return true,
-                        _ => {}
-                    }
+                if list
+                    .into_iter()
+                    .any(|item| matches!(item, Value::Short(1 | 2) | Value::Unsigned(1 | 2)))
+                {
+                    return true;
                 }
             }
             _ => {}
@@ -463,7 +445,7 @@ fn detect_alpha_from_tags<R: Read + Seek>(
         }
     }
 
-    // Jika kanal >= 4 dan colortype RGBA murni
+    // If channels >= 4 and pure RGBA colortype
     if samples_per_pixel == 4 {
         if let Ok(ColorType::RGBA(_)) = decoder.colortype() {
             return true;
@@ -508,8 +490,8 @@ fn detect_compression_name<R: Read + Seek>(decoder: &mut Decoder<R>) -> String {
     }
 }
 
-/// Memeriksa apakah sudut-sudut citra GeoTIFF berwarna hitam pekat (0, 0, 0),
-/// yang mencerminkan padding batas NoData penerbangan drone tanpa tag GDAL_NODATA eksplisit.
+/// Checks whether the GeoTIFF image corners are pure black (0, 0, 0),
+/// indicating drone flight NoData border padding without an explicit GDAL_NODATA tag.
 fn detect_black_border_nodata<R: Read + Seek>(
     decoder: &mut Decoder<R>,
     width: u32,
@@ -517,8 +499,6 @@ fn detect_black_border_nodata<R: Read + Seek>(
     channels: usize,
 ) -> bool {
     let chunk_type = decoder.get_chunk_type();
-    let mut black_corners = 0;
-    let mut checked_corners = 0;
 
     let check_pixel_is_black = |data: &[u8], ch: usize| -> bool {
         if ch >= 3 {
@@ -540,7 +520,28 @@ fn detect_black_border_nodata<R: Read + Seek>(
         }
     };
 
-    match chunk_type {
+    let count_chunk_offsets = |chunk_res: &DecodingResult, offsets: &[usize]| -> (usize, usize) {
+        offsets
+            .iter()
+            .fold((0usize, 0usize), |(checked, black), &idx| match chunk_res {
+                DecodingResult::U8(bytes) if idx + channels <= bytes.len() => (
+                    checked + 1,
+                    black
+                        + usize::from(check_pixel_is_black(&bytes[idx..idx + channels], channels)),
+                ),
+                DecodingResult::U16(words) if idx + channels <= words.len() => (
+                    checked + 1,
+                    black
+                        + usize::from(check_pixel_is_black_u16(
+                            &words[idx..idx + channels],
+                            channels,
+                        )),
+                ),
+                _ => (checked, black),
+            })
+    };
+
+    let (checked_corners, black_corners) = match chunk_type {
         ChunkType::Tile => {
             let (tw, th) = decoder.chunk_dimensions();
             if tw == 0 || th == 0 {
@@ -555,44 +556,40 @@ fn detect_black_border_nodata<R: Read + Seek>(
                 (width.saturating_sub(1), height.saturating_sub(1)),
             ];
 
-            for (cx, cy) in corner_coords {
-                let tc = cx / tw;
-                let tr = cy / th;
-                let chunk_idx = tr * tiles_across + tc;
+            corner_coords
+                .into_iter()
+                .fold((0usize, 0usize), |(checked, black), (cx, cy)| {
+                    let tc = cx / tw;
+                    let tr = cy / th;
+                    let chunk_idx = tr * tiles_across + tc;
 
-                let px_in_tile_x = (cx % tw) as usize;
-                let px_in_tile_y = (cy % th) as usize;
+                    let px_in_tile_x = (cx % tw) as usize;
+                    let px_in_tile_y = (cy % th) as usize;
 
-                let (data_w, _data_h) = decoder.chunk_data_dimensions(chunk_idx);
-                let data_w = if data_w > 0 {
-                    data_w as usize
-                } else {
-                    tw as usize
-                };
+                    let (data_w, _data_h) = decoder.chunk_data_dimensions(chunk_idx);
+                    let data_w = if data_w > 0 {
+                        data_w as usize
+                    } else {
+                        tw as usize
+                    };
 
-                if let Ok(chunk_res) = decoder.read_chunk(chunk_idx) {
-                    checked_corners += 1;
-                    match chunk_res {
+                    let Ok(chunk_res) = decoder.read_chunk(chunk_idx) else {
+                        return (checked, black);
+                    };
+                    let idx = (px_in_tile_y * data_w + px_in_tile_x) * channels;
+                    let is_black = match chunk_res {
                         DecodingResult::U8(bytes) => {
-                            let idx = (px_in_tile_y * data_w + px_in_tile_x) * channels;
-                            if idx + channels <= bytes.len()
+                            idx + channels <= bytes.len()
                                 && check_pixel_is_black(&bytes[idx..idx + channels], channels)
-                            {
-                                black_corners += 1;
-                            }
                         }
                         DecodingResult::U16(words) => {
-                            let idx = (px_in_tile_y * data_w + px_in_tile_x) * channels;
-                            if idx + channels <= words.len()
+                            idx + channels <= words.len()
                                 && check_pixel_is_black_u16(&words[idx..idx + channels], channels)
-                            {
-                                black_corners += 1;
-                            }
                         }
-                        _ => {}
-                    }
-                }
-            }
+                        _ => false,
+                    };
+                    (checked + 1, black + usize::from(is_black))
+                })
         }
         ChunkType::Strip => {
             let strip_count = decoder.strip_count().unwrap_or(1);
@@ -600,113 +597,52 @@ fn detect_black_border_nodata<R: Read + Seek>(
                 return false;
             }
 
-            if let Ok(chunk_res) = decoder.read_chunk(0) {
+            let top_counts = decoder.read_chunk(0).ok().map_or((0, 0), |chunk_res| {
                 let (data_w, _data_h) = decoder.chunk_data_dimensions(0);
                 let data_w = if data_w > 0 {
                     data_w as usize
                 } else {
                     width as usize
                 };
+                count_chunk_offsets(&chunk_res, &[0, data_w.saturating_sub(1) * channels])
+            });
 
-                match chunk_res {
-                    DecodingResult::U8(bytes) => {
-                        if bytes.len() >= channels {
-                            checked_corners += 1;
-                            if check_pixel_is_black(&bytes[0..channels], channels) {
-                                black_corners += 1;
-                            }
-                        }
-                        let tr_idx = (data_w.saturating_sub(1)) * channels;
-                        if tr_idx + channels <= bytes.len() {
-                            checked_corners += 1;
-                            if check_pixel_is_black(&bytes[tr_idx..tr_idx + channels], channels) {
-                                black_corners += 1;
-                            }
-                        }
-                    }
-                    DecodingResult::U16(words) => {
-                        if words.len() >= channels {
-                            checked_corners += 1;
-                            if check_pixel_is_black_u16(&words[0..channels], channels) {
-                                black_corners += 1;
-                            }
-                        }
-                        let tr_idx = (data_w.saturating_sub(1)) * channels;
-                        if tr_idx + channels <= words.len() {
-                            checked_corners += 1;
-                            if check_pixel_is_black_u16(&words[tr_idx..tr_idx + channels], channels)
-                            {
-                                black_corners += 1;
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-
-            if strip_count > 1 {
+            let bottom_counts = if strip_count > 1 {
                 let last_strip = strip_count - 1;
-                if let Ok(chunk_res) = decoder.read_chunk(last_strip) {
-                    let (data_w, data_h) = decoder.chunk_data_dimensions(last_strip);
-                    let data_w = if data_w > 0 {
-                        data_w as usize
-                    } else {
-                        width as usize
-                    };
-                    let last_y = if data_h > 0 { (data_h - 1) as usize } else { 0 };
+                decoder
+                    .read_chunk(last_strip)
+                    .ok()
+                    .map_or((0, 0), |chunk_res| {
+                        let (data_w, data_h) = decoder.chunk_data_dimensions(last_strip);
+                        let data_w = if data_w > 0 {
+                            data_w as usize
+                        } else {
+                            width as usize
+                        };
+                        let last_y = if data_h > 0 { (data_h - 1) as usize } else { 0 };
+                        count_chunk_offsets(
+                            &chunk_res,
+                            &[
+                                last_y * data_w * channels,
+                                (last_y * data_w + data_w.saturating_sub(1)) * channels,
+                            ],
+                        )
+                    })
+            } else {
+                (0, 0)
+            };
 
-                    match chunk_res {
-                        DecodingResult::U8(bytes) => {
-                            let bl_idx = (last_y * data_w) * channels;
-                            if bl_idx + channels <= bytes.len() {
-                                checked_corners += 1;
-                                if check_pixel_is_black(&bytes[bl_idx..bl_idx + channels], channels)
-                                {
-                                    black_corners += 1;
-                                }
-                            }
-                            let br_idx = (last_y * data_w + data_w.saturating_sub(1)) * channels;
-                            if br_idx + channels <= bytes.len() {
-                                checked_corners += 1;
-                                if check_pixel_is_black(&bytes[br_idx..br_idx + channels], channels)
-                                {
-                                    black_corners += 1;
-                                }
-                            }
-                        }
-                        DecodingResult::U16(words) => {
-                            let bl_idx = (last_y * data_w) * channels;
-                            if bl_idx + channels <= words.len() {
-                                checked_corners += 1;
-                                if check_pixel_is_black_u16(
-                                    &words[bl_idx..bl_idx + channels],
-                                    channels,
-                                ) {
-                                    black_corners += 1;
-                                }
-                            }
-                            let br_idx = (last_y * data_w + data_w.saturating_sub(1)) * channels;
-                            if br_idx + channels <= words.len() {
-                                checked_corners += 1;
-                                if check_pixel_is_black_u16(
-                                    &words[br_idx..br_idx + channels],
-                                    channels,
-                                ) {
-                                    black_corners += 1;
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
+            (
+                top_counts.0 + bottom_counts.0,
+                top_counts.1 + bottom_counts.1,
+            )
         }
-    }
+    };
 
     checked_corners >= 2 && black_corners >= 2
 }
 
-/// Mengekstrak detail teknis berkas GeoTIFF untuk disimpan pada kolom `technical_metadata` tabel SQLite `ortho_image`.
+/// Extracts technical GeoTIFF file details to store in the `technical_metadata` column of the SQLite `ortho_image` table.
 pub fn extract_tiff_technical_details<R: Read + Seek>(
     decoder: &mut Decoder<R>,
     width: u32,
@@ -751,13 +687,10 @@ pub fn extract_tiff_technical_details<R: Read + Seek>(
 
     let compression = detect_compression_name(decoder);
     let has_alpha = detect_alpha_from_tags(decoder, bands);
-    let mut nodata_value = detect_nodata_from_tags(decoder);
-    if nodata_value.is_none()
-        && !has_alpha
-        && detect_black_border_nodata(decoder, width, height, bands as usize)
-    {
-        nodata_value = Some(0.0);
-    }
+    let nodata_value = detect_nodata_from_tags(decoder).or_else(|| {
+        (!has_alpha && detect_black_border_nodata(decoder, width, height, bands as usize))
+            .then_some(0.0)
+    });
 
     let photometric_interpretation = match color_type {
         ColorType::Gray(_) | ColorType::GrayA(_) => "BlackIsZero (Grayscale)".to_string(),
@@ -784,14 +717,53 @@ pub fn extract_tiff_technical_details<R: Read + Seek>(
 }
 
 // ============================================================================
-// 4. ANALISIS PERSENTIL DETERMINISTIK 16-BIT (p0,5 - p99,5)
+// 4. DETERMINISTIC 16-BIT PERCENTILE ANALYSIS (p0.5 - p99.5)
 // ============================================================================
 
-/// Menghitung persentil kontras deterministik `p0,5` (lo) dan `p99,5` (hi)
-/// dari sampel grid minimal 9 tile/strip terdistribusi merata.
+/// Maps `tiff::ColorType` to the source pixel channel count.
+fn color_type_channels(color_type: ColorType) -> usize {
+    match color_type {
+        ColorType::Gray(_) => 1,
+        ColorType::GrayA(_) => 2,
+        ColorType::RGB(_) | ColorType::YCbCr(_) => 3,
+        ColorType::RGBA(_) => 4,
+        _ => 3,
+    }
+}
+
+/// Accumulates valid pixels from a single U16 chunk into a 65,536-bin histogram without manual indexing.
+fn accumulate_u16_chunk_histogram(
+    data: &[u16],
+    channels: usize,
+    has_alpha: bool,
+    nodata_u16: Option<u16>,
+    histogram: &mut [u64],
+) -> u64 {
+    let color_chans = if channels >= 3 { 3 } else { 1 };
+    data.chunks_exact(channels)
+        .filter(|px| !(has_alpha && channels >= 4 && px[3] == 0))
+        .filter(|px| {
+            nodata_u16.is_none_or(|nd| {
+                if channels >= 3 {
+                    !(px[0] == nd && px[1] == nd && px[2] == nd)
+                } else {
+                    px[0] != nd
+                }
+            })
+        })
+        .fold(0u64, |added, px| {
+            px[..color_chans]
+                .iter()
+                .for_each(|&val| histogram[val as usize] += 1);
+            added + color_chans as u64
+        })
+}
+
+/// Computes deterministic contrast percentiles `p0.5` (lo) and `p99.5` (hi)
+/// from an evenly distributed grid sample of at least 9 tiles/strips.
 ///
-/// Mengecualikan piksel transparan (alpha=0) dan nilai nodata.
-/// Mengembalikan `(lo, hi, is_full_range)`.
+/// Excludes transparent pixels (alpha=0) and nodata values.
+/// Returns `(lo, hi, is_full_range)`.
 pub fn compute_16bit_percentiles<R: Read + Seek>(
     decoder: &mut Decoder<R>,
     width: u32,
@@ -799,170 +771,141 @@ pub fn compute_16bit_percentiles<R: Read + Seek>(
     has_alpha: bool,
     nodata_val: Option<f64>,
 ) -> Result<(f64, f64, bool), OrthoImportError> {
+    // Technical reason for `let mut histogram`: heap-allocated 65,536-bin buffer updated in-place per valid pixel.
     let mut histogram = vec![0u64; 65536];
-    let mut total_samples = 0u64;
+    let nodata_u16 = nodata_val.map(|nd| nd.round() as u16);
 
     let chunk_type = decoder.get_chunk_type();
-    let chunk_indices = match chunk_type {
+    let chunk_indices: Vec<u32> = match chunk_type {
         ChunkType::Tile => {
             let (tw, th) = decoder.chunk_dimensions();
             let tiles_across = width.div_ceil(tw);
             let tiles_down = height.div_ceil(th);
             let total_tiles = tiles_across * tiles_down;
 
-            let mut indices = Vec::new();
             if total_tiles <= 64 {
-                for i in 0..total_tiles {
-                    indices.push(i);
-                }
+                (0..total_tiles).collect()
             } else {
                 let num_samples_x = 8.min(tiles_across);
                 let num_samples_y = 8.min(tiles_down);
-                for sy in 0..num_samples_y {
-                    let r = if num_samples_y > 1 {
-                        (sy * (tiles_down - 1)) / (num_samples_y - 1)
-                    } else {
-                        0
-                    };
-                    for sx in 0..num_samples_x {
-                        let c = if num_samples_x > 1 {
-                            (sx * (tiles_across - 1)) / (num_samples_x - 1)
+                (0..num_samples_y)
+                    .flat_map(|sy| {
+                        let r = if num_samples_y > 1 {
+                            (sy * (tiles_down - 1)) / (num_samples_y - 1)
                         } else {
                             0
                         };
-                        let idx = r * tiles_across + c;
-                        if !indices.contains(&idx) {
-                            indices.push(idx);
+                        (0..num_samples_x).map(move |sx| {
+                            let c = if num_samples_x > 1 {
+                                (sx * (tiles_across - 1)) / (num_samples_x - 1)
+                            } else {
+                                0
+                            };
+                            r * tiles_across + c
+                        })
+                    })
+                    // Technical reason for `mut acc`: ordered deduplication accumulator in `Iterator::fold`.
+                    .fold(Vec::new(), |mut acc, idx| {
+                        if !acc.contains(&idx) {
+                            acc.push(idx);
                         }
-                    }
-                }
+                        acc
+                    })
             }
-            indices
         }
         ChunkType::Strip => {
             let count = decoder.strip_count().unwrap_or(1);
-            let mut indices = Vec::new();
             if count <= 64 {
-                for i in 0..count {
-                    indices.push(i);
-                }
+                (0..count).collect()
             } else {
-                for step in 0..64 {
-                    let idx = (step * (count - 1)) / 63;
-                    if !indices.contains(&idx) {
-                        indices.push(idx);
-                    }
-                }
+                (0..64)
+                    .map(|step| (step * (count - 1)) / 63)
+                    // Technical reason for `mut acc`: ordered deduplication accumulator in `Iterator::fold`.
+                    .fold(Vec::new(), |mut acc, idx| {
+                        if !acc.contains(&idx) {
+                            acc.push(idx);
+                        }
+                        acc
+                    })
             }
-            indices
         }
     };
 
     let start_time = std::time::Instant::now();
     let max_duration = std::time::Duration::from_millis(1500);
 
-    for &idx in &chunk_indices {
-        if start_time.elapsed() > max_duration && total_samples >= 1000 {
-            break;
-        }
-
-        if let Ok(DecodingResult::U16(data)) = decoder.read_chunk(idx) {
-            let color_type = decoder.colortype()?;
-            let channels = match color_type {
-                ColorType::Gray(_) => 1,
-                ColorType::GrayA(_) => 2,
-                ColorType::RGB(_) => 3,
-                ColorType::RGBA(_) => 4,
-                ColorType::YCbCr(_) => 3,
-                _ => 3,
-            };
-
-            let num_pixels = data.len() / channels;
-            for p in 0..num_pixels {
-                let offset = p * channels;
-                if has_alpha && channels >= 4 && data[offset + 3] == 0 {
-                    continue;
-                }
-
-                if let Some(nd) = nodata_val {
-                    let nd_u16 = nd.round() as u16;
-                    if channels >= 3 {
-                        if data[offset] == nd_u16
-                            && data[offset + 1] == nd_u16
-                            && data[offset + 2] == nd_u16
-                        {
-                            continue;
-                        }
-                    } else if data[offset] == nd_u16 {
-                        continue;
-                    }
-                }
-
-                // Masukkan saluran warna (RGB atau Gray) ke histogram bersama
-                let color_chans = if channels >= 3 { 3 } else { 1 };
-                for c in 0..color_chans {
-                    let val = data[offset + c] as usize;
-                    histogram[val] += 1;
-                    total_samples += 1;
-                }
+    let primary_scan = chunk_indices.iter().copied().try_fold(
+        0u64,
+        |samples, idx| -> ControlFlow<Result<u64, OrthoImportError>, u64> {
+            if start_time.elapsed() > max_duration && samples >= 1000 {
+                return ControlFlow::Break(Ok(samples));
             }
-        }
-    }
+            let Ok(DecodingResult::U16(data)) = decoder.read_chunk(idx) else {
+                return ControlFlow::Continue(samples);
+            };
+            let color_type = match decoder.colortype() {
+                Ok(ct) => ct,
+                Err(err) => return ControlFlow::Break(Err(err.into())),
+            };
+            let added = accumulate_u16_chunk_histogram(
+                &data,
+                color_type_channels(color_type),
+                has_alpha,
+                nodata_u16,
+                &mut histogram,
+            );
+            ControlFlow::Continue(samples + added)
+        },
+    );
 
-    // Jika histogram masih kosong (semua 64 tile nodata/alpha=0), scan tile tambahan
-    if total_samples == 0 {
+    let primary_samples = match primary_scan {
+        ControlFlow::Continue(samples) => samples,
+        ControlFlow::Break(res) => res?,
+    };
+
+    // If the histogram is still empty (all 64 sampled tiles were nodata/alpha=0), scan additional tiles
+    let total_samples = if primary_samples > 0 {
+        primary_samples
+    } else {
         let total_chunks = match decoder.get_chunk_type() {
             ChunkType::Tile => decoder.tile_count().unwrap_or(0),
             ChunkType::Strip => decoder.strip_count().unwrap_or(0),
         };
-        for idx in 0..total_chunks.min(64) {
-            if chunk_indices.contains(&idx) {
-                continue;
-            }
-            if start_time.elapsed() > max_duration {
-                break;
-            }
-            if let Ok(DecodingResult::U16(data)) = decoder.read_chunk(idx) {
-                let color_type = decoder.colortype()?;
-                let channels = match color_type {
-                    ColorType::Gray(_) => 1,
-                    ColorType::GrayA(_) => 2,
-                    ColorType::RGB(_) => 3,
-                    ColorType::RGBA(_) => 4,
-                    _ => 3,
-                };
-                let num_pixels = data.len() / channels;
-                for p in 0..num_pixels {
-                    let offset = p * channels;
-                    if has_alpha && channels >= 4 && data[offset + 3] == 0 {
-                        continue;
+        let fallback_scan = (0..total_chunks.min(64))
+            .filter(|idx| !chunk_indices.contains(idx))
+            .try_fold(
+                0u64,
+                |samples, idx| -> ControlFlow<Result<u64, OrthoImportError>, u64> {
+                    if start_time.elapsed() > max_duration {
+                        return ControlFlow::Break(Ok(samples));
                     }
-                    if let Some(nd) = nodata_val {
-                        let nd_u16 = nd.round() as u16;
-                        if channels >= 3 {
-                            if data[offset] == nd_u16
-                                && data[offset + 1] == nd_u16
-                                && data[offset + 2] == nd_u16
-                            {
-                                continue;
-                            }
-                        } else if data[offset] == nd_u16 {
-                            continue;
-                        }
+                    let Ok(DecodingResult::U16(data)) = decoder.read_chunk(idx) else {
+                        return ControlFlow::Continue(samples);
+                    };
+                    let color_type = match decoder.colortype() {
+                        Ok(ct) => ct,
+                        Err(err) => return ControlFlow::Break(Err(err.into())),
+                    };
+                    let added = accumulate_u16_chunk_histogram(
+                        &data,
+                        color_type_channels(color_type),
+                        has_alpha,
+                        nodata_u16,
+                        &mut histogram,
+                    );
+                    let next_total = samples + added;
+                    if next_total > 0 {
+                        ControlFlow::Break(Ok(next_total))
+                    } else {
+                        ControlFlow::Continue(next_total)
                     }
-                    let color_chans = if channels >= 3 { 3 } else { 1 };
-                    for c in 0..color_chans {
-                        let val = data[offset + c] as usize;
-                        histogram[val] += 1;
-                        total_samples += 1;
-                    }
-                }
-            }
-            if total_samples > 0 {
-                break;
-            }
+                },
+            );
+        match fallback_scan {
+            ControlFlow::Continue(samples) => samples,
+            ControlFlow::Break(res) => res?,
         }
-    }
+    };
 
     if total_samples == 0 {
         // Fallback: full-range
@@ -972,38 +915,43 @@ pub fn compute_16bit_percentiles<R: Read + Seek>(
     let p05_target = (total_samples as f64 * 0.005).round() as u64;
     let p995_target = (total_samples as f64 * 0.995).round() as u64;
 
-    let mut cumulative = 0u64;
-    let mut lo = 0.0;
-    let mut hi = 65535.0;
-    let mut found_lo = false;
+    let pct_scan = histogram.iter().enumerate().try_fold(
+        (0u64, 0.0f64, 65535.0f64, false),
+        |(cumulative, lo, hi, found_lo), (bin, &count)| {
+            let next_cum = cumulative + count;
+            let (next_lo, next_found_lo) = if !found_lo && next_cum >= p05_target {
+                (bin as f64, true)
+            } else {
+                (lo, found_lo)
+            };
+            if next_cum >= p995_target {
+                ControlFlow::Break((next_lo, bin as f64))
+            } else {
+                ControlFlow::Continue((next_cum, next_lo, hi, next_found_lo))
+            }
+        },
+    );
 
-    for (bin, &count) in histogram.iter().enumerate() {
-        cumulative += count;
-        if !found_lo && cumulative >= p05_target {
-            lo = bin as f64;
-            found_lo = true;
-        }
-        if cumulative >= p995_target {
-            hi = bin as f64;
-            break;
-        }
-    }
+    let (lo, hi) = match pct_scan {
+        ControlFlow::Break(bounds) => bounds,
+        ControlFlow::Continue((_, lo, hi, _)) => (lo, hi),
+    };
 
-    // Periksa apakah data sudah full-range
+    // Check whether the data is already full-range
     let is_full_range = lo <= 50.0 && hi >= 65400.0;
 
     Ok((lo, hi, is_full_range))
 }
 
 // ============================================================================
-// 5. STREAMING TILE-ROW ASSEMBLY KE RESAMPLER
+// 5. STREAMING TILE-ROW ASSEMBLY TO RESAMPLER
 // ============================================================================
 
-/// Memproses seluruh data GeoTIFF dan mengalirkannya ke `StreamingResampler`.
+/// Processes all GeoTIFF image data and streams it into `StreamingResampler`.
 ///
-/// Untuk citra Tiled: Merakit satu strip tile penuh ($W \times TileHeight$) lalu
-/// menyuapkannya per baris ke resampler (pilihan arsitektur Opsi i).
-/// Untuk citra Stripped: Membaca per strip langsung dan menyuapkan baris-barisnya.
+/// For tiled images: assembles one full tile strip ($W \times TileHeight$) and feeds it
+/// row-by-row into the resampler (Option i architecture choice).
+/// For stripped images: reads each strip directly and feeds its rows.
 #[allow(clippy::too_many_arguments)]
 pub fn stream_geotiff_to_resampler<R: Read + Seek>(
     decoder: &mut Decoder<R>,
@@ -1042,172 +990,196 @@ pub fn stream_geotiff_to_resampler<R: Read + Seek>(
             let (tw, th) = decoder.chunk_dimensions();
             let tiles_across = width.div_ceil(tw);
             let tiles_down = height.div_ceil(th);
+            let width_usize = width as usize;
 
-            for tr in 0..tiles_down {
+            (0..tiles_down).try_for_each(|tr| -> Result<(), OrthoImportError> {
                 let actual_h = (height - tr * th).min(th);
+                let actual_h_usize = actual_h as usize;
 
                 if is_16bit {
                     let (lo, hi) = u16_stretch.unwrap_or((0.0, 65535.0));
-                    let mut strip_buf =
-                        vec![0u16; width as usize * actual_h as usize * target_channels];
+                    // Technical reason for `let mut strip_buf`: single tile-row strip buffer populated in-place from multiple horizontal tiles.
+                    let mut strip_buf = vec![0u16; width_usize * actual_h_usize * target_channels];
 
-                    for tc in 0..tiles_across {
+                    (0..tiles_across).for_each(|tc| {
                         let chunk_idx = tr * tiles_across + tc;
-                        let tile_x = tc * tw;
+                        let tile_x = (tc * tw) as usize;
 
                         if let Ok(DecodingResult::U16(tile_data)) = decoder.read_chunk(chunk_idx) {
                             let (data_w, data_h) = decoder.chunk_data_dimensions(chunk_idx);
-                            let valid_w = data_w.min(width.saturating_sub(tile_x));
-                            let valid_h = data_h.min(actual_h);
+                            let valid_w = data_w.min(width.saturating_sub(tc * tw)) as usize;
+                            let valid_h = data_h.min(actual_h) as usize;
+                            let src_row_len = data_w as usize * channels;
 
-                            for y in 0..valid_h {
-                                for x in 0..valid_w {
-                                    let src_idx = (y * data_w + x) as usize * channels;
-                                    let dst_idx =
-                                        ((y * width + (tile_x + x)) as usize) * target_channels;
-
-                                    blit_pixel_u16(
-                                        &tile_data[src_idx..src_idx + channels],
-                                        &mut strip_buf[dst_idx..dst_idx + target_channels],
-                                        channels,
-                                        target_channels,
-                                        nodata_val,
-                                        is_min_is_white,
-                                    );
-                                }
+                            if src_row_len > 0 && valid_w > 0 && valid_h > 0 {
+                                strip_buf
+                                    .chunks_exact_mut(width_usize * target_channels)
+                                    .take(valid_h)
+                                    .zip(tile_data.chunks_exact(src_row_len))
+                                    .for_each(|(dst_row, src_row)| {
+                                        dst_row[tile_x * target_channels..]
+                                            .chunks_exact_mut(target_channels)
+                                            .take(valid_w)
+                                            .zip(src_row.chunks_exact(channels))
+                                            .for_each(|(dst_px, src_px)| {
+                                                blit_pixel_u16(
+                                                    src_px,
+                                                    dst_px,
+                                                    channels,
+                                                    target_channels,
+                                                    nodata_val,
+                                                    is_min_is_white,
+                                                );
+                                            });
+                                    });
                             }
                         }
-                    }
+                    });
 
-                    // Suapkan baris-baris strip ke resampler
-                    for y in 0..actual_h {
-                        if let Some(token) = cancel_token {
-                            if token.is_cancelled() {
+                    // Feed strip rows into the resampler
+                    strip_buf
+                        .chunks_exact(width_usize * target_channels)
+                        .enumerate()
+                        .try_for_each(|(y, row)| -> Result<(), OrthoImportError> {
+                            if cancel_token.is_some_and(CancellationToken::is_cancelled) {
                                 return Err(OrthoImportError::Dibatalkan);
                             }
-                        }
-                        let y_in = tr * th + y;
-                        let start = (y * width) as usize * target_channels;
-                        let end = start + (width as usize * target_channels);
-                        resampler.push_row_u16(
-                            y_in,
-                            &strip_buf[start..end],
-                            lo,
-                            hi,
-                            cancel_token,
-                        )?;
-                    }
+                            let y_in = tr * th + y as u32;
+                            resampler.push_row_u16(y_in, row, lo, hi, cancel_token)
+                        })
                 } else {
-                    let mut strip_buf =
-                        vec![0u8; width as usize * actual_h as usize * target_channels];
+                    // Technical reason for `let mut strip_buf`: single tile-row strip buffer populated in-place from multiple horizontal tiles.
+                    let mut strip_buf = vec![0u8; width_usize * actual_h_usize * target_channels];
 
-                    for tc in 0..tiles_across {
+                    (0..tiles_across).for_each(|tc| {
                         let chunk_idx = tr * tiles_across + tc;
-                        let tile_x = tc * tw;
+                        let tile_x = (tc * tw) as usize;
 
                         if let Ok(DecodingResult::U8(tile_data)) = decoder.read_chunk(chunk_idx) {
                             let (data_w, data_h) = decoder.chunk_data_dimensions(chunk_idx);
-                            let valid_w = data_w.min(width.saturating_sub(tile_x));
-                            let valid_h = data_h.min(actual_h);
+                            let valid_w = data_w.min(width.saturating_sub(tc * tw)) as usize;
+                            let valid_h = data_h.min(actual_h) as usize;
+                            let src_row_len = data_w as usize * channels;
 
-                            for y in 0..valid_h {
-                                for x in 0..valid_w {
-                                    let src_idx = (y * data_w + x) as usize * channels;
-                                    let dst_idx =
-                                        ((y * width + (tile_x + x)) as usize) * target_channels;
-
-                                    blit_pixel_u8(
-                                        &tile_data[src_idx..src_idx + channels],
-                                        &mut strip_buf[dst_idx..dst_idx + target_channels],
-                                        channels,
-                                        target_channels,
-                                        nodata_val,
-                                        is_min_is_white,
-                                    );
-                                }
+                            if src_row_len > 0 && valid_w > 0 && valid_h > 0 {
+                                strip_buf
+                                    .chunks_exact_mut(width_usize * target_channels)
+                                    .take(valid_h)
+                                    .zip(tile_data.chunks_exact(src_row_len))
+                                    .for_each(|(dst_row, src_row)| {
+                                        dst_row[tile_x * target_channels..]
+                                            .chunks_exact_mut(target_channels)
+                                            .take(valid_w)
+                                            .zip(src_row.chunks_exact(channels))
+                                            .for_each(|(dst_px, src_px)| {
+                                                blit_pixel_u8(
+                                                    src_px,
+                                                    dst_px,
+                                                    channels,
+                                                    target_channels,
+                                                    nodata_val,
+                                                    is_min_is_white,
+                                                );
+                                            });
+                                    });
                             }
                         }
-                    }
+                    });
 
-                    // Suapkan baris-baris strip ke resampler
-                    for y in 0..actual_h {
-                        if let Some(token) = cancel_token {
-                            if token.is_cancelled() {
+                    // Feed strip rows into the resampler
+                    strip_buf
+                        .chunks_exact(width_usize * target_channels)
+                        .enumerate()
+                        .try_for_each(|(y, row)| -> Result<(), OrthoImportError> {
+                            if cancel_token.is_some_and(CancellationToken::is_cancelled) {
                                 return Err(OrthoImportError::Dibatalkan);
                             }
-                        }
-                        let y_in = tr * th + y;
-                        let start = (y * width) as usize * target_channels;
-                        let end = start + (width as usize * target_channels);
-                        resampler.push_row_u8(y_in, &strip_buf[start..end], cancel_token)?;
-                    }
+                            let y_in = tr * th + y as u32;
+                            resampler.push_row_u8(y_in, row, cancel_token)
+                        })
                 }
-            }
+            })?;
         }
         ChunkType::Strip => {
             let strip_count = decoder.strip_count().unwrap_or(1);
-            let mut current_y = 0u32;
+            let width_usize = width as usize;
 
-            for si in 0..strip_count {
-                if let Some(token) = cancel_token {
-                    if token.is_cancelled() {
+            let _ = (0..strip_count).try_fold(
+                0u32,
+                |current_y, si| -> Result<u32, OrthoImportError> {
+                    if cancel_token.is_some_and(CancellationToken::is_cancelled) {
                         return Err(OrthoImportError::Dibatalkan);
                     }
-                }
 
-                let (data_w, data_h) = decoder.chunk_data_dimensions(si);
-
-                if is_16bit {
-                    let (lo, hi) = u16_stretch.unwrap_or((0.0, 65535.0));
-                    if let Ok(DecodingResult::U16(strip_data)) = decoder.read_chunk(si) {
-                        let mut row_buf = vec![0u16; width as usize * target_channels];
-
-                        for y in 0..data_h {
-                            if current_y >= height {
-                                break;
-                            }
-                            for x in 0..data_w.min(width) {
-                                let src_idx = (y * data_w + x) as usize * channels;
-                                let dst_idx = x as usize * target_channels;
-
-                                blit_pixel_u16(
-                                    &strip_data[src_idx..src_idx + channels],
-                                    &mut row_buf[dst_idx..dst_idx + target_channels],
-                                    channels,
-                                    target_channels,
-                                    nodata_val,
-                                    is_min_is_white,
-                                );
-                            }
-                            resampler.push_row_u16(current_y, &row_buf, lo, hi, cancel_token)?;
-                            current_y += 1;
-                        }
+                    let (data_w, data_h) = decoder.chunk_data_dimensions(si);
+                    let valid_w = data_w.min(width) as usize;
+                    let remaining_h =
+                        (data_h as usize).min(height.saturating_sub(current_y) as usize);
+                    let src_row_len = data_w as usize * channels;
+                    if src_row_len == 0 || remaining_h == 0 {
+                        return Ok(current_y);
                     }
-                } else if let Ok(DecodingResult::U8(strip_data)) = decoder.read_chunk(si) {
-                    let mut row_buf = vec![0u8; width as usize * target_channels];
 
-                    for y in 0..data_h {
-                        if current_y >= height {
-                            break;
-                        }
-                        for x in 0..data_w.min(width) {
-                            let src_idx = (y * data_w + x) as usize * channels;
-                            let dst_idx = x as usize * target_channels;
+                    if is_16bit {
+                        let (lo, hi) = u16_stretch.unwrap_or((0.0, 65535.0));
+                        let Ok(DecodingResult::U16(strip_data)) = decoder.read_chunk(si) else {
+                            return Ok(current_y);
+                        };
+                        // Technical reason for `let mut row_buf`: single reusable row buffer per strip row to keep RAM O(1).
+                        let mut row_buf = vec![0u16; width_usize * target_channels];
 
-                            blit_pixel_u8(
-                                &strip_data[src_idx..src_idx + channels],
-                                &mut row_buf[dst_idx..dst_idx + target_channels],
-                                channels,
-                                target_channels,
-                                nodata_val,
-                                is_min_is_white,
-                            );
-                        }
-                        resampler.push_row_u8(current_y, &row_buf, cancel_token)?;
-                        current_y += 1;
+                        strip_data
+                            .chunks_exact(src_row_len)
+                            .take(remaining_h)
+                            .try_fold(current_y, |y_abs, src_row| {
+                                row_buf
+                                    .chunks_exact_mut(target_channels)
+                                    .take(valid_w)
+                                    .zip(src_row.chunks_exact(channels))
+                                    .for_each(|(dst_px, src_px)| {
+                                        blit_pixel_u16(
+                                            src_px,
+                                            dst_px,
+                                            channels,
+                                            target_channels,
+                                            nodata_val,
+                                            is_min_is_white,
+                                        );
+                                    });
+                                resampler.push_row_u16(y_abs, &row_buf, lo, hi, cancel_token)?;
+                                Ok(y_abs + 1)
+                            })
+                    } else {
+                        let Ok(DecodingResult::U8(strip_data)) = decoder.read_chunk(si) else {
+                            return Ok(current_y);
+                        };
+                        // Technical reason for `let mut row_buf`: single reusable row buffer per strip row to keep RAM O(1).
+                        let mut row_buf = vec![0u8; width_usize * target_channels];
+
+                        strip_data
+                            .chunks_exact(src_row_len)
+                            .take(remaining_h)
+                            .try_fold(current_y, |y_abs, src_row| {
+                                row_buf
+                                    .chunks_exact_mut(target_channels)
+                                    .take(valid_w)
+                                    .zip(src_row.chunks_exact(channels))
+                                    .for_each(|(dst_px, src_px)| {
+                                        blit_pixel_u8(
+                                            src_px,
+                                            dst_px,
+                                            channels,
+                                            target_channels,
+                                            nodata_val,
+                                            is_min_is_white,
+                                        );
+                                    });
+                                resampler.push_row_u8(y_abs, &row_buf, cancel_token)?;
+                                Ok(y_abs + 1)
+                            })
                     }
-                }
-            }
+                },
+            )?;
         }
     }
 
@@ -1354,11 +1326,11 @@ fn blit_pixel_u16(
 }
 
 // ============================================================================
-// 6. DETEKSI PIRAMIDA INTERNAL (OVERVIEW IFD)
+// 6. INTERNAL PYRAMID DETECTION (OVERVIEW IFD)
 // ============================================================================
 
-/// Memeriksa apakah berkas memiliki sub-IFD piramida resolusi (overview)
-/// dan memilih indeks IFD yang paling mendekati target display (>= 4.096 px).
+/// Checks whether the file contains resolution pyramid (overview) sub-IFDs
+/// and selects the IFD index closest to the display target (>= 4,096 px).
 pub fn find_best_overview_ifd<R: Read + Seek>(
     decoder: &mut Decoder<R>,
 ) -> Result<Option<usize>, OrthoImportError> {
@@ -1366,26 +1338,21 @@ pub fn find_best_overview_ifd<R: Read + Seek>(
         return Ok(None);
     }
 
-    let mut best_ifd: Option<usize> = None;
-    let mut best_longest = u32::MAX;
-    let mut ifd_idx = 1usize;
-
-    while decoder.more_images() {
-        if decoder.next_image().is_err() {
-            break;
+    let best_ifd = std::iter::from_fn(|| {
+        if !decoder.more_images() || decoder.next_image().is_err() {
+            return None;
         }
+        Some(decoder.dimensions().ok().map(|(w, h)| w.max(h)))
+    })
+    .enumerate()
+    .filter_map(|(offset, maybe_longest)| {
+        let longest = maybe_longest?;
+        (longest >= DISPLAY_TARGET_DIMENSION_PX).then_some((offset + 1, longest))
+    })
+    .min_by_key(|&(_, longest)| longest)
+    .map(|(ifd_idx, _)| ifd_idx);
 
-        if let Ok((w, h)) = decoder.dimensions() {
-            let longest = w.max(h);
-            if longest >= DISPLAY_TARGET_DIMENSION_PX && longest < best_longest {
-                best_longest = longest;
-                best_ifd = Some(ifd_idx);
-            }
-        }
-        ifd_idx += 1;
-    }
-
-    // Kembalikan cursor ke IFD pertama (indeks 0) jika overview tidak digunakan
+    // Reset cursor back to the first IFD (index 0) if no overview is used
     let _ = decoder.seek_to_image(0);
 
     Ok(best_ifd)

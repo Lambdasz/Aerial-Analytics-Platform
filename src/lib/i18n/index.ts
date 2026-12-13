@@ -53,7 +53,7 @@ export interface I18n {
   readonly compareText: (a: string, b: string) => number;
 }
 
-export function i18nFor(locale: Locale): I18n {
+function i18nFor(locale: Locale): I18n {
   return {
     locale,
     intlTag: INTL_TAG[locale],

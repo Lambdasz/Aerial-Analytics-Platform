@@ -1,34 +1,48 @@
+import {
+  ANNOTATION_SESSION_LAYER_PREFIX,
+  AOI_SESSION_LAYER_PREFIX,
+  FLIGHT_SESSION_LAYER_PREFIX,
+} from "../config/mapConfig";
 import type { LayerState } from "../types/layer";
 
 /**
- * Layer stacking order for the Map Explorer.
+ * Layer stacking order for the Map Explorer (unified GIS model).
  *
- * The layer list is the stacking order: the first entry is drawn on top. Raster
- * layers (orthomosaics, flight photos, plugin result images) each get their own
- * Leaflet pane whose z-index follows that order, inside a band that stays above
- * the basemap (tile pane 200) and below AOIs (350) and vector results (400).
+ * The layer list is the single source of truth for both visual draw order and
+ * click hit-testing: the first entry is drawn on top and wins clicks first.
+ * Every reorderable layer (annotations, spatial results [raster & vector],
+ * AOIs, flight photos, and orthomosaics) gets its own Leaflet pane whose
+ * z-index follows that order, inside a band above the basemap (tile pane 200)
+ * and below measurement tools (450) and popups (700).
  */
 
-/** Lowest pane z-index used for a reorderable raster layer. */
+/** Lowest pane z-index used for a reorderable map layer. */
 export const LAYER_PANE_Z_MIN = 240;
-/** Highest pane z-index used for a reorderable raster layer (below the AOI pane, 350). */
-export const LAYER_PANE_Z_MAX = 340;
+/** Highest pane z-index used for a reorderable map layer (below measurementPane 450). */
+export const LAYER_PANE_Z_MAX = 440;
 
-/** localStorage key holding the saved order (layer ids, top first). */
-export const LAYER_ORDER_STORAGE_KEY = "aap_layer_order";
+/** Stable synthetic layer id for the unified AOI layer entry in Layer List. */
+export const AOI_LAYER_ID = "aoi_polygons";
+
+/** Stable synthetic layer id for the unified Spatial Annotations layer entry in Layer List. */
+export const ANNOTATIONS_LAYER_ID = "spatial_annotations";
 
 /**
- * Default rank for a layer the user has not placed yet: analysis results on top,
- * then flight photos and other imagery, orthomosaics at the bottom.
+ * Default rank for a layer the user has not placed yet: annotations on top,
+ * then analysis results, AOIs, flight photos / imagery, orthomosaics at the bottom.
  */
 const defaultRank = (layer: LayerState): number => {
   switch (layer.category) {
-    case "spatial_result":
+    case "annotation":
       return 0;
-    case "raster":
-      return 2;
-    default:
+    case "spatial_result":
       return 1;
+    case "aoi":
+      return 2;
+    case "raster":
+      return 4;
+    default:
+      return 3;
   }
 };
 
@@ -132,22 +146,60 @@ export function ensureLayerPane(map: PaneHost, layerId: string, zIndex: number):
   return name;
 }
 
-/** Reads the saved order, or an empty list when none is stored or it is unreadable. */
-export function readSavedLayerOrder(): string[] {
-  try {
-    const raw = localStorage.getItem(LAYER_ORDER_STORAGE_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
+export interface SavedLayerPref {
+  is_visible: boolean;
+  opacity: number;
 }
 
-/** Persists the order; storage failures are ignored (the order then lasts for this session). */
-export function saveLayerOrder(ids: ReadonlyArray<string>): void {
-  try {
-    localStorage.setItem(LAYER_ORDER_STORAGE_KEY, JSON.stringify(ids));
-  } catch {
-    // ignore
-  }
+/**
+ * Returns `true` if the `layer` table row stores preferences for a dynamic layer
+ * (`session_images`, `aoi`, `annotation`) whose existence is determined by its source table.
+ */
+export function isSyntheticLayerSource(layer: LayerState): boolean {
+  const src = layer.source_type?.toLowerCase();
+  return (
+    src === "session_images" ||
+    src === "aoi" ||
+    src === "annotation" ||
+    layer.layer_id === AOI_LAYER_ID ||
+    layer.layer_id === ANNOTATIONS_LAYER_ID ||
+    layer.layer_id.startsWith(FLIGHT_SESSION_LAYER_PREFIX) ||
+    layer.layer_id.startsWith(AOI_SESSION_LAYER_PREFIX) ||
+    layer.layer_id.startsWith(ANNOTATION_SESSION_LAYER_PREFIX)
+  );
+}
+
+/**
+ * Partitions SQLite `layer` table rows into:
+ * - `persistentLayers`: Orthomosaic & Spatial Result layers rendered directly from the DB.
+ * - `savedPrefsById`: preference dictionary (`is_visible`, `opacity`) for all dynamic layers
+ *   so sessions/AOIs/annotations never appear as ghost layers when their source entities are empty.
+ */
+export function partitionDbLayerRows(dbLayers: ReadonlyArray<LayerState>): {
+  persistentLayers: LayerState[];
+  savedPrefsById: Record<string, SavedLayerPref>;
+} {
+  const persistentLayers = dbLayers.filter((layer) => !isSyntheticLayerSource(layer));
+  const savedPrefsById = dbLayers.reduce<Record<string, SavedLayerPref>>((acc, layer) => {
+    const pref: SavedLayerPref = { is_visible: layer.is_visible, opacity: layer.opacity };
+    acc[layer.layer_id] = pref;
+    if (layer.source_id && layer.source_id !== layer.layer_id) {
+      acc[layer.source_id] = pref;
+    }
+    return acc;
+  }, {});
+
+  return { persistentLayers, savedPrefsById };
+}
+
+/**
+ * Extracts the saved `layer_id` stacking order (top-first) from SQLite `layer` rows.
+ * Only rows that have already been ordered (`z_index >= LAYER_PANE_Z_MIN`) are included;
+ * new layers (`z_index < LAYER_PANE_Z_MIN`) are automatically placed on top according to `defaultRank`.
+ */
+export function extractSavedOrderFromDbLayers(dbLayers: ReadonlyArray<LayerState>): string[] {
+  return [...dbLayers]
+    .filter((layer) => layer.z_index >= LAYER_PANE_Z_MIN)
+    .sort((a, b) => b.z_index - a.z_index || a.layer_id.localeCompare(b.layer_id))
+    .map((layer) => layer.layer_id);
 }

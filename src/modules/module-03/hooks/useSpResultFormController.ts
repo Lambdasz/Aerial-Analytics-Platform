@@ -7,7 +7,7 @@ import type {
   FieldDef,
   FeatureEdit,
 } from "../types/spatialResult";
-import type { LayerPayload, SpatialResult } from "../types/map";
+import type { LayerPayload } from "../types/map";
 import { resolveDisplayFields } from "../lib/fieldResolution";
 import { isValidHexColor, sanitizeFileName, validateFieldLabel } from "../lib/fieldValidation";
 import { translate } from "../../../lib/i18n";
@@ -28,13 +28,11 @@ export function useSpResultFormController({
   onLoadDetail,
   isSubmitting = false,
 }: UseSpResultFormControllerOptions) {
-  const [selectedTab, setSelectedTab] = useState<"general" | "fields" | "values" | "preview">(
-    "general",
-  );
+  const [selectedTab, setSelectedTab] = useState<"general" | "fields" | "values">("general");
   const [isLoadingDetail, setIsLoadingDetail] = useState<boolean>(Boolean(onLoadDetail));
   const [layerDetail, setLayerDetail] = useState<LayerPayload | null>(null);
 
-  // Tab Umum State
+  // General tab state
   const [name, setName] = useState<string>(item.layer_name || "");
   const [displayColor, setDisplayColor] = useState<string>(item.display_color || "#2ecc40");
   const [icon, setIcon] = useState<string>(item.icon || "");
@@ -43,7 +41,7 @@ export function useSpResultFormController({
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(item.thumbnail_url || null);
 
-  // Tab Field State
+  // Fields tab state
   const [draftFields, setDraftFields] = useState<FieldDef[]>([]);
   const [selectedFeatureIndex, setSelectedFeatureIndex] = useState<number>(0);
   const [draftSets, setDraftSets] = useState<Map<number, Record<string, unknown>>>(new Map());
@@ -54,6 +52,8 @@ export function useSpResultFormController({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    // Technical reason for `let`: the React useEffect cleanup callback must cancel state
+    // updates from the Tauri invoke() Promise if the modal closes before detail fetching completes.
     let isMounted = true;
     if (onLoadDetail) {
       onLoadDetail(item.id)
@@ -242,13 +242,18 @@ export function useSpResultFormController({
       return;
     }
 
-    for (const f of draftFields) {
-      const labelErr = validateFieldLabel(f.label);
-      if (labelErr) {
-        setErrorMessage(translate("m03.sp.err.field", { key: f.key, error: labelErr }));
-        setSelectedTab("fields");
-        return;
-      }
+    const invalidField = draftFields
+      .map((field) => ({ field, error: validateFieldLabel(field.label) }))
+      .find((entry) => Boolean(entry.error));
+    if (invalidField && invalidField.error) {
+      setErrorMessage(
+        translate("m03.sp.err.field", {
+          key: invalidField.field.key,
+          error: invalidField.error,
+        }),
+      );
+      setSelectedTab("fields");
+      return;
     }
 
     const featureEdits: FeatureEdit[] = [];
@@ -290,9 +295,6 @@ export function useSpResultFormController({
       });
   };
 
-  const selectedFeature: SpatialResult | null =
-    layerDetail?.spatial_results[selectedFeatureIndex] || null;
-
   return {
     selectedTab,
     setSelectedTab,
@@ -322,7 +324,6 @@ export function useSpResultFormController({
     setSelectedFeatureIndex,
     draftSets,
     handleUpdatePropertyValue,
-    selectedFeature,
     // Form & Modal State
     isDirty,
     errorMessage,

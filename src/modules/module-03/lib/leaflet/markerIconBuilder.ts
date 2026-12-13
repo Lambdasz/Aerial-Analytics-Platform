@@ -2,9 +2,9 @@ import * as L from "leaflet";
 import { createDroneMarkerSvg } from "../markerSvg";
 
 /**
- * Membangun instance Leaflet DivIcon untuk marker foto drone.
+ * Builds a Leaflet DivIcon instance for a drone photo marker.
  *
- * Deterministik, membuat objek mutable Leaflet (L.divIcon).
+ * Deterministic; constructs a mutable Leaflet object (`L.divIcon`).
  */
 export function createDroneDivIcon(
   headingDeg: number,

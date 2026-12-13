@@ -65,6 +65,7 @@ pub async fn inspect_plugin_batch(
 pub async fn start_plugin_batch(
     app: AppHandle,
     state: State<'_, AppState>,
+    map_store: State<'_, crate::modules::module_03::MapStore>,
     tasks: State<'_, BackgroundTasks>,
     request: StartPluginBatchRequest,
 ) -> Result<TaskSnapshot, CommandError> {
@@ -89,6 +90,7 @@ pub async fn start_plugin_batch(
     let _ = app.emit(BACKGROUND_TASK_EVENT, &initial_snapshot);
 
     let state_cloned = state.inner().clone();
+    let map_store_cloned = map_store.inner().clone();
     let tasks_cloned = tasks.inner().clone();
     let app_cloned = app.clone();
     let task_id = started.snapshot.id;
@@ -100,7 +102,7 @@ pub async fn start_plugin_batch(
             Some(app_cloned),
             &state_cloned,
             &tasks_cloned,
-            MapPersistTarget::Global,
+            MapPersistTarget::Store(map_store_cloned),
             plan,
             task_id,
             cancel,

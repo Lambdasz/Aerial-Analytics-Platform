@@ -8,6 +8,8 @@ import { useI18n } from "../../../lib/i18n";
 
 export interface AnnotationListSectionProps {
   annotations: AnnotationFeature[];
+  /** Target session context label when creating a new annotation. */
+  createScopeLabel?: string | null;
   isPickingAnnotation: boolean;
   pickingGeomType: AnnotationGeomType;
   isAnnotationModalOpen: boolean;
@@ -21,6 +23,7 @@ export interface AnnotationListSectionProps {
 
 export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
   annotations,
+  createScopeLabel,
   isPickingAnnotation,
   pickingGeomType,
   isAnnotationModalOpen,
@@ -40,7 +43,7 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
         borderTop: "1px solid var(--color-hairline-silver)",
       }}
     >
-      {/* Header Seksi Anotasi */}
+      {/* Annotations Section Header */}
       <div
         style={{
           display: "flex",
@@ -65,9 +68,28 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
             {t("m03.ann.count", { count: annotations.length })}
           </div>
         </div>
+        {createScopeLabel && (
+          <span
+            style={{
+              fontSize: "10.5px",
+              fontWeight: 600,
+              color: "#475569",
+              background: "rgba(15, 23, 42, 0.06)",
+              padding: "3px 8px",
+              borderRadius: "999px",
+              maxWidth: "160px",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+            title={createScopeLabel}
+          >
+            {createScopeLabel}
+          </span>
+        )}
       </div>
 
-      {/* Tombol Utama Catat Anotasi Spasial */}
+      {/* Primary Button to Record a Spatial Annotation */}
       <Button
         fill
         icon="plus"
@@ -86,10 +108,10 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
         }}
       />
 
-      {/* Interactive Helper Banner saat Mode Menentukan Lokasi Anotasi di Peta */}
+      {/* Interactive Helper Banner when Picking an Annotation Location on the Map */}
       {isPickingAnnotation && <AnnotationInteractiveBanner pickingGeomType={pickingGeomType} />}
 
-      {/* Daftar Anotasi */}
+      {/* Annotation List */}
       {annotations.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
           {annotations.map((annotation) => {

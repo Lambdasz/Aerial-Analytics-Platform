@@ -1,4 +1,4 @@
-//! Unit tests untuk domain citra ortomosaik (`ortho_source`).
+//! Unit tests for the orthomosaic imagery domain (`ortho_source`).
 
 mod clipper_tests;
 mod geotiff_reader_io_tests;

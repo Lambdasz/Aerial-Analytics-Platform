@@ -9,7 +9,7 @@ import { Module03Page } from "../modules/module-03";
 import { Module10Page } from "../modules/module-10/Module10Page";
 import { Module11Page } from "../modules/module-11/Module11Page";
 
-export interface ModuleEntry {
+interface ModuleEntry {
   readonly id: string;
   readonly moduleNumber: number;
   readonly slug: string;
@@ -71,7 +71,7 @@ export function findModule(id: string): ModuleEntry {
 }
 
 // normalize raw URL
-export function normalizeSlug(raw: string): string {
+function normalizeSlug(raw: string): string {
   return raw.trim().replace(/^#/, "").replace(/^\/+/, "").replace(/\/+$/, "").toLowerCase();
 }
 

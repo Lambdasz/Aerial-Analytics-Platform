@@ -1,20 +1,19 @@
-//! Utilitas terpusat untuk eksekusi Tauri IPC command, serialisasi, dan deserialisasi Modul 03.
+//! Centralized utilities for Module 03 Tauri IPC command execution, serialization, and deserialization.
 //!
-//! Fungsi handler higher-order membungkus validasi instance primer, koneksi Diesel ORM terpusat,
-//! pemetaan error domain ke `CommandError`, serta emisi event Tauri tanpa mutabilitas lokal
-//! yang tidak diperlukan.
+//! Higher-order handler functions wrap primary-instance validation, Diesel ORM connections via
+//! managed state [`MapStore`], domain error mapping to [`CommandError`], and Tauri event emission
+//! without depending on `AppState` or unnecessary local mutability.
 
 use diesel::sqlite::SqliteConnection;
 use serde::{de::DeserializeOwned, Serialize};
 use tauri::Emitter;
 
-use crate::modules::module_03::db_io;
+use crate::modules::module_03::db_io::MapStore;
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::ortho_source::instance_lock;
 use crate::plugin_manager::error::CommandError;
-use crate::AppState;
 
-/// Menjalankan Tauri IPC command baca-saja/murni dan memetakan error domain ke `CommandError`.
+/// Executes a read-only/pure Tauri IPC command and maps domain errors to `CommandError`.
 pub fn handle_command<T, E, F>(action: F) -> Result<T, CommandError>
 where
     E: Into<CommandError>,
@@ -23,7 +22,7 @@ where
     action().map_err(Into::into)
 }
 
-/// Menjalankan Tauri IPC command mutasi dengan guard instance primer.
+/// Executes a mutating Tauri IPC command guarded by the primary-instance check.
 pub fn handle_write_command<T, E, F>(action: F) -> Result<T, CommandError>
 where
     E: Into<CommandError>,
@@ -33,29 +32,29 @@ where
     action().map_err(Into::into)
 }
 
-/// Menjalankan Tauri IPC command baca-saja menggunakan koneksi Diesel ORM Modul 03.
-pub fn handle_db_command<T, E, F>(state: &AppState, action: F) -> Result<T, CommandError>
+/// Executes a read-only Tauri IPC command using the Diesel ORM managed state [`MapStore`].
+pub fn handle_db_command<T, E, F>(store: &MapStore, action: F) -> Result<T, CommandError>
 where
     E: Into<CommandError>,
     F: FnOnce(&mut SqliteConnection) -> Result<T, E>,
 {
-    db_io::with_db_connection(state, action)
+    store.with_db(action)
 }
 
-/// Menjalankan Tauri IPC command tulis ke SQLite setelah memastikan proses berstatus instance primer.
-pub fn handle_db_write_command<T, E, F>(state: &AppState, action: F) -> Result<T, CommandError>
+/// Executes a SQLite write Tauri IPC command after ensuring the process is the primary instance.
+pub fn handle_db_write_command<T, E, F>(store: &MapStore, action: F) -> Result<T, CommandError>
 where
     E: Into<CommandError>,
     F: FnOnce(&mut SqliteConnection) -> Result<T, E>,
 {
     instance_lock::require_primary_instance()?;
-    db_io::with_db_connection(state, action)
+    store.with_db(action)
 }
 
-/// Menjalankan Tauri IPC command tulis ke SQLite lalu memancarkan event ke frontend.
+/// Executes a SQLite write Tauri IPC command and then emits an event to the frontend.
 pub fn handle_db_write_and_emit<T, P, E, F, M>(
     app: &tauri::AppHandle,
-    state: &AppState,
+    store: &MapStore,
     event_name: &str,
     action: F,
     event_payload: M,
@@ -67,33 +66,33 @@ where
     M: FnOnce(&T) -> P,
 {
     instance_lock::require_primary_instance()?;
-    let result = db_io::with_db_connection(state, action)?;
+    let result = store.with_db(action)?;
     let payload = event_payload(&result);
     let _ = app.emit(event_name, payload);
     Ok(result)
 }
 
-/// Menserialisasikan tipe Rust menjadi string JSON ringkas dengan pemetaan error terpusat.
+/// Serializes a Rust type into a compact JSON string with centralized error mapping.
 pub fn serialize_json<T: Serialize>(value: &T) -> Result<String, MapControllerError> {
     serde_json::to_string(value).map_err(MapControllerError::from)
 }
 
-/// Mendeserialisasikan string JSON menjadi tipe target `T` dengan pemetaan error terpusat.
+/// Deserializes a JSON string into target type `T` with centralized error mapping.
 pub fn deserialize_json<T: DeserializeOwned>(raw: &str) -> Result<T, MapControllerError> {
     serde_json::from_str(raw).map_err(MapControllerError::from)
 }
 
-/// Menserialisasikan tipe Rust menjadi string JSON ringkas dengan nilai fallback jika gagal.
+/// Serializes a Rust type into a compact JSON string, returning a fallback value on failure.
 pub fn serialize_json_or_default<T: Serialize>(value: &T, fallback: &str) -> String {
     serialize_json(value).unwrap_or_else(|_| fallback.to_string())
 }
 
-/// Mendeserialisasikan string JSON menjadi tipe `T`, mengembalikan `T::default()` jika gagal.
+/// Deserializes a JSON string into type `T`, returning `T::default()` on failure.
 pub fn deserialize_json_or_default<T: DeserializeOwned + Default>(raw: &str) -> T {
     deserialize_json(raw).unwrap_or_default()
 }
 
-/// Mendeserialisasikan string JSON opsional (mis. kolom SQLite nullable) menjadi `Option<T>`.
+/// Deserializes an optional JSON string (e.g., from a nullable SQLite column) into `Option<T>`.
 pub fn deserialize_json_optional<T: DeserializeOwned>(raw: Option<&str>) -> Option<T> {
     raw.and_then(|text| deserialize_json(text).ok())
 }

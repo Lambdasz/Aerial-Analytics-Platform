@@ -1,5 +1,5 @@
 /**
- * Kontrak tipe domain untuk spatial results (Bagian 12 & 13).
+ * Domain type contracts for spatial results (Sections 12 & 13).
  */
 
 export type FieldKind = "text" | "number" | "boolean";
@@ -21,17 +21,22 @@ export interface FeatureEdit {
 
 export interface SpatialResultSummary {
   id: string;
+  project_id?: string | null;
+  session_id?: string | null;
   layer_name: string;
   feature_count: number;
   geom_type: string; // "Point" | "Polygon" | "Line" | "ImageOverlay" | "Mixed"
   display_color: string;
   icon?: string | null;
   thumbnail_url?: string | null;
-  format_type: "flat" | "decomposed";
+  format_type: "sqlite" | "flat" | "decomposed";
   is_corrupted: boolean;
   updated_at?: string | null;
   has_manual_edits: boolean;
   concurrency_token: string;
+  aoi_name?: string | null;
+  metrics_count?: number;
+  plugin_execution_id?: string | null;
 }
 
 export interface UpdateSpatialResultPayload {
@@ -52,11 +57,4 @@ export interface DeleteSpatialResultSummary {
   layers_removed: number;
   feature_count: number;
   photos_count: number;
-}
-
-export interface ManualEditsCheckResult {
-  id: string;
-  has_manual_edits: boolean;
-  custom_fields_count: number;
-  edited_features_count: number;
 }

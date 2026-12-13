@@ -15,8 +15,6 @@ export type ImagePreview = {
  * broken file, so the caller should say the preview is unavailable rather
  * than report a failure.
  */
-export const PREVIEW_UNAVAILABLE = "PREVIEW_UNAVAILABLE";
-
 /**
  * How many image requests may be in flight at once.
  *

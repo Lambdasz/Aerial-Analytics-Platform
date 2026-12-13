@@ -1,11 +1,11 @@
-//! Berkas ini berisi logika murni pembentukan entitas Area of Interest (AOI).
+//! Pure logic for constructing Area of Interest (AOI) entities.
 //!
-//! Komponen dan fungsi yang didefinisikan dalam berkas ini:
-//! - `create_aoi`: Membentuk struct GeoJSON AOI Feature secara deterministik dan murni (zero I/O).
+//! Components and functions defined in this file:
+//! - `create_aoi`: Deterministically and purely constructs a GeoJSON AOI Feature struct (zero I/O).
 
 use super::aoi_entity_struct::{AoiFeature, AoiGeometry, AoiProperties, CreateAoiInput};
 
-/// Membentuk polygon yang valid menjadi objek GeoJSON AOI standar dari input terstruktur.
+/// Constructs a standard GeoJSON AOI object from a valid polygon and structured input.
 ///
 /// # Example
 ///

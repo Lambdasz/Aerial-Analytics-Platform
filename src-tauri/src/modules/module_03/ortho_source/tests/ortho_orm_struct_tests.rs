@@ -1,4 +1,4 @@
-//! Unit tests untuk mapping ORM & aturan pembaruan `ortho_orm_struct`.
+//! Unit tests for ORM mapping and update rules in `ortho_orm_struct`.
 
 use crate::modules::module_03::ortho_source::ortho_metadata_struct::{
     ImageCategory, JobRecord, StoredImageMetadata, UpdateOrthoImagePayload,
@@ -11,6 +11,7 @@ fn sample_meta() -> StoredImageMetadata {
     StoredImageMetadata {
         schema_version: 1,
         id: "ortho_1000".to_string(),
+        project_id: None,
         filename: "Kebun Sawit.tif".to_string(),
         category: ImageCategory::Ortho,
         extension: "png".to_string(),

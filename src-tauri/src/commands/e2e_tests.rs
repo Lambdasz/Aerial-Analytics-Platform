@@ -1895,7 +1895,7 @@ async fn e2e_set_plugins_status_persists_atomically_to_state_yaml() {
 #[tokio::test]
 async fn e2e_plugin_batch_project_scope_stores_metrics_publishes_idempotent_layers_and_skips_dng() {
     use crate::commands::publish::MapPersistTarget;
-    use crate::modules::module_03::sp_result::sqlite_store::get_saved_spatial_results;
+    use crate::modules::module_03::sp_result::sqlite_store::get_saved_spatial_results_scoped;
     use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
     use crate::modules::module_11::dashboard::build_project_dashboard;
     use crate::plugin_manager::batch::{
@@ -2053,6 +2053,18 @@ out_path.write_text(
 
     let map_dir = tempfile::tempdir().expect("map storage");
     let orm_db = Arc::new(Mutex::new(open_in_memory_orm_db()));
+    {
+        use crate::modules::module_03::tests::test_db::seed_project_and_sessions;
+        let mut orm_conn = orm_db.lock().expect("orm lock");
+        seed_project_and_sessions(
+            &mut orm_conn,
+            &project.id.to_string(),
+            &[
+                (&s1.id.to_string(), "Sesi Pagi"),
+                (&s2.id.to_string(), "Sesi Sore"),
+            ],
+        );
+    }
     let map_target = MapPersistTarget::Custom {
         storage_dir: map_dir.path().to_path_buf(),
         orm_db: Arc::clone(&orm_db),
@@ -2110,7 +2122,7 @@ out_path.write_text(
     // Verify 6 per-image spatial layers were created (3 GeoJSON + 3 PNG overlays) with structured names
     let layers_after_first = {
         let mut orm_conn = orm_db.lock().expect("orm lock");
-        get_saved_spatial_results(&mut orm_conn).expect("saved layers")
+        get_saved_spatial_results_scoped(&mut orm_conn, None, true).expect("saved layers")
     };
     assert_eq!(layers_after_first.len(), 6);
     assert!(layers_after_first.iter().any(|layer| layer.layer_name
@@ -2138,7 +2150,7 @@ out_path.write_text(
 
     let layers_after_second = {
         let mut orm_conn = orm_db.lock().expect("orm lock");
-        get_saved_spatial_results(&mut orm_conn).expect("saved layers")
+        get_saved_spatial_results_scoped(&mut orm_conn, None, true).expect("saved layers")
     };
     assert_eq!(
         layers_after_second.len(),
@@ -2199,7 +2211,7 @@ out_path.write_text(
     assert_eq!(paired_run.total, 1);
     let layers_after_paired = {
         let mut orm_conn = orm_db.lock().expect("orm lock");
-        get_saved_spatial_results(&mut orm_conn).expect("saved layers")
+        get_saved_spatial_results_scoped(&mut orm_conn, None, true).expect("saved layers")
     };
     assert_eq!(
         layers_after_paired.len(),
@@ -2413,8 +2425,15 @@ fn e2e_deterministic_vector_layer_overwrite_prunes_stale_features() {
     };
     let artifact_dir = tempfile::tempdir().expect("artifact dir");
     let image_id = Uuid::new_v4().to_string();
+    let project_id = Uuid::new_v4().to_string();
     let session_id = Uuid::new_v4().to_string();
     let plugin_id = "tree-detection-counting";
+
+    {
+        use crate::modules::module_03::tests::test_db::seed_project_and_sessions;
+        let mut orm_conn = orm_db.lock().expect("orm lock");
+        seed_project_and_sessions(&mut orm_conn, &project_id, &[(&session_id, "E2E session")]);
+    }
 
     let geojson_run1 = artifact_dir.path().join("run1.geojson");
     std::fs::write(
@@ -2449,6 +2468,7 @@ fn e2e_deterministic_vector_layer_overwrite_prunes_stale_features() {
         &run1_result,
         Some("Tree Detection · Sesi 1 · IMG_01.JPG".to_string()),
         Some(&image_id),
+        None,
         Some(&session_id),
         Some(plugin_id),
         None,
@@ -2497,6 +2517,7 @@ fn e2e_deterministic_vector_layer_overwrite_prunes_stale_features() {
         &run2_result,
         Some("Tree Detection · Sesi 1 · IMG_01.JPG".to_string()),
         Some(&image_id),
+        None,
         Some(&session_id),
         Some(plugin_id),
         None,
@@ -2742,10 +2763,35 @@ fn m4_consume_rule(producer_id: &str) -> crate::plugin_manager::models::PluginAr
     }
 }
 
+fn seeded_map_target(
+    env: &TestEnv,
+    session_id: Uuid,
+) -> (
+    tempfile::TempDir,
+    crate::commands::publish::MapPersistTarget,
+) {
+    use crate::commands::publish::MapPersistTarget;
+    use crate::modules::module_03::tests::test_db::{
+        open_in_memory_orm_db, seed_project_and_sessions,
+    };
+
+    let map_dir = tempfile::tempdir().expect("map storage");
+    let project_id = env_session_project(env, session_id);
+    let mut orm_conn = open_in_memory_orm_db();
+    seed_project_and_sessions(
+        &mut orm_conn,
+        &project_id,
+        &[(&session_id.to_string(), "E2E session")],
+    );
+    let target = MapPersistTarget::Custom {
+        storage_dir: map_dir.path().to_path_buf(),
+        orm_db: Arc::new(Mutex::new(orm_conn)),
+    };
+    (map_dir, target)
+}
+
 #[tokio::test]
 async fn e2e_batch_chains_upstream_artifact_overriding_saved_auto_config() {
-    use crate::commands::publish::MapPersistTarget;
-    use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
     use crate::plugin_manager::batch::{
         run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
     };
@@ -2852,11 +2898,7 @@ out_path.write_text(
         ));
     }
 
-    let map_dir = tempfile::tempdir().expect("map storage");
-    let map_target = MapPersistTarget::Custom {
-        storage_dir: map_dir.path().to_path_buf(),
-        orm_db: Arc::new(Mutex::new(open_in_memory_orm_db())),
-    };
+    let (_map_dir, map_target) = seeded_map_target(&env, session_id);
     let tasks = BackgroundTasks::default();
 
     let snapshot = run_plugin_batch_impl(
@@ -2889,8 +2931,6 @@ out_path.write_text(
 
 #[tokio::test]
 async fn e2e_batch_chains_artifact_on_non_geotagged_image_no_map_output() {
-    use crate::commands::publish::MapPersistTarget;
-    use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
     use crate::plugin_manager::batch::{
         run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
     };
@@ -2986,11 +3026,7 @@ out_path.write_text(
         ));
     }
 
-    let map_dir = tempfile::tempdir().expect("map storage");
-    let map_target = MapPersistTarget::Custom {
-        storage_dir: map_dir.path().to_path_buf(),
-        orm_db: Arc::new(Mutex::new(open_in_memory_orm_db())),
-    };
+    let (_map_dir, map_target) = seeded_map_target(&env, session_id);
     let tasks = BackgroundTasks::default();
 
     let snapshot = run_plugin_batch_impl(
@@ -3014,8 +3050,6 @@ out_path.write_text(
 #[tokio::test]
 async fn e2e_batch_consumer_alone_uses_stored_artifact_and_rejects_deleted_mask() {
     use super::plugin_batch::inspect_plugin_batch_impl;
-    use crate::commands::publish::MapPersistTarget;
-    use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
     use crate::plugin_manager::batch::{
         run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
     };
@@ -3115,11 +3149,7 @@ out_path.write_text(
         ));
     }
 
-    let map_dir = tempfile::tempdir().expect("map storage");
-    let map_target = MapPersistTarget::Custom {
-        storage_dir: map_dir.path().to_path_buf(),
-        orm_db: Arc::new(Mutex::new(open_in_memory_orm_db())),
-    };
+    let (_map_dir, map_target) = seeded_map_target(&env, session_id);
     let tasks = BackgroundTasks::default();
 
     // First run M4 alone to store its vegetation_mask in plugin_image_result.
@@ -3193,8 +3223,6 @@ out_path.write_text(
 
 #[tokio::test]
 async fn e2e_batch_rejects_wrong_order_and_blocks_downstream_on_upstream_failure() {
-    use crate::commands::publish::MapPersistTarget;
-    use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
     use crate::plugin_manager::batch::{
         run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
     };
@@ -3340,11 +3368,7 @@ out_path.write_text(
         ));
     }
 
-    let map_dir = tempfile::tempdir().expect("map storage");
-    let map_target = MapPersistTarget::Custom {
-        storage_dir: map_dir.path().to_path_buf(),
-        orm_db: Arc::new(Mutex::new(open_in_memory_orm_db())),
-    };
+    let (_map_dir, map_target) = seeded_map_target(&env, session_id);
     let tasks = BackgroundTasks::default();
 
     // 1. Reversed order [m5, m4] must be rejected up front with DEPENDENCY_ORDER_INVALID.

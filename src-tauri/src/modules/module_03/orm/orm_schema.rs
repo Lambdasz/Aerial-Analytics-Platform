@@ -1,8 +1,8 @@
-//! Skema tabel Diesel ORM (`diesel::table!`) untuk Modul 03 (Map Explorer).
+//! Diesel ORM table schema (`diesel::table!`) for Module 03 (Map Explorer).
 //!
-//! Mendefinisikan delapan tabel milik Modul 03 (`aoi`, `annotation`, `layer`, `photo`,
-//! `sp_result`, `sp_result_feature`, `ortho_image`, `import_job`) serta tiga tabel
-//! baca-saja milik Modul 01 (`project`, `session`, `image`) untuk kebutuhan relasi.
+//! Defines the seven tables owned by Module 03 (`aoi`, `annotation`, `layer`,
+//! `sp_result`, `sp_result_feature`, `ortho_image`, `import_job`) plus three read-only
+//! tables owned by Module 01 (`project`, `session`, `image`) for relational references.
 
 diesel::table! {
     project (id) {
@@ -74,7 +74,6 @@ diesel::table! {
         id -> Text,
         project_id -> Nullable<Text>,
         session_id -> Nullable<Text>,
-        image_id -> Nullable<Text>,
         schema_version -> Integer,
         text -> Text,
         geometry -> Text,
@@ -99,22 +98,6 @@ diesel::table! {
         source_id -> Nullable<Text>,
         created_at -> Text,
         updated_at -> Text,
-    }
-}
-
-diesel::table! {
-    photo (id) {
-        id -> Text,
-        session_id -> Nullable<Text>,
-        image_id -> Nullable<Text>,
-        schema_version -> Integer,
-        file_name -> Text,
-        latitude -> Double,
-        longitude -> Double,
-        altitude_agl -> Double,
-        heading_deg -> Double,
-        thumbnail_path -> Text,
-        created_at -> Text,
     }
 }
 
@@ -190,34 +173,6 @@ diesel::table! {
     }
 }
 
-diesel::joinable!(session -> project (project_id));
 diesel::joinable!(image -> session (session_id));
-diesel::joinable!(aoi -> project (project_id));
-diesel::joinable!(aoi -> session (session_id));
-diesel::joinable!(annotation -> project (project_id));
-diesel::joinable!(annotation -> session (session_id));
-diesel::joinable!(annotation -> image (image_id));
-diesel::joinable!(layer -> project (project_id));
-diesel::joinable!(layer -> session (session_id));
-diesel::joinable!(photo -> session (session_id));
-diesel::joinable!(photo -> image (image_id));
-diesel::joinable!(sp_result -> project (project_id));
-diesel::joinable!(sp_result -> session (session_id));
-diesel::joinable!(sp_result_feature -> sp_result (layer_id));
-diesel::joinable!(ortho_image -> project (project_id));
-diesel::joinable!(ortho_image -> session (session_id));
-diesel::joinable!(import_job -> ortho_image (result_image_id));
 
-diesel::allow_tables_to_appear_in_same_query!(
-    project,
-    session,
-    image,
-    aoi,
-    annotation,
-    layer,
-    photo,
-    sp_result,
-    sp_result_feature,
-    ortho_image,
-    import_job,
-);
+diesel::allow_tables_to_appear_in_same_query!(image, session);

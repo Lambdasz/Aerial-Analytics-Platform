@@ -8,7 +8,7 @@ export interface TooltipRow {
   readonly color?: string;
 }
 
-export interface TooltipProps {
+interface TooltipProps {
   readonly x: number;
   readonly y: number;
   readonly frameWidth: number;

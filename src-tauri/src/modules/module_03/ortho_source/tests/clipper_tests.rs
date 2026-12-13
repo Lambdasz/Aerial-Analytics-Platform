@@ -1,4 +1,4 @@
-//! Unit tests untuk mesin pemotong orthomosaic berbasis AOI (`clipper`).
+//! Unit tests for the AOI-based orthomosaic clipping engine (`clipper`).
 
 use crate::modules::module_03::ortho_source::clipper::{
     bounded_dimensions, calculate_slices, compute_clip_gsd_m, crop_raster_region,
@@ -39,7 +39,7 @@ fn test_polygon_to_pixel_bbox_inside() {
 #[test]
 fn test_polygon_to_pixel_bbox_outside_returns_error() {
     let bounds = [[-7.5, 110.0], [-7.0, 110.5]];
-    // Plot berada di barat raster (lon 108.0)
+    // Plot lies west of the raster (lon 108.0)
     let poly = vec![
         [108.1, -7.4],
         [108.3, -7.4],
@@ -77,14 +77,14 @@ fn test_calculate_slices_above_threshold_grid() {
         max_col: 3000,
         max_row: 2500,
     };
-    // 3000x2500 > 2048x2048 -> dipecah dengan chunk_size 1024, overlap 32 (step 992)
+    // 3000x2500 > 2048x2048 -> split with chunk_size 1024, overlap 32 (step 992)
     let slices = calculate_slices(&bbox, 1024, 32);
     assert!(slices.len() > 1);
-    for slice in &slices {
+    slices.iter().for_each(|slice| {
         assert!(slice.width <= 1024);
         assert!(slice.height <= 1024);
         assert_eq!(slice.total_slices, slices.len());
-    }
+    });
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn test_crop_raster_region_pure_roundtrip() {
     let src_path = temp.path().join("src.png");
     let out_path = temp.path().join("out.png");
 
-    // Buat citra uji 100x100
+    // Create 100x100 test image
     let img = image::RgbImage::new(100, 100);
     img.save(&src_path).unwrap();
 
@@ -152,6 +152,7 @@ fn test_resolve_ortho_source_from_meta_uses_binary_priority_without_json() {
     let meta = StoredImageMetadata {
         schema_version: 1,
         id: "ortho_500".to_string(),
+        project_id: None,
         filename: "ClipTest.tif".to_string(),
         category: ImageCategory::Ortho,
         extension: "png".to_string(),
@@ -181,4 +182,171 @@ fn test_resolve_ortho_source_from_meta_uses_binary_priority_without_json() {
         resolve_ortho_source_from_meta(target_dir, &no_bounds_meta),
         Err(ClipperError::MissingBounds)
     ));
+}
+
+#[test]
+fn test_aoi_clipper_crops_exact_quadrant_pixels_and_builds_valid_plugin_payload() {
+    use std::collections::HashMap;
+    use std::fs;
+    use std::path::Path;
+
+    use diesel::prelude::*;
+
+    use crate::modules::module_03::orm_schema::project;
+    use crate::modules::module_03::ortho_source::clipper::clip_orthomosaic_for_aoi_with_conn;
+    use crate::modules::module_03::ortho_source::ortho_storage_io::commit_imported_ortho_with_conn;
+    use crate::modules::module_03::tests::open_in_memory_orm_db;
+    use crate::plugin_manager::models::{ExecutionPayload, ExecutionTarget};
+
+    let mut conn = open_in_memory_orm_db();
+    diesel::insert_into(project::table)
+        .values((
+            project::id.eq("proj_clip_test"),
+            project::name.eq("Project Clip Test"),
+            project::created_at.eq("2026-12-13T00:00:00Z"),
+            project::updated_at.eq("2026-12-13T00:00:00Z"),
+        ))
+        .execute(&mut conn)
+        .expect("seed project");
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let images_dir = temp.path().join("images");
+    let staging_dir = temp.path().join("aoi_clips");
+    let ortho_id = "ortho_1799000000999";
+    let ortho_dir = images_dir.join(ortho_id);
+    fs::create_dir_all(&ortho_dir).expect("create ortho dir");
+
+    // 4-quadrant 400x400 orthomosaic:
+    // Top-Left = Red, Top-Right = Green, Bottom-Left = Blue, Bottom-Right = Yellow
+    let quad_img = image::RgbImage::from_fn(400, 400, |x, y| {
+        let rgb = match (x < 200, y < 200) {
+            (true, true) => [255, 0, 0],
+            (false, true) => [0, 255, 0],
+            (true, false) => [0, 0, 255],
+            (false, false) => [255, 255, 0],
+        };
+        image::Rgb(rgb)
+    });
+    let display_path = ortho_dir.join("display.png");
+    quad_img.save(&display_path).expect("save 4-quadrant ortho");
+
+    // Raster bounds: south=-1.24, west=116.80, north=-1.20, east=116.84
+    // Top-Right (Green) quadrant spans lon [116.82, 116.84], lat [-1.22, -1.20]
+    let ortho_bounds = [[-1.24, 116.80], [-1.20, 116.84]];
+    let meta = StoredImageMetadata {
+        schema_version: 1,
+        id: ortho_id.to_string(),
+        project_id: Some("proj_clip_test".to_string()),
+        filename: "QuadOrtho.png".to_string(),
+        category: ImageCategory::Ortho,
+        extension: "png".to_string(),
+        file_path: format!("/map_storage/images/{ortho_id}/display.png"),
+        size_bytes: fs::metadata(&display_path).expect("meta").len(),
+        dimensions: Some([400, 400]),
+        thumbnail_url: Some(format!("/map_storage/images/{ortho_id}/display.png")),
+        bounds: Some(ortho_bounds),
+        aspect_ratio: Some(1.0),
+        display_size_bytes: Some(fs::metadata(&display_path).expect("meta").len()),
+        display_dimensions: Some([400, 400]),
+        warnings: None,
+        imported_at: Some("2026-12-13T00:00:00Z".to_string()),
+        updated_at: None,
+        is_corrupted: Some(false),
+    };
+
+    commit_imported_ortho_with_conn(&mut conn, &meta, None, "QuadOrtho.png", None)
+        .expect("commit project-scoped ortho");
+
+    // AOI polygon strictly inside the Top-Right (Green) quadrant:
+    // lon [116.825, 116.835] -> col [250, 350]
+    // lat [-1.215, -1.205]   -> row [50, 150]
+    // With +10px padding: col [240, 360] (w=120), row [40, 160] (h=120) — still 100% inside Green!
+    let aoi_ring = vec![
+        [116.825, -1.215],
+        [116.835, -1.215],
+        [116.835, -1.205],
+        [116.825, -1.205],
+        [116.825, -1.215],
+    ];
+
+    let clip = clip_orthomosaic_for_aoi_with_conn(
+        &mut conn,
+        &images_dir,
+        ortho_id,
+        &aoi_ring,
+        &staging_dir,
+        "aoi_green_quad",
+        2048,
+    )
+    .expect("AOI clip must succeed");
+
+    // 1. Clipped file exists & matches exact cropped dimensions (strictly smaller than 400x400)
+    let clipped_path = Path::new(&clip.clipped_image_path);
+    assert!(clipped_path.is_file(), "clipped output image must exist");
+    assert_eq!((clip.width, clip.height), (120, 120));
+    assert!(!clip.was_downscaled);
+    assert_eq!(clip.mime_type, "image/png");
+    assert!(clip.gsd_m > 0.0);
+
+    // 2. Pixel data inside the clipped file is pure Green (0, 255, 0) — proves exact AOI crop
+    let decoded = image::open(clipped_path)
+        .expect("decode clipped PNG")
+        .to_rgb8();
+    assert_eq!(decoded.dimensions(), (120, 120));
+    [(0, 0), (60, 60), (119, 119), (10, 110), (110, 10)]
+        .into_iter()
+        .for_each(|(sx, sy)| {
+            assert_eq!(
+                decoded.get_pixel(sx, sy).0,
+                [0, 255, 0],
+                "pixel ({sx}, {sy}) in clipped AOI image must match Green Top-Right quadrant"
+            );
+        });
+
+    // 3. Clipped geographic bounds strictly cover the AOI inside Top-Right quadrant
+    assert!(clip.bounds[0] >= 116.82 && clip.bounds[0] <= 116.825);
+    assert!(clip.bounds[2] >= 116.835 && clip.bounds[2] <= 116.84);
+    assert!(clip.bounds[1] >= -1.22 && clip.bounds[1] <= -1.215);
+    assert!(clip.bounds[3] >= -1.205 && clip.bounds[3] <= -1.20);
+
+    // 4. Plugin input payload (payload.yaml) receives the exact clipped file, bounds & AOI
+    let mut parameters = HashMap::new();
+    parameters.insert("image_bounds".to_string(), serde_json::json!(clip.bounds));
+    let payload = ExecutionPayload {
+        execution_id: "exec_clip_verify_01".to_string(),
+        session_id: None,
+        output_dir: temp.path().join("plugin_out").to_string_lossy().to_string(),
+        target: ExecutionTarget {
+            granularity: "single_image".to_string(),
+            image_path: clip.clipped_image_path.clone(),
+            mime_type: clip.mime_type.clone(),
+            metadata: Some(serde_json::json!({
+                "resolution": [clip.width, clip.height],
+                "gps": { "lat": clip.center_lat, "lon": clip.center_lon },
+                "gsd_m": clip.gsd_m,
+                "georeference": { "crs": "EPSG:4326", "bounds": clip.bounds }
+            })),
+        },
+        aoi: Some(serde_json::json!({
+            "type": "geojson_polygon",
+            "geometry": { "type": "Polygon", "coordinates": [aoi_ring] }
+        })),
+        parameters,
+    };
+
+    let yaml = serde_yaml::to_string(&payload).expect("serialize plugin payload.yaml");
+    let parsed: serde_yaml::Value = serde_yaml::from_str(&yaml).expect("parse payload.yaml");
+    assert_eq!(
+        parsed["target"]["image_path"].as_str(),
+        Some(clip.clipped_image_path.as_str())
+    );
+    assert_eq!(parsed["target"]["mime_type"].as_str(), Some("image/png"));
+    assert!(
+        parsed["parameters"]["image_bounds"].is_sequence(),
+        "image_bounds must be delivered in plugin parameters"
+    );
+    assert!(
+        parsed["aoi"]["geometry"]["coordinates"].is_sequence(),
+        "AOI polygon must be delivered in plugin payload"
+    );
 }

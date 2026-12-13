@@ -952,6 +952,7 @@ async fn publish_batch_item(
             &result_json,
             Some(layer_name),
             Some(&image_id),
+            None,
             Some(&session_id),
             Some(&plugin_id),
             None,

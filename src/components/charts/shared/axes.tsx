@@ -3,7 +3,7 @@
 import type { Plot } from "./geometry";
 import { formatCompact, labelStep, type Scale } from "./utils";
 
-export interface AxesProps {
+interface AxesProps {
   readonly plot: Plot;
   readonly scale: Scale;
   readonly yAt: (value: number) => number;

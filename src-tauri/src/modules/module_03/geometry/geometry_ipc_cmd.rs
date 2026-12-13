@@ -1,9 +1,9 @@
-//! Berkas ini berisi implementasi endpoint Tauri IPC Command untuk pengukuran geometri spasial.
+//! Tauri IPC command endpoints for spatial geometry measurements.
 //!
-//! Komponen dan fungsi command yang didefinisikan dalam berkas ini:
-//! - `measure_distance`: Command untuk menghitung jarak lingkaran besar antara dua titik via Haversine.
-//! - `measure_area`: Command untuk menghitung luas poligon permukaan bola bumi via Spherical Excess.
-//! - `measure_perimeter`: Command untuk menghitung keliling poligon batas terluar dalam meter.
+//! Components and command functions defined in this file:
+//! - `measure_distance`: Command to compute great-circle distance between two points via Haversine.
+//! - `measure_area`: Command to compute spherical polygon surface area via Spherical Excess.
+//! - `measure_perimeter`: Command to compute polygon boundary perimeter in meters.
 
 use super::geometry_ipc_struct::{
     MeasureAreaRequest, MeasureAreaResponse, MeasureDistanceRequest, MeasureDistanceResponse,
@@ -12,7 +12,7 @@ use super::geometry_ipc_struct::{
 use crate::modules::module_03::{error::MapControllerError, geometry, ipc_handler};
 use crate::plugin_manager::error::CommandError;
 
-/// Mengukur jarak lingkaran besar (great-circle distance) antara dua titik koordinat via Haversine.
+/// Measures the great-circle distance between two coordinate points via Haversine.
 #[tauri::command]
 pub fn measure_distance(
     request: MeasureDistanceRequest,
@@ -26,7 +26,7 @@ pub fn measure_distance(
     })
 }
 
-/// Mengukur luas poligon permukaan bola bumi via spherical excess method.
+/// Measures the spherical surface area of a polygon via the spherical excess method.
 #[tauri::command]
 pub fn measure_area(request: MeasureAreaRequest) -> Result<MeasureAreaResponse, CommandError> {
     ipc_handler::handle_command(|| -> Result<MeasureAreaResponse, MapControllerError> {
@@ -37,7 +37,7 @@ pub fn measure_area(request: MeasureAreaRequest) -> Result<MeasureAreaResponse, 
     })
 }
 
-/// Mengukur keliling (total perimeter boundary) sebuah poligon.
+/// Measures the perimeter (total boundary length) of a polygon.
 #[tauri::command]
 pub fn measure_perimeter(
     request: MeasurePerimeterRequest,
