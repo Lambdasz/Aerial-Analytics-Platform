@@ -1,6 +1,12 @@
 /* style.css */
 
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Poppins:wght@400;600&display=swap");
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("../assets/fonts/PlusJakartaSans-Variable.woff2") format("woff2");
+}
 
 /* Shell */
 
@@ -12,6 +18,12 @@
   overflow: hidden;
   background-color: #eceef0;
   color: #1b1f27;
+  font-family:
+    "Plus Jakarta Sans",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
 }
 
 .app-shell .app-shell_navbar {
@@ -23,7 +35,12 @@
   color: #1b1f27;
   box-shadow: none;
   border-bottom: 0;
-  font-family: "Poppins", sans-serif;
+  font-family:
+    "Plus Jakarta Sans",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -66,7 +83,12 @@
   background-color: #f8f8f9;
   color: #1b1f27;
   border-right: 1px solid rgba(17, 20, 24, 0.06);
-  font-family: "DM Sans", sans-serif;
+  font-family:
+    "Plus Jakarta Sans",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
 }
 
 .app-shell_logo {
@@ -263,7 +285,12 @@
   gap: 8px;
   min-width: 0;
   margin-left: auto;
-  font-family: "DM Sans", sans-serif;
+  font-family:
+    "Plus Jakarta Sans",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
 }
 
 .app-shell_project {
@@ -761,7 +788,12 @@ input[type="range"]::-moz-range-thumb:hover {
   padding: 0 10px;
   border-radius: 8px;
   color: #3a404c;
-  font-family: "DM Sans", sans-serif;
+  font-family:
+    "Plus Jakarta Sans",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   font-size: 14px;
   cursor: pointer;
 }
