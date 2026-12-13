@@ -17,7 +17,7 @@ use super::supervisor::supervise_execution;
 use super::target_lookup::autofill_image_metadata;
 use super::types_and_gating::{
     build_execution_payload, extract_execution_target, resolve_completion_outcome,
-    resolve_effective_parameters, CompletionEvent, JobHandleDto, JobStatusDto,
+    resolve_effective_parameters, CompletionEvent, CompletionOutcome, JobHandleDto, JobStatusDto,
     PluginExecutionTarget, StartJobRequestDto,
 };
 use super::{ActiveJobTracker, JobRecord};
@@ -161,37 +161,62 @@ async fn prepare_request(
     .await
 }
 
+/// Fails with `IMAGE_NOT_FOUND` unless the target image exists on disk.
+async fn ensure_target_image_exists(path: &str) -> Result<(), CommandError> {
+    let target_img = Path::new(path);
+    if tokio::fs::try_exists(target_img).await.unwrap_or(false) {
+        return Ok(());
+    }
+    Err(cmd_err(
+        "IMAGE_NOT_FOUND",
+        format!("Target image file not found: {:?}", target_img),
+    ))
+}
+
+/// Reads the image's stored EXIF/image metadata under the shared SQLite lock.
+///
+/// # Purity
+/// Impure: takes the database mutex and runs a synchronous query.
+fn autofill_metadata_from_db(
+    db: &std::sync::Mutex<rusqlite::Connection>,
+    image_path: &str,
+) -> Result<Option<serde_json::Value>, CommandError> {
+    let conn = db.lock().map_err(|_| {
+        cmd_err(
+            "STATE_ERROR",
+            "Database lock poisoned while resolving image metadata",
+        )
+    })?;
+    Ok(autofill_image_metadata(&conn, image_path))
+}
+
+/// Runs [`autofill_metadata_from_db`] on a blocking thread.
+async fn lookup_image_metadata(
+    image_path: &str,
+    state: &crate::AppState,
+) -> Result<Option<serde_json::Value>, CommandError> {
+    let db = state.db.clone();
+    let path = image_path.to_string();
+    run_blocking("STATE_ERROR", "Image metadata lookup", move || {
+        autofill_metadata_from_db(&db, &path)
+    })
+    .await
+}
+
 /// Validates target image existence on disk and backfills missing EXIF/image
 /// metadata from SQLite when the caller omitted `request.metadata`.
 async fn validate_and_autofill_request(
     request: StartJobRequestDto,
     state: &crate::AppState,
 ) -> Result<StartJobRequestDto, CommandError> {
-    let target_img = PathBuf::from(&request.target_image_path);
-    if !tokio::fs::try_exists(&target_img).await.unwrap_or(false) {
-        return Err(cmd_err(
-            "IMAGE_NOT_FOUND",
-            format!("Target image file not found: {:?}", target_img),
-        ));
-    }
+    ensure_target_image_exists(&request.target_image_path).await?;
 
     // Callers that did not decode EXIF can still get complete payloads:
     // fill resolution/GPS/altitude/timestamp from the imported image row.
     if request.metadata.is_some() {
         return Ok(request);
     }
-    let db = state.db.clone();
-    let target_path = request.target_image_path.clone();
-    let metadata = run_blocking("STATE_ERROR", "Image metadata lookup", move || {
-        let conn = db.lock().map_err(|_| {
-            cmd_err(
-                "STATE_ERROR",
-                "Database lock poisoned while resolving image metadata",
-            )
-        })?;
-        Ok(autofill_image_metadata(&conn, &target_path))
-    })
-    .await?;
+    let metadata = lookup_image_metadata(&request.target_image_path, state).await?;
     Ok(StartJobRequestDto {
         metadata,
         ..request
@@ -331,38 +356,71 @@ fn spawn_supervisor_task(
     app: Option<tauri::AppHandle>,
     tracker_arc: std::sync::Arc<tokio::sync::RwLock<ActiveJobTracker>>,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let res = supervise_execution(
-            child,
-            job_id.clone(),
-            result_path,
-            output_dir,
-            timeout_secs,
-            app.clone(),
-            tracker_arc.clone(),
-        )
-        .await;
-        let outcome = resolve_completion_outcome(&job_id, res);
+    tokio::spawn(run_supervisor_job(
+        child,
+        job_id,
+        result_path,
+        output_dir,
+        timeout_secs,
+        app,
+        tracker_arc,
+    ))
+}
 
-        // The tracker lock is released before emitting, so a slow event
-        // listener never blocks other jobs. A record that is gone (aborted
-        // and cleaned up) is not updated and not announced.
-        let recorded = {
-            let mut tracker = tracker_arc.write().await;
-            tracker.jobs.get_mut(&job_id).map(|record| {
-                record.status = outcome.status;
-                record.result = outcome.result;
-                // The pid is stale from now on: never signal it again.
-                record.child_pid = None;
-            })
-        };
+/// Supervises one job to its end, records the outcome, then announces it.
+async fn run_supervisor_job(
+    child: tokio::process::Child,
+    job_id: String,
+    result_path: PathBuf,
+    output_dir: PathBuf,
+    timeout_secs: u64,
+    app: Option<tauri::AppHandle>,
+    tracker_arc: std::sync::Arc<tokio::sync::RwLock<ActiveJobTracker>>,
+) {
+    let res = supervise_execution(
+        child,
+        job_id.clone(),
+        result_path,
+        output_dir,
+        timeout_secs,
+        app.clone(),
+        tracker_arc.clone(),
+    )
+    .await;
+    let outcome = resolve_completion_outcome(&job_id, res);
 
-        if let (Some(()), Some(app_handle)) = (recorded, app.as_ref()) {
-            use tauri::Emitter;
-            let _ = match &outcome.event {
-                CompletionEvent::Result(dto) => app_handle.emit("plugin://completed", dto),
-                CompletionEvent::Failure(payload) => app_handle.emit("plugin://completed", payload),
-            };
-        }
-    })
+    // The tracker lock is released inside `record_job_completion` before
+    // emitting, so a slow event listener never blocks other jobs. A record
+    // that is gone (aborted and cleaned up) is not announced.
+    let Some(event) = record_job_completion(&tracker_arc, &job_id, outcome).await else {
+        return;
+    };
+    if let Some(app_handle) = app.as_ref() {
+        emit_completion_event(app_handle, &event);
+    }
+}
+
+/// Stores the outcome on the job's record and returns the event to announce,
+/// or `None` when the record no longer exists.
+async fn record_job_completion(
+    tracker_arc: &tokio::sync::RwLock<ActiveJobTracker>,
+    job_id: &str,
+    outcome: CompletionOutcome,
+) -> Option<CompletionEvent> {
+    let mut tracker = tracker_arc.write().await;
+    let record = tracker.jobs.get_mut(job_id)?;
+    record.status = outcome.status;
+    record.result = outcome.result;
+    // The pid is stale from now on: never signal it again.
+    record.child_pid = None;
+    Some(outcome.event)
+}
+
+/// Emits `plugin://completed` for a recorded outcome.
+fn emit_completion_event(app_handle: &tauri::AppHandle, event: &CompletionEvent) {
+    use tauri::Emitter;
+    let _ = match event {
+        CompletionEvent::Result(dto) => app_handle.emit("plugin://completed", dto),
+        CompletionEvent::Failure(payload) => app_handle.emit("plugin://completed", payload),
+    };
 }
