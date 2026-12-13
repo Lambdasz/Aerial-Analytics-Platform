@@ -1,12 +1,12 @@
-//! Berkas ini adalah modul agregator dan re-export untuk submodul Foto Drone & Metadata Geotagged.
+//! Aggregator and re-export module for the Drone Photos & Geotagged Metadata submodule.
 //!
-//! Submodul yang terdaftar:
-//! - `drone_photo_ipc_cmd`: Endpoint Tauri Command untuk query foto drone geotagged & ringkasan sesi.
-//! - `drone_photo_orm_struct`: Struct baris Diesel ORM baca-saja untuk tabel `image` & `session` Modul 1.
-//! - `drone_photo_storage_io`: Layanan pembacaan SQLite berbasis Diesel ORM untuk foto drone & sesi.
-//! - `drone_photo_struct`: Definisi struktur data `PhotoMetadata`.
-//! - `photo_query_logic`: Pure logic query foto & agregasi sesi aktif/archived.
-//! - `photo_session_struct`: Struktur data ringkasan sesi `SessionPhotoSummary` & `ProjectPhotoSessionsSummary`.
+//! Registered submodules:
+//! - `drone_photo_ipc_cmd`: Tauri command endpoints for querying geotagged drone photos and session summaries.
+//! - `drone_photo_orm_struct`: Read-only Diesel ORM row structs for Module 1's `image` and `session` tables.
+//! - `drone_photo_storage_io`: Diesel ORM SQLite query service for drone photos and sessions.
+//! - `drone_photo_struct`: `PhotoMetadata` data structure definition.
+//! - `photo_query_logic`: Pure logic for photo queries and active/archived session aggregation.
+//! - `photo_session_struct`: `SessionPhotoSummary` and `ProjectPhotoSessionsSummary` session summary data structures.
 
 pub mod drone_photo_ipc_cmd;
 pub mod drone_photo_orm_struct;
@@ -22,5 +22,5 @@ pub use drone_photo_ipc_cmd::*;
 pub use drone_photo_struct::*;
 pub use photo_session_struct::*;
 
-// Alias kompatibilitas mundur internal
+// Internal backwards-compatibility alias
 pub use drone_photo_ipc_cmd as commands;

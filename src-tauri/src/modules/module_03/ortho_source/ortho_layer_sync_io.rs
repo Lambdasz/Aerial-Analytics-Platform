@@ -1,8 +1,8 @@
-//! Sinkronisasi database SQLite berbasis Diesel ORM untuk citra ortomosaik (`ortho_source`).
+//! Diesel ORM SQLite database synchronization for orthomosaic imagery (`ortho_source`).
 //!
-//! Menangani ringkasan cascade delete, penghapusan transaksional dependensi (`ortho_image`
-//! dan `layer`), migrasi satu-kali berkas JSON legacy di disk ke SQLite,
-//! rekonsiliasi folder `map_storage/images/` terhadap tabel SQLite, serta registrasi layer ortho.
+//! Handles cascade delete summaries, transactional deletion of dependents (`ortho_image`
+//! and `layer`), one-time migration of legacy JSON files on disk into SQLite,
+//! reconciliation of `map_storage/images/` against SQLite tables, and ortho layer registration.
 
 use std::collections::HashSet;
 use std::fs;
@@ -21,7 +21,7 @@ use crate::modules::module_03::layers::store as layer_store;
 use crate::modules::module_03::layers::types::LayerState;
 use crate::modules::module_03::orm_schema::ortho_image;
 
-/// Memeriksa apakah entri `ortho_image` dengan ID tertentu ada di tabel SQLite.
+/// Checks whether an `ortho_image` entry with the given ID exists in the SQLite table.
 pub fn ortho_image_exists(
     conn: &mut SqliteConnection,
     id: &str,
@@ -31,7 +31,7 @@ pub fn ortho_image_exists(
     Ok(found)
 }
 
-/// Menghitung ringkasan dependensi cascade (layer SQLite) menggunakan koneksi Diesel ORM.
+/// Computes the cascade dependency summary (SQLite layer) using a Diesel ORM connection.
 pub fn get_ortho_cascade_summary_with_conn(
     conn: &mut SqliteConnection,
     id: &str,
@@ -47,7 +47,7 @@ pub fn get_ortho_cascade_summary_with_conn(
     })
 }
 
-/// Menghitung data cascade (layer terikat pada SQLite) sebelum penghapusan citra.
+/// Computes cascade dependency info (linked SQLite layer) before deleting an image.
 pub fn get_ortho_cascade_summary(
     store: &MapStore,
     id: &str,
@@ -56,8 +56,8 @@ pub fn get_ortho_cascade_summary(
     store.with_connection(|conn| get_ortho_cascade_summary_with_conn(conn, id))
 }
 
-/// Menghapus entri `ortho_image` beserta dependensi SQLite (`layer`)
-/// dalam satu transaksi Diesel ORM. Mengembalikan `(ortho_deleted, layer_deleted)`.
+/// Deletes an `ortho_image` entry and its SQLite dependents (`layer`)
+/// in a single Diesel ORM transaction. Returns `(ortho_deleted, layer_deleted)`.
 pub fn delete_ortho_db_records_with_conn(
     conn: &mut SqliteConnection,
     id: &str,
@@ -70,8 +70,8 @@ pub fn delete_ortho_db_records_with_conn(
     })
 }
 
-/// Menghapus dependensi SQLite (`ortho_image` dan `layer` terikat)
-/// dalam satu transaksi Diesel ORM via [`MapStore`].
+/// Deletes SQLite dependents (`ortho_image` and linked `layer`)
+/// in a single Diesel ORM transaction via [`MapStore`].
 pub fn delete_ortho_db_dependents(
     store: &MapStore,
     id: &str,
@@ -79,7 +79,7 @@ pub fn delete_ortho_db_dependents(
     store.with_connection(|conn| delete_ortho_db_records_with_conn(conn, id))
 }
 
-/// Fungsi murni: mengekstrak `image_id` dari nama folder karantina `.trash_{id}_{timestamp}`.
+/// Pure function: extracts `image_id` from a quarantine folder name `.trash_{id}_{timestamp}`.
 fn parse_quarantined_image_id(folder_name: &str) -> Option<&str> {
     let without_prefix = folder_name.strip_prefix(".trash_")?;
     Some(match without_prefix.rfind('_') {
@@ -88,7 +88,7 @@ fn parse_quarantined_image_id(folder_name: &str) -> Option<&str> {
     })
 }
 
-/// Fungsi murni: menentukan apakah nama folder sesuai pola ID `ortho_*` atau `raster_*`.
+/// Pure function: determines whether a folder name matches the `ortho_*` or `raster_*` ID pattern.
 fn is_managed_image_folder(folder_name: &str) -> bool {
     if folder_name.starts_with('.') {
         return false;
@@ -100,8 +100,8 @@ fn is_managed_image_folder(folder_name: &str) -> bool {
     is_ortho || is_raster
 }
 
-/// Migrasi satu-kali dan idempoten dari berkas `meta.json` / `metadata.json` legacy di disk
-/// ke tabel SQLite `ortho_image`, lalu menghapus berkas JSON lama agar disk bebas storage JSON.
+/// One-time, idempotent migration of legacy `meta.json` / `metadata.json` files on disk
+/// into the SQLite `ortho_image` table, removing the old JSON files afterward so disk is free of JSON storage.
 pub fn migrate_legacy_ortho_json_in_dir(
     conn: &mut SqliteConnection,
     images_dir: &Path,
@@ -163,7 +163,7 @@ pub fn migrate_legacy_ortho_json_in_dir(
                 .do_nothing()
                 .execute(conn)?;
 
-            // Bersihkan berkas JSON legacy setelah data aman tersimpan di SQLite
+            // Remove legacy JSON files once data is safely stored in SQLite
             let _ = fs::remove_file(&meta_file);
             if tech_file.is_file() {
                 let _ = fs::remove_file(&tech_file);
@@ -173,7 +173,7 @@ pub fn migrate_legacy_ortho_json_in_dir(
         })
 }
 
-/// Menangani sisa folder karantina `.trash_*` terhadap keberadaan baris `ortho_image`/`layer` di SQLite.
+/// Reconciles leftover `.trash_*` quarantine folders against `ortho_image`/`layer` rows in SQLite.
 fn reconcile_quarantined_folders(conn: &mut SqliteConnection, images_dir: &Path) {
     if !images_dir.is_dir() {
         return;
@@ -207,8 +207,8 @@ fn reconcile_quarantined_folders(conn: &mut SqliteConnection, images_dir: &Path)
         });
 }
 
-/// Auto-heal: mendaftarkan ulang layer raster yang hilang di tabel `layer`
-/// berdasarkan baris yang ada di tabel SQLite `ortho_image`.
+/// Auto-heal: re-registers raster layers missing from the `layer` table
+/// based on rows present in the SQLite `ortho_image` table.
 fn auto_heal_missing_layers(conn: &mut SqliteConnection) -> Result<(), MapControllerError> {
     let ortho_rows: Vec<(String, String, Option<String>)> = ortho_image::table
         .select((
@@ -242,8 +242,8 @@ fn auto_heal_missing_layers(conn: &mut SqliteConnection) -> Result<(), MapContro
     Ok(())
 }
 
-/// Menghapus row layer raster yatim di SQLite yang ID-nya sudah tidak terdaftar di `ortho_image`
-/// maupun di direktori `images/result_image/`.
+/// Deletes orphaned raster layer rows in SQLite whose IDs are no longer registered in `ortho_image`
+/// or present in `images/result_image/`.
 fn remove_orphan_raster_layers(
     conn: &mut SqliteConnection,
     images_dir: &Path,
@@ -288,7 +288,7 @@ fn remove_orphan_raster_layers(
     Ok(())
 }
 
-/// Rekonsiliasi konsistensi direktori citra dengan tabel SQLite `ortho_image` dan `layer`.
+/// Reconciles image directory consistency with the SQLite `ortho_image` and `layer` tables.
 pub fn reconcile_storage_layers_in_dir(
     conn: &mut SqliteConnection,
     images_dir: &Path,
@@ -299,7 +299,7 @@ pub fn reconcile_storage_layers_in_dir(
     remove_orphan_raster_layers(conn, images_dir)
 }
 
-/// Merekonsiliasi tabel SQLite `ortho_image` & `layer` terhadap direktori citra aplikasi.
+/// Reconciles the SQLite `ortho_image` and `layer` tables against the application image directory.
 pub fn reconcile_storage_layers_with_conn(
     conn: &mut SqliteConnection,
 ) -> Result<(), MapControllerError> {
@@ -307,12 +307,12 @@ pub fn reconcile_storage_layers_with_conn(
     reconcile_storage_layers_in_dir(conn, &images_dir)
 }
 
-/// Merekonsiliasi `map_storage/images` terhadap SQLite via [`MapStore`].
+/// Reconciles `map_storage/images` against SQLite via [`MapStore`].
 pub fn reconcile_storage_layers(store: &MapStore) -> Result<(), MapControllerError> {
     store.with_connection(reconcile_storage_layers_with_conn)
 }
 
-/// Mendaftarkan konfigurasi layer orthomosaic baru ke tabel SQLite `layer` menggunakan koneksi eksplisit.
+/// Registers a new orthomosaic layer configuration in the SQLite `layer` table using an explicit connection.
 pub fn register_ortho_layer_with_conn(
     conn: &mut SqliteConnection,
     image_id: &str,

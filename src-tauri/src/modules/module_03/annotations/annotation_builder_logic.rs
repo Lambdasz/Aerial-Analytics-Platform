@@ -1,13 +1,13 @@
-//! Berkas ini berisi logika fungsional murni pembentukan dan perhitungan metrik anotasi peta (zero I/O).
+//! Pure functional logic for constructing map annotations and computing their metrics (zero I/O).
 //!
-//! Catatan fungsi bawaan Rust: memanfaatkan iterator `core::iter::Iterator` (`map`, `collect` ke
-//! `Result<Vec<_>, _>`, `sum`) dan `core::slice::windows(2)` untuk menyusun poligon serta
-//! menghitung panjang geodesik tanpa mutasi lokal.
+//! Rust built-in note: uses `core::iter::Iterator` (`map`, `collect` into
+//! `Result<Vec<_>, _>`, `sum`) and `core::slice::windows(2)` to assemble polygons and
+//! compute geodesic lengths without local mutation.
 //!
-//! Komponen dan fungsi yang didefinisikan dalam berkas ini:
-//! - `compute_annotation_metrics`: Memvalidasi geometri WGS84 serta menghitung luas/panjang geodesik di backend.
-//! - `create_annotation`: Membentuk struct `AnnotationFeature` secara deterministik dengan metrik terhitung.
-//! - `recompute_annotation_metrics`: Menghitung ulang metrik geodesik saat geometri anotasi diperbarui.
+//! Components and functions defined in this file:
+//! - `compute_annotation_metrics`: Validates WGS84 geometry and computes geodesic area/length on the backend.
+//! - `create_annotation`: Deterministically constructs an `AnnotationFeature` struct with computed metrics.
+//! - `recompute_annotation_metrics`: Recomputes geodesic metrics when an annotation's geometry is updated.
 
 use super::annotation_entity_struct::AnnotationFeature;
 use crate::modules::module_03::aoi::aoi_entity_struct::{Coordinate, Polygon};
@@ -18,7 +18,7 @@ use crate::modules::module_03::geometry::{
 use crate::modules::module_03::photos::photo_query_logic::normalize_optional_id;
 use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 
-/// Mengonversi slice `[lon, lat]` menjadi `Coordinate` dan memvalidasi rentang WGS84.
+/// Converts a `[lon, lat]` slice into a `Coordinate` and validates WGS84 bounds.
 fn vec_to_coordinate(coords: &[f64]) -> Result<Coordinate, MapControllerError> {
     if coords.len() < 2 {
         return Err(MapControllerError::InvalidGeometry(
@@ -30,7 +30,7 @@ fn vec_to_coordinate(coords: &[f64]) -> Result<Coordinate, MapControllerError> {
     Ok(pt)
 }
 
-/// Mengonversi array ring koordinat menjadi `Polygon` tervalidasi secara fungsional.
+/// Functionally converts an array of coordinate rings into a validated `Polygon`.
 fn to_polygon(rings: &[Vec<Vec<f64>>]) -> Result<Polygon, MapControllerError> {
     let polygon: Polygon = rings
         .iter()
@@ -44,7 +44,7 @@ fn to_polygon(rings: &[Vec<Vec<f64>>]) -> Result<Polygon, MapControllerError> {
     Ok(polygon)
 }
 
-/// Memvalidasi geometri anotasi dan menghitung metrik geodesik `(area_sq_m, length_m)`.
+/// Validates annotation geometry and computes geodesic metrics `(area_sq_m, length_m)`.
 pub fn compute_annotation_metrics(
     geometry: &SpatialGeometry,
 ) -> Result<(Option<f64>, Option<f64>), MapControllerError> {
@@ -78,7 +78,7 @@ pub fn compute_annotation_metrics(
     }
 }
 
-/// Membentuk data anotasi secara fungsional murni dengan validasi WGS84 dan perhitungan metrik backend.
+/// Purely constructs an annotation with WGS84 validation and backend metric calculation.
 pub fn create_annotation(
     id: String,
     text: String,
@@ -101,7 +101,7 @@ pub fn create_annotation(
     })
 }
 
-/// Menghitung ulang metrik geodesik pada entitas `AnnotationFeature` yang sudah ada.
+/// Recomputes geodesic metrics on an existing `AnnotationFeature` entity.
 pub fn recompute_annotation_metrics(
     annotation: AnnotationFeature,
 ) -> Result<AnnotationFeature, MapControllerError> {

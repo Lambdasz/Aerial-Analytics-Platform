@@ -1,11 +1,11 @@
-//! Berkas ini adalah modul agregator dan re-export untuk submodul Catatan Anotasi Peta.
+//! Aggregator and re-export module for the Map Annotations submodule.
 //!
-//! Submodul yang terdaftar:
-//! - `annotation_builder_logic`: Logika fungsional murni pembentukan AnnotationFeature.
-//! - `annotation_entity_struct`: Definisi struktur data GeoJSON AnnotationFeature.
-//! - `annotation_ipc_cmd`: Endpoint Tauri Command untuk CRUD anotasi inspeksi peta.
-//! - `annotation_orm_struct`: Struct baris Diesel ORM untuk tabel SQLite `annotation`.
-//! - `annotation_storage_io`: Layanan persistensi SQLite berbasis Diesel ORM untuk anotasi.
+//! Registered submodules:
+//! - `annotation_builder_logic`: Pure functional logic for constructing `AnnotationFeature`.
+//! - `annotation_entity_struct`: GeoJSON `AnnotationFeature` data structure definition.
+//! - `annotation_ipc_cmd`: Tauri Command endpoints for map inspection annotation CRUD.
+//! - `annotation_orm_struct`: Diesel ORM row struct for the SQLite `annotation` table.
+//! - `annotation_storage_io`: Diesel ORM SQLite persistence service for annotations.
 
 pub mod annotation_builder_logic;
 pub mod annotation_entity_struct;
@@ -16,5 +16,5 @@ pub mod annotation_storage_io;
 #[cfg(test)]
 mod tests;
 
-// Alias kompatibilitas mundur internal
+// Internal backward-compatibility alias
 pub use annotation_ipc_cmd as commands;

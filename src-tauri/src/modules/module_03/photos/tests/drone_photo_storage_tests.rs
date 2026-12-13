@@ -1,4 +1,4 @@
-//! Pengujian unit Diesel ORM untuk layanan persistensi foto drone & sesi (`drone_photo_storage_io`).
+//! Diesel ORM unit tests for the drone photo and session persistence service (`drone_photo_storage_io`).
 
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;

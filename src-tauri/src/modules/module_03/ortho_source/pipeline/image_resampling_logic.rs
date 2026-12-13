@@ -1,15 +1,15 @@
-//! Berkas ini berisi logika murni resampling piksel dan parsing header JPEG dari buffer (zero I/O).
+//! Pure pixel resampling logic and JPEG header parsing from memory buffers (zero I/O).
 //!
-//! Catatan fungsi bawaan Rust: memanfaatkan operasi slice (`chunks_exact`, `len`), iterator
-//! (`map`, `zip`, `collect`), serta `Ord::max` (`u32::max`) untuk penskalaan dimensi target.
+//! Note on Rust built-ins: leverages slice operations (`chunks_exact`, `len`), iterators
+//! (`map`, `zip`, `collect`), and `Ord::max` (`u32::max`) for target dimension scaling.
 //!
-//! Komponen dan fungsi yang didefinisikan dalam berkas ini:
-//! - `parse_jpeg_sof_from_bytes`: Mem-parse marker SOF JPEG (Baseline/Progressive/Arithmetic/12-bit/CMYK) dari buffer header.
-//! - `expand_grayscale_to_rgb_parallel`: Mengonversi baris/frame grayscale ke RGB secara paralel via Rayon.
-//! - `expand_grayscale_alpha_to_rgba_parallel`: Mengonversi baris/frame grayscale+alpha ke RGBA secara paralel via Rayon.
-//! - `resample_rgb_buffer_parallel`: Meresampling buffer RGB mentah secara paralel per baris output dengan Rayon.
-//! - `resample_dynamic_image_box_filter`: Box-filter resampling `DynamicImage` secara paralel via Rayon.
-//! - `resample_rgb_image_box_filter`: Box-filter resampling `RgbImage` secara paralel via Rayon.
+//! Components and functions defined in this file:
+//! - `parse_jpeg_sof_from_bytes`: Parses JPEG SOF markers (Baseline/Progressive/Arithmetic/12-bit/CMYK) from a header buffer.
+//! - `expand_grayscale_to_rgb_parallel`: Converts a grayscale row/frame to RGB in parallel via Rayon.
+//! - `expand_grayscale_alpha_to_rgba_parallel`: Converts a grayscale+alpha row/frame to RGBA in parallel via Rayon.
+//! - `resample_rgb_buffer_parallel`: Resamples a raw RGB buffer in parallel per output row using Rayon.
+//! - `resample_dynamic_image_box_filter`: Box-filter resamples a `DynamicImage` in parallel via Rayon.
+//! - `resample_rgb_image_box_filter`: Box-filter resamples an `RgbImage` in parallel via Rayon.
 
 use std::ops::ControlFlow;
 
@@ -21,20 +21,20 @@ use crate::modules::module_03::ortho_source::streaming_resampler::{
     resample_buffer_parallel, ChannelCount,
 };
 
-/// Hasil inspeksi marker SOF dari buffer header JPEG.
+/// Result of inspecting SOF markers from a JPEG header buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JpegHeaderProbe {
-    /// Marker SOF ditemukan (`(is_progressive, width, height)`).
+    /// SOF marker found (`(is_progressive, width, height)`).
     Found {
         is_progressive: bool,
         width: u32,
         height: u32,
     },
-    /// Buffer 128 KB awal belum memuat marker SOF (butuh fallback dimensi).
+    /// Initial 128 KB buffer did not contain an SOF marker (requires dimension fallback).
     NotFoundInPrefix,
 }
 
-/// Mem-parse header marker SOF JPEG murni dari irisan byte (`&[u8]`) tanpa akses disk.
+/// Purely parses JPEG SOF header markers from a byte slice (`&[u8]`) with no disk access.
 pub fn parse_jpeg_sof_from_bytes(buf: &[u8]) -> Result<JpegHeaderProbe, OrthoImportError> {
     if buf.len() < 4 || buf[0] != 0xFF || buf[1] != 0xD8 {
         return Err(OrthoImportError::FormatTidakDidukung(
@@ -63,7 +63,7 @@ pub fn parse_jpeg_sof_from_bytes(buf: &[u8]) -> Result<JpegHeaderProbe, OrthoImp
 
             let segment_len = ((buf[i + 2] as usize) << 8) | (buf[i + 3] as usize);
 
-            // Tolak Arithmetic Coding (SOF9/10/11/13..15)
+            // Reject Arithmetic Coding (SOF9/10/11/13..15)
             if marker == 0xC9
                 || marker == 0xCA
                 || marker == 0xCB
@@ -75,7 +75,7 @@ pub fn parse_jpeg_sof_from_bytes(buf: &[u8]) -> Result<JpegHeaderProbe, OrthoImp
                 )));
             }
 
-            // Validasi precision & jumlah komponen pada marker SOF
+            // Validate precision & component count in SOF marker
             if (0xC0..=0xC7).contains(&marker) && marker != 0xC4 && i + 9 < buf.len() {
                 let precision = buf[i + 4];
                 if precision == 12 {
@@ -140,9 +140,9 @@ pub fn parse_jpeg_sof_from_bytes(buf: &[u8]) -> Result<JpegHeaderProbe, OrthoImp
     }
 }
 
-/// Mengonversi buffer grayscale 8-bit menjadi RGB 3-channel secara paralel menggunakan Rayon.
+/// Converts an 8-bit grayscale buffer to 3-channel RGB in parallel using Rayon.
 pub fn expand_grayscale_to_rgb_parallel(gray: &[u8]) -> Vec<u8> {
-    // Alasan teknis `let mut rgb`: Rayon `par_chunks_exact_mut` membutuhkan buffer output mutable in-place paralel.
+    // Technical reason for `let mut rgb`: Rayon `par_chunks_exact_mut` requires a mutable in-place parallel output buffer.
     let mut rgb = vec![0u8; gray.len() * 3];
     rgb.par_chunks_exact_mut(3)
         .zip(gray.par_iter())
@@ -154,10 +154,10 @@ pub fn expand_grayscale_to_rgb_parallel(gray: &[u8]) -> Vec<u8> {
     rgb
 }
 
-/// Mengonversi buffer grayscale+alpha 8-bit menjadi RGBA 4-channel secara paralel menggunakan Rayon.
+/// Converts an 8-bit grayscale+alpha buffer to 4-channel RGBA in parallel using Rayon.
 pub fn expand_grayscale_alpha_to_rgba_parallel(gray_alpha: &[u8]) -> Vec<u8> {
     let px_count = gray_alpha.len() / 2;
-    // Alasan teknis `let mut rgba`: Rayon `par_chunks_exact_mut` membutuhkan buffer output mutable in-place paralel.
+    // Technical reason for `let mut rgba`: Rayon `par_chunks_exact_mut` requires a mutable in-place parallel output buffer.
     let mut rgba = vec![0u8; px_count * 4];
     rgba.par_chunks_exact_mut(4)
         .zip(gray_alpha.par_chunks_exact(2))
@@ -170,7 +170,7 @@ pub fn expand_grayscale_alpha_to_rgba_parallel(gray_alpha: &[u8]) -> Vec<u8> {
     rgba
 }
 
-/// Meresampling buffer piksel RGB mentah ke batas `target_dim` secara paralel dengan Rayon (`par_chunks_mut`).
+/// Resamples a raw RGB pixel buffer to the `target_dim` limit in parallel with Rayon (`par_chunks_mut`).
 pub fn resample_rgb_buffer_parallel(
     pixels: Vec<u8>,
     width: u32,
@@ -191,7 +191,7 @@ pub fn resample_rgb_buffer_parallel(
     }
 }
 
-/// Resample sebuah `DynamicImage` ke batas target secara paralel per baris output dengan Rayon.
+/// Resamples a `DynamicImage` to the target limit in parallel per output row with Rayon.
 pub fn resample_dynamic_image_box_filter(
     image: &image::DynamicImage,
     target_dim: u32,
@@ -228,7 +228,7 @@ pub fn resample_dynamic_image_box_filter(
     }
 }
 
-/// Resample sebuah `RgbImage` ke batas target secara paralel per baris output dengan Rayon.
+/// Resamples an `RgbImage` to the target limit in parallel per output row with Rayon.
 pub fn resample_rgb_image_box_filter(
     rgb: &image::RgbImage,
     target_dim: u32,

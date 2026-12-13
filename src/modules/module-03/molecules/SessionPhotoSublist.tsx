@@ -11,7 +11,7 @@ export interface SessionPhotoSublistProps {
 }
 
 /**
- * Daftar foto individual yang menyatu di dalam kartu layer sesi (saat kartu di-maximize).
+ * List of individual photos embedded inside a session layer card (when the card is maximized).
  */
 export const SessionPhotoSublist: React.FC<SessionPhotoSublistProps> = ({
   photos,

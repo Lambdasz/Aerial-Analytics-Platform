@@ -1,8 +1,8 @@
 //! Georeferenced Raster Clipper & Tiled Slicing Engine (Module 3).
 //!
-//! Menyediakan kalkulasi pemotongan geospasial murni dari koordinat poligon WGS84
-//! ke batas piksel raster orthomosaic, serta pembagian ubin (*tiled slicing*)
-//! untuk menjamin penggunaan memori konstan O(1) dan mencegah OOM (*Out Of Memory*).
+//! Provides pure geospatial clipping calculations from WGS84 polygon coordinates
+//! to orthomosaic raster pixel bounds, along with tiled slicing
+//! to ensure constant O(1) memory usage and prevent OOM (*Out Of Memory*).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,17 +16,17 @@ use crate::modules::module_03::db_io::MapStore;
 // 1. FUNCTIONAL CORE (Pure Functions, Zero I/O)
 // ============================================================================
 
-/// Pure: Mengonversi koordinat poligon WGS84 `[[lon, lat], ...]` menjadi batas piksel raster.
+/// Pure: Converts WGS84 polygon coordinates `[[lon, lat], ...]` into raster pixel bounds.
 ///
 /// **Pre-condition**:
-/// - `bounds` berupa `[[south, west], [north, east]]` dengan `south < north` dan `west < east`.
-/// - `img_w > 0` dan `img_h > 0`.
-/// - `polygon_coords` memiliki minimal 3 koordinat.
+/// - `bounds` is `[[south, west], [north, east]]` with `south < north` and `west < east`.
+/// - `img_w > 0` and `img_h > 0`.
+/// - `polygon_coords` has at least 3 coordinates.
 ///
 /// **Post-condition**:
-/// - Mengembalikan `PixelBBox` di mana `min_col < max_col` dan `min_row < max_row`
-///   dengan batas yang di-clamp ke `[0, img_w]` dan `[0, img_h]`.
-/// - Mengembalikan `Err(ClipperError::OutOfBounds)` jika poligon tidak beririsan sama sekali dengan raster.
+/// - Returns a `PixelBBox` where `min_col < max_col` and `min_row < max_row`,
+///   clamped to `[0, img_w]` and `[0, img_h]`.
+/// - Returns `Err(ClipperError::OutOfBounds)` if the polygon does not intersect the raster at all.
 pub fn polygon_to_pixel_bbox(
     polygon_coords: &[[f64; 2]],
     bounds: [[f64; 2]; 2],
@@ -73,12 +73,12 @@ pub fn polygon_to_pixel_bbox(
         },
     );
 
-    // Fast-fail: cek irisan spasial (interseksi AABB)
+    // Fast-fail: check spatial intersection (AABB overlap)
     if poly_max_lon < west || poly_min_lon > east || poly_max_lat < south || poly_min_lat > north {
         return Err(ClipperError::OutOfBounds);
     }
 
-    // Batasi ke dalam jangkauan raster (clamping)
+    // Clamp to the raster extent
     let clamped_min_lon = poly_min_lon.max(west);
     let clamped_max_lon = poly_max_lon.min(east);
     let clamped_min_lat = poly_min_lat.max(south);
@@ -87,9 +87,9 @@ pub fn polygon_to_pixel_bbox(
     let span_lon = east - west;
     let span_lat = north - south;
 
-    // Proyeksi koordinat ke piksel
-    // Kolom: barat (0) ke timur (img_w)
-    // Baris: utara (0) ke selatan (img_h)
+    // Project coordinates to pixels
+    // Columns: west (0) to east (img_w)
+    // Rows: north (0) to south (img_h)
     let raw_col_min = ((clamped_min_lon - west) / span_lon) * img_w as f64;
     let raw_col_max = ((clamped_max_lon - west) / span_lon) * img_w as f64;
     let raw_row_min = ((north - clamped_max_lat) / span_lat) * img_h as f64;
@@ -114,7 +114,7 @@ pub fn polygon_to_pixel_bbox(
     })
 }
 
-/// Pure: Mengonversi [`PixelBBox`] kembali menjadi WGS84 `[min_lon, min_lat, max_lon, max_lat]`.
+/// Pure: Converts a [`PixelBBox`] back to WGS84 `[min_lon, min_lat, max_lon, max_lat]`.
 pub fn pixel_bbox_to_wgs84_bounds(
     bbox: &PixelBBox,
     ortho_bounds: [[f64; 2]; 2],
@@ -137,7 +137,7 @@ pub fn pixel_bbox_to_wgs84_bounds(
     [min_lon, min_lat, max_lon, max_lat]
 }
 
-/// Pure: Estimasi Ground Sampling Distance (meter/piksel) dari bounds WGS84 dan dimensi potongan.
+/// Pure: Estimates Ground Sampling Distance (meters/pixel) from WGS84 bounds and clip dimensions.
 pub fn compute_clip_gsd_m(bounds: [f64; 4], width: u32, height: u32) -> f64 {
     let pixels = (width as f64) * (height as f64);
     if pixels <= 0.0 || bounds[2] <= bounds[0] || bounds[3] <= bounds[1] {
@@ -147,7 +147,7 @@ pub fn compute_clip_gsd_m(bounds: [f64; 4], width: u32, height: u32) -> f64 {
     (width_m * height_m / pixels).max(0.0).sqrt()
 }
 
-/// Pure: Menentukan dimensi target dengan downscale proporsional bila melebihi `max_dimension`.
+/// Pure: Determines target dimensions with proportional downscaling if `max_dimension` is exceeded.
 pub fn bounded_dimensions(width: u32, height: u32, max_dimension: u32) -> (u32, u32, bool) {
     if max_dimension == 0 || (width <= max_dimension && height <= max_dimension) {
         return (width, height, false);
@@ -158,7 +158,7 @@ pub fn bounded_dimensions(width: u32, height: u32, max_dimension: u32) -> (u32, 
     (new_w, new_h, true)
 }
 
-/// Pure: Menyaring ID AOI agar aman dipakai dalam nama berkas staging.
+/// Pure: Sanitizes an AOI ID so it is safe to use in staging filenames.
 fn sanitize_clip_token(raw: &str) -> String {
     let cleaned: String = raw
         .chars()
@@ -178,17 +178,17 @@ fn sanitize_clip_token(raw: &str) -> String {
     }
 }
 
-/// Pure: Membagi bounding box piksel menjadi ubin-ubin slice berukuran tetap.
+/// Pure: Splits a pixel bounding box into fixed-size slice tiles.
 ///
-/// **Aturan Slicing**:
-/// - Jika lebar $\le 2048$ DAN tinggi $\le 2048$, kembalikan **1 slice tunggal** (tanpa slicing).
-/// - Jika dimensi melebihi ambang batas, potong menjadi grid ubin dengan ukuran `chunk_size`
-///   (default 1024) dan overlap `overlap` (default 32).
+/// **Slicing Rules**:
+/// - If width $\le 2048$ AND height $\le 2048$, return **1 single slice** (no slicing).
+/// - If dimensions exceed the threshold, split into a tile grid of size `chunk_size`
+///   (default 1024) with overlap `overlap` (default 32).
 pub fn calculate_slices(bbox: &PixelBBox, chunk_size: u32, overlap: u32) -> Vec<SliceWindow> {
     let w = bbox.width();
     let h = bbox.height();
 
-    // Fast-path: jika area masih dalam toleransi aman single image (<= 2048x2048)
+    // Fast-path: if the area is within the safe single-image tolerance (<= 2048x2048)
     if w <= 2048 && h <= 2048 {
         return vec![SliceWindow {
             slice_index: 0,
@@ -244,7 +244,7 @@ pub fn calculate_slices(bbox: &PixelBBox, chunk_size: u32, overlap: u32) -> Vec<
 // 2. IMPERATIVE SHELL (File I/O, Image Decoding, Slicing Execution)
 // ============================================================================
 
-/// Memotong wilayah sub-citra dari berkas citra sumber dan menyimpannya sebagai PNG.
+/// Crops a sub-image region from the source image file and saves it as a PNG.
 pub fn crop_raster_region(
     source_img_path: &Path,
     window: &SliceWindow,
@@ -267,13 +267,13 @@ pub fn crop_raster_region(
     Ok(())
 }
 
-/// Menghasilkan potongan-potongan slice citra untuk satu Plot dari direktori orthomosaic.
+/// Generates cropped image slices for a single Plot from the orthomosaic directory.
 ///
-/// Memotong orthomosaic berdasarkan poligon plot menjadi satu atau beberapa berkas PNG di `staging_dir`.
+/// Clips the orthomosaic by the plot polygon into one or more PNG files in `staging_dir`.
 ///
-/// **Strategi Berkas Sumber**:
-/// - Metadata koordinat & dimensi dibaca dari tabel SQLite `ortho_image`.
-/// - Memprioritaskan `original.tif` jika tersimpan di disk, lalu fallback ke `display.png` atau `display.jpg`.
+/// **Source File Strategy**:
+/// - Coordinate and dimension metadata is read from the SQLite `ortho_image` table.
+/// - Prioritizes `original.tif` if present on disk, then falls back to `display.png` or `display.jpg`.
 pub fn clip_orthomosaic_for_plot(
     store: &MapStore,
     ortho_id: &str,
@@ -316,7 +316,7 @@ pub(super) struct ResolvedOrthoSource {
     pub(super) height: u32,
 }
 
-/// Memuat berkas sumber biner dan dimensi raster terbaik menggunakan metadata SQLite `ortho_image`.
+/// Loads the best binary source file and raster dimensions using SQLite `ortho_image` metadata.
 pub(super) fn resolve_ortho_source_from_meta(
     target_dir: &Path,
     meta: &StoredImageMetadata,
@@ -354,7 +354,7 @@ pub(super) fn resolve_ortho_source_from_meta(
     })
 }
 
-/// Memuat berkas sumber dan dimensi raster terbaik dari koneksi SQLite & direktori biner eksplisit.
+/// Loads the best source file and raster dimensions from an explicit SQLite connection and binary directory.
 fn resolve_ortho_source_with_conn(
     conn: &mut diesel::sqlite::SqliteConnection,
     images_dir: &Path,
@@ -369,7 +369,7 @@ fn resolve_ortho_source_with_conn(
     resolve_ortho_source_from_meta(&target_dir, &meta)
 }
 
-/// Memuat berkas sumber dan dimensi raster terbaik dari SQLite (`ortho_image`) via [`MapStore`].
+/// Loads the best source file and raster dimensions from SQLite (`ortho_image`) via [`MapStore`].
 fn resolve_ortho_source_image(
     store: &MapStore,
     ortho_id: &str,
@@ -380,9 +380,9 @@ fn resolve_ortho_source_image(
         .map_err(|e| ClipperError::ImageError(e.to_string()))?
 }
 
-/// Memotong satu sub-citra PNG dari orthomosaic menggunakan koneksi SQLite & direktori biner eksplisit.
+/// Clips a single PNG sub-image from an orthomosaic using an explicit SQLite connection and binary directory.
 ///
-/// Khusus pengujian terisolasi end-to-end (SQLite in-memory + tempdir) tanpa menyentuh state global.
+/// Dedicated to isolated end-to-end tests (in-memory SQLite + tempdir) without touching global state.
 #[cfg(test)]
 pub(crate) fn clip_orthomosaic_for_aoi_with_conn(
     conn: &mut diesel::sqlite::SqliteConnection,
@@ -397,11 +397,11 @@ pub(crate) fn clip_orthomosaic_for_aoi_with_conn(
     clip_resolved_source_for_aoi(&source, polygon_coords, staging_dir, aoi_id, max_dimension)
 }
 
-/// Memotong satu sub-citra PNG dari orthomosaic sesuai bounding box poligon AOI.
+/// Clips a single PNG sub-image from an orthomosaic matching the AOI polygon bounding box.
 ///
-/// Jika ukuran potongan melebihi `max_dimension` (default 2048 px), sub-citra
-/// diperkecil secara proporsional agar aman dieksekusi oleh plugin `single_image`
-/// tanpa memicu OOM, sambil tetap mengembalikan bounds WGS84 dan GSD yang presisi.
+/// If the clipped size exceeds `max_dimension` (default 2048 px), the sub-image is
+/// proportionally downscaled so it can safely be executed by `single_image` plugins
+/// without triggering OOM, while still returning accurate WGS84 bounds and GSD.
 pub fn clip_orthomosaic_for_aoi_single(
     store: &MapStore,
     ortho_id: &str,

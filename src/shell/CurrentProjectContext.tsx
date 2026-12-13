@@ -15,13 +15,13 @@ export function CurrentProjectProvider({ children }: { children: ReactNode }) {
     readStoredProject(),
   );
 
-  // Sinkronkan cache localStorage terhadap kebenaran tabel `project` di SQLite saat startup.
+  // Reconcile the localStorage cache against the SQLite `project` table on startup.
   useEffect(() => {
     if (!isTauri()) return;
     const stored = readStoredProject();
     if (!stored) return;
 
-    // Alasan teknis `let`: penanda pembatalan cleanup standar React untuk mencegah state update setelah unmount.
+    // Technical reason for `let`: standard React cleanup cancellation flag to prevent state updates after unmount.
     let cancelled = false;
 
     listProjects()
@@ -29,14 +29,14 @@ export function CurrentProjectProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         const reconciled = reconcileStoredProject(stored, liveProjects);
         setCurrentProjectState((prev) => {
-          // Jangan menimpa pilihan baru apabila pengguna sudah memilih proyek lain saat fetch berlangsung.
+          // Do not overwrite a newer selection if the user already chose another project while fetching.
           if (prev?.id !== stored.id) return prev;
           writeStoredProject(reconciled);
           return reconciled;
         });
       })
       .catch(() => {
-        // Biarkan state saat ini jika IPC gagal sementara; tidak menghapus secara spekulatif.
+        // Keep the current state if IPC temporarily fails; do not clear speculatively.
       });
 
     return () => {

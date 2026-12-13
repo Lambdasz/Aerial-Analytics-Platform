@@ -1,8 +1,8 @@
-//! Imperative Shell: Migrasi skema SQLite idempoten dan backfill metrik untuk Modul 03.
+//! Imperative Shell: Idempotent SQLite schema migration and metric backfill for Module 03.
 //!
-//! Seluruh pernyataan DDL dikompilasi secara *type-safe* dari [`super::orm_schema`] melalui
-//! [`super::ddl_compiler_logic`] & [`super::table_definitions`], lalu dieksekusi murni di atas
-//! koneksi `diesel::SqliteConnection` tanpa raw string DDL dan tanpa loop `for` imperatif.
+//! All DDL statements are compiled in a *type-safe* manner from [`super::orm_schema`] via
+//! [`super::ddl_compiler_logic`] & [`super::table_definitions`], then executed purely on a
+//! `diesel::SqliteConnection` with no raw DDL strings and no imperative `for` loops.
 
 use diesel::connection::SimpleConnection;
 use diesel::prelude::*;
@@ -22,7 +22,7 @@ struct PragmaColumnName {
 
 // ── Schema Migration ─────────────────────────────────────────────────────────
 
-/// Memastikan kolom `calculated_area_sq_m` dan `calculated_length_m` tersedia pada tabel `annotation`.
+/// Ensures `calculated_area_sq_m` and `calculated_length_m` columns exist on the `annotation` table.
 fn ensure_annotation_metric_columns(conn: &mut SqliteConnection) -> QueryResult<()> {
     let existing_cols: Vec<String> = diesel::sql_query("PRAGMA table_info(annotation)")
         .load::<PragmaColumnName>(conn)?
@@ -45,8 +45,8 @@ fn ensure_annotation_metric_columns(conn: &mut SqliteConnection) -> QueryResult<
     .try_for_each(|(_, alter_sql)| conn.batch_execute(&alter_sql))
 }
 
-/// Mengisi ulang kolom metrik geodesik (`calculated_area_sq_m`, `calculated_length_m`)
-/// untuk baris anotasi lama di SQLite yang masih bernilai `NULL`.
+/// Backfills geodesic metric columns (`calculated_area_sq_m`, `calculated_length_m`)
+/// for legacy annotation rows in SQLite whose values are still `NULL`.
 pub fn backfill_annotation_metrics(conn: &mut SqliteConnection) -> QueryResult<usize> {
     let pending: Vec<(String, String)> = annotation::table
         .select((annotation::id, annotation::geometry))
@@ -82,8 +82,8 @@ pub fn backfill_annotation_metrics(conn: &mut SqliteConnection) -> QueryResult<u
         })
 }
 
-/// Menginisialisasi skema relasional Modul 03 (tabel, kolom aditif, backfill metrik, dan indeks)
-/// secara idempoten melalui koneksi Diesel ORM.
+/// Idempotently initializes the Module 03 relational schema (tables, additive columns, metric backfill, and indexes)
+/// over a Diesel ORM connection.
 pub fn migrate_map_schema(conn: &mut SqliteConnection) -> QueryResult<()> {
     map_table_definitions()
         .iter()

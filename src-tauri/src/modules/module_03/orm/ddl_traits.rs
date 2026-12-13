@@ -1,15 +1,15 @@
-//! Kontrak `trait` compile-time untuk mengikat definisi DDL ke `diesel::table!` ([`super::orm_schema`]).
+//! Compile-time `trait` contracts binding DDL definitions to `diesel::table!` ([`super::orm_schema`]).
 //!
-//! Berkas ini hanya berisi deklarasi `trait` murni; seluruh blok `impl` berada di [`super::ddl_impl`].
+//! This file contains pure `trait` declarations only; all `impl` blocks live in [`super::ddl_impl`].
 
 use super::ddl_types::SqliteType;
 
-/// Mengikat struct `table` hasil makro `diesel::table!` ke nama tabel SQLite resminya.
+/// Binds a `diesel::table!`-generated `table` struct to its official SQLite table name.
 pub trait DieselTableName {
     const TABLE_NAME: &'static str;
 }
 
-/// Memetakan tipe SQL Diesel (`C::SqlType`) ke pasangan `(SqliteType, not_null)` saat kompilasi.
+/// Maps a Diesel SQL type (`C::SqlType`) to a `(SqliteType, not_null)` pair at compile time.
 pub trait DieselSqlTypeMapping {
     const SQLITE_TYPE: SqliteType;
     const NOT_NULL: bool;

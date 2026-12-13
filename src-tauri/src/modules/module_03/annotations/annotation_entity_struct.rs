@@ -1,7 +1,7 @@
-//! Berkas ini berisi definisi struct entitas catatan anotasi inspeksi lapangan pada peta.
+//! Entity struct definitions for field inspection map annotations.
 //!
-//! Komponen dan tipe data yang didefinisikan dalam berkas ini:
-//! - `AnnotationFeature`: Struct fitur anotasi GeoJSON (ID, schema version, teks temuan, geometri spasial).
+//! Components and data types defined in this file:
+//! - `AnnotationFeature`: GeoJSON annotation feature struct (ID, schema version, finding text, spatial geometry).
 
 use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,7 @@ fn default_schema_version() -> u32 {
     1
 }
 
-/// Representasi anotasi inspeksi pada peta.
+/// Representation of a field inspection annotation on the map.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AnnotationFeature {
     #[serde(alias = "annotation_id")]
@@ -25,10 +25,10 @@ pub struct AnnotationFeature {
     pub text: String,
     pub geometry: SpatialGeometry,
     pub created_at: String,
-    /// Luas geodesik hasil perhitungan otoritatif backend (m²), terisi untuk geometri Polygon.
+    /// Authoritative backend-computed geodesic area (m²), populated for Polygon geometries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calculated_area_sq_m: Option<f64>,
-    /// Panjang atau keliling geodesik hasil perhitungan backend (m), terisi untuk LineString/Polygon.
+    /// Backend-computed geodesic length or perimeter (m), populated for LineString/Polygon geometries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calculated_length_m: Option<f64>,
 }

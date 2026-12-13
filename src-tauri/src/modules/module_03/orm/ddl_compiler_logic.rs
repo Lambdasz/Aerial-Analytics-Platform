@@ -1,13 +1,13 @@
-//! Pure Functions: Kompilator spesifikasi DDL terverifikasi menjadi perintah SQLite.
+//! Pure Functions: Compiler translating verified DDL specifications into SQLite statements.
 //!
-//! Murni deterministik tanpa I/O, tanpa `let mut`, dan tanpa loop `for`.
+//! Purely deterministic with no I/O, no `let mut`, and no `for` loops.
 
 use diesel::Column;
 
 use super::ddl_traits::DieselTableName;
 use super::ddl_types::{Col, ColumnSpec, IndexSpec, SortOrder, SqlDefault, TableSpec};
 
-/// Mengompilasi satu [`ColumnSpec`] menjadi fragmen definisi kolom SQLite.
+/// Compiles a single [`ColumnSpec`] into a SQLite column definition fragment.
 fn compile_column_fragment(col: &ColumnSpec) -> String {
     let parts: Vec<String> = [
         Some(col.name.to_string()),
@@ -31,7 +31,7 @@ fn compile_column_fragment(col: &ColumnSpec) -> String {
     parts.join(" ")
 }
 
-/// Mengompilasi [`TableSpec`] menjadi perintah `CREATE TABLE IF NOT EXISTS ...`.
+/// Compiles a [`TableSpec`] into a `CREATE TABLE IF NOT EXISTS ...` statement.
 pub fn compile_create_table(table: &TableSpec) -> String {
     let body = table
         .columns
@@ -43,7 +43,7 @@ pub fn compile_create_table(table: &TableSpec) -> String {
     format!("CREATE TABLE IF NOT EXISTS {} (\n{}\n)", table.name, body)
 }
 
-/// Mengompilasi [`IndexSpec`] menjadi perintah `CREATE INDEX IF NOT EXISTS ...`.
+/// Compiles an [`IndexSpec`] into a `CREATE INDEX IF NOT EXISTS ...` statement.
 pub fn compile_create_index(index: &IndexSpec) -> String {
     let cols = index
         .columns
@@ -61,7 +61,7 @@ pub fn compile_create_index(index: &IndexSpec) -> String {
     )
 }
 
-/// Mengompilasi pernyataan aditif `ALTER TABLE <table> ADD COLUMN <col>` secara type-safe.
+/// Compiles an additive `ALTER TABLE <table> ADD COLUMN <col>` statement in a type-safe manner.
 pub fn compile_add_column<T, C>(_table: T, column: Col<C>) -> String
 where
     T: DieselTableName,

@@ -32,7 +32,7 @@ export function useSpResultFormController({
   const [isLoadingDetail, setIsLoadingDetail] = useState<boolean>(Boolean(onLoadDetail));
   const [layerDetail, setLayerDetail] = useState<LayerPayload | null>(null);
 
-  // Tab Umum State
+  // General tab state
   const [name, setName] = useState<string>(item.layer_name || "");
   const [displayColor, setDisplayColor] = useState<string>(item.display_color || "#2ecc40");
   const [icon, setIcon] = useState<string>(item.icon || "");
@@ -41,7 +41,7 @@ export function useSpResultFormController({
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(item.thumbnail_url || null);
 
-  // Tab Field State
+  // Fields tab state
   const [draftFields, setDraftFields] = useState<FieldDef[]>([]);
   const [selectedFeatureIndex, setSelectedFeatureIndex] = useState<number>(0);
   const [draftSets, setDraftSets] = useState<Map<number, Record<string, unknown>>>(new Map());
@@ -52,8 +52,8 @@ export function useSpResultFormController({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    // Alasan teknis `let` mutable: callback cleanup React useEffect harus membatalkan update
-    // state dari Promise Tauri invoke() saat modal ditutup sebelum fetch detail selesai.
+    // Technical reason for `let`: the React useEffect cleanup callback must cancel state
+    // updates from the Tauri invoke() Promise if the modal closes before detail fetching completes.
     let isMounted = true;
     if (onLoadDetail) {
       onLoadDetail(item.id)

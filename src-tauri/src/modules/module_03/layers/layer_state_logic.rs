@@ -1,5 +1,5 @@
-//! Logika fungsional murni (zero I/O, zero `for`) untuk validasi, penyaringan,
-//! dan pengurutan status layer peta Modul 03.
+//! Pure functional logic (zero I/O, zero `for`) for validating, filtering,
+//! and sorting Module 03 map layer state.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -10,8 +10,8 @@ use crate::modules::module_03::ortho_source::ortho_scope_logic::{
     normalize_project_scope, should_include_layer_for_project,
 };
 
-/// Menjepit nilai opacity ke rentang valid `[0.0, 1.0]`.
-/// Nilai non-finite (`NaN`, `±Infinity`) dikembalikan ke `1.0`.
+/// Clamps an opacity value to the valid `[0.0, 1.0]` range.
+/// Non-finite values (`NaN`, `±Infinity`) fall back to `1.0`.
 pub fn clamp_opacity(value: f64) -> f64 {
     if !value.is_finite() {
         return 1.0;
@@ -19,7 +19,7 @@ pub fn clamp_opacity(value: f64) -> f64 {
     value.clamp(0.0, 1.0)
 }
 
-/// Memvalidasi dan menormalkan `LayerState` sebelum ditulis ke SQLite.
+/// Validates and normalizes `LayerState` before writing it to SQLite.
 pub fn sanitize_layer_state(state: LayerState) -> Result<LayerState, MapControllerError> {
     let layer_id = state.layer_id.trim().to_string();
     if layer_id.is_empty() {
@@ -63,8 +63,8 @@ pub fn sanitize_layer_state(state: LayerState) -> Result<LayerState, MapControll
 const SESSION_LAYER_PREFIXES: [&str; 3] =
     ["flight_session:", "aoi_session:", "annotation_session:"];
 
-/// Mengekstrak `session_id` jika `layer` merupakan layer per-sesi (`flight_session:`,
-/// `aoi_session:`, atau `annotation_session:`), atau `None` untuk layer non-sesi.
+/// Extracts `session_id` if `layer` is a per-session layer (`flight_session:`,
+/// `aoi_session:`, or `annotation_session:`), or returns `None` for non-session layers.
 fn extract_session_layer_sid(layer: &LayerState) -> Option<String> {
     let prefix_sid = SESSION_LAYER_PREFIXES
         .iter()
@@ -90,9 +90,9 @@ fn extract_session_layer_sid(layer: &LayerState) -> Option<String> {
     None
 }
 
-/// Mengembalikan `true` apabila baris layer per-sesi (`flight_session:`, `aoi_session:`,
-/// `annotation_session:`, atau `source_type == "session_images"`) merujuk ke sesi Modul 1
-/// yang sudah dihapus permanen dari tabel `session`.
+/// Returns `true` if a per-session layer row (`flight_session:`, `aoi_session:`,
+/// `annotation_session:`, or `source_type == "session_images"`) references a Module 1 session
+/// that has been permanently deleted from the `session` table.
 pub fn is_orphan_session_layer(layer: &LayerState, live_session_ids: &HashSet<String>) -> bool {
     let is_session_bound = layer.source_type.as_deref() == Some("session_images")
         || SESSION_LAYER_PREFIXES
@@ -109,8 +109,8 @@ pub fn is_orphan_session_layer(layer: &LayerState, live_session_ids: &HashSet<St
     }
 }
 
-/// Menentukan apakah satu baris `LayerState` milik `project_id` aktif dan masih valid
-/// (bukan layer sesi yatim dan bukan `spatial_result` dari sesi berstatus `archived`).
+/// Determines whether a `LayerState` row belongs to the active `project_id` and is still valid
+/// (neither an orphaned session layer nor a `spatial_result` from an `archived` session).
 fn should_include_layer_in_scope(
     layer: &LayerState,
     active_project_id: Option<&str>,
@@ -147,8 +147,8 @@ fn should_include_layer_in_scope(
     should_include_layer_for_project(layer, active_project_id)
 }
 
-/// Menyaring layer untuk `project_id` aktif, membuang baris sesi yatim (*orphan*) &
-/// `spatial_result` milik sesi arsip, lalu mengurutkan secara deterministik
+/// Filters layers for the active `project_id`, removes orphaned session rows and
+/// `spatial_result` layers belonging to archived sessions, and sorts deterministically
 /// (`z_index DESC` top-first, tie-breaker `layer_id ASC`).
 pub fn filter_and_sort_layers_for_project_with_archived(
     layers: Vec<LayerState>,
@@ -156,7 +156,7 @@ pub fn filter_and_sort_layers_for_project_with_archived(
     live_session_ids: &HashSet<String>,
     archived_session_ids: &HashSet<String>,
 ) -> Vec<LayerState> {
-    // Alasan teknis `let mut`: `Vec::sort_by` Rust melakukan pengurutan in-place tanpa alokasi ekstra.
+    // Technical reason for `let mut`: Rust's `Vec::sort_by` sorts in place without extra allocation.
     let mut filtered: Vec<LayerState> = layers
         .into_iter()
         .filter(|item| {

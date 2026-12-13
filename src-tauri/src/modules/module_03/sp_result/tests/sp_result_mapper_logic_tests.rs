@@ -1,4 +1,4 @@
-//! Unit tests murni (zero I/O) untuk `sp_result_mapper_logic`.
+//! Pure unit tests (zero I/O) for `sp_result_mapper_logic`.
 
 use crate::modules::module_03::sp_result::sp_result_mapper_logic::{
     apply_spatial_result_update, extract_summary_extra_meta, row_to_summary, SummaryExtraMeta,
@@ -158,7 +158,7 @@ fn test_apply_spatial_result_update_deletes_and_replaces_vector_photo() {
         _ => panic!("expected Polygon display_preference"),
     }
 
-    // Layer ImageOverlay tidak boleh kehilangan path raster utamanya saat image_action == "delete"
+    // An ImageOverlay layer must never lose its primary raster path when image_action == "delete"
     let overlay_payload = LayerPayload {
         layer_id: "ov_1".to_string(),
         project_id: None,

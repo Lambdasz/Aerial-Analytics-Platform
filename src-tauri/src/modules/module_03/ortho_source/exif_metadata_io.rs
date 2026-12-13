@@ -1,8 +1,8 @@
-//! Berkas ini berisi logika I/O pembacaan metadata EXIF citra udara menggunakan pustaka pure-Rust `kamadak-exif`.
+//! I/O logic for reading aerial image EXIF metadata using the pure-Rust `kamadak-exif` library.
 //!
-//! Daftar Fungsi:
-//! - `read_exif_metadata`: Membaca metadata EXIF kamera (make, model, timestamp, GPS camera position) secara aman.
-//! - `parse_exif_gps_coordinate`: Mengonversi representasi derajat/menit/detik (DMS) rasional EXIF ke nilai floating point desimal.
+//! Functions:
+//! - `read_exif_metadata`: Safely reads camera EXIF metadata (make, model, timestamp, GPS camera position).
+//! - `parse_dms_to_degrees`: Converts EXIF rational degrees/minutes/seconds (DMS) to decimal degrees.
 
 use std::fs::File;
 use std::io::BufReader;
@@ -13,15 +13,15 @@ use exif::{Exif, In, Reader, Tag, Value};
 use super::ortho_metadata_struct::ExifSummary;
 use crate::modules::module_03::error::OrthoImportError;
 
-/// Membaca metadata EXIF dari berkas citra JPEG atau TIFF.
-/// Mengembalikan `None` secara aman jika file tidak memuat data EXIF tanpa menggagalkan impor.
+/// Reads EXIF metadata from a JPEG or TIFF image file.
+/// Safely returns `None` if the file contains no EXIF data without failing the import.
 pub fn read_exif_metadata(image_path: &Path) -> Result<Option<ExifSummary>, OrthoImportError> {
     let file = match File::open(image_path) {
         Ok(f) => f,
         Err(_) => return Ok(None),
     };
 
-    // Alasan teknis `let mut buf_reader`: `exif::Reader::read_from_container` membutuhkan `&mut (Read + Seek)`.
+    // Technical reason for `let mut buf_reader`: `exif::Reader::read_from_container` requires `&mut (Read + Seek)`.
     let mut buf_reader = BufReader::new(file);
     let exif: Exif = match Reader::new().read_from_container(&mut buf_reader) {
         Ok(exif) => exif,
@@ -37,7 +37,7 @@ pub fn read_exif_metadata(image_path: &Path) -> Result<Option<ExifSummary>, Orth
     let model = read_tag_text(Tag::Model);
     let captured_at = read_tag_text(Tag::DateTimeOriginal).or_else(|| read_tag_text(Tag::DateTime));
 
-    // Ekstraksi GPS (titik tunggal kamera drone)
+    // GPS extraction (single drone camera point)
     let lat = exif
         .get_field(Tag::GPSLatitude, In::PRIMARY)
         .zip(exif.get_field(Tag::GPSLatitudeRef, In::PRIMARY))
@@ -87,7 +87,7 @@ pub fn read_exif_metadata(image_path: &Path) -> Result<Option<ExifSummary>, Orth
     }))
 }
 
-/// Mengonversi nilai derajat-menit-detik (DMS) dari EXIF Rational ke derajat desimal.
+/// Converts degrees-minutes-seconds (DMS) values from EXIF Rational to decimal degrees.
 fn parse_dms_to_degrees(value: &Value) -> Option<f64> {
     if let Value::Rational(ref rationals) = *value {
         if rationals.len() >= 3 {
@@ -100,11 +100,11 @@ fn parse_dms_to_degrees(value: &Value) -> Option<f64> {
     None
 }
 
-/// Memeriksa apakah EXIF memuat tag Orientation selain 1 (Normal).
-/// Jika ada, mengembalikan pesan peringatan bahwa rotasi EXIF diabaikan demi menjaga kesesuaian georeferensi.
+/// Checks whether EXIF contains an Orientation tag other than 1 (Normal).
+/// If present, returns a warning message noting that EXIF rotation is ignored to preserve georeferencing alignment.
 pub fn check_exif_orientation_warning(image_path: &Path) -> Option<String> {
     let file = File::open(image_path).ok()?;
-    // Alasan teknis `let mut buf_reader`: `exif::Reader::read_from_container` membutuhkan `&mut (Read + Seek)`.
+    // Technical reason for `let mut buf_reader`: `exif::Reader::read_from_container` requires `&mut (Read + Seek)`.
     let mut buf_reader = BufReader::new(file);
     let exif: Exif = Reader::new().read_from_container(&mut buf_reader).ok()?;
 

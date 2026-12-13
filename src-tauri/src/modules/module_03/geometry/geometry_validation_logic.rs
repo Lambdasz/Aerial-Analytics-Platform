@@ -1,31 +1,31 @@
-//! Berkas ini berisi logika validasi murni untuk koordinat geografis dan geometri GeoJSON.
+//! Pure validation logic for geographic coordinates and GeoJSON geometries.
 //!
-//! Catatan fungsi bawaan Rust: memanfaatkan `f64::is_finite` (`core::f64`) untuk menolak nilai
-//! `NaN`/`Infinity`, range check bawaan `core::ops::RangeInclusive::contains`, serta `enumerate`
-//! dan `iter` untuk memvalidasi setiap ring poligon.
+//! Rust built-in note: uses `f64::is_finite` (`core::f64`) to reject `NaN`/`Infinity`,
+//! built-in range checks via `core::ops::RangeInclusive::contains`, and `enumerate`/`iter`
+//! to validate every polygon ring.
 //!
-//! Komponen dan fungsi yang didefinisikan dalam berkas ini:
-//! - `validate_coordinate`: Memastikan nilai lintang dan bujur finite dan dalam rentang sah WGS84.
-//! - `validate_fixed_ring`: Memastikan cincin poligon koordinat tetap tertutup dan minimal 4 titik.
-//! - `validate_dynamic_ring`: Memastikan cincin poligon dinamis tertutup dan valid.
-//! - `validate_polygon`: Memvalidasi seluruh cincin batas luar dan lubang poligon.
-//! - `SpatialGeometry::validate`: Memeriksa validitas Point, LineString, dan Polygon GeoJSON.
+//! Components and functions defined in this file:
+//! - `validate_coordinate`: Ensures latitude and longitude are finite and within valid WGS84 bounds.
+//! - `validate_fixed_ring`: Ensures a fixed-size coordinate polygon ring is closed and has at least 4 points.
+//! - `validate_dynamic_ring`: Ensures a dynamic coordinate polygon ring is closed and valid.
+//! - `validate_polygon`: Validates all outer and hole rings of a polygon.
+//! - `SpatialGeometry::validate`: Validates GeoJSON Point, LineString, and Polygon geometries.
 
 use crate::modules::module_03::aoi::aoi_entity_struct::Polygon;
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 
-/// Memvalidasi satu koordinat geografis WGS84.
+/// Validates a single WGS84 geographic coordinate.
 ///
 /// # Arguments
 ///
-/// * `longitude` — bujur, rentang valid `-180.0..=180.0`.
-/// * `latitude` — lintang, rentang valid `-90.0..=90.0`.
+/// * `longitude` — longitude, valid range `-180.0..=180.0`.
+/// * `latitude` — latitude, valid range `-90.0..=90.0`.
 ///
 /// # Errors
 ///
-/// Mengembalikan [`MapControllerError::InvalidGeometry`] jika koordinat tidak hingga
-/// atau berada di luar batas yang diizinkan.
+/// Returns [`MapControllerError::InvalidGeometry`] if coordinates are non-finite
+/// or outside the allowed bounds.
 ///
 /// # Example
 ///
@@ -54,13 +54,13 @@ pub fn validate_coordinate(longitude: f64, latitude: f64) -> Result<(), MapContr
     Ok(())
 }
 
-/// Memvalidasi satu pasangan koordinat WGS84 pada konteks geometri tertentu.
+/// Validates a single WGS84 coordinate pair within a given geometry context.
 fn validate_point_coords(lon: f64, lat: f64, context: &str) -> Result<(), MapControllerError> {
     validate_coordinate(lon, lat)
         .map_err(|err| MapControllerError::InvalidGeometry(format!("{context}: {err}")))
 }
 
-/// Memvalidasi ring poligon koordinat tetap `&[[f64; 2]]`.
+/// Validates a fixed-coordinate polygon ring `&[[f64; 2]]`.
 fn validate_fixed_ring(ring_idx: usize, ring: &[[f64; 2]]) -> Result<(), MapControllerError> {
     if ring.len() < 4 {
         return Err(MapControllerError::InvalidGeometry(format!(
@@ -79,7 +79,7 @@ fn validate_fixed_ring(ring_idx: usize, ring: &[[f64; 2]]) -> Result<(), MapCont
         })
 }
 
-/// Memvalidasi ring poligon koordinat dinamis `&[Vec<f64>]`.
+/// Validates a dynamic-coordinate polygon ring `&[Vec<f64>]`.
 fn validate_dynamic_ring(ring_idx: usize, ring: &[Vec<f64>]) -> Result<(), MapControllerError> {
     if ring.len() < 4 {
         return Err(MapControllerError::InvalidGeometry(format!(
@@ -107,7 +107,7 @@ fn validate_dynamic_ring(ring_idx: usize, ring: &[Vec<f64>]) -> Result<(), MapCo
     })
 }
 
-/// Memvalidasi geometri poligon AOI (ring tertutup, minimal 4 titik, koordinat valid).
+/// Validates AOI polygon geometry (closed rings, at least 4 points, valid coordinates).
 ///
 /// # Example
 ///
@@ -136,7 +136,7 @@ pub fn validate_polygon(polygon: &Polygon) -> Result<(), MapControllerError> {
 }
 
 impl SpatialGeometry {
-    /// Memvalidasi integritas koordinat geometri spasial GeoJSON secara deterministik.
+    /// Deterministically validates the coordinate integrity of a GeoJSON spatial geometry.
     pub fn validate(&self) -> Result<(), MapControllerError> {
         match self {
             SpatialGeometry::Point { coordinates } => {

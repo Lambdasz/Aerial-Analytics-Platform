@@ -1,4 +1,4 @@
-//! Unit tests Diesel ORM untuk layanan persistensi Area of Interest (`aoi_storage_io`).
+//! Diesel ORM unit tests for the Area of Interest persistence service (`aoi_storage_io`).
 
 use diesel::prelude::*;
 
@@ -73,7 +73,7 @@ fn make_aoi(
 
 #[test]
 fn test_aoi_sqlite_crud() {
-    // Alasan teknis `let mut`: Diesel `SqliteConnection` memerlukan referensi mutable untuk eksekusi query.
+    // Technical reason for `let mut`: Diesel `SqliteConnection` requires a mutable reference to execute queries.
     let mut conn = open_in_memory_orm_db();
     let aoi = make_aoi("aoi_test_1", None, None, "Kebun Sawit A");
 
@@ -94,7 +94,7 @@ fn test_aoi_sqlite_crud() {
 
 #[test]
 fn test_aoi_scoped_by_project_session_archive_and_preserves_scope_on_edit() {
-    // Alasan teknis `let mut`: Diesel `SqliteConnection` memerlukan referensi mutable untuk eksekusi query.
+    // Technical reason for `let mut`: Diesel `SqliteConnection` requires a mutable reference to execute queries.
     let mut conn = open_in_memory_orm_db();
     seed_project(&mut conn, "proj_a");
     seed_project(&mut conn, "proj_b");
@@ -140,7 +140,7 @@ fn test_aoi_scoped_by_project_session_archive_and_preserves_scope_on_edit() {
         .into_iter()
         .map(|a| a.properties.aoi_id)
         .collect();
-    // Alasan teknis `let mut`: `Vec::sort` in-place untuk perbandingan deterministik di unit test.
+    // Technical reason for `let mut`: `Vec::sort` sorts in place for deterministic comparison in the unit test.
     all_ids.sort();
     assert_eq!(all_ids, vec!["aoi_a1", "aoi_a_proj"]);
 
@@ -153,7 +153,7 @@ fn test_aoi_scoped_by_project_session_archive_and_preserves_scope_on_edit() {
         .collect();
     assert_eq!(proj_only_ids, vec!["aoi_a_proj"]);
 
-    // 4. Edit AOI tanpa mengirim ulang project_id/session_id tetap mempertahankan kepemilikan asli
+    // 4. Editing an AOI without resending project_id/session_id preserves its original ownership
     save_aoi(
         &mut conn,
         &make_aoi("aoi_a1", None, None, "Blok Sesi 1 Renamed"),

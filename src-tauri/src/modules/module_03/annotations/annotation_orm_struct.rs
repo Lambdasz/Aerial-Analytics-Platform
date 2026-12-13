@@ -1,4 +1,4 @@
-//! Struct baris Diesel ORM dan konversi domain untuk tabel `annotation`.
+//! Diesel ORM row struct and domain conversion for the `annotation` table.
 
 use diesel::prelude::*;
 
@@ -7,7 +7,7 @@ use crate::modules::module_03::ipc_handler;
 use crate::modules::module_03::orm_schema::annotation;
 use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 
-/// Representasi baris tabel `annotation` di SQLite untuk Diesel ORM.
+/// Diesel ORM representation of a row in the SQLite `annotation` table.
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = annotation)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -25,7 +25,7 @@ pub(super) struct AnnotationRow {
 }
 
 impl AnnotationRow {
-    /// Mengonversi baris ORM `annotation` menjadi domain struct `AnnotationFeature`.
+    /// Converts an `annotation` ORM row into the `AnnotationFeature` domain struct.
     pub(super) fn into_feature(self) -> AnnotationFeature {
         let geometry: SpatialGeometry = ipc_handler::deserialize_json(&self.geometry)
             .unwrap_or_else(|_| SpatialGeometry::Point {

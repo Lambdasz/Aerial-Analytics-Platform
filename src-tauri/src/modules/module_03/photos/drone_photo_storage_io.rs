@@ -1,5 +1,5 @@
-//! Layanan persistensi SQLite berbasis Diesel ORM untuk entitas foto drone
-//! yang membaca langsung sumber kanonikal Modul 1 (`image` JOIN `session`).
+//! Diesel ORM SQLite persistence service for drone photo entities,
+//! reading directly from Module 1's canonical source (`image` JOIN `session`).
 
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
@@ -14,7 +14,7 @@ use super::photo_session_struct::ProjectPhotoSessionsSummary;
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::orm_schema::{image, session};
 
-/// Menemukan ID sesi aktif terbaru yang memiliki minimal satu citra geotagged siap analisis di Modul 1.
+/// Finds the newest active session ID that has at least one analysis-ready geotagged image in Module 1.
 fn resolve_latest_active_populated_session(
     conn: &mut SqliteConnection,
     project_id: Option<&str>,
@@ -51,7 +51,7 @@ fn resolve_latest_active_populated_session(
         .flatten()
 }
 
-/// Memuat citra geotagged dari tabel `image` Modul 1 berdasarkan `PhotoQuerySpec`.
+/// Loads geotagged images from Module 1's `image` table according to `PhotoQuerySpec`.
 fn load_session_images(
     conn: &mut SqliteConnection,
     spec: &PhotoQuerySpec,
@@ -114,8 +114,8 @@ fn load_session_images(
     Ok(sort_photos_deterministic(photos))
 }
 
-/// Mengambil ringkasan sesi penerbangan aktif (beserta jumlah foto geotagged & total)
-/// untuk satu proyek Modul 1. Sesi berstatus `archived` dihitung terpisah dan disembunyikan.
+/// Retrieves a summary of active flight sessions (with geotagged and total photo counts)
+/// for a Module 1 project. `archived` sessions are counted separately and hidden.
 pub fn get_project_photo_sessions(
     conn: &mut SqliteConnection,
     project_id: Option<&str>,
@@ -155,9 +155,9 @@ pub fn get_project_photo_sessions(
     ))
 }
 
-/// Mengambil metadata foto geotagged dari sumber Modul 1 (`image` JOIN `session`)
-/// dengan dukungan filter `project_id`, `session_id`, `session_ids`, sesi aktif terbaru,
-/// serta penyembunyian otomatis sesi `archived` secara default.
+/// Retrieves geotagged photo metadata from Module 1's source (`image` JOIN `session`)
+/// with support for filtering by `project_id`, `session_id`, `session_ids`, latest active session,
+/// and automatically hiding `archived` sessions by default.
 pub fn get_photos_filtered(
     conn: &mut SqliteConnection,
     project_id: Option<&str>,

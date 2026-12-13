@@ -1,14 +1,14 @@
-//! Berkas ini berisi logika streaming resampler murni dengan algoritma Box Filter (Area Averaging).
+//! Pure streaming resampler logic using the Box Filter (Area Averaging) algorithm.
 //!
-//! Catatan fungsi bawaan Rust: antrean baris streaming memakai `std::collections::VecDeque`;
-//! perhitungan bobot dan clamping piksel memanfaatkan `f64::{floor, ceil, round, clamp, min, max}`
-//! serta iterator `enumerate`, `filter_map`, dan `zip`.
+//! Rust stdlib notes: the streaming row queue uses `std::collections::VecDeque`;
+//! weight calculation and pixel clamping use `f64::{floor, ceil, round, clamp, min, max}`
+//! along with `enumerate`, `filter_map`, and `zip` iterators.
 //!
-//! Daftar Struktur & Logika Resampling:
-//! - `ChannelCount`: Enum penentu jumlah kanal format citra (Gray, Rgb, Rgba).
-//! - `HorizContribution`: Struktur bobot kontribusi horizontal piksel input terhadap piksel target.
-//! - `StreamingResampler`: Engine akumulator streaming baris-demi-baris hemat memori (< 1 MB RAM aktif).
-//! - Menghitung integrasi bobot area kontinu (Box Filter) untuk u8 dan u16 (dengan contrast stretch) tanpa alokasi frame penuh.
+//! Structs & Resampling Logic:
+//! - `ChannelCount`: Enum specifying the image format channel count (Gray, Rgb, Rgba).
+//! - `HorizContribution`: Horizontal weight contribution of an input pixel to a target pixel.
+//! - `StreamingResampler`: Memory-efficient row-by-row streaming accumulator engine (< 1 MB active RAM).
+//! - Computes continuous area-weight integration (Box Filter) for u8 and u16 (with contrast stretch) without full-frame allocation.
 
 use std::collections::VecDeque;
 
@@ -21,7 +21,7 @@ pub use super::resampler_struct::{
 };
 use crate::modules::module_03::error::OrthoImportError;
 
-/// Menghitung tabel kontribusi box-filter horizontal untuk setiap kolom output.
+/// Computes the horizontal box-filter contribution table for each output column.
 pub(crate) fn precompute_horiz_mappings(src_width: u32, dst_width: u32) -> Vec<ColMapping> {
     let scale_x = src_width as f64 / dst_width as f64;
     (0..dst_width)
@@ -45,7 +45,7 @@ pub(crate) fn precompute_horiz_mappings(src_width: u32, dst_width: u32) -> Vec<C
         .collect()
 }
 
-/// Menghitung dimensi output agar sisi terpanjang tidak melebihi `max_target_dim` tanpa upscale.
+/// Computes output dimensions so the longest side does not exceed `max_target_dim`, without upscaling.
 pub(crate) fn compute_resampled_dimensions(
     src_width: u32,
     src_height: u32,
@@ -62,7 +62,7 @@ pub(crate) fn compute_resampled_dimensions(
     }
 }
 
-/// Menulis satu piksel hasil akumulasi area-averaging ke slice tujuan tanpa bounds check manual.
+/// Writes a single area-averaged pixel into the destination slice without manual bounds checks.
 fn write_normalized_pixel(out_px: &mut [u8], sums: &[f64], total_w: f64, channels: usize) {
     if total_w <= 0.0 {
         out_px.fill(0);
@@ -93,8 +93,8 @@ fn write_normalized_pixel(out_px: &mut [u8], sums: &[f64], total_w: f64, channel
     }
 }
 
-/// Melakukan box-filter resampling secara paralel per baris output menggunakan Rayon (`par_chunks_mut`)
-/// ketika seluruh buffer sumber `u8` sudah berada di memori.
+/// Performs parallel box-filter resampling per output row using Rayon (`par_chunks_mut`)
+/// when the entire `u8` source buffer is already in memory.
 pub fn resample_buffer_parallel(
     src: &[u8],
     src_width: u32,
@@ -125,7 +125,7 @@ pub fn resample_buffer_parallel(
     let src_stride = src_width as usize * channels;
     let dst_stride = dst_width as usize * channels;
 
-    // Alasan teknis `let mut out_buf`: Rayon `par_chunks_mut` memerlukan buffer mutable in-place agar zero-copy paralel.
+    // Technical reason for `let mut out_buf`: Rayon `par_chunks_mut` requires an in-place mutable buffer for zero-copy parallelism.
     let mut out_buf = vec![0u8; dst_stride * dst_height as usize];
 
     out_buf
@@ -148,7 +148,7 @@ pub fn resample_buffer_parallel(
                             (wy > 0.0).then_some((in_y * src_stride, wy))
                         })
                         .fold(([0.0f64; 4], 0.0f64), |acc, (row_offset, wy)| {
-                            // Alasan teknis `mut sums`: akumulator fixed-size [f64; 4] di stack pada Rust `Iterator::fold`.
+                            // Technical reason for `mut sums`: fixed-size [f64; 4] stack accumulator inside Rust `Iterator::fold`.
                             mapping.contributions.iter().fold(
                                 acc,
                                 |(mut sums, total_w), contrib| {
@@ -174,10 +174,10 @@ pub fn resample_buffer_parallel(
 }
 
 impl StreamingResampler {
-    /// Membuat resampler baru.
+    /// Creates a new streaming resampler.
     ///
-    /// Jika `src_width <= max_target_dim && src_height <= max_target_dim`,
-    /// resampler TIDAK melakukan upscale dan menetapkan dimensi tujuan sama persis dengan sumber.
+    /// If `src_width <= max_target_dim && src_height <= max_target_dim`,
+    /// the resampler does NOT upscale and keeps the output dimensions identical to the source.
     pub fn new(
         src_width: u32,
         src_height: u32,
@@ -229,7 +229,7 @@ impl StreamingResampler {
         self.channel_type.channels()
     }
 
-    /// Memasukkan satu baris sampel `u8` (panjang data harus `src_width * channels`).
+    /// Feeds a single row of `u8` samples (data length must be `src_width * channels`).
     pub fn push_row_u8(
         &mut self,
         y_in: u32,
@@ -256,9 +256,9 @@ impl StreamingResampler {
         self.process_row_generic(y_in, row_data, |val| *val as f64)
     }
 
-    /// Memasukkan satu baris sampel `u16` (panjang data harus `src_width * channels`).
-    /// Menerima parameter `(lo, hi)` hasil analisis persentil deterministik p0,5 - p99,5.
-    /// Melewati stretch jika data sudah full-range (lo <= 50 && hi >= 65400).
+    /// Feeds a single row of `u16` samples (data length must be `src_width * channels`).
+    /// Accepts `(lo, hi)` from deterministic p0.5 - p99.5 percentile analysis.
+    /// Skips stretching if the data is already full-range (lo <= 50 && hi >= 65400).
     pub fn push_row_u16(
         &mut self,
         y_in: u32,
@@ -289,7 +289,7 @@ impl StreamingResampler {
 
         self.process_row_generic(y_in, row_data, move |val| {
             if is_full_range {
-                // Lewati peregangan jika data sudah full-range
+                // Skip contrast stretching if the data is already full-range
                 (*val as f64) * 255.0 / 65535.0
             } else {
                 let v = *val as f64;
@@ -315,11 +315,11 @@ impl StreamingResampler {
         let row_top = y_in as f64;
         let row_bottom = (y_in + 1) as f64;
 
-        // Rentang baris output y_out yang bersinggungan dengan row Y input ini
+        // Output row range y_out intersecting this input row Y
         let y_out_start = (row_top / self.scale_y).floor() as u32;
         let y_out_end = ((row_bottom / self.scale_y).ceil() as u32).min(self.dst_height);
 
-        // Pastikan accumulator aktif untuk rentang [y_out_start..y_out_end] sudah ada
+        // Ensure active accumulators exist for the range [y_out_start..y_out_end]
         (y_out_start..y_out_end).for_each(|y_out| {
             if !self.active_rows.iter().any(|r| r.y_out == y_out) {
                 self.active_rows
@@ -327,7 +327,7 @@ impl StreamingResampler {
             }
         });
 
-        // Akumulasikan kontribusi untuk setiap baris output aktif
+        // Accumulate contributions for each active output row
         (y_out_start..y_out_end)
             .filter_map(|y_out| {
                 let out_top = y_out as f64 * self.scale_y;
@@ -360,7 +360,7 @@ impl StreamingResampler {
 
         self.next_expected_y_in = y_in + 1;
 
-        // Finalisasi dan keluarkan baris yang sudah lengkap (sudah melewati row_bottom >= out_bottom)
+        // Finalize and flush completed rows (once row_bottom >= out_bottom)
         let completed_count = self
             .active_rows
             .iter()
@@ -394,9 +394,9 @@ impl StreamingResampler {
             });
     }
 
-    /// Menyelesaikan proses resampling dan mengembalikan buffer citra hasil.
+    /// Finalizes resampling and returns the output image buffer.
     pub fn finish(mut self) -> Result<ResampledImage, OrthoImportError> {
-        // Keluarkan baris akumulator yang tersisa (jika ada sisa di akhir)
+        // Flush any remaining accumulator rows at the end
         let remaining = std::mem::take(&mut self.active_rows);
         remaining
             .iter()

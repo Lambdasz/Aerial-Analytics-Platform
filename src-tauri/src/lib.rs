@@ -1070,13 +1070,13 @@ pub fn run() {
             // a plugin's own folder, which may be read-only.
             plugin_manager::assets::init_asset_root(app_data.join("plugin_assets"));
 
-            // Penguncian single instance aplikasi pada <app-data-dir>/map_storage/.app.lock
+            // Single-instance application lock at <app-data-dir>/map_storage/.app.lock
             let is_primary_instance = match map_controller::ortho_source::instance_lock::acquire_global_instance_lock() {
                 Ok(()) => true,
                 Err(e) => {
-                    // Instansi sekunder: TIDAK BOLEH menjalankan cleanup atau rekonsiliasi agar tidak mengganggu instansi primer
+                    // Secondary instance: MUST NOT run cleanup or reconciliation to avoid interfering with the primary instance
                     eprintln!(
-                        "[WARN] Instansi aplikasi lain terdeteksi aktif ({:?}). Mode sekunder: melewati cleanup_stale_import_jobs dan reconcile_storage_layers.",
+                        "[WARN] Another active application instance detected ({:?}). Secondary mode: skipping cleanup_stale_import_jobs and reconcile_storage_layers.",
                         e
                     );
                     false

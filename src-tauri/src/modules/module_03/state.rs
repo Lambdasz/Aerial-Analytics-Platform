@@ -1,7 +1,7 @@
-//! State runtime Modul 03 untuk akses direktori penyimpanan biner raster dan facade operasi ortomosaik.
+//! Module 03 runtime state for binary raster storage directory access and orthomosaic operations facade.
 //!
-//! Seluruh entitas Modul 03 (AOI, Anotasi, Layer, Foto, Spatial Result, Ortho Image, dan Import Job)
-//! dikelola sepenuhnya pada database SQLite (`aerial.db`) via managed state Diesel ORM [`MapStore`].
+//! All Module 03 entities (AOI, Annotation, Layer, Photo, Spatial Result, Ortho Image, and Import Job)
+//! are fully managed in the SQLite database (`aerial.db`) via the Diesel ORM managed state [`MapStore`].
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -15,32 +15,32 @@ use crate::modules::module_03::storage_utils::get_storage_root;
 
 static GLOBAL_STATE: OnceLock<Module03State> = OnceLock::new();
 
-/// Mengembalikan referensi global `Module03State` yang diinisialisasi sekali saat runtime.
+/// Returns the global `Module03State` reference initialized once at runtime.
 pub fn get_global_state() -> &'static Module03State {
     GLOBAL_STATE.get_or_init(Module03State::default)
 }
 
-/// State runtime Modul 03 untuk path direktori raster dan facade operasi citra ortomosaik.
+/// Module 03 runtime state holding the raster directory path and orthomosaic image operations facade.
 #[derive(Clone)]
 pub struct Module03State {
-    /// Direktori root runtime Modul 03 (`<app-data-dir>/map_storage`).
+    /// Module 03 runtime root directory (`<app-data-dir>/map_storage`).
     pub storage_dir: PathBuf,
 }
 
 impl Default for Module03State {
-    /// Menginisialisasi `Module03State` default menggunakan path root penyimpanan kanonikal.
+    /// Initializes the default `Module03State` using the canonical storage root path.
     fn default() -> Self {
         Self::new(get_storage_root())
     }
 }
 
 impl Module03State {
-    /// Membuat instance `Module03State` baru dengan direktori root penyimpanan `storage_dir`.
+    /// Creates a new `Module03State` instance with the given `storage_dir` root directory.
     fn new(storage_dir: PathBuf) -> Self {
         Self { storage_dir }
     }
 
-    /// Mengambil daftar citra orthomosaic dari SQLite untuk proyek aktif.
+    /// Lists orthomosaic images from SQLite for the active project.
     pub fn list_ortho_images(
         &self,
         store: &MapStore,
@@ -49,7 +49,7 @@ impl Module03State {
         crate::modules::module_03::ortho_source::store::list_ortho_images(store, project_id)
     }
 
-    /// Mengambil metadata satu citra orthomosaic berdasarkan ID.
+    /// Fetches metadata for a single orthomosaic image by ID.
     pub fn get_ortho_image(
         &self,
         store: &MapStore,
@@ -58,7 +58,7 @@ impl Module03State {
         crate::modules::module_03::ortho_source::store::get_ortho_image(store, id)
     }
 
-    /// Memperbarui metadata citra orthomosaic (nama atau bounds).
+    /// Updates orthomosaic image metadata (name or bounds).
     pub fn update_ortho_image(
         &self,
         store: &MapStore,
@@ -67,7 +67,7 @@ impl Module03State {
         crate::modules::module_03::ortho_source::store::update_ortho_image(store, payload)
     }
 
-    /// Menghitung ringkasan dependensi sebelum penghapusan citra ortomosaik.
+    /// Computes a dependency summary prior to deleting an orthomosaic image.
     pub fn get_ortho_cascade_summary(
         &self,
         store: &MapStore,
@@ -76,7 +76,7 @@ impl Module03State {
         crate::modules::module_03::ortho_source::store::get_ortho_cascade_summary(store, id)
     }
 
-    /// Menghapus citra ortomosaik beserta aset turunannya.
+    /// Deletes an orthomosaic image along with its derived assets.
     pub fn delete_ortho_image(
         &self,
         store: &MapStore,

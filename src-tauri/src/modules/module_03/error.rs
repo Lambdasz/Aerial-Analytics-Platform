@@ -1,8 +1,8 @@
-//! Berkas ini mendefinisikan tipe error terpadu untuk Map Controller (Modul 3).
+//! Unified error types for Map Controller (Module 3).
 //!
-//! Tipe Error yang Didefinisikan:
-//! - `MapControllerError`: Enum error domain untuk operasi peta, geometri, dan persistensi I/O.
-//! - `OrthoImportError`: Enum error terperinci untuk alur impor citra orthomosaic dan GeoTIFF.
+//! Defined error types:
+//! - `MapControllerError`: Domain error enum for map operations, geometry, and persistence I/O.
+//! - `OrthoImportError`: Detailed error enum for orthomosaic and GeoTIFF import workflows.
 
 use thiserror::Error;
 
@@ -32,7 +32,7 @@ pub enum MapControllerError {
     #[error("Not found: {0}")]
     NotFound(String),
 
-    /// Kesalahan khusus alur impor citra orthomosaic.
+    /// Error specific to the orthomosaic image import pipeline.
     #[error(transparent)]
     OrthoImport(#[from] OrthoImportError),
 }
@@ -68,22 +68,22 @@ impl From<diesel::result::Error> for MapControllerError {
     }
 }
 
-/// Kesalahan spesifik pada alur impor citra orthomosaic dual-mode (Opsi A dan Opsi B).
+/// Specific errors for the dual-mode orthomosaic image import pipeline (Option A and Option B).
 #[derive(Error, Debug, Clone, PartialEq)]
 pub enum OrthoImportError {
-    /// Format berkas tidak dikenali atau tidak didukung.
+    /// Unrecognized or unsupported file format.
     #[error("Unrecognized or unsupported file format: {0}")]
     FormatTidakDidukung(String),
 
-    /// Kompresi TIFF tidak didukung (mis. JPEG-in-TIFF kompleks atau WebP).
+    /// Unsupported TIFF compression (e.g., complex JPEG-in-TIFF or WebP).
     #[error("Unsupported TIFF compression '{0}'")]
     KompresiTidakDidukung(String),
 
-    /// Berkas terpotong atau korup.
+    /// File is truncated or corrupted.
     #[error("Image file is corrupted or incomplete: {0}")]
     FileKorup(String),
 
-    /// Dimensi, resolusi, atau ukuran berkas melampaui batas aman.
+    /// Image dimensions, resolution, or file size exceed safety limits.
     #[error("Exceeds safety limit: {message}")]
     MelebihiBatas {
         width: u32,
@@ -92,41 +92,41 @@ pub enum OrthoImportError {
         message: String,
     },
 
-    /// Koordinat WGS84 tidak valid (mis. south >= north atau west >= east).
+    /// Invalid WGS84 coordinates (e.g., south >= north or west >= east).
     #[error("Invalid coordinate bounds: {0}")]
     KoordinatTidakValid(String),
 
-    /// Kode CRS belum didukung oleh converter murni.
+    /// CRS code is not yet supported by the pure converter.
     #[error("Image coordinate reference system ({0}) is not automatically supported")]
     CrsTidakDidukung(String),
 
-    /// Berkas memuat nilai rotasi/shear affine non-nol.
+    /// File contains non-zero affine rotation/shear values.
     #[error("Image contains rotation/shear ({0} rad). The map only supports north-up imagery")]
     RotasiTidakDidukung(f64),
 
-    /// Ruang hard disk tidak mencukupi.
+    /// Insufficient disk space.
     #[error("Insufficient disk space: {0}")]
     DiskPenuh(String),
 
-    /// Ada job impor lain yang sedang aktif.
+    /// Another import job is currently active.
     #[error("Another import process is already running (Job ID: {0})")]
     JobSedangBerjalan(String),
 
-    /// Proses dibatalkan oleh pengguna via tombol Batalkan.
+    /// Process was cancelled by the user via the Cancel button.
     #[error("Image import process was cancelled by the user")]
     Dibatalkan,
 
-    /// Instansi aplikasi lain sedang berjalan dan memegang kunci eksklusif.
+    /// Another application instance is running and holds the exclusive lock.
     #[error("Another application instance is already running: {0}")]
     AplikasiSudahBerjalan(String),
 
-    /// Kesalahan internal tak terduga.
+    /// Unexpected internal error.
     #[error("An internal error occurred: {0}")]
     InternalError(String),
 }
 
 impl OrthoImportError {
-    /// Mengembalikan kode error standar untuk matching programmatic di frontend.
+    /// Returns a standard error code for programmatic matching on the frontend.
     pub fn code(&self) -> &'static str {
         match self {
             Self::FormatTidakDidukung(_) => "FORMAT_TIDAK_DIDUKUNG",
@@ -144,7 +144,7 @@ impl OrthoImportError {
         }
     }
 
-    /// Mengembalikan pesan ramah pengguna (English fallback) sesuai matriks desain.
+    /// Returns a user-friendly message (English fallback) per the design matrix.
     pub fn user_friendly_message(&self) -> String {
         match self {
             Self::FormatTidakDidukung(_) => {

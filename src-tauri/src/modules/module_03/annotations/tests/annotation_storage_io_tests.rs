@@ -1,4 +1,4 @@
-//! Unit tests Diesel ORM untuk layanan persistensi catatan anotasi (`annotation_storage_io`).
+//! Diesel ORM unit tests for the annotation persistence service (`annotation_storage_io`).
 
 use diesel::prelude::*;
 
@@ -66,7 +66,7 @@ fn make_annotation(
 
 #[test]
 fn test_annotation_sqlite_crud() {
-    // Alasan teknis `let mut`: Diesel `SqliteConnection` memerlukan referensi mutable untuk eksekusi query.
+    // Technical reason for `let mut`: Diesel `SqliteConnection` requires a mutable reference to execute queries.
     let mut conn = open_in_memory_orm_db();
     let anno = make_annotation("anno_001", None, None, "Pohon tumbang menutup jalan");
 
@@ -93,7 +93,7 @@ fn test_annotation_sqlite_crud() {
 
 #[test]
 fn test_annotation_scoped_by_project_session_archive_and_preserves_scope_on_update() {
-    // Alasan teknis `let mut`: Diesel `SqliteConnection` memerlukan referensi mutable untuk eksekusi query.
+    // Technical reason for `let mut`: Diesel `SqliteConnection` requires a mutable reference to execute queries.
     let mut conn = open_in_memory_orm_db();
     seed_project(&mut conn, "proj_a");
     seed_project(&mut conn, "proj_b");
@@ -138,7 +138,7 @@ fn test_annotation_scoped_by_project_session_archive_and_preserves_scope_on_upda
 
     // 2. All active sessions in proj_a (excludes archived ses_a2, excludes proj_b & legacy NULL)
     let q_all = normalize_scope_query(Some("proj_a"), None, false, false);
-    // Alasan teknis `let mut`: `Vec::sort` in-place untuk perbandingan deterministik di unit test.
+    // Technical reason for `let mut`: `Vec::sort` sorts in place for deterministic comparison in the unit test.
     let mut all_ids: Vec<String> = get_saved_annotations_scoped(&mut conn, &q_all)
         .expect("all active")
         .into_iter()
@@ -156,7 +156,7 @@ fn test_annotation_scoped_by_project_session_archive_and_preserves_scope_on_upda
         .collect();
     assert_eq!(proj_only_ids, vec!["ann_a_proj"]);
 
-    // 4. Update anotasi tanpa mengirim project_id/session_id tetap menjaga scope aslinya
+    // 4. Updating an annotation without passing project_id/session_id preserves its original scope
     update_annotation(
         &mut conn,
         &make_annotation("ann_a1", None, None, "Catatan S1 Diperbarui"),

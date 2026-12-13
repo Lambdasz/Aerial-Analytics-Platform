@@ -1,4 +1,4 @@
-//! Unit tests Diesel ORM untuk layanan persistensi konfigurasi layer (`layer_storage_io`).
+//! Diesel ORM unit tests for the layer configuration persistence service (`layer_storage_io`).
 
 use diesel::prelude::*;
 
@@ -71,7 +71,7 @@ fn test_layer_sqlite_crud_and_project_isolation() {
     assert_eq!(all_layers[0].z_index, 2);
     assert!(layer_exists(&mut conn, "layer_ortho_a").expect("exists"));
 
-    // Scoping per project_id: proj_a dapat, proj_b (proyek baru) & None tidak memuat ortho proj_a
+    // Scoping by project_id: proj_a gets it, proj_b (new project) & None do not load proj_a's ortho
     let only_a = get_saved_layers_for_project(&mut conn, Some("proj_a")).expect("proj_a layers");
     assert_eq!(only_a.len(), 1);
     assert_eq!(only_a[0].layer_id, "layer_ortho_a");
@@ -239,7 +239,7 @@ fn test_get_saved_layers_filters_out_orphan_deleted_session_layer() {
     )
     .expect("upsert deleted");
 
-    // Simulasikan penghapusan permanen sesi di Modul 1
+    // Simulate permanent deletion of a session in Module 1
     diesel::delete(session::table.filter(session::id.eq("ses_deleted")))
         .execute(&mut conn)
         .expect("delete session");
@@ -272,7 +272,7 @@ fn test_resaving_spatial_result_preserves_user_layer_opacity_and_z_index() {
 
     save_spatial_result(&mut conn, &payload).expect("save sp_result");
 
-    // Pengguna mengubah visibility, opacity, dan z_index lewat Layer List
+    // User changes visibility, opacity, and z_index via the Layer List
     upsert_layer_state(
         &mut conn,
         LayerState {
@@ -290,7 +290,7 @@ fn test_resaving_spatial_result_preserves_user_layer_opacity_and_z_index() {
     )
     .expect("upsert user prefs");
 
-    // Rename layer lewat Edit Modal tidak boleh menimpa preferensi tampilan user
+    // Renaming the layer via the Edit Modal must not overwrite the user's display preferences
     update_saved_spatial_result(
         &mut conn,
         UpdateSpatialResultPayload {
@@ -311,7 +311,7 @@ fn test_resaving_spatial_result_preserves_user_layer_opacity_and_z_index() {
 
 #[test]
 fn test_get_saved_layers_filters_out_orphan_aoi_and_annotation_session_layers() {
-    // Alasan teknis `let mut`: Diesel `SqliteConnection` memerlukan referensi mutable untuk eksekusi query.
+    // Technical reason for `let mut`: Diesel `SqliteConnection` requires a mutable reference to execute queries.
     let mut conn = open_in_memory_orm_db();
     seed_project(&mut conn, "proj_1");
     seed_session(&mut conn, "ses_live", "proj_1");

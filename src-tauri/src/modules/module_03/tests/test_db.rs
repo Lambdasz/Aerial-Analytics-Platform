@@ -1,4 +1,4 @@
-//! Helper database SQLite in-memory bersama untuk unit tests Modul 03.
+//! Shared in-memory SQLite database helper for Module 03 unit tests.
 
 use diesel::connection::SimpleConnection;
 use diesel::prelude::*;
@@ -55,7 +55,7 @@ fn init_test_schema(conn: &mut SqliteConnection) {
 }
 
 pub(crate) fn open_in_memory_orm_db() -> SqliteConnection {
-    // Alasan teknis `let mut`: inisialisasi skema & migrasi Diesel memerlukan `&mut SqliteConnection`.
+    // Technical reason for `let mut`: schema initialization & Diesel migrations require `&mut SqliteConnection`.
     let mut conn = SqliteConnection::establish(":memory:").expect("in-memory diesel sqlite");
     init_test_schema(&mut conn);
     conn

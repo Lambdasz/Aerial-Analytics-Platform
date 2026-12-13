@@ -1,4 +1,4 @@
-//! Unit tests dan helper bersama untuk komponen root Modul 03 (`db_io`, `ipc_handler`, `schema`, `session_scope_logic`).
+//! Unit tests and shared helpers for Module 03 root components (`db_io`, `ipc_handler`, `schema`, `session_scope_logic`).
 
 pub(crate) mod test_db;
 

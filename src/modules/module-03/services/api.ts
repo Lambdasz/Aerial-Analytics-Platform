@@ -313,8 +313,8 @@ function normalizePhotoMetadata(row: RawPhotoMetadata): DroneImageMetadata {
 }
 
 /**
- * Mengambil ringkasan sesi penerbangan aktif (beserta jumlah foto geotagged & jumlah sesi archived)
- * untuk proyek tertentu melalui command `get_project_photo_sessions`.
+ * Fetches the active flight session summary (including geotagged photo counts & archived session count)
+ * for a given project via the `get_project_photo_sessions` command.
  */
 export async function getProjectPhotoSessions(
   projectId?: string | null,
@@ -332,8 +332,8 @@ export async function getProjectPhotoSessions(
 }
 
 /**
- * Mengambil marker foto drone dari SQLite (sumber `image` Modul 1)
- * melalui command terpusat `get_photos`.
+ * Fetches drone photo markers from SQLite (Module 1 `image` source)
+ * via the centralized `get_photos` command.
  */
 export async function getProjectImageMarkers(
   options?: GetProjectPhotosOptions,
@@ -369,7 +369,7 @@ export interface InstanceStatus {
 }
 
 /**
- * Memeriksa apakah instansi saat ini primer atau sekunder (hanya-baca).
+ * Checks whether the current instance is primary or secondary (read-only).
  */
 export function getInstanceStatus(): Promise<InstanceStatus> {
   return invokeMap<InstanceStatus>("get_instance_status").catch(() => ({
@@ -379,8 +379,8 @@ export function getInstanceStatus(): Promise<InstanceStatus> {
 }
 
 /**
- * Mengambil daftar layer dari storage (delegasi ke `get_saved_layers`),
- * tersaring sesuai `projectId` aktif untuk layer orthomosaic/raster & sesi foto.
+ * Fetches the layer list from storage (delegates to `get_saved_layers`),
+ * filtered by the active `projectId` for orthomosaic/raster & photo session layers.
  */
 export async function getInitialMapLayers(projectId?: string | null): Promise<LayerState[]> {
   const res = await invokeMap<LayerState[] | { layers: LayerState[]; total: number }>(
@@ -392,21 +392,21 @@ export async function getInitialMapLayers(projectId?: string | null): Promise<La
 }
 
 /**
- * Menyimpan/memperbarui status satu layer (`is_visible`, `opacity`, `z_index`) secara lazy ke SQLite.
+ * Lazily persists/updates a single layer's state (`is_visible`, `opacity`, `z_index`) to SQLite.
  */
 export function upsertLayerState(layer: LayerState): Promise<LayerState> {
   return invokeMap<LayerState>("upsert_layer_state", { layer });
 }
 
 /**
- * Menyimpan urutan tumpuk (`z_index`) seluruh layer ke SQLite dalam satu transaksi ACID.
+ * Persists the stacking order (`z_index`) of all layers to SQLite in a single ACID transaction.
  */
 export function saveLayersOrder(layers: LayerState[]): Promise<void> {
   return invokeMap<void>("save_layers_order", { layers });
 }
 
 /**
- * Mengambil daftar citra orthomosaic yang tersimpan di storage untuk proyek aktif.
+ * Lists stored orthomosaic images for the active project.
  */
 export async function listOrthoImages(projectId?: string | null): Promise<StoredImageMetadata[]> {
   const res = await invokeMap<
@@ -417,7 +417,7 @@ export async function listOrthoImages(projectId?: string | null): Promise<Stored
 }
 
 /**
- * Mengambil metadata satu citra orthomosaic berdasarkan ID.
+ * Fetches metadata for a single orthomosaic image by ID.
  */
 export async function getOrthoImage(id: string): Promise<StoredImageMetadata> {
   const res = await invokeMap<StoredImageMetadata | { image: StoredImageMetadata }>(
@@ -431,7 +431,7 @@ export async function getOrthoImage(id: string): Promise<StoredImageMetadata> {
 }
 
 /**
- * Memperbarui nama dan/atau koordinat bounds citra orthomosaic.
+ * Updates the filename and/or bounding box coordinates of an orthomosaic image.
  */
 export async function updateOrthoImage(
   params: UpdateOrthoImageParams,
@@ -455,7 +455,7 @@ export async function updateOrthoImage(
 }
 
 /**
- * Mengambil ringkasan data cascade (layer dan anotasi terikat) sebelum konfirmasi hapus.
+ * Fetches the cascade deletion summary (linked layers and annotations) before delete confirmation.
  */
 export async function getOrthoCascadeSummary(id: string): Promise<DeleteOrthoSummary> {
   const res = await invokeMap<DeleteOrthoSummary | { summary: DeleteOrthoSummary }>(
@@ -469,7 +469,7 @@ export async function getOrthoCascadeSummary(id: string): Promise<DeleteOrthoSum
 }
 
 /**
- * Menghapus satu citra orthomosaic secara tuntas (2 fase dengan rollback jika gagal).
+ * Permanently deletes an orthomosaic image (2-phase with rollback on failure).
  */
 export async function deleteOrthoImage(id: string): Promise<DeleteOrthoSummary> {
   const res = await invokeMap<DeleteOrthoSummary | { summary: DeleteOrthoSummary }>(
@@ -483,8 +483,8 @@ export async function deleteOrthoImage(id: string): Promise<DeleteOrthoSummary> 
 }
 
 /**
- * Memulai proses impor citra orthomosaic dual-mode (Opsi A atau Opsi B) secara asinkron.
- * Mengembalikan `job_id` unik untuk memantau status atau membatalkan proses.
+ * Starts an asynchronous dual-mode orthomosaic image import (Option A or Option B).
+ * Returns a unique `job_id` to poll status or cancel the job.
  */
 export async function startImportOrthoJob(params: ImportDualModeParams): Promise<string> {
   const payload = {
@@ -504,7 +504,7 @@ export async function startImportOrthoJob(params: ImportDualModeParams): Promise
 }
 
 /**
- * Membatalkan proses impor citra orthomosaic yang sedang berlangsung.
+ * Cancels an in-progress orthomosaic image import job.
  */
 export function cancelImportJob(jobId: string): Promise<void> {
   return invokeMap<void>("cancel_import_job", {
@@ -515,7 +515,7 @@ export function cancelImportJob(jobId: string): Promise<void> {
 }
 
 /**
- * Mengambil status pekerjaan impor dan persentase progres saat ini dari backend.
+ * Fetches the current import job status and progress percentage from the backend.
  */
 export async function getImportJobStatus(jobId: string): Promise<JobRecord> {
   const res = await invokeMap<JobRecord | { record: JobRecord }>("get_import_job_status", {
@@ -527,7 +527,7 @@ export async function getImportJobStatus(jobId: string): Promise<JobRecord> {
 }
 
 /**
- * Melakukan validasi awal header GeoTIFF dan mengekstrak proyeksi/bounding box sebelum impor dimulai.
+ * Performs pre-import validation on a GeoTIFF header and extracts its projection/bounding box.
  */
 export function inspectGeotiffHeader(filePath: string): Promise<GeotiffInspectionResult> {
   return invokeMap<GeotiffInspectionResult>("inspect_geotiff_header", {
@@ -537,10 +537,10 @@ export function inspectGeotiffHeader(filePath: string): Promise<GeotiffInspectio
   });
 }
 
-// ── Spatial Results (Hasil Analisis) ────────────────────────────────────────
+// ── Spatial Results (Analysis Results) ──────────────────────────────────────
 
 /**
- * Mengambil ringkasan hasil analitik spasial berbasis proyek dari SQLite.
+ * Fetches project-scoped spatial analytics result summaries from SQLite.
  */
 export async function getSavedSpatialResultsSummary(
   projectId?: string | null,
@@ -558,14 +558,14 @@ export async function getSavedSpatialResultsSummary(
 }
 
 /**
- * Mengambil detail lengkap satu hasil analitik spasial berdasarkan layer_id.
+ * Fetches full details of a single spatial analytics result by `layer_id`.
  */
 export function getSavedSpatialResult(layerId: string): Promise<LayerPayload> {
   return invokeMap<LayerPayload>("get_saved_spatial_result", { layerId });
 }
 
 /**
- * Memperbarui field aman hasil analitik spasial (name, display_color, icon).
+ * Updates safe fields of a spatial analytics result (`name`, `display_color`, `icon`).
  */
 export function updateSavedSpatialResult(
   payload: UpdateSpatialResultPayload,
@@ -574,14 +574,14 @@ export function updateSavedSpatialResult(
 }
 
 /**
- * Menghitung dependensi layer terkait sebelum dialog konfirmasi hapus.
+ * Counts dependent layers before showing the delete confirmation dialog.
  */
 export function countSpatialResultDependents(id: string): Promise<DeleteSpatialResultSummary> {
   return invokeMap<DeleteSpatialResultSummary>("count_spatial_result_dependents", { id });
 }
 
 /**
- * Mengambil canonical path absolut map_storage dari backend.
+ * Fetches the canonical absolute path of `map_storage` from the backend.
  */
 export function getStorageRootPath(): Promise<string> {
   return invokeMap<string>("get_storage_root_path");
@@ -601,7 +601,7 @@ export interface AoiOrthoClipResult {
 }
 
 /**
- * Memotong sub-citra PNG dari orthomosaic sesuai poligon AOI untuk eksekusi plugin single-image.
+ * Clips a PNG sub-image from an orthomosaic to the AOI polygon for single-image plugin execution.
  */
 export function prepareAoiOrthoClip(params: {
   orthoId: string;
@@ -629,8 +629,8 @@ export interface PublishPluginRunParams {
 }
 
 /**
- * Mempublikasikan hasil eksekusi plugin ke storage hasil spasial Modul 03 dan menyiarkan
- * event `spatial_result:saved` agar layer langsung dirender di Map Explorer.
+ * Publishes plugin execution output to Module 03 spatial result storage and emits
+ * the `spatial_result:saved` event so the layer renders immediately in Map Explorer.
  */
 export function publishPluginRun(params: PublishPluginRunParams): Promise<LayerPayload[]> {
   return invokeMap<LayerPayload[]>("publish_plugin_run", {

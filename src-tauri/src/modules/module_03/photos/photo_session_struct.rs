@@ -1,8 +1,8 @@
-//! Definisi struct DTO ringkasan sesi foto penerbangan untuk Session Selector Modul 03.
+//! DTO struct definitions for flight photo session summaries used by the Module 03 Session Selector.
 
 use serde::{Deserialize, Serialize};
 
-/// Ringkasan satu sesi penerbangan aktif beserta jumlah foto ber-GPS siap analisis.
+/// Summary of a single active flight session with its count of analysis-ready geotagged photos.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SessionPhotoSummary {
     pub session_id: String,
@@ -13,28 +13,28 @@ pub struct SessionPhotoSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date_end: Option<String>,
     pub created_at: String,
-    /// Jumlah foto di sesi ini yang memiliki koordinat GPS valid serta `analysis_ready != 0`.
+    /// Number of photos in this session with valid GPS coordinates and `analysis_ready != 0`.
     pub geotagged_photo_count: usize,
-    /// Total seluruh foto pada sesi ini (termasuk yang tidak ber-GPS / belum analysis-ready).
+    /// Total number of photos in this session (including non-geotagged / not yet analysis-ready).
     pub total_photo_count: usize,
 }
 
-/// Respons terpusat untuk Session Selector & Panel Layers Modul 03.
+/// Centralized response for the Module 03 Session Selector and Layers Panel.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProjectPhotoSessionsSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
-    /// Daftar sesi berstatus `active`, terurut terbaru dulu (`created_at DESC, session_id DESC`).
+    /// List of `active` sessions, ordered newest first (`created_at DESC, session_id DESC`).
     pub active_sessions: Vec<SessionPhotoSummary>,
-    /// Jumlah sesi berstatus `archived` pada proyek ini (disembunyikan secara default).
+    /// Number of `archived` sessions in this project (hidden by default).
     pub archived_session_count: usize,
-    /// ID sesi aktif terbaru yang memiliki `geotagged_photo_count > 0` (`None` jika semua kosong).
+    /// ID of the newest active session with `geotagged_photo_count > 0` (`None` if all are empty).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_session_id: Option<String>,
 }
 
 impl ProjectPhotoSessionsSummary {
-    /// Membangun ringkasan kosong saat tidak ada proyek aktif atau proyek belum memiliki sesi.
+    /// Builds an empty summary when there is no active project or the project has no sessions yet.
     pub fn empty(project_id: Option<String>) -> Self {
         Self {
             project_id,

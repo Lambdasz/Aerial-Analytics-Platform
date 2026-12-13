@@ -1,11 +1,11 @@
-//! Berkas ini berisi logika validasi berkas citra, dimensi, CRS bounds, serta preflight ruang disk.
+//! Validation logic for image files, dimensions, CRS bounds, and disk space preflight.
 //!
-//! Daftar Fungsi:
-//! - `validate_magic_bytes`: Memvalidasi format berkas dengan memeriksa signature/magic bytes file asli.
-//! - `validate_image_dimensions`: Memeriksa apakah dimensi piksel (lebar/tinggi) melebihi batas wajar.
-//! - `validate_wgs84_bounds`: Memvalidasi batas koordinat bounding box (lintang -90..90, bujur -180..180).
-//! - `check_disk_space_preflight`: Preflight pemeriksaan ruang disk yang tersedia untuk operasi impor.
-//! - `stream_copy_with_cancellation`: Menyalin berkas citra mentah secara streaming dengan dukungan pembatalan token.
+//! Functions:
+//! - `validate_magic_bytes`: Validates file format by inspecting actual file signature/magic bytes.
+//! - `validate_image_dimensions`: Checks whether pixel dimensions (width/height) exceed reasonable limits.
+//! - `validate_wgs84_bounds`: Validates bounding box coordinate limits (latitude -90..90, longitude -180..180).
+//! - `check_disk_space_preflight`: Preflight check of available disk space for the import operation.
+//! - `stream_copy_with_cancellation`: Copies raw image files via streaming with cancellation token support.
 
 use std::fs::File;
 use std::io::{BufWriter, Read, Write};
@@ -16,10 +16,10 @@ use super::super::constants::MAX_IMAGE_DIMENSION_PX;
 use super::super::job_manager::CancellationToken;
 use crate::modules::module_03::error::{MapControllerError, OrthoImportError};
 
-/// Memvalidasi format berkas dengan memeriksa signature/magic bytes (bukan hanya ekstensi).
-/// Mengembalikan ekstensi normal ("jpg" atau "png").
+/// Validates file format by inspecting signature/magic bytes (not just the file extension).
+/// Returns the normalized extension ("jpg" or "png").
 pub fn validate_magic_bytes(path: &Path) -> Result<String, MapControllerError> {
-    // Alasan teknis `let mut file` & `let mut header`: `std::io::Read::read` membutuhkan `&mut self` & `&mut [u8]`.
+    // Technical reason for `let mut file` & `let mut header`: `std::io::Read::read` requires `&mut self` & `&mut [u8]`.
     let mut file = File::open(path)?;
     let mut header = [0u8; 8];
     let bytes_read = file.read(&mut header)?;
@@ -32,7 +32,7 @@ pub fn validate_magic_bytes(path: &Path) -> Result<String, MapControllerError> {
         return Ok("png".to_string());
     }
 
-    // Deteksi jika user tidak sengaja memasukkan TIFF di jalur Opsi A
+    // Detect if the user accidentally supplied a TIFF on the Option A path
     if bytes_read >= 4
         && (header[0..4] == [0x49, 0x49, 0x2A, 0x00] || header[0..4] == [0x4D, 0x4D, 0x00, 0x2A])
     {
@@ -46,7 +46,7 @@ pub fn validate_magic_bytes(path: &Path) -> Result<String, MapControllerError> {
     ))
 }
 
-/// Mengekstrak dimensi gambar dari header berkas secara instan tanpa mendecode seluruh piksel ke RAM.
+/// Extracts image dimensions from the file header instantaneously without decoding all pixels into RAM.
 pub fn validate_image_dimensions(path: &Path) -> Result<(u32, u32), MapControllerError> {
     let (width, height) = image::image_dimensions(path).map_err(|e| {
         MapControllerError::InvalidGeometry(format!("Failed to read image dimension header: {}", e))
@@ -68,8 +68,8 @@ pub fn validate_image_dimensions(path: &Path) -> Result<(u32, u32), MapControlle
     Ok((width, height))
 }
 
-/// Memvalidasi bounding box WGS84: latitude [-90..90], longitude [-180..180],
-/// serta memastikan west < east dan south < north.
+/// Validates a WGS84 bounding box: latitude [-90..90], longitude [-180..180],
+/// and ensures west < east and south < north.
 pub fn validate_wgs84_bounds(
     west: f64,
     south: f64,
@@ -110,7 +110,7 @@ pub fn validate_wgs84_bounds(
     Ok([[south, west], [north, east]])
 }
 
-/// Memeriksa ruang disk yang tersedia pada direktori target.
+/// Checks available disk space on the target directory.
 pub fn check_disk_space_preflight(
     target_dir: &Path,
     source_file_size: u64,
@@ -129,7 +129,7 @@ pub fn check_disk_space_preflight(
             .encode_wide()
             .chain(std::iter::once(0))
             .collect();
-        // Alasan teknis `let mut`: FFI Windows `GetDiskFreeSpaceExW` mewajibkan 3 out-pointer `*mut u64`.
+        // Technical reason for `let mut`: Windows FFI `GetDiskFreeSpaceExW` requires 3 `*mut u64` out-pointers.
         let mut free_bytes_available: u64 = 0;
         let mut total_number_of_bytes: u64 = 0;
         let mut total_number_of_free_bytes: u64 = 0;
@@ -176,7 +176,7 @@ pub fn check_disk_space_preflight(
     Ok(())
 }
 
-/// Salin berkas asli secara streaming ber-buffer dengan dukungan token pembatalan dan pembaruan progres.
+/// Copies the original file via buffered streaming with cancellation token support and progress updates.
 pub fn stream_copy_with_cancellation<F>(
     source_path: &Path,
     target_path: &Path,
@@ -186,7 +186,7 @@ pub fn stream_copy_with_cancellation<F>(
 where
     F: FnMut(f64),
 {
-    // Alasan teknis `let mut src`: `std::io::Read::read` membutuhkan `&mut self` untuk memajukan cursor file.
+    // Technical reason for `let mut src`: `std::io::Read::read` requires `&mut self` to advance the file cursor.
     let mut src = File::open(source_path)
         .map_err(|e| OrthoImportError::FileKorup(format!("Failed to open source file: {}", e)))?;
     let total_bytes = src
@@ -197,7 +197,7 @@ where
     let dst = File::create(target_path).map_err(|e| {
         OrthoImportError::InternalError(format!("Failed to create destination file: {}", e))
     })?;
-    // Alasan teknis `let mut writer` & `buffer`: `std::io::Write` + reuse buffer 64 KB O(1) RAM.
+    // Technical reason for `let mut writer` & `buffer`: `std::io::Write` + reusing a 64 KB buffer for O(1) RAM.
     let mut writer = BufWriter::new(dst);
     let mut buffer = [0u8; 65536]; // 64 KB buffer
 

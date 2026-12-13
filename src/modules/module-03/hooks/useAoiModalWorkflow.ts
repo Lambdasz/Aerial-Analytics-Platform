@@ -13,7 +13,7 @@ function generateAoiId(): string {
 
 export interface UseAoiModalWorkflowOptions {
   map: L.Map | null;
-  /** Scope target `(projectId, sessionId)` untuk pembuatan AOI baru. */
+  /** Target `(projectId, sessionId)` scope for creating a new AOI. */
   createScope?: EntityCreateScope;
 }
 
@@ -51,8 +51,8 @@ export interface UseAoiModalWorkflowReturn {
 }
 
 /**
- * Controller hook untuk manajemen state dan alur kerja pembuatan / modifikasi AOI modal dialog.
- * Mengisolasi state form, validasi, penggambaran peta Leaflet/Geoman, dan persistensi API.
+ * Controller hook for managing state and workflow of the AOI creation/editing modal dialog.
+ * Isolates form state, validation, Leaflet/Geoman map drawing, and API persistence.
  */
 export function useAoiModalWorkflow({
   map,
@@ -69,18 +69,18 @@ export function useAoiModalWorkflow({
     saveAoi,
   } = useAOI();
 
-  // State Modal Dialog
+  // Modal dialog state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingAoi, setEditingAoi] = useState<AoiFeature | null>(null);
 
-  // State Form
+  // Form state
   const [aoiId, setAoiId] = useState(generateAoiId);
   const [aoiName, setAoiName] = useState(() => translate("m03.aoi.defaultName"));
   const [aoiType, setAoiType] = useState(() => translate("m03.aoi.defaultType"));
   const [isModifyingPolygon, setIsModifyingPolygon] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Otomatis buka kembali modal saat poligon selesai digambar
+  // Automatically reopen the modal when polygon drawing completes
   const prevIsDrawing = useRef(isDrawing);
   useEffect(() => {
     if (prevIsDrawing.current && !isDrawing && draftPolygon) {
@@ -89,7 +89,7 @@ export function useAoiModalWorkflow({
     prevIsDrawing.current = isDrawing;
   }, [isDrawing, draftPolygon]);
 
-  // Handlers Pembuatan & Edit AOI
+  // AOI creation & editing handlers
   const handleOpenCreateModal = () => {
     setError(null);
     if (map && isDrawing) stopDrawing(map);

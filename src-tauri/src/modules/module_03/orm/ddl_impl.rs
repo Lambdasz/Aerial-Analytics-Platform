@@ -1,6 +1,6 @@
-//! Implementasi (`impl`) untuk trait pemetaan Diesel dan builder imutabel DDL SQLite Modul 03.
+//! Implementations (`impl`) for Diesel mapping traits and Module 03's immutable SQLite DDL builders.
 //!
-//! Seluruh metode builder bersifat imutabel tanpa `let mut` dan tanpa loop `for`.
+//! All builder methods are immutable with no `let mut` and no `for` loops.
 
 use std::marker::PhantomData;
 
@@ -120,7 +120,7 @@ where
     C: Column + Expression,
     <C as Expression>::SqlType: DieselSqlTypeMapping,
 {
-    /// Membangun definisi kolom otomatis dari `C::NAME` dan `C::SqlType` di `orm_schema`.
+    /// Automatically constructs a column definition from `C::NAME` and `C::SqlType` in `orm_schema`.
     pub fn of(_column: C) -> Self {
         Self {
             spec: ColumnSpec {
@@ -137,7 +137,7 @@ where
 }
 
 impl<C> Col<C> {
-    /// Menandai kolom sebagai `PRIMARY KEY`.
+    /// Marks the column as `PRIMARY KEY`.
     pub fn primary_key(self) -> Self {
         Self {
             spec: ColumnSpec {
@@ -148,7 +148,7 @@ impl<C> Col<C> {
         }
     }
 
-    /// Menetapkan nilai `DEFAULT` bertipe untuk kolom ini.
+    /// Sets a typed `DEFAULT` value for this column.
     pub fn default(self, value: SqlDefault) -> Self {
         Self {
             spec: ColumnSpec {
@@ -159,7 +159,7 @@ impl<C> Col<C> {
         }
     }
 
-    /// Menambahkan relasi `REFERENCES <ref_table>(<ref_col>) ON DELETE <action>` yang terverifikasi.
+    /// Adds a verified `REFERENCES <ref_table>(<ref_col>) ON DELETE <action>` relation.
     pub fn references<R>(self, _target: R, on_delete: OnDelete) -> Self
     where
         R: Column,
@@ -178,7 +178,7 @@ impl<C> Col<C> {
         }
     }
 
-    /// Mengekstrak spesifikasi kolom murni.
+    /// Extracts the pure column specification.
     pub fn into_spec(self) -> ColumnSpec {
         self.spec
     }
@@ -192,7 +192,7 @@ impl<T: DieselTableName> TableDef<T> {
         }
     }
 
-    /// Menambahkan kolom `C` milik tabel `T` secara imutabel (salah tabel = compile error).
+    /// Immutably appends column `C` belonging to table `T` (mismatched table = compile error).
     pub fn col<C>(self, column: Col<C>) -> Self
     where
         C: Column<Table = T>,
@@ -207,7 +207,7 @@ impl<T: DieselTableName> TableDef<T> {
         }
     }
 
-    /// Menghasilkan [`TableSpec`] akhir untuk dikompilasi menjadi DDL.
+    /// Produces the final [`TableSpec`] for DDL compilation.
     pub fn finish(self) -> TableSpec {
         TableSpec {
             name: T::TABLE_NAME,
@@ -225,7 +225,7 @@ impl<T: DieselTableName> IndexDef<T> {
         }
     }
 
-    /// Menambahkan kolom indeks urutan menaik (`ASC`).
+    /// Appends an ascending (`ASC`) index column.
     pub fn asc<C>(self, _column: C) -> Self
     where
         C: Column<Table = T>,
@@ -244,7 +244,7 @@ impl<T: DieselTableName> IndexDef<T> {
         }
     }
 
-    /// Menambahkan kolom indeks urutan menurun (`DESC`).
+    /// Appends a descending (`DESC`) index column.
     pub fn desc<C>(self, _column: C) -> Self
     where
         C: Column<Table = T>,
@@ -263,7 +263,7 @@ impl<T: DieselTableName> IndexDef<T> {
         }
     }
 
-    /// Menghasilkan [`IndexSpec`] akhir untuk dikompilasi menjadi DDL.
+    /// Produces the final [`IndexSpec`] for DDL compilation.
     pub fn finish(self) -> IndexSpec {
         IndexSpec {
             name: self.name,

@@ -19,8 +19,8 @@ export interface FlightSessionSelectorProps {
 }
 
 /**
- * Pemilih sesi penerbangan aktif milik proyek Modul 1 di header sidebar Map Explorer.
- * Pilihan ini menjadi sumber kebenaran bersama untuk Peta, Layers, Gallery, dan AOI matcher.
+ * Active flight session selector for the Module 1 project in the Map Explorer sidebar header.
+ * This selection serves as the shared source of truth for the Map, Layers, Gallery, and AOI matcher.
  */
 export const FlightSessionSelector: React.FC<FlightSessionSelectorProps> = ({
   activeProjectId,

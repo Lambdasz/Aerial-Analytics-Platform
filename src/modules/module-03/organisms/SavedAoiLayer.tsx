@@ -22,24 +22,24 @@ export interface AoiContextMenuRequest {
 }
 
 export interface SavedAoiLayerProps {
-  /** Daftar AOI aktif ter-scope dari Single Source of Truth (`MapExplorer`). */
+  /** Scoped active AOI list from the Single Source of Truth (`MapExplorer`). */
   aois?: ReadonlyArray<AoiFeature>;
-  /** AOI individual yang disembunyikan dari sub-daftar panel Layers. */
+  /** Individual AOIs hidden from the Layers panel sublist. */
   hiddenAoiIds?: ReadonlySet<string>;
   minZoom?: number;
-  /** Daftar layer aktif dari Layer Manager (mengatur z-index pane, ON/OFF, dan opacity per grup AOI). */
+  /** Active layer list from the Layer Manager (controls pane z-index, ON/OFF, and opacity per AOI group). */
   layers?: LayerState[];
-  /** Foto sesi aktif dari MapExplorer untuk pencocokan spasial saat klik kanan AOI. */
+  /** Active session photos from MapExplorer for spatial matching on AOI right-click. */
   markers?: ReadonlyArray<DroneImageMetadata>;
-  /** Foto sesi yang sedang disembunyikan per-item di panel Layers. */
+  /** Session photos currently hidden per-item in the Layers panel. */
   hiddenPhotoIds?: ReadonlySet<string>;
-  /** Daftar citra orthomosaic aktif di MapExplorer. */
+  /** Active orthomosaic images list in MapExplorer. */
   orthoImages?: ReadonlyArray<StoredImageMetadata>;
-  /** True saat alat ukur spasial aktif agar klik kanan tidak bentrok. */
+  /** True while the spatial measurement tool is active so right-clicks do not conflict. */
   isInteractionBlocked?: boolean;
-  /** Callback saat pengguna klik kanan pada poligon AOI. */
+  /** Callback when the user right-clicks an AOI polygon. */
   onAoiContextMenu?: (request: AoiContextMenuRequest) => void;
-  /** Callback untuk menutup context menu saat peta digeser/zoom/diklik. */
+  /** Callback to dismiss the context menu when the map is panned/zoomed/clicked. */
   onDismissContextMenu?: () => void;
 }
 
@@ -56,10 +56,10 @@ const getAoiArea = (aoi: AoiFeature): number => {
 };
 
 /**
- * Komponen Leaflet untuk merender Area of Interest (AOI) per sesi (`aoi_session:<sid>`)
- * maupun project-level (`aoi_polygons`) pada unified pane independen masing-masing,
- * sehingga urutan tampilan, opacity, ON/OFF, dan klik kiri/kanan sepenuhnya mengikuti
- * urutan drag-and-drop di Layer List.
+ * Leaflet component that renders per-session (`aoi_session:<sid>`) and project-level
+ * (`aoi_polygons`) Areas of Interest (AOIs) on their respective independent unified panes,
+ * so stacking order, opacity, ON/OFF, and left/right clicks strictly follow
+ * drag-and-drop order in the Layer List.
  */
 export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
   aois = EMPTY_AOIS,
@@ -109,7 +109,7 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
     onDismissContextMenuRef.current = onDismissContextMenu;
   });
 
-  // Dengarkan event Geoman edit untuk menyembunyikan sementara AOI yang sedang di-reshape
+  // Listen to Geoman edit events to temporarily hide the AOI being reshaped
   useEffect(() => {
     const handleEditingStarted = (event: Event) => {
       const customEvent = event as CustomEvent<{ aoiId?: string }>;
@@ -129,7 +129,7 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
     };
   }, []);
 
-  // Registrasi event map-level (contextmenu & dismiss) satu kali per instance `map`
+  // Register map-level events (contextmenu & dismiss) once per `map` instance
   useEffect(() => {
     const isContextMenuBlocked = (originalEvent: MouseEvent): boolean => {
       if (isInteractionBlockedRef.current || editingAoiIdRef.current !== null) {
@@ -220,11 +220,11 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
     };
   }, [map, minZoom]);
 
-  // Render & sinkronkan setiap grup AOI (`aoi_session:<sid>` / `aoi_polygons`) pada pane miliknya
+  // Render & synchronize each AOI group (`aoi_session:<sid>` / `aoi_polygons`) on its own pane
   useEffect(() => {
     const groupsMap = layerGroupsRef.current;
 
-    // Bersihkan grup layer yang sudah tidak memiliki AOI
+    // Clean up layer groups that no longer have any AOIs
     Array.from(groupsMap.entries())
       .filter(([groupId]) => !groupedAois.has(groupId))
       .forEach(([groupId, group]) => {
@@ -351,7 +351,7 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
     });
   }, [map, groupedAois, layerStateById, currentZoom, minZoom, editingAoiId, hiddenAoiIds]);
 
-  // Cleanup seluruh layerGroup saat unmount
+  // Clean up all layerGroups on unmount
   useEffect(() => {
     const groupsMap = layerGroupsRef.current;
     return () => {

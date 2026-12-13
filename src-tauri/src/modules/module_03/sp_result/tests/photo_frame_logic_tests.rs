@@ -1,4 +1,4 @@
-//! Unit tests murni (zero I/O) untuk rotasi geometri & penempatan raster (`photo_frame_logic`).
+//! Pure unit tests (zero I/O) for geometry rotation and raster placement (`photo_frame_logic`).
 
 use serde_json::json;
 
@@ -18,12 +18,12 @@ fn rotates_points_polygons_and_collections() {
     let f = frame(90.0);
     let north = [110.0, -6.999];
     let expected = f.to_map(north);
-    // Alasan teknis `let mut`: menguji API rotasi in-place `rotate_geometry(&mut Value, ...)`.
+    // Technical reason for `let mut`: testing the in-place rotation API `rotate_geometry(&mut Value, ...)`.
     let mut point = json!({ "type": "Point", "coordinates": north });
     rotate_geometry(&mut point, &f);
     assert_eq!(point["coordinates"], json!(expected));
 
-    // Alasan teknis `let mut`: menguji API rotasi in-place `rotate_geometry(&mut Value, ...)`.
+    // Technical reason for `let mut`: testing the in-place rotation API `rotate_geometry(&mut Value, ...)`.
     let mut polygon = json!({
         "type": "Polygon",
         "coordinates": [[north, north, north, north]]
@@ -31,7 +31,7 @@ fn rotates_points_polygons_and_collections() {
     rotate_geometry(&mut polygon, &f);
     assert_eq!(polygon["coordinates"][0][2], json!(expected));
 
-    // Alasan teknis `let mut`: menguji API rotasi in-place `rotate_geometry(&mut Value, ...)`.
+    // Technical reason for `let mut`: testing the in-place rotation API `rotate_geometry(&mut Value, ...)`.
     let mut collection = json!({
         "type": "GeometryCollection",
         "geometries": [{ "type": "MultiPoint", "coordinates": [north] }]

@@ -116,7 +116,7 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
   const [currentZoom, setCurrentZoom] = useState<number>(() => map.getZoom());
 
-  // Pantau perubahan zoom peta agar foto otomatis disembunyikan & tidak dimuat pada zoom < 16
+  // Track map zoom changes so photos are automatically hidden & not loaded at zoom < 16
   useEffect(() => {
     const syncZoom = () => setCurrentZoom(map.getZoom());
     syncZoom();
@@ -126,7 +126,7 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
     };
   }, [map]);
 
-  // Biarkan klik menembus layer saat Geoman aktif menggambar AOI / Anotasi
+  // Allow clicks to pass through the layer while Geoman is actively drawing an AOI / Annotation
   useEffect(() => {
     const container = map.getContainer();
     const enablePassThrough = () => container.classList.add("map-drawing-passthrough");
@@ -181,9 +181,9 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
 
   useEffect(() => {
     if (!zoomAllowsRender || overlayCandidates.length === 0) return;
-    // Alasan teknis `let` mutable: callback cleanup React useEffect harus membatalkan worker
-    // async thumbnail saat daftar kandidat berubah, dan `next` adalah shared queue cursor
-    // untuk 6 worker paralel agar tiap foto hanya diproses sekali.
+    // Technical reason for mutable `let`: React useEffect cleanup must cancel async
+    // thumbnail workers when the candidate list changes, and `next` is a shared queue
+    // cursor for 6 parallel workers so each photo is processed only once.
     let cancelled = false;
     let next = 0;
 

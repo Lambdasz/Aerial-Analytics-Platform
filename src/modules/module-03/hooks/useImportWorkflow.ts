@@ -21,7 +21,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
   const activeProjectId = projectCtx ? projectCtx.currentProjectId : readSavedProjectId();
   const [activeTab, setActiveTab] = useState<"A" | "B">("A");
 
-  // ── State Tab A (Citra Ringan JPG / PNG) ──────────────────────────────────
+  // ── Tab A State (Lightweight JPG / PNG Imagery) ───────────────────────────
   const [selectedFile, setSelectedFile] = useState<FileSelectionResult | null>(null);
   const [customName, setCustomName] = useState<string>("");
   const [saveOriginal, setSaveOriginal] = useState<boolean>(true);
@@ -33,7 +33,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
   const [imgDimensions, setImgDimensions] = useState<[number, number] | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // ── State Tab B (GeoTIFF Presisi Tinggi) ──────────────────────────────────
+  // ── Tab B State (High-Precision GeoTIFF) ──────────────────────────────────
   const [selectedTiffFile, setSelectedTiffFile] = useState<FileSelectionResult | null>(null);
   const [customNameTiff, setCustomNameTiff] = useState<string>("");
   const [saveOriginalTiff, setSaveOriginalTiff] = useState<boolean>(false);
@@ -46,7 +46,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
   const [isBboxEdited, setIsBboxEdited] = useState<boolean>(false);
   const [tiffError, setTiffError] = useState<string | null>(null);
 
-  // ── State Job Asinkron ───────────────────────────────────────────────────
+  // ── Async Job State ───────────────────────────────────────────────────────
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [isStartingJob, setIsStartingJob] = useState(false);
 
@@ -197,7 +197,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
     setIsBboxEdited(true);
   };
 
-  // ── Validasi Koordinat Tab A ─────────────────────────────────────────────
+  // ── Tab A Coordinate Validation ──────────────────────────────────────────
   const southError = useMemo(() => {
     if (!useManualBounds || south.trim() === "") return null;
     if (numSouth === undefined || isNaN(numSouth)) return t("m03.imp.v.decimal");
@@ -311,7 +311,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
     eastError,
   ]);
 
-  // ── Validasi Koordinat Tab B ─────────────────────────────────────────────
+  // ── Tab B Coordinate Validation ──────────────────────────────────────────
   const tiffSouthError = useMemo(() => {
     if (tiffSouth.trim() === "") return t("m03.imp.v.required");
     if (numTiffSouth === undefined || isNaN(numTiffSouth)) return t("m03.imp.v.decimal");
@@ -380,7 +380,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
     tiffEastError,
   ]);
 
-  // ── Eksekusi Mulai Impor Asinkron Tab A ───────────────────────────────────
+  // ── Start Async Import Execution (Tab A) ──────────────────────────────────
   const handleStartImport = async () => {
     if (!isFormValid || !selectedFile) return;
 
@@ -414,7 +414,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
     }
   };
 
-  // ── Eksekusi Mulai Impor Asinkron Tab B (GeoTIFF) ─────────────────────────
+  // ── Start Async Import Execution (Tab B / GeoTIFF) ────────────────────────
   const handleStartImportTiff = async () => {
     if (!isTiffFormValid || !selectedTiffFile) return;
 
@@ -446,7 +446,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
     }
   };
 
-  // ── Penanganan Selesai Job ────────────────────────────────────────────────
+  // ── Job Completion Handling ───────────────────────────────────────────────
   const handleJobSuccess = async (resultImageId: string) => {
     try {
       const meta = await getOrthoImage(resultImageId);

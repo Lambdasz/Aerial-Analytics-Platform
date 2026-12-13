@@ -1,9 +1,9 @@
-//! Berkas ini berisi implementasi endpoint Tauri IPC Command untuk manajemen layer peta.
+//! Tauri IPC command endpoints for map layer management.
 //!
-//! Komponen dan fungsi command yang didefinisikan dalam berkas ini:
-//! - `get_saved_layers`: Membaca konfigurasi layer tersimpan di SQLite (terurut `z_index DESC`, tersaring `project_id`).
-//! - `upsert_layer_state`: Menyimpan/memperbarui status satu layer (`is_visible`, `opacity`, `z_index`) secara lazy ke SQLite.
-//! - `save_layers_order`: Menyimpan urutan tumpuk (`z_index`) seluruh layer dalam satu transaksi ACID.
+//! Components and command functions defined in this file:
+//! - `get_saved_layers`: Reads saved layer configurations from SQLite (ordered by `z_index DESC`, filtered by `project_id`).
+//! - `upsert_layer_state`: Lazily saves or updates a single layer's state (`is_visible`, `opacity`, `z_index`) in SQLite.
+//! - `save_layers_order`: Saves the stacking order (`z_index`) of all layers in a single ACID transaction.
 
 use super::layer_state_struct::LayerState;
 use super::layer_storage_io;
@@ -11,7 +11,7 @@ use crate::modules::module_03::db_io::MapStore;
 use crate::modules::module_03::ipc_handler;
 use crate::plugin_manager::error::CommandError;
 
-/// Mengambil konfigurasi layer tersimpan di storage SQLite untuk proyek aktif.
+/// Fetches saved layer configurations from SQLite storage for the active project.
 #[tauri::command]
 pub fn get_saved_layers(
     store: tauri::State<'_, MapStore>,
@@ -22,7 +22,7 @@ pub fn get_saved_layers(
     })
 }
 
-/// Menyimpan atau memperbarui satu `LayerState` (`is_visible`, `opacity`, `z_index`) ke SQLite.
+/// Saves or updates a single `LayerState` (`is_visible`, `opacity`, `z_index`) in SQLite.
 #[tauri::command]
 pub fn upsert_layer_state(
     store: tauri::State<'_, MapStore>,
@@ -33,7 +33,7 @@ pub fn upsert_layer_state(
     })
 }
 
-/// Menyimpan urutan tumpuk (`z_index`) seluruh layer ke SQLite dalam satu transaksi ACID.
+/// Saves the stacking order (`z_index`) of all layers to SQLite in a single ACID transaction.
 #[tauri::command]
 pub fn save_layers_order(
     store: tauri::State<'_, MapStore>,

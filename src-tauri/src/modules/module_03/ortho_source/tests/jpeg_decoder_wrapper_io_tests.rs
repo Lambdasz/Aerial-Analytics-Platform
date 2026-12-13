@@ -5,7 +5,7 @@ use crate::modules::module_03::ortho_source::jpeg_decoder_wrapper_io::decode_jpe
 
 #[test]
 fn test_progressive_jpeg_decodes_without_crash() {
-    // Citra sintetis Progressive JPEG 16x16 valid
+    // Valid synthetic 16x16 Progressive JPEG image
     let prog_jpeg_bytes: [u8; 520] = [
         255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 255, 219, 0, 67,
         0, 8, 6, 6, 7, 6, 5, 8, 7, 7, 7, 9, 9, 8, 10, 12, 20, 13, 12, 11, 11, 12, 25, 18, 19, 15,
@@ -39,7 +39,7 @@ fn test_progressive_jpeg_decodes_without_crash() {
             .expect("Gagal menulis progressive jpeg");
     }
 
-    // Uji pemanggilan dengan target_dim lebih kecil (mis. 8)
+    // Test calling with a smaller target_dim (e.g. 8)
     let res = decode_jpeg_with_idct_scale(&test_file, 8);
     assert!(
         res.is_ok(),

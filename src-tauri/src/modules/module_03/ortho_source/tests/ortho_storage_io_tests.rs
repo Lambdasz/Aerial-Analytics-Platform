@@ -1,4 +1,4 @@
-//! Unit tests Diesel ORM untuk layanan persistensi & transaksi ACID ortomosaik (`ortho_storage_io`).
+//! Diesel ORM unit tests for orthomosaic persistence service and ACID transactions (`ortho_storage_io`).
 
 use std::fs;
 
@@ -117,7 +117,7 @@ fn test_ortho_sqlite_crud_and_acid_commit_and_layer_sync() {
     assert_eq!(listed[0].project_id.as_deref(), Some("proj_a"));
     assert_eq!(listed[0].is_corrupted, Some(false));
 
-    // Proyek baru (proj_b) dan None tidak boleh memuat orthomosaic milik proj_a
+    // New project (proj_b) and None must not load orthomosaics belonging to proj_a
     let listed_other =
         list_ortho_images_with_conn(&mut conn, images_dir, Some("proj_b")).expect("list proj_b");
     assert!(listed_other.is_empty());
@@ -156,7 +156,7 @@ fn test_ortho_sqlite_crud_and_acid_commit_and_layer_sync() {
             .is_empty()
     );
 
-    // Hapus berkas biner di disk -> is_corrupted harus menjadi true
+    // Delete binary files on disk -> is_corrupted must become true
     fs::remove_dir_all(&asset_dir).expect("remove binary dir");
     let after_missing = get_ortho_image_with_conn(&mut conn, images_dir, id).expect("get");
     assert_eq!(after_missing.is_corrupted, Some(true));
@@ -167,7 +167,7 @@ fn test_ortho_sqlite_crud_and_acid_commit_and_layer_sync() {
     assert!(layer_deleted);
     assert!(get_ortho_image_with_conn(&mut conn, images_dir, id).is_err());
 
-    // ON DELETE SET NULL: riwayat import_job tetap aman dan result_image_id menjadi None
+    // ON DELETE SET NULL: import_job history stays intact and result_image_id becomes None
     let job_after_delete = load_job_record_with_conn(&mut conn, "job_ortho_1")
         .expect("load job after ortho delete")
         .expect("job row preserved");

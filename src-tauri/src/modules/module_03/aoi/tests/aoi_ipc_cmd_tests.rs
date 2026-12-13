@@ -1,5 +1,5 @@
-//! Unit tests jalur terpadu `save_aoi` (create baru, edit metadata, & edit poligon)
-//! pada `aoi_ipc_cmd::save_aoi_from_request`.
+//! Unit tests for the unified `save_aoi` flow (creating new, editing metadata, & editing polygon)
+//! in `aoi_ipc_cmd::save_aoi_from_request`.
 
 use diesel::prelude::*;
 
@@ -56,7 +56,7 @@ fn larger_square() -> Polygon {
 
 #[test]
 fn test_save_aoi_request_creates_new_aoi_with_metrics_and_default_timestamp() {
-    // Alasan teknis `let mut`: Diesel `SqliteConnection` memerlukan referensi mutable untuk eksekusi query.
+    // Technical reason for `let mut`: Diesel `SqliteConnection` requires a mutable reference to execute queries.
     let mut conn = open_in_memory_orm_db();
     seed_project_and_session(&mut conn);
 
@@ -88,7 +88,7 @@ fn test_save_aoi_request_creates_new_aoi_with_metrics_and_default_timestamp() {
 
 #[test]
 fn test_save_aoi_request_updates_metadata_and_polygon_without_duplicating_rows() {
-    // Alasan teknis `let mut`: Diesel `SqliteConnection` memerlukan referensi mutable untuk eksekusi query.
+    // Technical reason for `let mut`: Diesel `SqliteConnection` requires a mutable reference to execute queries.
     let mut conn = open_in_memory_orm_db();
     seed_project_and_session(&mut conn);
 
@@ -106,7 +106,7 @@ fn test_save_aoi_request_updates_metadata_and_polygon_without_duplicating_rows()
     )
     .expect("initial create");
 
-    // 1. Edit metadata saja (tanpa mengubah poligon dan tanpa mengirim ulang scope)
+    // 1. Metadata-only edit (without changing the polygon or resending scope)
     let _ = save_aoi_from_request(
         &mut conn,
         SaveAoiRequest {
@@ -138,7 +138,7 @@ fn test_save_aoi_request_updates_metadata_and_polygon_without_duplicating_rows()
         Some("sess_1")
     );
 
-    // 2. Edit poligon ke area lebih besar (luas & keliling harus terhitung ulang, tetap 1 baris)
+    // 2. Resize polygon to a larger area (area & perimeter must be recomputed, still 1 row)
     let resized = save_aoi_from_request(
         &mut conn,
         SaveAoiRequest {
@@ -166,7 +166,7 @@ fn test_save_aoi_request_updates_metadata_and_polygon_without_duplicating_rows()
 
 #[test]
 fn test_save_aoi_request_rejects_invalid_polygon_without_persisting() {
-    // Alasan teknis `let mut`: Diesel `SqliteConnection` memerlukan referensi mutable untuk eksekusi query.
+    // Technical reason for `let mut`: Diesel `SqliteConnection` requires a mutable reference to execute queries.
     let mut conn = open_in_memory_orm_db();
 
     let err = save_aoi_from_request(

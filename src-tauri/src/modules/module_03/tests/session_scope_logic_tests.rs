@@ -1,4 +1,4 @@
-//! Unit tests murni (zero I/O) untuk isolasi `project_id` & `session_id` (`session_scope_logic`).
+//! Pure unit tests (zero I/O) for `project_id` & `session_id` isolation (`session_scope_logic`).
 
 use std::collections::HashSet;
 

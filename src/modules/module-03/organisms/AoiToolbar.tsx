@@ -11,20 +11,20 @@ import { useI18n } from "../../../lib/i18n";
 
 export interface AoiToolbarProps {
   map: L.Map | null;
-  /** Daftar AOI aktif ter-scope dari Single Source of Truth (`MapExplorer`). */
+  /** Scoped active AOI list from the Single Source of Truth (`MapExplorer`). */
   savedAois: AoiFeature[];
   isLoadingAois?: boolean;
-  /** Scope target `(projectId, sessionId)` untuk AOI baru yang digambar. */
+  /** Target `(projectId, sessionId)` scope for newly drawn AOIs. */
   createScope?: EntityCreateScope;
-  /** Label konteks sesi target untuk ditampilkan di header tab AOI. */
+  /** Target session context label shown in the AOI tab header. */
   createScopeLabel?: string | null;
   onAnalyzeAoi?: (aoi: AoiFeature, anchorRect?: DOMRect) => void;
 }
 
 /**
- * Toolbar header dan orkestrator pembuatan / modifikasi Area of Interest (AOI).
- * Mendelegasikan logika form modal ke useAoiModalWorkflow, banner interaktif ke
- * AoiInteractiveBanner, dan rendering daftar kartu ke AoiListSection.
+ * Header toolbar and orchestrator for creating / modifying Areas of Interest (AOIs).
+ * Delegates modal form logic to useAoiModalWorkflow, the interactive banner to
+ * AoiInteractiveBanner, and card list rendering to AoiListSection.
  */
 export const AoiToolbar: React.FC<AoiToolbarProps> = ({
   map,
@@ -78,7 +78,7 @@ export const AoiToolbar: React.FC<AoiToolbarProps> = ({
         </span>
       </div>
 
-      {/* Tombol Utama Buat Batas Area (Membuka Modal) */}
+      {/* Primary Button to Create Area Boundary (Opens Modal) */}
       <Button
         minimal
         icon="add"
@@ -97,7 +97,7 @@ export const AoiToolbar: React.FC<AoiToolbarProps> = ({
         }}
       />
 
-      {/* Banner Pemandu Interaktif saat Menggambar Baru atau Menggeser Verteks Poligon */}
+      {/* Interactive Guide Banner while Drawing New or Reshaping Polygon Vertices */}
       <AoiInteractiveBanner
         isDrawing={isDrawing}
         isModifyingPolygon={isModifyingPolygon}
@@ -106,7 +106,7 @@ export const AoiToolbar: React.FC<AoiToolbarProps> = ({
         onFinishModifyPolygon={handleFinishModifyPolygon}
       />
 
-      {/* Sub-Seksi Daftar AOI */}
+      {/* AOI List Subsection */}
       <AoiListSection
         savedAois={savedAois}
         isLoadingAois={isLoadingAois}
@@ -118,7 +118,7 @@ export const AoiToolbar: React.FC<AoiToolbarProps> = ({
         onAnalyzeAoi={onAnalyzeAoi}
       />
 
-      {/* Modal Dialog Buat & Edit AOI */}
+      {/* Create & Edit AOI Modal Dialog */}
       <AoiModal {...modalProps} />
     </div>
   );

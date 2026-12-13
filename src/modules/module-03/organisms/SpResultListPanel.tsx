@@ -127,8 +127,8 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({
   );
 
   useEffect(() => {
-    // Alasan teknis `let` mutable: callback cleanup React useEffect harus membatalkan update
-    // state dari Promise Tauri invoke()/listen() saat activeProjectId berubah atau unmount.
+    // Technical reason for mutable `let`: React useEffect cleanup must cancel state updates
+    // from Tauri invoke()/listen() Promises when activeProjectId changes or on unmount.
     let cancelled = false;
     queueMicrotask(() => {
       if (!cancelled) {
@@ -213,8 +213,8 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({
     window.addEventListener("open-results-tab", handleSelectResult);
     window.addEventListener("open-sp-result-detail", handleOpenDetailFromMap);
 
-    // Alasan teknis `let` mutable: handle unlisten dari Tauri listen() baru tersedia secara async
-    // namun harus dipanggil secara sinkron pada fungsi cleanup React useEffect.
+    // Technical reason for mutable `let`: unlisten handles from Tauri listen() resolve asynchronously
+    // but must be invoked synchronously inside the React useEffect cleanup function.
     let unlistenSaved: (() => void) | undefined;
     let unlistenDeleted: (() => void) | undefined;
 
@@ -415,7 +415,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({
         ) : null}
       </div>
 
-      {/* Filter Kategori Tipe Geometri */}
+      {/* Geometry Type Category Filter */}
       <div
         style={{
           display: "flex",
@@ -459,7 +459,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({
         ))}
       </div>
 
-      {/* List Konten */}
+      {/* Content List */}
       <div style={{ flex: 1, overflowY: "auto" }}>
         {isLoading ? (
           <div style={{ textAlign: "center", padding: "40px 0" }}>

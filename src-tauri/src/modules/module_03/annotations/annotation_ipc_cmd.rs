@@ -1,10 +1,10 @@
-//! Berkas ini berisi implementasi endpoint Tauri IPC Command untuk catatan anotasi peta.
+//! Tauri IPC command endpoints for map inspection annotations.
 //!
-//! Komponen dan fungsi command yang didefinisikan dalam berkas ini:
-//! - `create_annotation_cmd`: Command untuk membuat anotasi baru dan menyimpannya ke SQLite.
-//! - `get_saved_annotations`: Command untuk mengambil daftar catatan anotasi ter-scope proyek/sesi dari SQLite.
-//! - `update_annotation_cmd`: Command untuk memperbarui teks atau geometri anotasi di SQLite.
-//! - `delete_annotation_cmd`: Command untuk menghapus anotasi berdasarkan ID dari SQLite.
+//! Components and command functions defined in this file:
+//! - `create_annotation_cmd`: Command to create a new annotation and persist it to SQLite.
+//! - `get_saved_annotations`: Command to fetch project/session-scoped annotations from SQLite.
+//! - `update_annotation_cmd`: Command to update an annotation's text or geometry in SQLite.
+//! - `delete_annotation_cmd`: Command to delete an annotation by ID from SQLite.
 
 use super::annotation_builder_logic;
 use super::annotation_entity_struct::AnnotationFeature;
@@ -15,7 +15,7 @@ use crate::modules::module_03::session_scope_logic::normalize_scope_query;
 use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 use crate::plugin_manager::error::CommandError;
 
-/// Membuat annotation baru pada peta dan menyimpannya ke SQLite database.
+/// Creates a new map annotation and saves it to the SQLite database.
 #[tauri::command]
 pub fn create_annotation_cmd(
     store: tauri::State<'_, MapStore>,
@@ -39,7 +39,7 @@ pub fn create_annotation_cmd(
     })
 }
 
-/// Mengambil anotasi tersimpan di SQLite database sesuai filter proyek, sesi, dan status arsip.
+/// Fetches saved annotations from the SQLite database filtered by project, session, and archive status.
 #[tauri::command]
 pub fn get_saved_annotations(
     store: tauri::State<'_, MapStore>,
@@ -59,7 +59,7 @@ pub fn get_saved_annotations(
     })
 }
 
-/// Memperbarui isi atau geometri anotasi tersimpan di SQLite (mempertahankan scope proyek/sesi asli).
+/// Updates a saved annotation's text or geometry in SQLite (preserving the original project/session scope).
 #[tauri::command]
 pub fn update_annotation_cmd(
     store: tauri::State<'_, MapStore>,
@@ -72,7 +72,7 @@ pub fn update_annotation_cmd(
     })
 }
 
-/// Menghapus anotasi dari SQLite berdasarkan ID.
+/// Deletes an annotation from SQLite by ID.
 #[tauri::command]
 pub fn delete_annotation_cmd(
     store: tauri::State<'_, MapStore>,

@@ -1,25 +1,25 @@
-//! Pure logic (zero I/O) untuk resolusi query foto drone, penyaringan status sesi,
-//! agregasi jumlah foto per sesi, dan pengurutan deterministik Modul 03.
+//! Pure logic (zero I/O) for drone photo query resolution, session status filtering,
+//! per-session photo count aggregation, and deterministic sorting for Module 03.
 
 use std::collections::{HashMap, HashSet};
 
 use super::drone_photo_struct::PhotoMetadata;
 use super::photo_session_struct::{ProjectPhotoSessionsSummary, SessionPhotoSummary};
 
-/// Scope sesi yang diminta oleh query `get_photos`.
+/// Session scope requested by a `get_photos` query.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PhotoSessionScope {
-    /// Memuat foto untuk satu sesi spesifik.
+    /// Load photos for a single specific session.
     Single(String),
-    /// Memuat foto untuk daftar sesi eksplisit (deduplikasi, tidak kosong).
+    /// Load photos for an explicit list of sessions (deduplicated, non-empty).
     Multiple(Vec<String>),
-    /// Memuat sesi aktif terbaru yang memiliki minimal satu foto geotagged siap analisis.
+    /// Load the newest active session that has at least one analysis-ready geotagged photo.
     LatestActivePopulated,
-    /// Memuat foto dari seluruh sesi aktif dalam proyek (atau seluruh proyek bila tanpa `project_id`).
+    /// Load photos from all active sessions in the project (or across all projects when `project_id` is omitted).
     AllActive,
 }
 
-/// Spesifikasi query foto tervalidasi dan ternormalisasi.
+/// Validated and normalized photo query specification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhotoQuerySpec {
     pub project_id: Option<String>,
@@ -27,7 +27,7 @@ pub struct PhotoQuerySpec {
     pub include_archived: bool,
 }
 
-/// Masukan mentah satu baris sesi dari database untuk diagregasi secara murni.
+/// Raw input of a single session row from the database for pure aggregation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawSessionRecord {
     pub id: String,
@@ -39,7 +39,7 @@ pub struct RawSessionRecord {
     pub created_at: String,
 }
 
-/// Masukan mentah satu baris gambar dari database untuk perhitungan count per sesi secara murni.
+/// Raw input of a single image row from the database for pure per-session count calculation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawImageCountRecord {
     pub session_id: String,
@@ -47,20 +47,20 @@ pub struct RawImageCountRecord {
     pub analysis_ready: bool,
 }
 
-/// Pure: memangkas spasi dan mengubah string kosong menjadi `None`.
+/// Pure: trims whitespace and turns blank strings into `None`.
 pub fn normalize_optional_id(raw: Option<&str>) -> Option<String> {
     raw.map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
 }
 
-/// Pure: membangun `PhotoQuerySpec` secara deterministik dari argumen IPC mentah.
+/// Pure: deterministically builds a `PhotoQuerySpec` from raw IPC arguments.
 ///
-/// Prioritas scope:
-/// 1. `session_id` eksplisit → `Single`
-/// 2. `session_ids` tidak kosong → `Multiple` (deduplikasi urutan stabil)
+/// Scope priority:
+/// 1. Explicit `session_id` → `Single`
+/// 2. Non-empty `session_ids` → `Multiple` (order-preserving deduplication)
 /// 3. `latest_populated_session_only == true` → `LatestActivePopulated`
-/// 4. Selain itu → `AllActive`
+/// 4. Otherwise → `AllActive`
 pub fn build_photo_query_spec(
     project_id: Option<&str>,
     session_id: Option<&str>,
@@ -74,7 +74,7 @@ pub fn build_photo_query_spec(
     let scope = if let Some(sid) = normalized_session {
         PhotoSessionScope::Single(sid)
     } else if let Some(ids) = session_ids {
-        // Alasan teknis `let mut seen`: `HashSet::insert(&mut self)` untuk deduplikasi O(n) sambil menjaga urutan asli.
+        // Technical reason for `let mut seen`: `HashSet::insert(&mut self)` for O(n) deduplication while preserving original order.
         let mut seen = HashSet::new();
         let deduped: Vec<String> = ids
             .iter()
@@ -102,7 +102,7 @@ pub fn build_photo_query_spec(
     }
 }
 
-/// Pure: memilih ID sesi aktif pertama (terbaru) yang memiliki minimal satu foto geotagged.
+/// Pure: picks the first (newest) active session ID that has at least one geotagged photo.
 pub fn select_default_session_id(active_sessions: &[SessionPhotoSummary]) -> Option<String> {
     active_sessions
         .iter()
@@ -110,12 +110,12 @@ pub fn select_default_session_id(active_sessions: &[SessionPhotoSummary]) -> Opt
         .map(|session| session.session_id.clone())
 }
 
-/// Pure: menyusun `ProjectPhotoSessionsSummary` dari baris sesi dan baris gambar mentah.
+/// Pure: assembles a `ProjectPhotoSessionsSummary` from raw session rows and raw image rows.
 ///
-/// - Memisahkan sesi berstatus `active` dari `archived` (case-insensitive).
-/// - Menghitung `total_photo_count` dan `geotagged_photo_count` per sesi.
-/// - Mengurutkan `active_sessions` secara deterministik (`created_at DESC, session_id DESC`).
-/// - Memilih `default_session_id` lewat [`select_default_session_id`].
+/// - Separates `active` sessions from `archived` sessions (case-insensitive).
+/// - Computes `total_photo_count` and `geotagged_photo_count` per session.
+/// - Sorts `active_sessions` deterministically (`created_at DESC, session_id DESC`).
+/// - Selects `default_session_id` via [`select_default_session_id`].
 pub fn summarize_project_sessions(
     project_id: Option<String>,
     raw_sessions: Vec<RawSessionRecord>,
@@ -123,7 +123,7 @@ pub fn summarize_project_sessions(
 ) -> ProjectPhotoSessionsSummary {
     let counts: HashMap<&str, (usize, usize)> = raw_images.iter().fold(
         HashMap::new(),
-        // Alasan teknis `mut acc`: pola standar Rust `Iterator::fold` untuk memperbarui peta hitungan zero-copy.
+        // Technical reason for `mut acc`: standard Rust `Iterator::fold` pattern to update the count map zero-copy.
         |mut acc, img| {
             let entry = acc.entry(img.session_id.as_str()).or_insert((0, 0));
             entry.0 += 1;
@@ -134,10 +134,10 @@ pub fn summarize_project_sessions(
         },
     );
 
-    // Alasan teknis `mut active_sessions`: diperlukan untuk `.sort_by(...)` deterministik setelah fold selesai.
+    // Technical reason for `mut active_sessions`: required for deterministic `.sort_by(...)` after the fold completes.
     let (mut active_sessions, archived_session_count) = raw_sessions.into_iter().fold(
         (Vec::new(), 0usize),
-        // Alasan teknis `mut active`: pola standar Rust `Iterator::fold` untuk mendorong item ke vektor akumulator.
+        // Technical reason for `mut active`: standard Rust `Iterator::fold` pattern to push items into the accumulator vector.
         |(mut active, archived), row| {
             if row.status.eq_ignore_ascii_case("archived") {
                 return (active, archived + 1);
@@ -179,7 +179,7 @@ pub fn summarize_project_sessions(
     }
 }
 
-/// Pure: mengurutkan daftar foto secara deterministik (`created_at DESC`, tie-breaker `id DESC`).
+/// Pure: sorts the photo list deterministically (`created_at DESC`, tie-breaker `id DESC`).
 pub fn sort_photos_deterministic(mut photos: Vec<PhotoMetadata>) -> Vec<PhotoMetadata> {
     photos.sort_by(|a, b| {
         b.created_at

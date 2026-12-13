@@ -102,28 +102,28 @@ class ExplorerErrorBoundary extends Component<{ children: ReactNode }, ExplorerB
 }
 
 export interface MapExplorerProps {
-  /** Nama kelas CSS opsional untuk kontainer terluar */
+  /** Optional CSS class name for the outer container. */
   className?: string;
   /**
-   * Override gaya CSS inline untuk kontainer terluar.
-   * Nilai ini DIGABUNG (shallow merge) dengan default:
+   * Inline CSS style overrides for the outer container.
+   * Shallow-merged with the defaults:
    * `{ width: "100%", height: "100%", position: "relative", ...style }`
    */
   style?: React.CSSProperties;
-  /** Callback opsional saat daftar layer mengalami perubahan */
+  /** Optional callback when the layer list changes. */
   onLayersChange?: (layers: LayerState[]) => void;
-  /** Callback opsional saat daftar anotasi mengalami perubahan */
+  /** Optional callback when the annotation list changes. */
   onAnnotationsChange?: (annotations: AnnotationFeature[]) => void;
 }
 
 /**
- * Composition Root mandiri untuk Modul 03 (Aerial Image Map Explorer).
+ * Self-contained Composition Root for Module 03 (Aerial Image Map Explorer).
  *
- * Mengenkapsulasi:
- * - ImageSyncProvider untuk sinkronisasi dua arah foto dan peta
- * - Perbaikan Leaflet default icon URL pada Vite
- * - Impor mandiri style Leaflet, Geoman, dan stylesheet modul
- * - Orkestrasi state antara MapLeftPanel, MapCanvas, MapTypeThumbnail, dan MapLegend
+ * Encapsulates:
+ * - `ImageSyncProvider` for two-way synchronization between photos and the map
+ * - Leaflet default icon URL fix for Vite
+ * - Self-contained imports for Leaflet, Geoman, and module stylesheets
+ * - State orchestration between `MapLeftPanel`, `MapCanvas`, `MapTypeThumbnail`, and `MapLegend`
  */
 export const MapExplorer: React.FC<MapExplorerProps> = ({
   className,
@@ -152,7 +152,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
     activeProjectId,
     scopeKey,
   } = useSessionImageMarkers();
-  // Scope target saat membuat AOI atau Anotasi baru mengikuti pilihan sesi aktif.
+  // Target scope when creating a new AOI or Annotation follows the active session selection.
   const createScope = useMemo(
     () => resolveScopeForNewFeature(activeProjectId, selection, defaultSessionId, sessions),
     [activeProjectId, selection, defaultSessionId, sessions],
@@ -164,7 +164,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
       sessions.find((s) => s.session_id === createScope.sessionId)?.name ?? createScope.sessionId;
     return t("m03.scope.targetSession", { session: sessionName });
   }, [createScope.projectId, createScope.sessionId, sessions, t]);
-  // Single Source of Truth: AOI & Anotasi ter-scope per proyek dan per sesi aktif.
+  // Single Source of Truth: AOIs & Annotations scoped per project and per active session.
   const { savedAois, isLoadingAois } = useSavedAois({ activeProjectId, selection });
   const { annotations, addAnnotation, editAnnotation, removeAnnotation } = useAnnotations({
     activeProjectId,

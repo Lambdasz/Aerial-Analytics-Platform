@@ -1,8 +1,8 @@
-//! Skema tabel Diesel ORM (`diesel::table!`) untuk Modul 03 (Map Explorer).
+//! Diesel ORM table schema (`diesel::table!`) for Module 03 (Map Explorer).
 //!
-//! Mendefinisikan tujuh tabel milik Modul 03 (`aoi`, `annotation`, `layer`,
-//! `sp_result`, `sp_result_feature`, `ortho_image`, `import_job`) serta tiga tabel
-//! baca-saja milik Modul 01 (`project`, `session`, `image`) untuk kebutuhan relasi.
+//! Defines the seven tables owned by Module 03 (`aoi`, `annotation`, `layer`,
+//! `sp_result`, `sp_result_feature`, `ortho_image`, `import_job`) plus three read-only
+//! tables owned by Module 01 (`project`, `session`, `image`) for relational references.
 
 diesel::table! {
     project (id) {

@@ -1,30 +1,30 @@
-//! Logika fungsional murni (zero I/O, zero `for`, zero `let mut`) untuk isolasi
-//! `project_id` dan `session_id` pada entitas AOI dan Anotasi Spasial Modul 03.
+//! Pure functional logic (zero I/O, zero `for`, zero `let mut`) for `project_id` and
+//! `session_id` isolation on Module 03 AOI and Spatial Annotation entities.
 //!
-//! Seluruh fungsi di sini deterministik dan tidak menyentuh SQLite maupun filesystem:
-//! - [`normalize_scope_query`]: menormalkan argumen query IPC mentah.
-//! - [`resolve_persisted_scope`]: menjaga kepemilikan `(project_id, session_id)` saat edit.
-//! - [`should_include_scoped_entity`]: menentukan kelayakan satu baris entitas terhadap scope aktif.
-//! - [`filter_scoped_entities`]: menyaring koleksi entitas secara lazy menggunakan iterator combinator.
+//! All functions here are deterministic and touch neither SQLite nor the filesystem:
+//! - [`normalize_scope_query`]: normalizes raw IPC query arguments.
+//! - [`resolve_persisted_scope`]: preserves `(project_id, session_id)` ownership on edit.
+//! - [`should_include_scoped_entity`]: determines whether a single entity row matches the active scope.
+//! - [`filter_scoped_entities`]: lazily filters an entity collection using iterator combinators.
 
 use std::collections::HashSet;
 
 use crate::modules::module_03::photos::photo_query_logic::normalize_optional_id;
 
-/// Parameter query tervalidasi untuk memuat AOI atau Anotasi secara ter-scope.
+/// Validated query parameters for loading scoped AOIs or Annotations.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EntityScopeQuery {
-    /// ID proyek aktif. Bila `Some`, hanya baris milik proyek ini yang lolos (isolasi ketat).
+    /// Active project ID. When `Some`, only rows belonging to this project pass (strict isolation).
     pub project_id: Option<String>,
-    /// ID sesi terbang spesifik. Bila `Some`, hanya baris milik sesi ini yang lolos.
+    /// Specific flight session ID. When `Some`, only rows belonging to this session pass.
     pub session_id: Option<String>,
-    /// Bila `true` (mode `None` pada pemilih sesi), hanya baris project-level (`session_id = None`) yang lolos.
+    /// When `true` (`None` mode in the session selector), only project-level rows (`session_id = None`) pass.
     pub project_level_only: bool,
-    /// Bila `false` (default), baris yang terikat ke sesi berstatus `archived` otomatis disembunyikan.
+    /// When `false` (default), rows bound to an `archived` session are automatically hidden.
     pub include_archived: bool,
 }
 
-/// Menormalkan argumen query scope dari Tauri IPC (memangkas whitespace & mengubah string kosong menjadi `None`).
+/// Normalizes scope query arguments from Tauri IPC (trims whitespace and converts empty strings to `None`).
 pub fn normalize_scope_query(
     project_id: Option<&str>,
     session_id: Option<&str>,
@@ -39,10 +39,10 @@ pub fn normalize_scope_query(
     }
 }
 
-/// Menentukan `(project_id, session_id)` efektif saat menyimpan atau memperbarui entitas.
+/// Determines the effective `(project_id, session_id)` when saving or updating an entity.
 ///
-/// Nilai `incoming` yang valid (non-kosong) selalu menang; bila `incoming` kosong/`None`
-/// (misalnya saat user mengubah teks/nama/geometri), kepemilikan `existing` tetap dipertahankan.
+/// A valid (non-empty) `incoming` value always wins; if `incoming` is empty/`None`
+/// (e.g., when the user edits text/name/geometry), the `existing` ownership is preserved.
 pub fn resolve_persisted_scope(
     incoming_project_id: Option<&str>,
     incoming_session_id: Option<&str>,
@@ -56,18 +56,18 @@ pub fn resolve_persisted_scope(
     (project_id, session_id)
 }
 
-/// Menentukan apakah satu entitas (AOI atau Anotasi) boleh dikembalikan untuk `query` aktif.
+/// Determines whether a single entity (AOI or Annotation) should be returned for the active `query`.
 ///
-/// Aturan bisnis:
-/// 1. **Isolasi proyek ketat:** bila `query.project_id` adalah `Some(active)`, entitas wajib
-///    memiliki `entity_project_id == Some(active)`. Data proyek lain maupun data legacy `None`
-///    tidak bocor ke proyek baru.
-/// 2. **Sesi arsip (`archived`):** bila `!query.include_archived` dan `entity_session_id`
-///    terdaftar pada `archived_session_ids`, entitas disembunyikan.
-/// 3. **Filter mode sesi:**
-///    - `query.project_level_only == true` → hanya `entity_session_id.is_none()`.
-///    - `query.session_id == Some(target)` → hanya `entity_session_id == Some(target)`.
-///    - selain itu (All Active) → meloloskan seluruh sesi aktif + project-level (`None`).
+/// Business rules:
+/// 1. **Strict project isolation:** when `query.project_id` is `Some(active)`, the entity must
+///    have `entity_project_id == Some(active)`. Data from other projects or legacy `None` rows
+///    never leak into a new project.
+/// 2. **Archived sessions (`archived`):** when `!query.include_archived` and `entity_session_id`
+///    is in `archived_session_ids`, the entity is hidden.
+/// 3. **Session mode filter:**
+///    - `query.project_level_only == true` → only `entity_session_id.is_none()`.
+///    - `query.session_id == Some(target)` → only `entity_session_id == Some(target)`.
+///    - otherwise (All Active) → allows all active sessions + project-level (`None`).
 fn should_include_scoped_entity(
     entity_project_id: Option<&str>,
     entity_session_id: Option<&str>,
@@ -102,8 +102,8 @@ fn should_include_scoped_entity(
     true
 }
 
-/// Menyaring koleksi entitas secara lazy menggunakan iterator combinator berdasarkan `query`
-/// dan daftar `archived_session_ids`.
+/// Lazily filters an entity collection using iterator combinators based on `query`
+/// and the `archived_session_ids` set.
 pub fn filter_scoped_entities<T, F>(
     items: Vec<T>,
     query: &EntityScopeQuery,

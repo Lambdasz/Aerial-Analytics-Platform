@@ -9,9 +9,9 @@ import { useI18n } from "../../../lib/i18n";
 export interface AnnotationMarkersProps {
   annotations: AnnotationFeature[];
   isVisible?: boolean;
-  /** Nama Leaflet pane dari unified Layer List (`aapLayer_spatial_annotations`). */
+  /** Leaflet pane name from the unified Layer List (`aapLayer_spatial_annotations`). */
   pane?: string;
-  /** Opacity layer dari Layer Manager (0..1). */
+  /** Layer opacity from the Layer Manager (0..1). */
   opacity?: number;
 }
 
@@ -33,7 +33,7 @@ export const AnnotationMarkers: React.FC<AnnotationMarkersProps> = ({
     return null;
   }
 
-  // Urutkan anotasi: poligon terluas di bawah, poligon terkecil di atas, garis di atas poligon
+  // Sort annotations: largest polygons at the bottom, smallest polygons above them, lines above polygons
   const sortedAnnotations = [...annotations].sort((a, b) => {
     const typeScore = (geom: AnnotationFeature["geometry"]) => {
       if (geom.type === "Polygon") return 1;

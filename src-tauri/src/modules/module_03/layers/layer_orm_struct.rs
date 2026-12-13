@@ -1,11 +1,11 @@
-//! Struct baris Diesel ORM dan konversi domain untuk tabel `layer`.
+//! Diesel ORM row struct and domain conversion for the `layer` table.
 
 use diesel::prelude::*;
 
 use super::types::LayerState;
 use crate::modules::module_03::orm_schema::layer;
 
-/// Representasi baris tabel `layer` di SQLite untuk Diesel ORM.
+/// Diesel ORM representation of a row in the SQLite `layer` table.
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = layer)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -25,7 +25,7 @@ pub struct LayerRow {
 }
 
 impl LayerRow {
-    /// Mengonversi baris ORM `layer` menjadi domain struct `LayerState`.
+    /// Converts a `layer` ORM row into the `LayerState` domain struct.
     pub fn into_state(self) -> LayerState {
         LayerState {
             layer_id: self.id,

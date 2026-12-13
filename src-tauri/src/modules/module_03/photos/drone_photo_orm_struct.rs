@@ -1,4 +1,4 @@
-//! Struct baris Diesel ORM dan konversi domain baca-saja untuk tabel `image` dan `session` Modul 01.
+//! Read-only Diesel ORM row structs and domain conversions for Module 01's `image` and `session` tables.
 
 use std::path::Path;
 
@@ -8,7 +8,7 @@ use super::drone_photo_struct::PhotoMetadata;
 use super::photo_query_logic::{RawImageCountRecord, RawSessionRecord};
 use crate::modules::module_03::orm_schema::{image, session};
 
-/// Proyeksi kolom baca-saja dari tabel `image` Modul 01 untuk sumber foto drone peta.
+/// Read-only column projection of Module 01's `image` table for the map's drone photo source.
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = image)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -29,7 +29,7 @@ pub struct Module1ImageRow {
 }
 
 impl Module1ImageRow {
-    /// Mengonversi baris `image` Modul 01 yang memiliki koordinat GPS menjadi `PhotoMetadata`.
+    /// Converts a Module 01 `image` row with GPS coordinates into `PhotoMetadata`.
     pub fn into_metadata(self) -> Option<PhotoMetadata> {
         let latitude = self.location_lat?;
         let longitude = self.location_lon?;
@@ -69,7 +69,7 @@ impl Module1ImageRow {
     }
 }
 
-/// Proyeksi kolom baca-saja dari tabel `session` Modul 01 untuk ringkasan Session Selector.
+/// Read-only column projection of Module 01's `session` table for Session Selector summaries.
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = session)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -84,7 +84,7 @@ pub struct Module1SessionRow {
 }
 
 impl Module1SessionRow {
-    /// Mengonversi baris sesi Diesel menjadi `RawSessionRecord` untuk agregasi murni.
+    /// Converts a Diesel session row into `RawSessionRecord` for pure aggregation.
     pub fn into_raw(self) -> RawSessionRecord {
         RawSessionRecord {
             id: self.id,
@@ -98,7 +98,7 @@ impl Module1SessionRow {
     }
 }
 
-/// Proyeksi ringan kolom tabel `image` Modul 01 untuk menghitung jumlah foto per sesi.
+/// Lightweight column projection of Module 01's `image` table for counting photos per session.
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = image)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -110,7 +110,7 @@ pub struct Module1ImageCountRow {
 }
 
 impl Module1ImageCountRow {
-    /// Mengonversi proyeksi ringan Diesel menjadi `RawImageCountRecord` untuk agregasi murni.
+    /// Converts a lightweight Diesel projection into `RawImageCountRecord` for pure aggregation.
     pub fn into_raw(self) -> RawImageCountRecord {
         RawImageCountRecord {
             session_id: self.session_id,

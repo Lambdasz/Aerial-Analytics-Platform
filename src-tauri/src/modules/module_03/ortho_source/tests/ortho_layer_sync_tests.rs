@@ -1,4 +1,4 @@
-//! Pengujian unit Diesel ORM untuk sinkronisasi cascade & rekonsiliasi layer ortho.
+//! Diesel ORM unit tests for ortho layer cascade synchronization and reconciliation.
 
 use std::fs;
 
@@ -104,7 +104,7 @@ fn test_reconcile_storage_layers_auto_heals_and_removes_orphan_sqlite_layers() {
 
     reconcile_storage_layers_in_dir(&mut conn, &temp_images).expect("reconcile");
 
-    // Migrasi legacy harus memindahkan meta.json ke tabel SQLite `ortho_image` dan menghapus file JSON lama
+    // Legacy migration must move meta.json into the SQLite `ortho_image` table and delete the old JSON file
     assert!(
         !valid_dir.join("meta.json").exists(),
         "meta.json legacy harus dihapus setelah migrasi ke SQLite"
@@ -115,7 +115,7 @@ fn test_reconcile_storage_layers_auto_heals_and_removes_orphan_sqlite_layers() {
     assert_eq!(layers[0].layer_id, "ortho_100");
     assert_eq!(layers[0].layer_name, "AutoHealed.tif");
 
-    // Hapus layer, lalu jalankan reconcile lagi tanpa meta.json -> harus auto-heal dari tabel `ortho_image`
+    // Delete the layer, then run reconcile again without meta.json -> must auto-heal from the `ortho_image` table
     layer_store::delete_saved_layer(&mut conn, "ortho_100").expect("delete layer");
     reconcile_storage_layers_in_dir(&mut conn, &temp_images).expect("reconcile from sqlite");
     let healed_layers = layer_store::get_saved_layers(&mut conn).expect("get healed layers");

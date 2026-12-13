@@ -39,7 +39,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-      {/* Switcher mode & navigasi fitur bila fitur > 1 */}
+      {/* Mode switcher & feature navigation when features > 1 */}
       {features.length > 1 && (
         <div
           style={{
@@ -130,7 +130,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
             background: "#ffffff",
           }}
         >
-          {/* Sub-header fitur aktif */}
+          {/* Active feature sub-header */}
           <div
             style={{
               display: "flex",
@@ -174,7 +174,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
             )}
           </div>
 
-          {/* Tabel key-value atribut fitur */}
+          {/* Feature attribute key-value table */}
           {fields.length === 0 ? (
             <div
               style={{
@@ -318,7 +318,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
           )}
         </div>
       ) : (
-        /* Mode Tabel Semua Fitur (scrollable) */
+        /* All Features Table Mode (scrollable) */
         <div
           style={{
             border: "1px solid #e2e8f0",

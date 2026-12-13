@@ -1,14 +1,14 @@
-//! Pure Functions: Katalog kanonik 7 tabel dan 14 indeks SQLite milik Modul 03.
+//! Pure Functions: Canonical catalog of Module 03's 7 SQLite tables and 14 indexes.
 //!
-//! Seluruh nama kolom, tipe data, *nullability*, dan *foreign key* divalidasi saat kompilasi
-//! terhadap [`super::orm_schema`].
+//! All column names, data types, *nullability*, and *foreign keys* are validated at compile time
+//! against [`super::orm_schema`].
 
 use super::ddl_types::{Col, IndexDef, IndexSpec, OnDelete, SqlDefault, TableDef, TableSpec};
 use super::orm_schema::{
     annotation, aoi, import_job, layer, ortho_image, project, session, sp_result, sp_result_feature,
 };
 
-/// Menghasilkan definisi seluruh 7 tabel relasional milik Modul 03 dari `orm_schema`.
+/// Generates definitions for all 7 relational tables owned by Module 03 from `orm_schema`.
 pub fn map_table_definitions() -> Vec<TableSpec> {
     vec![
         TableDef::new(aoi::table)
@@ -117,7 +117,7 @@ pub fn map_table_definitions() -> Vec<TableSpec> {
     ]
 }
 
-/// Menghasilkan definisi seluruh 14 indeks milik Modul 03 dari `orm_schema`.
+/// Generates definitions for all 14 indexes owned by Module 03 from `orm_schema`.
 pub fn map_index_definitions() -> Vec<IndexSpec> {
     vec![
         IndexDef::new("idx_aoi_project_id", aoi::table)

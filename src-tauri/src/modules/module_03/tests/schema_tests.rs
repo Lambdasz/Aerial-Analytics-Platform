@@ -1,5 +1,5 @@
-//! Unit tests untuk type-safe ORM DDL builder (`schema_ddl_logic`), migrasi skema SQLite,
-//! dan backfill metrik anotasi (`schema`).
+//! Unit tests for the type-safe ORM DDL builder (`schema_ddl_logic`), SQLite schema migrations,
+//! and annotation metric backfill (`schema`).
 
 use diesel::prelude::*;
 use diesel::sql_types::{Integer, Text};
@@ -91,7 +91,7 @@ fn test_compile_create_index_and_add_column_support_composite_and_desc() {
 
 #[test]
 fn test_compiled_schema_matches_sqlite_pragma_for_all_seven_tables() {
-    // Alasan teknis `let mut`: query Diesel (`sql_query::load`) memerlukan `&mut SqliteConnection`.
+    // Technical reason for `let mut`: Diesel queries (`sql_query::load`) require `&mut SqliteConnection`.
     let mut conn = open_in_memory_orm_db();
     let tables = map_table_definitions();
     let indexes = map_index_definitions();
@@ -153,14 +153,14 @@ fn test_compiled_schema_matches_sqlite_pragma_for_all_seven_tables() {
 
 #[test]
 fn test_migrate_map_schema_is_idempotent() {
-    // Alasan teknis `let mut`: migrasi Diesel memerlukan `&mut SqliteConnection`.
+    // Technical reason for `let mut`: Diesel migrations require `&mut SqliteConnection`.
     let mut conn = open_in_memory_orm_db();
     assert!(migrate_map_schema(&mut conn).is_ok());
 }
 
 #[test]
 fn test_backfill_annotation_metrics_populates_null_rows() {
-    // Alasan teknis `let mut`: insert/query Diesel memerlukan `&mut SqliteConnection`.
+    // Technical reason for `let mut`: Diesel inserts/queries require `&mut SqliteConnection`.
     let mut conn = open_in_memory_orm_db();
 
     let line_geom = r#"{"type":"LineString","coordinates":[[116.833,-1.270],[116.835,-1.270]]}"#;

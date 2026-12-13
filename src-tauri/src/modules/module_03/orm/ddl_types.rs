@@ -1,12 +1,12 @@
-//! Definisi `struct` dan `enum` domain untuk Type-Safe ORM DDL Builder SQLite Modul 03.
+//! Domain `struct` and `enum` definitions for Module 03's Type-Safe ORM SQLite DDL Builder.
 //!
-//! Berkas ini hanya menyimpan struktur data murni (tanpa `trait`, tanpa `impl`, tanpa I/O).
+//! This file holds pure data structures only (no `trait`, no `impl`, no I/O).
 
 use std::marker::PhantomData;
 
 use super::ddl_traits::DieselTableName;
 
-/// Tipe kolom fisik SQLite yang dipetakan dari tipe Diesel.
+/// Physical SQLite column type mapped from a Diesel type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SqliteType {
     Text,
@@ -14,14 +14,14 @@ pub enum SqliteType {
     Real,
 }
 
-/// Aksi referensial `ON DELETE` untuk *foreign key* SQLite.
+/// Referential `ON DELETE` action for SQLite foreign keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OnDelete {
     Cascade,
     SetNull,
 }
 
-/// Nilai `DEFAULT` bertipe untuk kolom SQLite.
+/// Typed `DEFAULT` value for a SQLite column.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SqlDefault {
     Integer(i64),
@@ -29,14 +29,14 @@ pub enum SqlDefault {
     Text(&'static str),
 }
 
-/// Arah pengurutan kolom indeks SQLite.
+/// Sort direction for a SQLite index column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SortOrder {
     Asc,
     Desc,
 }
 
-/// Spesifikasi *foreign key* yang sudah tervalidasi terhadap `orm_schema`.
+/// Foreign key specification validated against `orm_schema`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForeignKeySpec {
     pub ref_table: &'static str,
@@ -44,7 +44,7 @@ pub struct ForeignKeySpec {
     pub on_delete: OnDelete,
 }
 
-/// Spesifikasi kolom tabel SQLite yang tervalidasi secara statis.
+/// Statically validated SQLite table column specification.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColumnSpec {
     pub name: &'static str,
@@ -55,21 +55,21 @@ pub struct ColumnSpec {
     pub foreign_key: Option<ForeignKeySpec>,
 }
 
-/// Spesifikasi lengkap satu tabel SQLite Modul 03.
+/// Complete specification of a single Module 03 SQLite table.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableSpec {
     pub name: &'static str,
     pub columns: Vec<ColumnSpec>,
 }
 
-/// Kolom penyusun indeks beserta arah urutannya.
+/// Component column of an index along with its sort order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexColumnSpec {
     pub name: &'static str,
     pub order: SortOrder,
 }
 
-/// Spesifikasi lengkap satu indeks SQLite Modul 03.
+/// Complete specification of a single Module 03 SQLite index.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexSpec {
     pub name: &'static str,
@@ -77,19 +77,19 @@ pub struct IndexSpec {
     pub columns: Vec<IndexColumnSpec>,
 }
 
-/// Builder imutabel untuk satu kolom yang terikat ke tipe kolom Diesel `C`.
+/// Immutable builder for a single column bound to Diesel column type `C`.
 pub struct Col<C> {
     pub(super) spec: ColumnSpec,
     pub(super) _column: PhantomData<C>,
 }
 
-/// Builder imutabel untuk satu tabel yang mengunci setiap kolom harus milik tabel `T`.
+/// Immutable builder for a single table enforcing that every column belongs to table `T`.
 pub struct TableDef<T: DieselTableName> {
     pub(super) columns: Vec<ColumnSpec>,
     pub(super) _table: PhantomData<T>,
 }
 
-/// Builder imutabel untuk indeks yang memverifikasi setiap kolom indeks milik tabel `T`.
+/// Immutable builder for an index verifying that every indexed column belongs to table `T`.
 pub struct IndexDef<T: DieselTableName> {
     pub(super) name: &'static str,
     pub(super) columns: Vec<IndexColumnSpec>,

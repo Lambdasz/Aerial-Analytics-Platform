@@ -15,11 +15,11 @@ import {
 import { localizeError } from "../../../lib/i18n/errors";
 
 export interface UseAnnotationsOptions {
-  /** ID proyek aktif dari Modul 1 — mengisolasi anotasi per proyek. */
+  /** Active project ID from Module 1 — isolates annotations per project. */
   activeProjectId?: string | null;
-  /** Pilihan sesi aktif dari FlightSessionSelector. */
+  /** Active session selection from FlightSessionSelector. */
   selection?: SessionSelection;
-  /** Scope target `(projectId, sessionId)` yang dilekatkan saat membuat anotasi baru. */
+  /** Target `(projectId, sessionId)` scope attached when creating a new annotation. */
   createScope?: EntityCreateScope;
 }
 
@@ -42,8 +42,8 @@ export interface UseAnnotationsResult {
 const DEFAULT_SELECTION: SessionSelection = { type: "all" };
 
 /**
- * Hook kustom untuk pengelolaan catatan anotasi inspeksi spasial (CRUD) ter-scope
- * per proyek dan per sesi. Terhubung ke penyimpanan SQLite backend via Tauri IPC.
+ * Custom hook for managing spatial inspection annotations (CRUD) scoped
+ * per project and per session. Connected to backend SQLite storage via Tauri IPC.
  */
 export function useAnnotations({
   activeProjectId = null,
@@ -163,8 +163,8 @@ export function useAnnotations({
   }, []);
 
   useEffect(() => {
-    // Alasan teknis `let` mutable: callback cleanup React useEffect harus membatalkan update
-    // state dari Promise Tauri invoke() saat scope berubah atau komponen unmount.
+    // Technical reason for `let`: the React useEffect cleanup callback must cancel state
+    // updates from the Tauri invoke() Promise when the scope changes or the component unmounts.
     let cancelled = false;
 
     if (!activeProjectId) {

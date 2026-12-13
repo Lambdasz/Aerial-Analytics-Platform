@@ -29,7 +29,7 @@ interface MapLeftPanelProps {
   annotationLayers: ReadonlyArray<LayerState>;
   markers: ReadonlyArray<DroneImageMetadata>;
   markersBySession: ReadonlyMap<string, ReadonlyArray<DroneImageMetadata>>;
-  /** image_id yang disembunyikan per-foto (panel Layers) */
+  /** image_ids hidden per-photo (Layers panel) */
   hiddenPhotoIds?: ReadonlySet<string>;
   onTogglePhotoHidden?: (imageId: string) => void;
   savedAois: AoiFeature[];
@@ -128,13 +128,13 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
         zIndex: 500,
       }}
     >
-      {/* SEARCH BAR (SELALU MUNCUL, FLOATING OVER MAP JIKA COLLAPSED) */}
+      {/* SEARCH BAR (ALWAYS VISIBLE, FLOATING OVER MAP WHEN COLLAPSED) */}
       <div
         style={{
           position: "absolute",
           top: "15px",
           left: "15px",
-          width: "350px", // Tetap 350px walau panel 0px
+          width: "350px", // Remains 350px even when panel is 0px
           zIndex: 501,
           pointerEvents: "auto",
         }}
@@ -142,7 +142,7 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
         <MapSearchBar onMenuClick={() => setIsCollapsed(!isCollapsed)} />
       </div>
 
-      {/* ISI SIDEBAR (TABS & KONTEN) */}
+      {/* SIDEBAR CONTENT (TABS & CONTENT) */}
       <div
         style={{
           width: "380px",
@@ -151,7 +151,7 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
           borderRight: "1px solid rgba(0, 0, 0, 0.06)",
           display: "flex",
           flexDirection: "column",
-          paddingTop: "70px" /* Spacer untuk Search Bar */,
+          paddingTop: "70px" /* Spacer for Search Bar */,
           opacity: isCollapsed ? 0 : 1,
           pointerEvents: isCollapsed ? "none" : "auto",
           transition: "opacity 0.2s",

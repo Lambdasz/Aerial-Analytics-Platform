@@ -15,22 +15,22 @@ import { useI18n } from "../../../lib/i18n";
 export interface LayerManagerProps {
   map?: L.Map | null;
   activeProjectId?: string | null;
-  /** Layer sesi foto aktif dinamis (hanya sesi berfoto; 0 ghost layer). */
+  /** Dynamic active photo session layers (sessions with photos only; zero ghost layers). */
   sessionLayers?: ReadonlyArray<LayerState>;
-  /** Layer AOI per sesi / project-level dinamis (0 ghost layer). */
+  /** Dynamic per-session / project-level AOI layers (zero ghost layers). */
   aoiLayers?: ReadonlyArray<LayerState>;
-  /** Layer Anotasi per sesi / project-level dinamis (0 ghost layer). */
+  /** Dynamic per-session / project-level Annotation layers (zero ghost layers). */
   annotationLayers?: ReadonlyArray<LayerState>;
-  /** Marker terkelompok per session_id — sumber daftar per-foto di dalam tiap kartu sesi. */
+  /** Markers grouped by session_id — source for the per-photo list inside each session card. */
   markersBySession?: ReadonlyMap<string, ReadonlyArray<DroneImageMetadata>>;
-  /** image_id yang sedang disembunyikan dari peta. */
+  /** image_ids currently hidden from the map. */
   hiddenPhotoIds?: ReadonlySet<string>;
   onTogglePhotoHidden?: (imageId: string) => void;
-  /** AOI terkelompok per `layer_id` — sumber sub-daftar per-AOI di dalam kartu layer AOI. */
+  /** AOIs grouped by `layer_id` — source for the per-AOI sublist inside each AOI layer card. */
   aoisByLayerId?: ReadonlyMap<string, ReadonlyArray<AoiFeature>>;
   hiddenAoiIds?: ReadonlySet<string>;
   onToggleAoiHidden?: (aoiId: string) => void;
-  /** Anotasi aktif ter-scope dari Single Source of Truth (`MapExplorer`). */
+  /** Scoped active annotations from the Single Source of Truth (`MapExplorer`). */
   annotations: AnnotationFeature[];
   annotationsByLayerId?: ReadonlyMap<string, ReadonlyArray<AnnotationFeature>>;
   hiddenAnnotationIds?: ReadonlySet<string>;
@@ -73,7 +73,7 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
   const [isPickingAnnotation, setIsPickingAnnotation] = useState(false);
   const [pickingGeomType, setPickingGeomType] = useState<AnnotationGeomType>("Point");
 
-  // Hook manajemen layer peta (menggabungkan layer sesi foto, AOI per sesi, Anotasi per sesi, Ortho, & Spatial Results)
+  // Map layer management hook (combines photo session layers, per-session AOIs, per-session Annotations, Orthos, & Spatial Results)
   const {
     categories,
     selectedCategory,
@@ -211,7 +211,7 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
         }}
       />
 
-      {/* Modal Dialog Pembuatan & Edit Anotasi Spasial */}
+      {/* Create & Edit Spatial Annotation Modal Dialog */}
       <AnnotationModal
         isOpen={isAnnotationModalOpen}
         onClose={() => {

@@ -1,5 +1,5 @@
 /**
- * Kontrak tipe domain untuk spatial results (Bagian 12 & 13).
+ * Domain type contracts for spatial results (Sections 12 & 13).
  */
 
 export type FieldKind = "text" | "number" | "boolean";

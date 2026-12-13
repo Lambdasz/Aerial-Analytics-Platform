@@ -16,45 +16,45 @@ export interface ScopedEntityQuery {
   includeArchived: boolean;
 }
 
-/** Canonical `layer_id` untuk grup AOI milik sesi tertentu. Pure. */
+/** Canonical `layer_id` for an AOI group belonging to a specific session. Pure. */
 export function aoiSessionLayerId(sessionId: string): string {
   return `${AOI_SESSION_LAYER_PREFIX}${sessionId}`;
 }
 
-/** Mengekstrak `session_id` dari `layer_id` AOI per sesi, atau `null` bila bukan. Pure. */
+/** Extracts `session_id` from a per-session AOI `layer_id`, or `null` if it is not one. Pure. */
 export function parseAoiSessionLayerId(layerId: string): string | null {
   if (!layerId.startsWith(AOI_SESSION_LAYER_PREFIX)) return null;
   const id = layerId.slice(AOI_SESSION_LAYER_PREFIX.length).trim();
   return id.length > 0 ? id : null;
 }
 
-/** Canonical `layer_id` untuk grup Anotasi milik sesi tertentu. Pure. */
+/** Canonical `layer_id` for an Annotation group belonging to a specific session. Pure. */
 export function annotationSessionLayerId(sessionId: string): string {
   return `${ANNOTATION_SESSION_LAYER_PREFIX}${sessionId}`;
 }
 
-/** Mengekstrak `session_id` dari `layer_id` Anotasi per sesi, atau `null` bila bukan. Pure. */
+/** Extracts `session_id` from a per-session Annotation `layer_id`, or `null` if it is not one. Pure. */
 export function parseAnnotationSessionLayerId(layerId: string): string | null {
   if (!layerId.startsWith(ANNOTATION_SESSION_LAYER_PREFIX)) return null;
   const id = layerId.slice(ANNOTATION_SESSION_LAYER_PREFIX.length).trim();
   return id.length > 0 ? id : null;
 }
 
-/** Menentukan `layer_id` kartu Layer List untuk satu fitur AOI. Pure. */
+/** Resolves the Layer List card `layer_id` for a single AOI feature. Pure. */
 export function aoiLayerIdForFeature(aoi: AoiFeature): string {
   const sid = aoi.properties.session_id?.trim();
   return sid ? aoiSessionLayerId(sid) : AOI_LAYER_ID;
 }
 
-/** Menentukan `layer_id` kartu Layer List untuk satu fitur Anotasi. Pure. */
+/** Resolves the Layer List card `layer_id` for a single Annotation feature. Pure. */
 export function annotationLayerIdForFeature(annotation: AnnotationFeature): string {
   const sid = annotation.session_id?.trim();
   return sid ? annotationSessionLayerId(sid) : ANNOTATIONS_LAYER_ID;
 }
 
 /**
- * Menentukan `(projectId, sessionId)` target secara deterministik saat user membuat
- * AOI baru atau Anotasi baru, mengikuti pilihan aktif pada `FlightSessionSelector`. Pure.
+ * Deterministically resolves the target `(projectId, sessionId)` when the user creates
+ * a new AOI or Annotation, following the active selection in `FlightSessionSelector`. Pure.
  */
 export function resolveScopeForNewFeature(
   activeProjectId: string | null,
@@ -76,13 +76,13 @@ export function resolveScopeForNewFeature(
     return { projectId, sessionId: fallbackSid };
   }
 
-  // selection.type === "none": entitas dibuat di level proyek (mis. di atas Orthomosaic)
+  // selection.type === "none": entity is created at the project level (e.g. over an Orthomosaic)
   return { projectId, sessionId: null };
 }
 
 /**
- * Membangun parameter query IPC untuk `get_saved_aois` & `get_saved_annotations`
- * dari `(activeProjectId, selection)`. Pure.
+ * Builds IPC query parameters for `get_saved_aois` & `get_saved_annotations`
+ * from `(activeProjectId, selection)`. Pure.
  */
 export function buildScopedQueryParams(
   activeProjectId: string | null,
@@ -125,8 +125,8 @@ export function buildScopedQueryParams(
 }
 
 /**
- * Mengecek apakah sebuah fitur dengan `(entityProjectId, entitySessionId)` cocok dengan
- * scope aktif di Map Explorer (dipakai untuk event real-time `aoi:saved`). Pure.
+ * Checks whether a feature with `(entityProjectId, entitySessionId)` matches the
+ * active scope in Map Explorer (used for real-time `aoi:saved` events). Pure.
  */
 export function matchesActiveEntityScope(
   entityProjectId: string | null | undefined,
@@ -149,7 +149,7 @@ export function matchesActiveEntityScope(
   return true;
 }
 
-/** Mengelompokkan array AOI ke `Map<layerId, AoiFeature[]>` tanpa mutasi indeks imperatif. Pure. */
+/** Groups an AOI array into `Map<layerId, AoiFeature[]>` without imperative index mutation. Pure. */
 export function groupAoisByLayerId(aois: ReadonlyArray<AoiFeature>): Map<string, AoiFeature[]> {
   return aois.reduce((grouped, aoi) => {
     const key = aoiLayerIdForFeature(aoi);
@@ -163,7 +163,7 @@ export function groupAoisByLayerId(aois: ReadonlyArray<AoiFeature>): Map<string,
   }, new Map<string, AoiFeature[]>());
 }
 
-/** Mengelompokkan array Anotasi ke `Map<layerId, AnnotationFeature[]>`. Pure. */
+/** Groups an Annotation array into `Map<layerId, AnnotationFeature[]>`. Pure. */
 export function groupAnnotationsByLayerId(
   annotations: ReadonlyArray<AnnotationFeature>,
 ): Map<string, AnnotationFeature[]> {
@@ -186,8 +186,8 @@ function buildSessionNameMap(
 }
 
 /**
- * Membentuk daftar `LayerState` dinamis per sesi untuk AOI (plus bucket `aoi_polygons`
- * bila terdapat AOI project-level tanpa `session_id`). Menjamin **0 ghost layers**. Pure.
+ * Builds dynamic per-session `LayerState` entries for AOIs (plus an `aoi_polygons` bucket
+ * when project-level AOIs without `session_id` exist). Guarantees **0 ghost layers**. Pure.
  */
 export function buildAoiSessionLayerStates(
   aois: ReadonlyArray<AoiFeature>,
@@ -234,8 +234,8 @@ export function buildAoiSessionLayerStates(
 }
 
 /**
- * Membentuk daftar `LayerState` dinamis per sesi untuk Anotasi Spasial (plus bucket
- * `spatial_annotations` bila terdapat anotasi project-level). Menjamin **0 ghost layers**. Pure.
+ * Builds dynamic per-session `LayerState` entries for Spatial Annotations (plus a
+ * `spatial_annotations` bucket when project-level annotations exist). Guarantees **0 ghost layers**. Pure.
  */
 export function buildAnnotationSessionLayerStates(
   annotations: ReadonlyArray<AnnotationFeature>,

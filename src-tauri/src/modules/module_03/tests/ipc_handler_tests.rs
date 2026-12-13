@@ -1,4 +1,4 @@
-//! Unit tests untuk utilitas handler IPC & serialisasi JSON (`ipc_handler`).
+//! Unit tests for IPC handler & JSON serialization utilities (`ipc_handler`).
 
 use diesel::prelude::*;
 use diesel::sql_types::BigInt;

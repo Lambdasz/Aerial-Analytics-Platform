@@ -1,31 +1,31 @@
-//! Pure logic (zero I/O) untuk isolasi `project_id` pada entitas orthomosaic dan layer peta Modul 03.
+//! Pure logic (zero I/O) for `project_id` isolation on Module 03 orthomosaic and map layer entities.
 
 use crate::modules::module_03::layers::types::LayerState;
 
-/// Pure: memangkas whitespace pada `project_id` dan mengubah string kosong menjadi `None`.
+/// Pure: trims whitespace on `project_id` and converts empty strings to `None`.
 pub fn normalize_project_scope(raw: Option<&str>) -> Option<String> {
     raw.map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
 }
 
-/// Pure: menentukan `project_id` efektif saat menyimpan/memperbarui baris `ortho_image`.
+/// Pure: determines the effective `project_id` when saving or updating an `ortho_image` row.
 ///
-/// Nilai `incoming` yang valid selalu menang; bila `incoming` kosong (mis. saat edit nama/bounds),
-/// `existing` dipertahankan agar kepemilikan proyek tidak hilang.
+/// A valid `incoming` value always wins; if `incoming` is empty (e.g., when editing name/bounds),
+/// `existing` is preserved so project ownership is not lost.
 pub fn resolve_ortho_project_id(incoming: Option<&str>, existing: Option<&str>) -> Option<String> {
     normalize_project_scope(incoming).or_else(|| normalize_project_scope(existing))
 }
 
-/// Pure: menentukan apakah sebuah `LayerState` dari tabel `layer` boleh dimuat
-/// untuk proyek yang sedang aktif (`active_project_id`).
+/// Pure: determines whether a `LayerState` from the `layer` table should be loaded
+/// for the currently active project (`active_project_id`).
 ///
-/// Aturan bisnis:
-/// - Layer orthomosaic (`raster`) dan hasil analisis spasial (`spatial_result`) **wajib**
-///   terikat ke `active_project_id` yang sedang aktif. Saat proyek baru dibuat atau tidak ada
-///   proyek aktif (`None`), data proyek lain maupun baris legacy `NULL` tidak dimuat.
-/// - Layer preferensi global lainnya tetap dimuat bila tidak memiliki `project_id`
-///   atau memiliki `project_id` yang cocok dengan `active_project_id`.
+/// Business rules:
+/// - Orthomosaic layers (`raster`) and spatial analysis results (`spatial_result`) **must**
+///   be bound to the active `active_project_id`. When a new project is created or no project
+///   is active (`None`), neither other projects' data nor legacy `NULL` rows are loaded.
+/// - Other global preference layers are still loaded when they have no `project_id`
+///   or when their `project_id` matches `active_project_id`.
 pub fn should_include_layer_for_project(
     layer: &LayerState,
     active_project_id: Option<&str>,

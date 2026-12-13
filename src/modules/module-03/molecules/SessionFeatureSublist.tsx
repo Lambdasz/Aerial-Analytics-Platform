@@ -16,8 +16,8 @@ export interface SessionFeatureSublistProps {
 }
 
 /**
- * Sub-daftar item individual (AOI atau Anotasi) di dalam kartu layer per sesi
- * saat kartu di-maximize, dengan toggle visibilitas per item (0 loop `for`).
+ * Sublist of individual items (AOIs or Annotations) inside a per-session layer card
+ * when the card is maximized, with per-item visibility toggles (zero `for` loops).
  */
 export const SessionFeatureSublist: React.FC<SessionFeatureSublistProps> = ({
   items,

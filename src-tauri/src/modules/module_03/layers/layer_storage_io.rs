@@ -1,4 +1,4 @@
-//! Layanan persistensi SQLite berbasis Diesel ORM untuk konfigurasi layer peta.
+//! Diesel ORM SQLite persistence service for map layer configurations.
 
 use std::collections::HashSet;
 
@@ -15,7 +15,7 @@ use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::orm_schema::{layer, session};
 use crate::modules::module_03::ortho_source::ortho_scope_logic::normalize_project_scope;
 
-/// Menyimpan atau memperbarui konfigurasi layer ke database SQLite via Diesel ORM.
+/// Saves or updates a layer configuration in the SQLite database via Diesel ORM.
 pub fn save_layer(
     conn: &mut SqliteConnection,
     state: &LayerState,
@@ -62,8 +62,8 @@ pub fn save_layer(
     Ok(())
 }
 
-/// Memvalidasi dan melakukan lazy upsert satu `LayerState` (`is_visible`, `opacity`, `z_index`)
-/// ke tabel SQLite `layer`.
+/// Validates and lazily upserts a single `LayerState` (`is_visible`, `opacity`, `z_index`)
+/// into the SQLite `layer` table.
 pub fn upsert_layer_state(
     conn: &mut SqliteConnection,
     state: LayerState,
@@ -73,7 +73,7 @@ pub fn upsert_layer_state(
     Ok(sanitized)
 }
 
-/// Menyimpan urutan tumpuk (`z_index`) seluruh layer dalam satu transaksi ACID.
+/// Saves the stacking order (`z_index`) of all layers in a single ACID transaction.
 pub fn save_layers_order(
     conn: &mut SqliteConnection,
     states: Vec<LayerState>,
@@ -88,7 +88,7 @@ pub fn save_layers_order(
     })
 }
 
-/// Memperbarui nama layer berdasarkan ID pada tabel SQLite `layer`.
+/// Updates a layer's name by ID in the SQLite `layer` table.
 pub fn update_layer_name(
     conn: &mut SqliteConnection,
     layer_id: &str,
@@ -101,7 +101,7 @@ pub fn update_layer_name(
     Ok(changes > 0)
 }
 
-/// Memeriksa apakah definisi layer dengan ID tertentu ada pada tabel SQLite `layer`.
+/// Checks whether a layer definition with the given ID exists in the SQLite `layer` table.
 pub fn layer_exists(
     conn: &mut SqliteConnection,
     layer_id: &str,
@@ -111,7 +111,7 @@ pub fn layer_exists(
     Ok(found)
 }
 
-/// Membaca seluruh definisi layer dari tabel SQLite `layer` terurut `z_index DESC` (top-first).
+/// Reads all layer definitions from the SQLite `layer` table ordered by `z_index DESC` (top-first).
 pub fn get_saved_layers(
     conn: &mut SqliteConnection,
 ) -> Result<Vec<LayerState>, MapControllerError> {
@@ -123,8 +123,8 @@ pub fn get_saved_layers(
     Ok(rows.into_iter().map(LayerRow::into_state).collect())
 }
 
-/// Membaca definisi layer yang berlaku untuk `project_id` aktif (mengisolasi orthomosaic,
-/// `spatial_result`, & layer per sesi, menyaring sesi yang telah dihapus serta `spatial_result` arsip).
+/// Reads layer definitions applicable to the active `project_id` (isolating orthomosaic,
+/// `spatial_result`, and per-session layers; filtering out deleted sessions and archived `spatial_result` layers).
 pub fn get_saved_layers_for_project(
     conn: &mut SqliteConnection,
     project_id: Option<&str>,
@@ -150,7 +150,7 @@ pub fn get_saved_layers_for_project(
     ))
 }
 
-/// Menghapus layer berdasarkan ID dari tabel SQLite `layer`.
+/// Deletes a layer by ID from the SQLite `layer` table.
 pub fn delete_saved_layer(
     conn: &mut SqliteConnection,
     layer_id: &str,

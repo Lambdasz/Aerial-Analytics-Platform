@@ -1,17 +1,17 @@
-//! Berkas ini berisi handler perintah IPC (Tauri Command) untuk pengelolaan citra ortomosaik dan raster (Modul 3).
+//! IPC command handlers (Tauri commands) for managing orthomosaic and raster imagery (Module 3).
 //!
-//! Daftar Handler IPC Command:
-//! - `list_ortho_images`: Mengambil daftar metadata citra ortomosaik tersimpan.
-//! - `get_ortho_image`: Mengambil satu citra ortomosaik berdasarkan ID.
-//! - `update_ortho_image`: Memperbarui nama atau koordinat bounds citra.
-//! - `get_ortho_cascade_summary`: Menghitung data dependensi cascade sebelum penghapusan citra.
-//! - `delete_ortho_image`: Menghapus satu citra ortomosaik beserta layer/anotasi terikat.
-//! - `get_instance_status`: Memeriksa status instansi aplikasi (primer / sekunder baca-saja).
-//! - `start_import_ortho_job`: Memulai pekerjaan impor citra asinkron (Dual-mode: Opsi A atau Opsi B).
-//! - `cancel_import_job`: Membatalkan pekerjaan impor citra yang sedang berjalan.
-//! - `get_import_job_status`: Memeriksa progres dan status pekerjaan impor.
-//! - `inspect_geotiff_header`: Menginspeksi header dan proyeksi CRS GeoTIFF tanpa impor penuh.
-//! - `get_storage_root_path`: Mengembalikan path canonical folder penyimpanan `map_storage`.
+//! IPC Command Handlers:
+//! - `list_ortho_images`: Retrieves the list of stored orthomosaic image metadata.
+//! - `get_ortho_image`: Retrieves a single orthomosaic image by ID.
+//! - `update_ortho_image`: Updates an image's name or coordinate bounds.
+//! - `get_ortho_cascade_summary`: Computes cascade dependency counts before deleting an image.
+//! - `delete_ortho_image`: Deletes an orthomosaic image along with its linked layers and annotations.
+//! - `get_instance_status`: Checks application instance status (primary vs. read-only secondary).
+//! - `start_import_ortho_job`: Starts an asynchronous image import job (Dual-mode: Option A or Option B).
+//! - `cancel_import_job`: Cancels a currently running image import job.
+//! - `get_import_job_status`: Checks the progress and status of an import job.
+//! - `inspect_geotiff_header`: Inspects GeoTIFF header and CRS projection without running a full import.
+//! - `get_storage_root_path`: Returns the canonical path of the `map_storage` directory.
 
 pub use super::ortho_import_ipc_struct::{GeotiffInspectionResult, InstanceStatus};
 use super::ortho_metadata_struct::{
@@ -22,8 +22,8 @@ use crate::modules::module_03::ipc_handler;
 use crate::modules::module_03::state::get_global_state;
 use crate::plugin_manager::error::CommandError;
 
-/// Mengambil daftar citra orthomosaic yang tersimpan di storage Modul 3 untuk proyek aktif.
-/// Termasuk citra dengan metadata rusak (`is_corrupted = true`).
+/// Lists orthomosaic images stored in Module 3 storage for the active project.
+/// Includes images with corrupted metadata (`is_corrupted = true`).
 #[tauri::command]
 pub fn list_ortho_images(
     store: tauri::State<'_, MapStore>,
@@ -34,7 +34,7 @@ pub fn list_ortho_images(
     })
 }
 
-/// Mengambil metadata satu citra orthomosaic berdasarkan ID.
+/// Retrieves metadata for a single orthomosaic image by ID.
 #[tauri::command]
 pub fn get_ortho_image(
     store: tauri::State<'_, MapStore>,
@@ -43,7 +43,7 @@ pub fn get_ortho_image(
     ipc_handler::handle_command(|| get_global_state().get_ortho_image(&store, &id))
 }
 
-/// Memperbarui nama atau koordinat bounds citra orthomosaic.
+/// Updates the name or coordinate bounds of an orthomosaic image.
 #[tauri::command]
 pub fn update_ortho_image(
     store: tauri::State<'_, MapStore>,
@@ -52,7 +52,7 @@ pub fn update_ortho_image(
     ipc_handler::handle_write_command(|| get_global_state().update_ortho_image(&store, payload))
 }
 
-/// Menghitung data dependensi cascade (layer dan anotasi terikat) sebelum penghapusan.
+/// Computes cascade dependency counts (linked layers and annotations) prior to deletion.
 #[tauri::command]
 pub fn get_ortho_cascade_summary(
     store: tauri::State<'_, MapStore>,
@@ -61,7 +61,7 @@ pub fn get_ortho_cascade_summary(
     ipc_handler::handle_command(|| get_global_state().get_ortho_cascade_summary(&store, &id))
 }
 
-/// Menghapus satu citra orthomosaic secara tuntas beserta layer dan anotasi terikat.
+/// Permanently deletes an orthomosaic image along with its linked layers and annotations.
 #[tauri::command]
 pub fn delete_ortho_image(
     store: tauri::State<'_, MapStore>,
@@ -70,7 +70,7 @@ pub fn delete_ortho_image(
     ipc_handler::handle_write_command(|| get_global_state().delete_ortho_image(&store, &id))
 }
 
-/// Memeriksa status instansi aplikasi (primer / sekunder baca-saja).
+/// Checks the application instance status (primary vs. read-only secondary).
 #[tauri::command]
 pub fn get_instance_status() -> Result<InstanceStatus, CommandError> {
     ipc_handler::handle_command(|| -> Result<InstanceStatus, CommandError> {
@@ -82,8 +82,8 @@ pub fn get_instance_status() -> Result<InstanceStatus, CommandError> {
     })
 }
 
-/// Memulai job impor citra orthomosaic secara asinkron (Dual-mode: Opsi A atau Opsi B).
-/// Mengembalikan `job_id` unik untuk memantau status atau membatalkan proses.
+/// Starts an asynchronous orthomosaic image import job (Dual-mode: Option A or Option B).
+/// Returns a unique `job_id` for monitoring progress or cancelling the job.
 #[tauri::command]
 pub fn start_import_ortho_job(
     store: tauri::State<'_, MapStore>,
@@ -93,7 +93,7 @@ pub fn start_import_ortho_job(
         let job_id = format!("job_{}", chrono::Utc::now().timestamp_millis());
         let token = super::job_manager::try_acquire_job(&job_id)?;
 
-        // Catat status awal ke tabel SQLite `import_job`
+        // Record initial status in the SQLite `import_job` table
         let initial_record = super::types::JobRecord {
             job_id: job_id.clone(),
             status: "running".to_string(),
@@ -138,7 +138,7 @@ pub fn start_import_ortho_job(
                 };
 
                 if let Err(e) = res {
-                    // Jika terjadi kesalahan dan job belum berstatus cancelled/interrupted, simpan status gagal
+                    // If an error occurred and the job is not already cancelled/interrupted, record failed status
                     if let Ok(Some(mut rec)) =
                         super::job_manager::load_job_record(&worker_store, &worker_job_id)
                     {
@@ -167,7 +167,7 @@ pub fn start_import_ortho_job(
     })
 }
 
-/// Membatalkan proses impor citra yang sedang berlangsung.
+/// Cancels an in-progress image import job.
 #[tauri::command]
 pub fn cancel_import_job(
     store: tauri::State<'_, MapStore>,
@@ -193,7 +193,7 @@ pub fn cancel_import_job(
     })
 }
 
-/// Mengambil status terkini dan persentase progres pekerjaan impor dari tabel SQLite `import_job`.
+/// Retrieves the latest status and progress percentage of an import job from the SQLite `import_job` table.
 #[tauri::command]
 pub fn get_import_job_status(
     store: tauri::State<'_, MapStore>,
@@ -210,7 +210,7 @@ pub fn get_import_job_status(
     })
 }
 
-/// Melakukan validasi header GeoTIFF dan mengekstrak proyeksi/bounding box sebelum job dimulai.
+/// Validates a GeoTIFF header and extracts projection/bounding box metadata before starting an import job.
 #[tauri::command]
 pub fn inspect_geotiff_header(file_path: String) -> Result<GeotiffInspectionResult, CommandError> {
     ipc_handler::handle_command(|| -> Result<GeotiffInspectionResult, CommandError> {
@@ -235,7 +235,7 @@ pub fn inspect_geotiff_header(file_path: String) -> Result<GeotiffInspectionResu
             code: "IO_ERROR".to_string(),
             message: format!("Failed to open GeoTIFF file: {}", e),
         })?;
-        // Alasan teknis `let mut decoder`: `tiff::decoder::Decoder` memerlukan `&mut self` untuk seek/read tag TIFF.
+        // Technical reason for `let mut decoder`: `tiff::decoder::Decoder` requires `&mut self` to seek/read TIFF tags.
         let mut decoder =
             tiff::decoder::Decoder::new(std::io::BufReader::new(file)).map_err(|e| {
                 CommandError {
@@ -300,7 +300,7 @@ pub fn inspect_geotiff_header(file_path: String) -> Result<GeotiffInspectionResu
     })
 }
 
-/// Mengembalikan canonical path absolut direktori map_storage untuk frontend resolveImageSrc.
+/// Returns the absolute canonical path of the `map_storage` directory for frontend `resolveImageSrc`.
 #[tauri::command]
 pub fn get_storage_root_path() -> Result<String, String> {
     let path = crate::modules::module_03::storage_utils::get_storage_root();

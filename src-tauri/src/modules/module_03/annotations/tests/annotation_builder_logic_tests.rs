@@ -1,4 +1,4 @@
-//! Unit tests untuk logika pembentukan & perhitungan metrik anotasi (`annotation_builder_logic`).
+//! Unit tests for annotation construction and metric calculation logic (`annotation_builder_logic`).
 
 use crate::modules::module_03::annotations::annotation_builder_logic::create_annotation;
 use crate::modules::module_03::types::geometry_type::SpatialGeometry;

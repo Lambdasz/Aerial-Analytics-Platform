@@ -1,4 +1,4 @@
-//! Struct baris Diesel ORM dan konversi domain untuk tabel `aoi`.
+//! Diesel ORM row struct and domain conversion for the `aoi` table.
 
 use diesel::prelude::*;
 
@@ -6,7 +6,7 @@ use super::aoi_entity_struct::{AoiFeature, AoiGeometry, AoiProperties, Polygon};
 use crate::modules::module_03::ipc_handler;
 use crate::modules::module_03::orm_schema::aoi;
 
-/// Representasi baris tabel `aoi` di SQLite untuk Diesel ORM.
+/// Diesel ORM representation of a row in the SQLite `aoi` table.
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = aoi)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -24,7 +24,7 @@ pub(super) struct AoiRow {
 }
 
 impl AoiRow {
-    /// Mengonversi baris ORM `aoi` menjadi domain struct `AoiFeature`.
+    /// Converts an `aoi` ORM row into the `AoiFeature` domain struct.
     pub(super) fn into_feature(self) -> AoiFeature {
         let coordinates: Polygon =
             ipc_handler::deserialize_json(&self.geometry).unwrap_or_else(|_| vec![]);

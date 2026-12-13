@@ -6,8 +6,8 @@ import { resolveOrthoDisplayUrl } from "./leaflet/spatialLayerBuilder";
 import { getLocale, INTL_TAG, translate } from "../../../lib/i18n";
 
 /**
- * Pembungkus kartu container umum untuk seluruh varian Leaflet popup di Modul 03.
- * Mengikuti sistem desain Modern Soft Card (iOS 18 / Apple HIG Minimalist).
+ * Shared card container wrapper for all Leaflet popup variants in Module 03.
+ * Follows the Modern Soft Card design system (iOS 18 / Apple HIG Minimalist).
  */
 export function wrapPopupCard(
   contentHtml: string,
@@ -32,7 +32,7 @@ export function wrapPopupCard(
 }
 
 /**
- * Helper untuk merender baris header popup dengan badge pill dan indikator status / tag kanan.
+ * Helper to render the popup header row with a pill badge and right-side status indicator / tag.
  */
 export function renderPopupHeader(
   badgeText: string,
@@ -51,7 +51,7 @@ export function renderPopupHeader(
 }
 
 /**
- * Helper untuk merender judul utama dan subtitle opsional (seperti ID atau kode unik).
+ * Helper to render the main title and an optional subtitle (such as an ID or unique code).
  */
 export function renderPopupTitle(titleHtml: string, subtitleHtml: string = ""): string {
   const marginBottom = subtitleHtml ? "4px" : "10px";
@@ -64,14 +64,14 @@ export function renderPopupTitle(titleHtml: string, subtitleHtml: string = ""): 
 }
 
 /**
- * Helper untuk garis pembatas halus (divider) antar seksi di dalam popup.
+ * Helper for a subtle horizontal divider between sections inside a popup.
  */
 export function renderPopupDivider(marginBottom: number = 8): string {
   return `<div style="margin-bottom: ${marginBottom}px; border-bottom: 1px solid #f1f5f9;"></div>`;
 }
 
 /**
- * Helper untuk merender tabel atribut dua kolom.
+ * Helper to render a two-column attribute table.
  */
 export function renderPopupTable(rowsHtml: string): string {
   return `
@@ -84,7 +84,7 @@ export function renderPopupTable(rowsHtml: string): string {
 }
 
 /**
- * Helper untuk merender satu baris tabel atribut (label + nilai).
+ * Helper to render a single attribute table row (label + value).
  */
 export function renderPopupTableRow(
   label: string,
@@ -140,10 +140,10 @@ function renderSpatialRefRow(label: string, value: string): string {
 }
 
 /**
- * Membangun mini-popup ringkas untuk klik Spatial Result di peta Leaflet:
- * menampilkan badge tipe geometri, nama layer, label fitur/sel (bila multi-fitur),
- * blok ringkas Spatial Reference (Center, Bounds WGS84, Layer ID, Execution ID),
- * dan 1 tombol Detail yang membuka `SpResultDetailModal` pada fitur tersebut.
+ * Builds a compact mini-popup when clicking a Spatial Result on the Leaflet map:
+ * displays the geometry type badge, layer name, feature/cell label (when multi-feature),
+ * a compact Spatial Reference block (Center, WGS84 Bounds, Layer ID, Execution ID),
+ * and a Detail button that opens `SpResultDetailModal` on that feature.
  */
 export function buildSpatialResultMiniPopupHtml(params: SpatialResultMiniPopupParams): string {
   const safeColor =
@@ -248,10 +248,10 @@ export function buildSpatialResultMiniPopupHtml(params: SpatialResultMiniPopupPa
 }
 
 /**
- * Membangun markup string HTML untuk popup Area of Interest (AOI).
+ * Builds an HTML markup string for an Area of Interest (AOI) popup.
  *
- * Memiliki aksen visual biru (Apple Blue) dan badge AREA OF INTEREST (AOI)
- * sehingga secara visual terbedakan dengan jelas dari popup hasil analitik spasial.
+ * Uses a blue visual accent (Apple Blue) and an AREA OF INTEREST (AOI) badge
+ * so it is clearly distinguished visually from spatial analytics result popups.
  */
 export function buildAoiPopupHtml(aoi: AoiFeature): string {
   const { aoi_id, name, calculated_area_sq_m, perimeter_m, created_at, aoi_type, tpe } =
@@ -316,10 +316,10 @@ export function buildAoiPopupHtml(aoi: AoiFeature): string {
 }
 
 /**
- * Membangun markup string HTML untuk popup anotasi spasial (Spatial Annotation).
+ * Builds an HTML markup string for a Spatial Annotation popup.
  *
- * Memiliki aksen visual oranye/amber (Amber/Orange) dan badge ANOTASI SPASIAL
- * yang konsisten dengan gaya kartu Apple popup AOI dan Hasil Analisis Spasial.
+ * Uses an amber/orange visual accent and a SPATIAL ANNOTATION badge
+ * consistent with the Apple card style of AOI and Spatial Analysis Result popups.
  */
 export function buildAnnotationPopupHtml(annotation: AnnotationFeature): string {
   const geomType = annotation.geometry.type;
@@ -415,9 +415,9 @@ export function buildAnnotationPopupHtml(annotation: AnnotationFeature): string 
 }
 
 /**
- * Membangun markup string HTML Apple-style untuk popup citra orthomosaic drone.
+ * Builds an Apple-style HTML markup string for a drone orthomosaic imagery popup.
  *
- * Mendukung status toggle ON / OFF (Mode Hemat Memori / Hover Outline).
+ * Supports ON / OFF toggle state (Memory Saver Mode / Hover Outline).
  */
 export function buildOrthoPopupHtml(img: StoredImageMetadata, isEnabled: boolean): string {
   const imgKey = img.id || img.filename;

@@ -1,10 +1,10 @@
-//! Modul atomic untuk citra ortomosaik dan raster JPG/PNG.
+//! Atomic module for orthomosaic and JPG/PNG raster imagery.
 
-// Modul dari main
+// Modules from main
 pub mod clipper;
 pub mod clipper_struct;
 
-// Modul dari feat
+// Modules from feat
 pub mod exif_metadata_io;
 pub mod geotiff_reader_io;
 pub mod geotiff_struct;
@@ -32,7 +32,7 @@ pub mod world_file_struct;
 #[cfg(test)]
 mod tests;
 
-// Alias kompatibilitas mundur
+// Backwards-compatibility aliases
 pub use exif_metadata_io as exif_reader;
 pub use geotiff_reader_io as geotiff_reader;
 pub use job_lifecycle_io as job_manager;

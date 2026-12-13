@@ -69,7 +69,7 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
         opacity: isProcessing ? 0.6 : 1,
       }}
     >
-      {/* Kiri: Thumbnail foto (jika ada) atau badge ikon warna geometri bersih (tanpa "No Image") */}
+      {/* Left: Photo thumbnail (if available) or clean geometry-colored icon badge (without "No Image") */}
       <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0, flex: 1 }}>
         {hasThumbnail ? (
           <ResultPhoto
@@ -98,7 +98,7 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
           </div>
         )}
 
-        {/* Informasi Utama */}
+        {/* Main Information */}
         <div style={{ minWidth: 0, flex: 1 }}>
           <div
             style={{
@@ -176,7 +176,7 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
         </div>
       </div>
 
-      {/* Kanan: Tombol Aksi (Detail, Focus, Edit, Delete) */}
+      {/* Right: Action Buttons (Detail, Focus, Edit, Delete) */}
       <div style={{ display: "flex", gap: "2px", alignItems: "center", flexShrink: 0 }}>
         <Tooltip content={t("m03.sp.detailTip")}>
           <Button

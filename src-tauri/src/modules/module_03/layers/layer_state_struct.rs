@@ -1,11 +1,11 @@
-//! Berkas ini berisi definisi struct dan tipe data untuk status layer peta.
+//! Struct and data type definitions for map layer state.
 //!
-//! Komponen dan tipe data yang didefinisikan dalam berkas ini:
-//! - `LayerState`: Struct representasi status satu layer peta (visibilitas, transparansi opacity, z-index, kategori, serta scope proyek/sesi opsional).
+//! Components and data types defined in this file:
+//! - `LayerState`: Struct representing a single map layer's state (visibility, opacity, z-index, category, and optional project/session scope).
 
 use serde::{Deserialize, Serialize};
 
-/// State/status sebuah layer pada peta Leaflet.
+/// State of a layer on the Leaflet map.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LayerState {
     pub layer_id: String,

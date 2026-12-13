@@ -1,8 +1,8 @@
 /**
- * Pure logic untuk inspeksi detail Spatial Result (zero React, zero I/O).
+ * Pure logic for Spatial Result detail inspection (zero React, zero I/O).
  *
- * Menggunakan lazy generator (`iterGeometryCoords`) dan combinator deklaratif
- * tanpa loop `for` imperatif.
+ * Uses a lazy generator (`iterGeometryCoords`) and declarative combinators
+ * without imperative `for` loops.
  */
 
 import type { LayerPayload, SpatialGeometry, SpatialResult } from "../types/map";
@@ -47,7 +47,7 @@ export interface LayerSpatialBounds {
   maxLat: number;
   maxLon: number;
   center: [number, number];
-  /** Format Leaflet `[[south, west], [north, east]]`. */
+  /** Leaflet bounds format `[[south, west], [north, east]]`. */
   leafletBounds: [[number, number], [number, number]];
 }
 
@@ -63,8 +63,8 @@ function normalizeNonEmpty(value: unknown): string | null {
 }
 
 /**
- * Mengekstrak konteks asal analisis (`aoi_name`, `aoi_id`, `plugin_execution_id`)
- * dari field flattened `sp_result.extra`.
+ * Extracts analysis origin context (`aoi_name`, `aoi_id`, `plugin_execution_id`)
+ * from flattened `sp_result.extra` fields.
  */
 export function extractLayerContext(detail: LayerPayload): SpatialLayerContext {
   return {
@@ -75,8 +75,8 @@ export function extractLayerContext(detail: LayerPayload): SpatialLayerContext {
 }
 
 /**
- * Memetakan seluruh metrik skalar non-null di `detail.metrics` secara dinamis
- * untuk ke-5 plugin tanpa hardcode field spesifik.
+ * Dynamically maps all non-null scalar metrics in `detail.metrics`
+ * across all 5 plugins without hardcoding specific fields.
  */
 export function extractLayerMetrics(detail: LayerPayload): MetricDisplayEntry[] {
   const rawMetrics = detail.metrics;
@@ -101,10 +101,10 @@ export function extractLayerMetrics(detail: LayerPayload): MetricDisplayEntry[] 
 }
 
 /**
- * Resolusi URL gambar aman untuk modal Detail:
- * 1. Foto spesifik fitur (`feature.image_url` / `properties.image_url` / `photo_url` / `thumbnail_url` / `image`)
- * 2. Foto layer (`display_preference.image_url`, termasuk `ImageOverlay.image_url`)
- * 3. `null` apabila tidak ada foto valid (UI tidak merender blok gambar).
+ * Safe image URL resolution for the Detail modal:
+ * 1. Feature-specific photo (`feature.image_url` / `properties.image_url` / `photo_url` / `thumbnail_url` / `image`)
+ * 2. Layer photo (`display_preference.image_url`, including `ImageOverlay.image_url`)
+ * 3. `null` when no valid photo exists (UI omits the image block).
  */
 export function resolveDetailImageUrl(
   detail: LayerPayload,
@@ -137,7 +137,7 @@ export function resolveDetailImageUrl(
 }
 
 /**
- * Menyelesaikan daftar field atribut fitur beserta hitungan field tersembunyi.
+ * Resolves the list of feature attribute fields along with the count of hidden fields.
  */
 export function resolveDetailFields(
   detail: LayerPayload,
@@ -157,8 +157,8 @@ export function resolveDetailFields(
 }
 
 /**
- * Mengembalikan `true` jika minimal satu fitur memiliki properti non-reserved yang terisi.
- * Layer raster (`ImageOverlay`) dengan `properties: {}` mengembalikan `false`.
+ * Returns `true` if at least one feature has a populated non-reserved property.
+ * Raster layers (`ImageOverlay`) with `properties: {}` return `false`.
  */
 export function hasMeaningfulFeatureProperties(detail: LayerPayload): boolean {
   const savedCustom = (detail.display_preference?.fields ?? []).some((f) => f.custom);
@@ -177,8 +177,8 @@ export function hasMeaningfulFeatureProperties(detail: LayerPayload): boolean {
 }
 
 /**
- * Lazy generator yang mengalirkan koordinat `[lon, lat]` dari `SpatialGeometry`
- * tanpa mengalokasikan array perantara penuh dan dengan kedalaman stack O(1).
+ * Lazy generator that streams `[lon, lat]` coordinates from `SpatialGeometry`
+ * without allocating a full intermediate array and with O(1) call-stack depth.
  */
 export function* iterGeometryCoords(geometry: SpatialGeometry): Generator<[number, number]> {
   if (geometry.type === "Point") {
@@ -241,12 +241,12 @@ function accumulateCoord(acc: BboxAccumulator, [lon, lat]: [number, number]): Bb
 }
 
 /**
- * Mereduksi `Iterator<T>` secara 100% lazy (O(1) memori, tanpa `Array.from()` yang eager).
+ * Reduces an `Iterator<T>` 100% lazily (O(1) memory, without an eager `Array.from()`).
  */
 function foldLazyIterator<T, A>(iterator: Iterator<T>, initial: A, fn: (acc: A, value: T) => A): A {
-  // Alasan teknis `let` mutable: JavaScript/V8 tidak memiliki Tail-Call Optimization (TCO),
-  // sehingga rekursi murni pada poligon >10.000 vertex akan memicu stack overflow.
-  // Mengisolasi mutasi hanya di satu combinator ini menjaga seluruh fungsi bisnis tetap immutable.
+  // Technical reason for `let`: JavaScript/V8 lacks Tail-Call Optimization (TCO),
+  // so pure recursion on polygons with >10,000 vertices would trigger a stack overflow.
+  // Isolating mutation inside this single combinator keeps all business functions immutable.
   let acc = initial;
   let step = iterator.next();
   while (!step.done) {
@@ -278,7 +278,7 @@ function finalizeBounds(acc: BboxAccumulator): LayerSpatialBounds | null {
 }
 
 /**
- * Menghitung bounding box WGS84 dan titik pusat satu layer secara lazy.
+ * Lazily computes the WGS84 bounding box and center point of a layer.
  */
 export function computeLayerSpatialBounds(detail: LayerPayload): LayerSpatialBounds | null {
   if (
@@ -315,7 +315,7 @@ export function computeLayerSpatialBounds(detail: LayerPayload): LayerSpatialBou
 }
 
 /**
- * Menghitung target fokus kamera peta untuk satu fitur individual.
+ * Computes the map camera focus target for a single feature.
  */
 export function computeFeatureFocusTarget(feature: SpatialResult): FeatureFocusTarget | null {
   const acc = reduceGeometryBbox(EMPTY_BBOX, feature.geometry);

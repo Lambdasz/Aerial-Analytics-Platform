@@ -1,5 +1,5 @@
 /**
- * Kontrak tipe data penyimpanan citra (Module 3 Storage).
+ * Type contracts for image storage (Module 3 Storage).
  */
 
 export type ImageCategory = "ortho" | "raster";

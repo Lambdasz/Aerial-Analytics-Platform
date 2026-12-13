@@ -1,4 +1,4 @@
-//! Fungsi pemetaan murni (zero I/O) antara domain `sp_result` dan baris Diesel ORM.
+//! Pure mapping functions (zero I/O) between the `sp_result` domain and Diesel ORM rows.
 
 use super::sp_result_feature_id_logic::get_feature_id;
 use super::sp_result_orm_struct::{SpResultFeatureRow, SpResultRow};
@@ -9,7 +9,7 @@ use super::types::{
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::ipc_handler;
 
-/// Menentukan nilai `(opacity, category)` untuk sinkronisasi ke tabel `layer`.
+/// Determines `(opacity, category)` values for synchronizing to the `layer` table.
 pub fn layer_display_meta(pref: &LayerDisplayMode) -> (f64, &'static str) {
     match pref {
         LayerDisplayMode::Polygon { opacity, .. } => (*opacity, "vector"),
@@ -18,7 +18,7 @@ pub fn layer_display_meta(pref: &LayerDisplayMode) -> (f64, &'static str) {
     }
 }
 
-/// Membangun baris `SpResultRow` dari `LayerPayload` dengan `(project_id, session_id)` ter-resolve.
+/// Builds an `SpResultRow` from a `LayerPayload` with resolved `(project_id, session_id)`.
 pub fn payload_to_header_row(
     payload: &LayerPayload,
     project_id: Option<String>,
@@ -43,7 +43,7 @@ pub fn payload_to_header_row(
     })
 }
 
-/// Membangun daftar baris `SpResultFeatureRow` dari `LayerPayload`.
+/// Builds a list of `SpResultFeatureRow` entries from a `LayerPayload`.
 pub fn payload_to_feature_rows(
     payload: &LayerPayload,
 ) -> Result<Vec<SpResultFeatureRow>, MapControllerError> {
@@ -77,7 +77,7 @@ pub fn payload_to_feature_rows(
         .collect()
 }
 
-/// Mengonversi baris header dan baris fitur ORM menjadi domain `LayerPayload`.
+/// Converts ORM header and feature rows into a domain `LayerPayload`.
 pub fn rows_to_layer_payload(
     header: SpResultRow,
     features: Vec<SpResultFeatureRow>,
@@ -120,7 +120,7 @@ pub fn rows_to_layer_payload(
     })
 }
 
-/// Metadata ringkas yang diekstrak secara murni dari kolom JSON `sp_result.extra`.
+/// Compact metadata extracted purely from the `sp_result.extra` JSON column.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SummaryExtraMeta {
     pub aoi_name: Option<String>,
@@ -128,8 +128,8 @@ pub struct SummaryExtraMeta {
     pub metrics_count: usize,
 }
 
-/// Mem-parsing string JSON `sp_result.extra` secara defensif untuk mengekstrak
-/// `aoi_name`, `plugin_execution_id`, serta jumlah metrik skalar non-null.
+/// Defensively parses the `sp_result.extra` JSON string to extract
+/// `aoi_name`, `plugin_execution_id`, and the count of non-null scalar metrics.
 pub fn extract_summary_extra_meta(extra_json: &str) -> SummaryExtraMeta {
     let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(extra_json)
     else {
@@ -169,7 +169,7 @@ pub fn extract_summary_extra_meta(extra_json: &str) -> SummaryExtraMeta {
     }
 }
 
-/// Menghitung jumlah field kustom (`custom == true`) pada `display_preference.fields`.
+/// Counts custom fields (`custom == true`) in `display_preference.fields`.
 fn count_custom_fields(pref: &LayerDisplayMode) -> usize {
     let fields = match pref {
         LayerDisplayMode::Polygon { fields, .. }
@@ -185,8 +185,8 @@ fn count_custom_fields(pref: &LayerDisplayMode) -> usize {
         .count()
 }
 
-/// Menerapkan `image_action` (`"delete"` atau `"replace"`) pada `display_preference`.
-/// Layer `ImageOverlay` dijaga agar tidak kehilangan path raster utamanya.
+/// Applies `image_action` (`"delete"` or `"replace"`) to `display_preference`.
+/// `ImageOverlay` layers are protected so they never lose their primary raster path.
 fn apply_image_action(pref: &mut LayerDisplayMode, action: Option<&str>, image_path: Option<&str>) {
     let target_url = match pref {
         LayerDisplayMode::Polygon { image_url, .. }
@@ -210,7 +210,7 @@ fn apply_image_action(pref: &mut LayerDisplayMode, action: Option<&str>, image_p
     }
 }
 
-/// Mengonversi satu baris header `SpResultRow` menjadi ringkasan UI `SpatialResultSummary`.
+/// Converts a single `SpResultRow` header into a `SpatialResultSummary` for the UI.
 pub fn row_to_summary(row: SpResultRow, has_edited_features: bool) -> SpatialResultSummary {
     let disp_pref: Result<LayerDisplayMode, _> =
         ipc_handler::deserialize_json(&row.display_preference);
@@ -272,7 +272,7 @@ pub fn row_to_summary(row: SpResultRow, has_edited_features: bool) -> SpatialRes
     }
 }
 
-/// Menerapkan perubahan aman `UpdateSpatialResultPayload` ke `LayerPayload` secara murni.
+/// Purely applies safe changes from `UpdateSpatialResultPayload` to a `LayerPayload`.
 pub fn apply_spatial_result_update(
     mut current: LayerPayload,
     payload: UpdateSpatialResultPayload,
@@ -294,8 +294,8 @@ pub fn apply_spatial_result_update(
             LayerDisplayMode::ImageOverlay { .. } => false,
         };
 
-        // Jika pengguna mengganti warna layer secara eksplisit, hapus override warna
-        // per-fitur (`fill`, `stroke`, `marker-color`) agar warna baru berlaku seragam.
+        // When the user explicitly changes the layer color, remove per-feature color overrides
+        // (`fill`, `stroke`, `marker-color`) so the new color applies uniformly.
         if color_changed {
             current.spatial_results.iter_mut().for_each(|feat| {
                 if let SpatialProperties::Generic(ref mut map) = feat.properties {
@@ -355,7 +355,7 @@ pub fn apply_spatial_result_update(
                     .into_iter()
                     .chain(set_keys)
                     .chain(remove_keys)
-                    // Alasan teknis `mut acc`: pola standar Rust `Iterator::fold` untuk dedup mempertahankan urutan.
+                    // Technical reason for `mut acc`: standard Rust `Iterator::fold` pattern for order-preserving deduplication.
                     .fold(Vec::new(), |mut acc, key| {
                         if !acc.contains(&key) {
                             acc.push(key);

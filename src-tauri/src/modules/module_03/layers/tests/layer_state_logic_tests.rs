@@ -1,4 +1,4 @@
-//! Unit tests murni (zero I/O) untuk `layer_state_logic`.
+//! Pure unit tests (zero I/O) for `layer_state_logic`.
 
 use std::collections::HashSet;
 

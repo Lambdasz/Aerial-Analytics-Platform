@@ -1,4 +1,4 @@
-//! Layanan persistensi SQLite berbasis Diesel ORM untuk entitas catatan anotasi peta.
+//! Diesel ORM SQLite persistence service for map annotation entities.
 
 use std::collections::HashSet;
 
@@ -14,7 +14,7 @@ use crate::modules::module_03::session_scope_logic::{
     filter_scoped_entities, resolve_persisted_scope, EntityScopeQuery,
 };
 
-/// Memuat himpunan `session.id` berstatus `archived` secara lazy dari SQLite.
+/// Lazily loads the set of `session.id` values with `archived` status from SQLite.
 fn load_archived_session_ids(
     conn: &mut SqliteConnection,
 ) -> Result<HashSet<String>, MapControllerError> {
@@ -28,8 +28,8 @@ fn load_archived_session_ids(
         .collect())
 }
 
-/// Menyimpan atau memperbarui data anotasi ke tabel SQLite `annotation` via Diesel ORM,
-/// sambil mempertahankan kepemilikan `(project_id, session_id)` yang sudah tersimpan saat edit.
+/// Saves or updates an annotation in the SQLite `annotation` table via Diesel ORM,
+/// preserving the persisted `(project_id, session_id)` ownership during edits.
 pub fn save_annotation(
     conn: &mut SqliteConnection,
     feature: &AnnotationFeature,
@@ -84,7 +84,7 @@ pub fn save_annotation(
     Ok(())
 }
 
-/// Mengambil data anotasi tersimpan yang sesuai dengan `EntityScopeQuery` (proyek, sesi, & status arsip).
+/// Fetches saved annotations matching the `EntityScopeQuery` (project, session, and archive status).
 pub fn get_saved_annotations_scoped(
     conn: &mut SqliteConnection,
     query: &EntityScopeQuery,
@@ -117,7 +117,7 @@ pub fn get_saved_annotations_scoped(
     ))
 }
 
-/// Mengambil satu anotasi spesifik berdasarkan ID dari SQLite.
+/// Fetches a single annotation by ID from SQLite.
 pub fn get_annotation_by_id(
     conn: &mut SqliteConnection,
     id: &str,
@@ -132,7 +132,7 @@ pub fn get_annotation_by_id(
         .ok_or_else(|| MapControllerError::NotFound(format!("Annotation '{}' not found", id)))
 }
 
-/// Mengupdate data anotasi yang sudah ada di database SQLite.
+/// Updates an existing annotation in the SQLite database.
 pub fn update_annotation(
     conn: &mut SqliteConnection,
     feature: &AnnotationFeature,
@@ -141,7 +141,7 @@ pub fn update_annotation(
     save_annotation(conn, feature)
 }
 
-/// Menghapus anotasi dari tabel SQLite `annotation` berdasarkan ID.
+/// Deletes an annotation from the SQLite `annotation` table by ID.
 pub fn delete_saved_annotation(
     conn: &mut SqliteConnection,
     id: &str,

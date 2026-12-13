@@ -9,9 +9,9 @@ import type { AnnotationFeature, LayerState } from "../types/layer";
 
 export interface AnnotationLayerProps {
   annotations: AnnotationFeature[];
-  /** Anotasi individual yang disembunyikan dari sub-daftar panel Layers. */
+  /** Individual annotations hidden from the Layers panel sublist. */
   hiddenAnnotationIds?: ReadonlySet<string>;
-  /** Daftar layer aktif dari Layer Manager (mengatur z-index pane, ON/OFF, dan opacity per grup Anotasi). */
+  /** Active layer list from the Layer Manager (controls pane z-index, ON/OFF, and opacity per Annotation group). */
   layers?: LayerState[];
   minPointZoom?: number;
   minPolygonZoom?: number;
@@ -20,10 +20,10 @@ export interface AnnotationLayerProps {
 const DEFAULT_ANNOTATION_Z_INDEX = 420;
 
 /**
- * Organism pembungkus AnnotationMarkers yang merender anotasi per sesi
- * (`annotation_session:<sid>`) maupun project-level (`spatial_annotations`) pada
- * unified pane masing-masing sehingga urutan tampilan, ON/OFF, opacity, dan klik
- * mengikuti urutan drag-and-drop di Layer List serta LOD zoom threshold.
+ * Wrapper organism around AnnotationMarkers that renders per-session
+ * (`annotation_session:<sid>`) and project-level (`spatial_annotations`) annotations on
+ * their respective unified panes so stacking order, ON/OFF, opacity, and clicks
+ * follow Layer List drag-and-drop order as well as LOD zoom thresholds.
  */
 export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
   annotations,

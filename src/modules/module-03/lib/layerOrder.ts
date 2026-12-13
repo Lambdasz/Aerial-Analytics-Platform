@@ -152,8 +152,8 @@ export interface SavedLayerPref {
 }
 
 /**
- * Mengembalikan `true` jika baris tabel `layer` merupakan penyimpan preferensi untuk layer
- * dinamis (`session_images`, `aoi`, `annotation`) yang eksistensinya ditentukan oleh tabel sumber.
+ * Returns `true` if the `layer` table row stores preferences for a dynamic layer
+ * (`session_images`, `aoi`, `annotation`) whose existence is determined by its source table.
  */
 export function isSyntheticLayerSource(layer: LayerState): boolean {
   const src = layer.source_type?.toLowerCase();
@@ -170,10 +170,10 @@ export function isSyntheticLayerSource(layer: LayerState): boolean {
 }
 
 /**
- * Memisahkan baris tabel SQLite `layer` menjadi:
- * - `persistentLayers`: layer Orthomosaic & Spatial Result yang dirender langsung dari DB.
- * - `savedPrefsById`: kamus preferensi (`is_visible`, `opacity`) untuk semua layer dinamis
- *   agar sesi/AOI/anotasi tidak pernah muncul sebagai ghost layer bila entitas aslinya kosong.
+ * Partitions SQLite `layer` table rows into:
+ * - `persistentLayers`: Orthomosaic & Spatial Result layers rendered directly from the DB.
+ * - `savedPrefsById`: preference dictionary (`is_visible`, `opacity`) for all dynamic layers
+ *   so sessions/AOIs/annotations never appear as ghost layers when their source entities are empty.
  */
 export function partitionDbLayerRows(dbLayers: ReadonlyArray<LayerState>): {
   persistentLayers: LayerState[];
@@ -193,9 +193,9 @@ export function partitionDbLayerRows(dbLayers: ReadonlyArray<LayerState>): {
 }
 
 /**
- * Mengekstrak urutan `layer_id` tersimpan (top-first) dari baris tabel SQLite `layer`.
- * Hanya baris yang sudah pernah diurutkan (`z_index >= LAYER_PANE_Z_MIN`) yang masuk urutan;
- * layer baru (`z_index < LAYER_PANE_Z_MIN`) otomatis ditempatkan di atas sesuai `defaultRank`.
+ * Extracts the saved `layer_id` stacking order (top-first) from SQLite `layer` rows.
+ * Only rows that have already been ordered (`z_index >= LAYER_PANE_Z_MIN`) are included;
+ * new layers (`z_index < LAYER_PANE_Z_MIN`) are automatically placed on top according to `defaultRank`.
  */
 export function extractSavedOrderFromDbLayers(dbLayers: ReadonlyArray<LayerState>): string[] {
   return [...dbLayers]

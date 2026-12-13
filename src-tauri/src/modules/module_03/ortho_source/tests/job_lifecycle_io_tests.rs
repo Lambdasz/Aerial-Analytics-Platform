@@ -1,4 +1,4 @@
-//! Unit tests untuk siklus hidup job impor & pembersihan staging (`job_lifecycle_io`).
+//! Unit tests for import job lifecycle and staging cleanup (`job_lifecycle_io`).
 
 use std::fs;
 

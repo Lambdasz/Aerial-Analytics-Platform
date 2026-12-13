@@ -1,4 +1,4 @@
-//! Unit tests untuk mesin pemotong orthomosaic berbasis AOI (`clipper`).
+//! Unit tests for the AOI-based orthomosaic clipping engine (`clipper`).
 
 use crate::modules::module_03::ortho_source::clipper::{
     bounded_dimensions, calculate_slices, compute_clip_gsd_m, crop_raster_region,
@@ -39,7 +39,7 @@ fn test_polygon_to_pixel_bbox_inside() {
 #[test]
 fn test_polygon_to_pixel_bbox_outside_returns_error() {
     let bounds = [[-7.5, 110.0], [-7.0, 110.5]];
-    // Plot berada di barat raster (lon 108.0)
+    // Plot lies west of the raster (lon 108.0)
     let poly = vec![
         [108.1, -7.4],
         [108.3, -7.4],
@@ -77,7 +77,7 @@ fn test_calculate_slices_above_threshold_grid() {
         max_col: 3000,
         max_row: 2500,
     };
-    // 3000x2500 > 2048x2048 -> dipecah dengan chunk_size 1024, overlap 32 (step 992)
+    // 3000x2500 > 2048x2048 -> split with chunk_size 1024, overlap 32 (step 992)
     let slices = calculate_slices(&bbox, 1024, 32);
     assert!(slices.len() > 1);
     slices.iter().for_each(|slice| {
@@ -93,7 +93,7 @@ fn test_crop_raster_region_pure_roundtrip() {
     let src_path = temp.path().join("src.png");
     let out_path = temp.path().join("out.png");
 
-    // Buat citra uji 100x100
+    // Create 100x100 test image
     let img = image::RgbImage::new(100, 100);
     img.save(&src_path).unwrap();
 

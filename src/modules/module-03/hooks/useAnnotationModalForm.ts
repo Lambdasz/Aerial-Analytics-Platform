@@ -15,8 +15,8 @@ export interface UseAnnotationModalFormOptions {
 }
 
 /**
- * Controller hook untuk form modal anotasi spasial.
- * Mengelola state input teks, tipe geometri, koordinat (peta / manual), validasi, dan persistensi.
+ * Controller hook for the spatial annotation modal form.
+ * Manages text input state, geometry type, coordinates (map / manual), validation, and persistence.
  */
 export function useAnnotationModalForm({
   map,

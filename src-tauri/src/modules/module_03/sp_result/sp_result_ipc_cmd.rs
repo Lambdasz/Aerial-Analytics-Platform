@@ -1,12 +1,12 @@
-//! Berkas ini berisi handler perintah IPC (Tauri Command) untuk Spatial Result (Modul 3).
+//! Tauri IPC command handlers for Spatial Results (Module 3).
 //!
-//! Daftar Fungsi Handler IPC:
-//! - `get_saved_spatial_results`: Mengambil seluruh data Spatial Result yang tersimpan di SQLite.
-//! - `get_saved_spatial_results_summary`: Mengambil ringkasan ringan Spatial Result untuk daftar/kartu UI.
-//! - `get_saved_spatial_result`: Mengambil satu data Spatial Result lengkap berdasarkan layer ID.
-//! - `update_saved_spatial_result`: Memperbarui atribut aman Spatial Result (nama layer, warna, icon, foto, field, edit fitur).
-//! - `count_spatial_result_dependents`: Menghitung dependensi terkait sebelum konfirmasi hapus.
-//! - `delete_saved_spatial_result`: Menghapus Spatial Result beserta fitur & layer terkait dari SQLite.
+//! IPC handler functions:
+//! - `get_saved_spatial_results`: Retrieves all Spatial Result records saved in SQLite.
+//! - `get_saved_spatial_results_summary`: Retrieves lightweight Spatial Result summaries for UI lists/cards.
+//! - `get_saved_spatial_result`: Retrieves a single full Spatial Result record by layer ID.
+//! - `update_saved_spatial_result`: Updates safe Spatial Result attributes (layer name, color, icon, photo, fields, feature edits).
+//! - `count_spatial_result_dependents`: Counts related dependents before deletion confirmation.
+//! - `delete_saved_spatial_result`: Deletes a Spatial Result along with its associated features and layer from SQLite.
 
 use crate::modules::module_03::db_io::MapStore;
 use crate::modules::module_03::ipc_handler;
@@ -16,7 +16,7 @@ use crate::modules::module_03::sp_result::types::{
 };
 use crate::plugin_manager::error::CommandError;
 
-/// Mengambil data Spatial Result yang tersimpan di SQLite (berbasis proyek, menyembunyikan sesi arsip).
+/// Retrieves Spatial Result data saved in SQLite (project-scoped, hiding archived sessions by default).
 #[tauri::command]
 pub fn get_saved_spatial_results(
     store: tauri::State<'_, MapStore>,
@@ -32,7 +32,7 @@ pub fn get_saved_spatial_results(
     })
 }
 
-/// Mengambil daftar ringkasan Spatial Result (ringan) berbasis proyek untuk daftar/kartu UI.
+/// Retrieves project-scoped lightweight Spatial Result summaries for UI lists/cards.
 #[tauri::command]
 pub fn get_saved_spatial_results_summary(
     store: tauri::State<'_, MapStore>,
@@ -48,7 +48,7 @@ pub fn get_saved_spatial_results_summary(
     })
 }
 
-/// Mengambil satu data Spatial Result lengkap berdasarkan layer ID dari database SQLite.
+/// Retrieves a single full Spatial Result record by layer ID from SQLite.
 #[tauri::command]
 pub fn get_saved_spatial_result(
     store: tauri::State<'_, MapStore>,
@@ -59,7 +59,7 @@ pub fn get_saved_spatial_result(
     })
 }
 
-/// Memperbarui field aman Spatial Result (layer_name, display_color, icon, feature_edits) di SQLite.
+/// Updates safe Spatial Result fields (`layer_name`, `display_color`, `icon`, `feature_edits`) in SQLite.
 #[tauri::command]
 pub fn update_saved_spatial_result(
     app: tauri::AppHandle,
@@ -75,7 +75,7 @@ pub fn update_saved_spatial_result(
     )
 }
 
-/// Menghitung dependensi sebelum dialog konfirmasi hapus di SQLite.
+/// Counts dependents in SQLite before showing a delete confirmation dialog.
 #[tauri::command]
 pub fn count_spatial_result_dependents(
     store: tauri::State<'_, MapStore>,
@@ -86,7 +86,7 @@ pub fn count_spatial_result_dependents(
     })
 }
 
-/// Menghapus Spatial Result yang tersimpan berdasarkan layer ID dari SQLite.
+/// Deletes a saved Spatial Result by layer ID from SQLite.
 #[tauri::command]
 pub fn delete_saved_spatial_result(
     app: tauri::AppHandle,

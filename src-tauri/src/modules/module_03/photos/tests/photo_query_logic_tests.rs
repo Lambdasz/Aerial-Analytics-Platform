@@ -1,4 +1,4 @@
-//! Pure unit tests (zero I/O) untuk `photo_query_logic`.
+//! Pure unit tests (zero I/O) for `photo_query_logic`.
 
 use crate::modules::module_03::photos::drone_photo_struct::PhotoMetadata;
 use crate::modules::module_03::photos::photo_query_logic::{

@@ -1,4 +1,4 @@
-//! Unit tests untuk managed state Diesel ORM SQLite (`MapStore` di `db_io`).
+//! Unit tests for the Diesel ORM SQLite managed state (`MapStore` in `db_io`).
 
 use diesel::prelude::*;
 use diesel::sql_types::{BigInt, Text};

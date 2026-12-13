@@ -35,7 +35,7 @@ export const DeleteSpResultAlert: React.FC<DeleteSpResultAlertProps> = ({
       style={{ width: "460px", maxWidth: "92vw", borderRadius: "16px", overflow: "hidden" }}
     >
       <div className={Classes.DIALOG_BODY} style={{ padding: "24px 24px 16px 24px" }}>
-        {/* Judul Dialog */}
+        {/* Dialog Title */}
         <div style={{ marginBottom: "12px" }}>
           <div style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a" }}>
             {t("m03.sp.deleteTitle")}
@@ -106,7 +106,7 @@ export const DeleteSpResultAlert: React.FC<DeleteSpResultAlertProps> = ({
           </div>
         )}
 
-        {/* Penegasan foto yang dirujuk */}
+        {/* Referenced photo notice */}
         {item.thumbnail_url && !item.is_corrupted && (
           <p
             style={{

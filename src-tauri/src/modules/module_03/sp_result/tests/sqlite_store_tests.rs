@@ -1,4 +1,4 @@
-//! Pengujian unit Diesel ORM untuk layanan persistensi Spatial Results (`sqlite_store`).
+//! Diesel ORM unit tests for the Spatial Results persistence service (`sqlite_store`).
 
 use diesel::prelude::*;
 
@@ -127,7 +127,7 @@ fn test_update_display_color_overrides_per_feature_simplestyle_only_when_changed
 
     save_spatial_result(&mut conn, &payload).expect("save");
 
-    // 1. Rename saja (tanpa mengubah display_color): warna per-kelas harus tetap utuh
+    // 1. Rename only (without changing display_color): per-class colors must remain intact
     let renamed = update_saved_spatial_result(
         &mut conn,
         UpdateSpatialResultPayload {
@@ -147,7 +147,7 @@ fn test_update_display_color_overrides_per_feature_simplestyle_only_when_changed
         _ => panic!("expected Generic properties"),
     }
 
-    // 2. Ubah display_color secara eksplisit: fill & stroke per-fitur dibersihkan, fill-opacity tetap
+    // 2. Explicitly change display_color: per-feature fill & stroke are cleared, fill-opacity stays intact
     let recolored = update_saved_spatial_result(
         &mut conn,
         UpdateSpatialResultPayload {
@@ -412,7 +412,7 @@ fn make_scoped_sp(
 
 #[test]
 fn test_spatial_result_project_isolation_archived_hiding_and_scope_preservation() {
-    // Alasan teknis `let mut`: Diesel `SqliteConnection` memerlukan referensi mutable untuk eksekusi query.
+    // Technical reason for `let mut`: Diesel `SqliteConnection` requires a mutable reference to execute queries.
     let mut conn = open_in_memory_orm_db();
     seed_project(&mut conn, "proj_a");
     seed_project(&mut conn, "proj_b");
@@ -462,8 +462,8 @@ fn test_spatial_result_project_isolation_archived_hiding_and_scope_preservation(
     )
     .expect("save legacy");
 
-    // 1. Project A hanya melihat sp_a_active & sp_a_ortho (archived, proj_b, & legacy tersembunyi)
-    // Alasan teknis `let mut`: `Vec::sort` in-place untuk perbandingan deterministik di unit test.
+    // 1. Project A only sees sp_a_active & sp_a_ortho (archived, proj_b, and legacy are hidden)
+    // Technical reason for `let mut`: in-place `Vec::sort` for deterministic comparison in unit tests.
     let mut a_full_ids: Vec<String> =
         get_saved_spatial_results_scoped(&mut conn, Some("proj_a"), false)
             .expect("scoped full a")
@@ -473,7 +473,7 @@ fn test_spatial_result_project_isolation_archived_hiding_and_scope_preservation(
     a_full_ids.sort();
     assert_eq!(a_full_ids, vec!["sp_a_active", "sp_a_ortho"]);
 
-    // Alasan teknis `let mut`: `Vec::sort` in-place untuk perbandingan deterministik di unit test.
+    // Technical reason for `let mut`: in-place `Vec::sort` for deterministic comparison in unit tests.
     let mut a_summary_ids: Vec<String> =
         get_saved_spatial_results_summary_scoped(&mut conn, Some("proj_a"), false)
             .expect("scoped summary a")
@@ -483,8 +483,8 @@ fn test_spatial_result_project_isolation_archived_hiding_and_scope_preservation(
     a_summary_ids.sort();
     assert_eq!(a_summary_ids, vec!["sp_a_active", "sp_a_ortho"]);
 
-    // 2. Tabel `layer` sinkron: get_saved_layers_for_project juga mengisolasi spatial_result
-    // Alasan teknis `let mut`: `Vec::sort` in-place untuk perbandingan deterministik di unit test.
+    // 2. `layer` table is in sync: get_saved_layers_for_project also isolates spatial_result
+    // Technical reason for `let mut`: in-place `Vec::sort` for deterministic comparison in unit tests.
     let mut a_layer_ids: Vec<String> = get_saved_layers_for_project(&mut conn, Some("proj_a"))
         .expect("layers proj_a")
         .into_iter()
@@ -493,7 +493,7 @@ fn test_spatial_result_project_isolation_archived_hiding_and_scope_preservation(
     a_layer_ids.sort();
     assert_eq!(a_layer_ids, vec!["sp_a_active", "sp_a_ortho"]);
 
-    // 3. Proyek baru (proj_c) benar-benar kosong (0 kebocoran)
+    // 3. New project (proj_c) is completely empty (0 leaks)
     assert!(
         get_saved_spatial_results_scoped(&mut conn, Some("proj_c"), false)
             .expect("proj_c full")
@@ -508,7 +508,7 @@ fn test_spatial_result_project_isolation_archived_hiding_and_scope_preservation(
         .expect("proj_c layers")
         .is_empty());
 
-    // 4. Edit/rename menjaga project_id & session_id asli tetap utuh
+    // 4. Edit/rename keeps original project_id & session_id intact
     let renamed = update_saved_spatial_result(
         &mut conn,
         UpdateSpatialResultPayload {

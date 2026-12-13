@@ -1,4 +1,4 @@
-//! Unit tests untuk mapping ORM & aturan pembaruan `ortho_orm_struct`.
+//! Unit tests for ORM mapping and update rules in `ortho_orm_struct`.
 
 use crate::modules::module_03::ortho_source::ortho_metadata_struct::{
     ImageCategory, JobRecord, StoredImageMetadata, UpdateOrthoImagePayload,

@@ -19,42 +19,42 @@ import type { DroneImageMetadata } from "../types/marker";
 import type { StoredImageMetadata } from "../types/storage";
 
 export interface MapCanvasProps {
-  /** Basemap aktif yang sedang digunakan */
+  /** Active basemap currently in use */
   activeBasemap?: BasemapKey;
-  /** ID proyek aktif dari Modul 1 (mengisolasi render hasil spasial per proyek) */
+  /** Active project ID from Module 1 (isolates spatial result rendering per project) */
   activeProjectId?: string | null;
-  /** Daftar layer aktif dari Layer Manager */
+  /** Active layer list from the Layer Manager */
   layers?: LayerState[];
-  /** Daftar AOI aktif ter-scope dari Single Source of Truth */
+  /** Scoped active AOI list from the Single Source of Truth */
   aois?: ReadonlyArray<AoiFeature>;
-  /** AOI individual yang disembunyikan dari panel Layers */
+  /** Individual AOIs hidden from the Layers panel */
   hiddenAoiIds?: ReadonlySet<string>;
-  /** Daftar fitur anotasi spasial ter-scope */
+  /** Scoped spatial annotation feature list */
   annotations?: AnnotationFeature[];
-  /** Anotasi individual yang disembunyikan dari panel Layers */
+  /** Individual annotations hidden from the Layers panel */
   hiddenAnnotationIds?: ReadonlySet<string>;
-  /** Marker foto drone dari sesi terbaru (session imagery) */
+  /** Drone photo markers from the latest session (session imagery) */
   markers?: ReadonlyArray<DroneImageMetadata>;
-  /** Daftar citra orthomosaic tersimpan (dibagikan ke SavedOrthoImageLayer & SavedAoiLayer) */
+  /** Saved orthomosaic images list (shared with SavedOrthoImageLayer & SavedAoiLayer) */
   orthoImages?: ReadonlyArray<StoredImageMetadata>;
-  /** Kunci proyek/sesi aktif agar AutoCenterOnImages menyesuaikan saat proyek berganti */
+  /** Active project/session key so AutoCenterOnImages re-centers when the project changes */
   markerScopeKey?: string | null;
-  /** image_id yang disembunyikan per-foto dari panel Layers */
+  /** image_ids hidden per-photo from the Layers panel */
   hiddenPhotoIds?: ReadonlySet<string>;
-  /** Gabungan hiddenPhotoIds + foto dari sesi yang kartu layer-nya OFF (untuk AOI matching) */
+  /** Combined hiddenPhotoIds + photos from sessions whose layer card is OFF (for AOI matching) */
   effectiveHiddenPhotoIds?: ReadonlySet<string>;
-  /** Callback ref saat instance Leaflet map siap */
+  /** Ref callback when the Leaflet map instance is ready */
   onMapReady?: (map: L.Map | null) => void;
-  /** Callback saat daftar layer hasil spasial diperbarui */
+  /** Callback when the spatial result layer list is updated */
   onActiveLayersChange?: (layers: LayerPayload[]) => void;
-  /** Callback saat pengguna klik kanan pada poligon AOI */
+  /** Callback when the user right-clicks an AOI polygon */
   onAoiContextMenu?: (request: AoiContextMenuRequest) => void;
-  /** Callback untuk menutup context menu AOI */
+  /** Callback to dismiss the AOI context menu */
   onDismissAoiContextMenu?: () => void;
 }
 
 /**
- * Organism mesin peta Leaflet (MapContainer, TileLayer, ScaleControl, dan sub-layer).
+ * Leaflet map engine organism (MapContainer, TileLayer, ScaleControl, and sub-layers).
  */
 export const MapCanvas: React.FC<MapCanvasProps> = ({
   activeBasemap = "osm",
@@ -115,7 +115,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       <FlightPhotoLayer markers={markers} layers={layers} hiddenPhotoIds={hiddenPhotoIds} />
 
       {/* =========================
-          AREA OF INTEREST (UNIFIED MULTI-PANE PER SESI 240–440)
+          AREA OF INTEREST (UNIFIED MULTI-PANE PER SESSION 240–440)
           ========================= */}
       <SavedAoiLayer
         aois={aois}
@@ -139,7 +139,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       />
 
       {/* =========================
-          SPATIAL ANNOTATIONS (UNIFIED MULTI-PANE PER SESI 240–440)
+          SPATIAL ANNOTATIONS (UNIFIED MULTI-PANE PER SESSION 240–440)
           ========================= */}
       <AnnotationLayer
         annotations={annotations}

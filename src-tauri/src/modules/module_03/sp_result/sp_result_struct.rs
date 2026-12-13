@@ -1,13 +1,13 @@
-//! Berkas ini berisi definisi struct entitas dan DTO hasil analitik spasial (Spatial Results).
+//! Entity and DTO struct definitions for spatial analytics results (Spatial Results).
 //!
-//! Komponen dan tipe data yang didefinisikan dalam berkas ini:
-//! - `LayerPayload`: Wadah layer peta analitik lengkap.
-//! - `LayerDisplayMode`: Mode rendering dan preferensi styling di atas peta.
-//! - `SpatialResult`: Fitur/objek spasial analitik individual.
-//! - `SpatialProperties`: Enum polimorfik properti fitur AI (Tree, Vegetation, LandCover, dll).
-//! - `SpatialResultSummary`: Struct ringkasan metadata spatial result tanpa memuat geometri GeoJSON penuh.
-//! - `UpdateSpatialResultPayload`: Payload pembaruan atribut spatial result.
-//! - `DeleteSpatialResultSummary`: Ringkasan konfirmasi penghapusan hasil spasial.
+//! Components and data types defined in this file:
+//! - `LayerPayload`: Complete analytical map layer container.
+//! - `LayerDisplayMode`: Rendering mode and styling preferences on the map.
+//! - `SpatialResult`: Individual analytical spatial feature/object.
+//! - `SpatialProperties`: Polymorphic enum of AI feature properties (Tree, Vegetation, LandCover, etc.).
+//! - `SpatialResultSummary`: Lightweight spatial result metadata summary without loading full GeoJSON geometries.
+//! - `UpdateSpatialResultPayload`: Payload for updating spatial result attributes.
+//! - `DeleteSpatialResultSummary`: Confirmation summary for spatial result deletion.
 
 use serde::{Deserialize, Serialize};
 
@@ -29,7 +29,7 @@ fn default_field_visible() -> bool {
     true
 }
 
-/// Definisi kolom/field presentasi untuk popup dan tabel hasil spasial.
+/// Presentation column/field definition for spatial result popups and tables.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FieldDef {
     pub key: String,
@@ -44,8 +44,8 @@ pub struct FieldDef {
     pub kind: Option<String>, // "text" | "number" | "boolean"
 }
 
-/// Mewakili satu kesatuan layer pada peta yang berisi preferensi tampilan
-/// dan sekumpulan hasil analitik spasial.
+/// Represents a unified map layer containing display preferences
+/// and a collection of spatial analytics results.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct LayerPayload {
     pub layer_id: String,
@@ -65,7 +65,7 @@ pub struct LayerPayload {
 }
 
 impl LayerPayload {
-    /// Memvalidasi seluruh konfigurasi dan data sebelum diteruskan ke frontend.
+    /// Validates the entire configuration and data before passing it to the frontend.
     pub fn validate(&self) -> Result<(), MapControllerError> {
         if let LayerDisplayMode::ImageOverlay { opacity, .. } = &self.display_preference {
             if *opacity < 0.0 || *opacity > 1.0 {
@@ -82,7 +82,7 @@ impl LayerPayload {
     }
 }
 
-/// Menentukan bagaimana frontend harus menggambar (styling) layer tersebut.
+/// Specifies how the frontend should render (style) the layer.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(tag = "type")]
 pub enum LayerDisplayMode {
@@ -130,7 +130,7 @@ pub enum LayerDisplayMode {
     },
 }
 
-/// Merepresentasikan satu fitur/hasil analitik tunggal di atas peta.
+/// Represents a single analytical feature/result on the map.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct SpatialResult {
     pub source: String,
@@ -145,14 +145,14 @@ pub struct SpatialResult {
 }
 
 impl SpatialResult {
-    /// Mengeksekusi validasi pada satu objek hasil spasial.
+    /// Runs validation on a single spatial result object.
     pub fn validate(&self) -> Result<(), MapControllerError> {
         self.geometry.validate()?;
         Ok(())
     }
 }
 
-/// Atribut khusus untuk hasil deteksi pohon individu (Modul 7).
+/// Attributes specific to individual tree detection results (Module 7).
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct TreeProperties {
     pub tree_id: String,
@@ -164,7 +164,7 @@ pub struct TreeProperties {
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
-/// Atribut khusus untuk hasil analisis indeks vegetasi (Modul 4).
+/// Attributes specific to vegetation index analysis results (Module 4).
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct VegetationProperties {
     pub vegetation_index_type: String,
@@ -176,7 +176,7 @@ pub struct VegetationProperties {
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
-/// Atribut khusus untuk hasil klasifikasi tutupan lahan (Modul 8).
+/// Attributes specific to land cover classification results (Module 8).
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct LandCoverProperties {
     pub land_cover_class: String,
@@ -188,7 +188,7 @@ pub struct LandCoverProperties {
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
-/// Atribut khusus untuk jalur inspeksi.
+/// Attributes specific to inspection paths.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct InspectionPathProperties {
     pub path_id: String,
@@ -203,7 +203,7 @@ pub struct InspectionPathProperties {
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
-/// Penampung polimorfik untuk berbagai properti fitur spasial analitik.
+/// Polymorphic container for different analytical spatial feature properties.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(untagged)]
 pub enum SpatialProperties {
@@ -214,7 +214,7 @@ pub enum SpatialProperties {
     Generic(serde_json::Map<String, serde_json::Value>),
 }
 
-/// Ringkasan ringan spatial result untuk daftar list (tanpa memuat geometri GeoJSON berat).
+/// Lightweight spatial result summary for list views (without loading heavy GeoJSON geometries).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SpatialResultSummary {
     pub id: String,
@@ -235,18 +235,18 @@ pub struct SpatialResultSummary {
     pub has_manual_edits: bool,
     #[serde(default)]
     pub concurrency_token: String,
-    /// Nama AOI asal analisis (diekstrak dari `sp_result.extra.aoi_name`, bila ada).
+    /// Source AOI name for the analysis (extracted from `sp_result.extra.aoi_name`, if present).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aoi_name: Option<String>,
-    /// Jumlah metrik skalar plugin non-null di `sp_result.extra.metrics`.
+    /// Count of non-null scalar plugin metrics in `sp_result.extra.metrics`.
     #[serde(default)]
     pub metrics_count: usize,
-    /// ID eksekusi plugin asal (`sp_result.extra.plugin_execution_id`, bila ada).
+    /// Source plugin execution ID (`sp_result.extra.plugin_execution_id`, if present).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_execution_id: Option<String>,
 }
 
-/// Edit parsial untuk satu fitur spesifik berdasarkan indeks array fitur.
+/// Partial edit for a specific feature identified by its index in the features array.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct FeatureEdit {
@@ -257,7 +257,7 @@ pub struct FeatureEdit {
     pub remove: Vec<String>,
 }
 
-/// Payload input untuk pembaruan aman field presentasi spatial result.
+/// Input payload for safely updating spatial result presentation fields.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateSpatialResultPayload {
@@ -271,7 +271,7 @@ pub struct UpdateSpatialResultPayload {
     #[serde(default)]
     pub image_action: Option<String>, // "keep" | "delete" | "replace"
     #[serde(default)]
-    pub image_path: Option<String>, // Path berkas gambar lokal di disk
+    pub image_path: Option<String>, // Local image file path on disk
     #[serde(default)]
     pub fields: Option<Vec<FieldDef>>,
     #[serde(default)]
@@ -280,7 +280,7 @@ pub struct UpdateSpatialResultPayload {
     pub expected_updated_at: Option<String>,
 }
 
-/// Ringkasan dependensi dan entitas yang dibersihkan saat penghapusan spatial result.
+/// Summary of dependents and entities cleaned up when deleting a spatial result.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DeleteSpatialResultSummary {
     pub id: String,

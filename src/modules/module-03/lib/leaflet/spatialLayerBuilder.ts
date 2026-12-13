@@ -18,7 +18,7 @@ import {
 import { setOverlayRotation } from "./rotatedImageOverlay";
 
 /**
- * Mengubah path / URL citra overlay agar dapat ditampilkan secara reliabel oleh browser / Leaflet.
+ * Normalizes an overlay image path / URL so it can be displayed reliably by the browser / Leaflet.
  */
 export function resolveImageOverlayUrl(rawUrl: string, storageRoot?: string | null): string {
   if (!rawUrl) return rawUrl;
@@ -37,10 +37,10 @@ export function resolveImageOverlayUrl(rawUrl: string, storageRoot?: string | nu
 }
 
 /**
- * Menyusun URL citra orthomosaic yang dapat dirender oleh browser (JPG / PNG).
- * Jika thumbnail_url tidak ada dan fallback ke file_path berkas asli (yang mungkin berupa .tif/.tiff),
- * fungsi ini TIDAK akan menyusun 'display.tif' (karena browser tidak bisa merender TIFF),
- * melainkan mengarahkannya secara presisi ke 'display.jpg' atau 'display.png' pada direktori yang sama.
+ * Builds a browser-renderable orthomosaic image URL (JPG / PNG).
+ * If `thumbnail_url` is missing and falls back to the original `file_path` (which may be `.tif`/`.tiff`),
+ * this function will NOT construct `display.tif` (since browsers cannot render TIFF),
+ * and instead points precisely to `display.jpg` or `display.png` in the same directory.
  */
 export function resolveOrthoDisplayUrl(
   img: {
@@ -60,7 +60,7 @@ export function resolveOrthoDisplayUrl(
     if (/\.(tif|tiff)$/i.test(raw)) {
       const lastSlash = raw.lastIndexOf("/");
       const baseDir = lastSlash !== -1 ? raw.substring(0, lastSlash) : "";
-      // Gunakan display.png jika ekstensi citra png, selain itu default ke display.jpg
+      // Use display.png when the image extension is png, otherwise default to display.jpg
       const displayExt = img.extension?.toLowerCase() === "png" ? "png" : "jpg";
       return resolveImageOverlayUrl(`${baseDir}/display.${displayExt}`, storageRoot) || null;
     }
@@ -96,7 +96,7 @@ function findPositiveNumericArea(properties: Record<string, unknown>): number | 
 }
 
 /**
- * Mengambil nilai luasan fitur dalam meter persegi (m²) dari properti atau geometri.
+ * Extracts a feature's area in square meters (m²) from its properties or geometry.
  */
 export function resolveFeatureArea(
   properties: Record<string, unknown>,
@@ -106,7 +106,7 @@ export function resolveFeatureArea(
 }
 
 /**
- * Mengambil nilai luasan MultiPolygon dalam meter persegi (m²).
+ * Extracts a MultiPolygon's area in square meters (m²).
  */
 export function resolveMultiPolygonArea(
   properties: Record<string, unknown>,
@@ -119,9 +119,9 @@ export function resolveMultiPolygonArea(
 }
 
 /**
- * Membangun Leaflet Layer untuk satu fitur spasial GeoJSON.
+ * Builds a Leaflet Layer for a single GeoJSON spatial feature.
  *
- * Deterministik, membuat objek mutable Leaflet (L.circleMarker, L.polyline, L.polygon, L.imageOverlay).
+ * Deterministic; constructs mutable Leaflet objects (`L.circleMarker`, `L.polyline`, `L.polygon`, `L.imageOverlay`).
  */
 export function buildFeatureLayer(
   result: SpatialResult,
@@ -238,11 +238,11 @@ export interface LayerGroupBuildResult {
 }
 
 /**
- * Membangun L.LayerGroup serta mengumpulkan referensi seluruh sub-layer titik (Point)
- * dan sub-layer area/poligon secara terpisah untuk mendukung filter LOD berbasis geometri.
- * Mengatur hierarki z-order otomatis: Poligon terluas di bawah, area dalam (lebih kecil)
- * di atas, garis di tengah, dan titik/dot di paling atas.
- * `rasterPane` is the Leaflet pane for an image-overlay result, so the layer list can
+ * Builds an `L.LayerGroup` and collects references to all Point sub-layers
+ * and area/polygon sub-layers separately to support geometry-based LOD filtering.
+ * Enforces automatic z-order hierarchy: largest polygons at the bottom, smaller inner areas
+ * above them, lines in the middle, and points/dots on top.
+ * `layerPane` is the Leaflet pane for the layer, so the layer list can
  * set its stacking order (see `lib/layerOrder.ts`).
  */
 export function buildLayerGroupWithPoints(
@@ -272,7 +272,7 @@ export function buildLayerGroupWithPoints(
       });
       layer.bindPopup(
         () => {
-          // Evaluasi lazy: bounding box & center hanya dihitung saat user mengklik overlay
+          // Lazy evaluation: bounding box & center are computed only when the user clicks the overlay
           const spatialBounds = computeLayerSpatialBounds(payload);
           return buildSpatialResultMiniPopupHtml({
             layerId: payload.layer_id,
@@ -299,12 +299,12 @@ export function buildLayerGroupWithPoints(
       );
     }
   } else {
-    // Urutkan fitur spasial sambil menjaga `originalIndex` asli agar tombol Detail di mini-popup
-    // langsung memilih fitur/sel yang tepat di `SpResultDetailModal`:
-    // 1. Poligon terluas di paling bawah
-    // 2. Poligon lebih kecil di atasnya
-    // 3. Garis (LineString)
-    // 4. Titik (Point)
+    // Sort spatial features while preserving `originalIndex` so the Detail button in the mini-popup
+    // directly selects the right feature/cell in `SpResultDetailModal`:
+    // 1. Largest polygons at the bottom
+    // 2. Smaller polygons above them
+    // 3. Lines (LineString)
+    // 4. Points (Point)
     const indexedResults = payload.spatial_results
       .map((result, originalIndex) => ({ result, originalIndex }))
       .sort(({ result: a }, { result: b }) => {
@@ -330,7 +330,7 @@ export function buildLayerGroupWithPoints(
             b.geometry.type === "Polygon"
               ? resolveFeatureArea(b.properties, b.geometry.coordinates)
               : resolveMultiPolygonArea(b.properties, b.geometry.coordinates);
-          // Area terbesar lebih dulu (bawah), area terkecil belakangan (atas)
+          // Largest area first (bottom), smallest area last (top)
           return areaB - areaA;
         }
         return 0;
@@ -354,7 +354,7 @@ export function buildLayerGroupWithPoints(
         });
         layer.bindPopup(
           () => {
-            // Evaluasi lazy: koordinat center & bounds fitur hanya dihitung saat fitur diklik
+            // Lazy evaluation: feature center & bounds are computed only when the feature is clicked
             const target = computeFeatureFocusTarget(result);
             const featureBounds = target?.bounds
               ? {

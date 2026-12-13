@@ -21,7 +21,7 @@ function notifyStorageRootListeners(): void {
   });
 }
 
-// Inisialisasi proaktif root path jika berjalan di lingkungan Tauri
+// Proactively initialize storage root path when running inside Tauri
 if (isTauri()) {
   void getStorageRootPath()
     .then((path) => {
@@ -34,7 +34,7 @@ if (isTauri()) {
 }
 
 /**
- * Menyimpan path root storage dari backend untuk resolusi convertFileSrc di desktop.
+ * Stores the backend storage root path for desktop `convertFileSrc` resolution.
  */
 export function setCachedStorageRoot(root: string | null): void {
   if (cachedStorageRoot !== root) {
@@ -48,7 +48,7 @@ export function getCachedStorageRoot(): string | null {
 }
 
 /**
- * Mendaftarkan listener saat path storage root selesai diinisialisasi dari backend Tauri.
+ * Registers a listener notified when the storage root path finishes initializing from the Tauri backend.
  */
 export function subscribeStorageRoot(listener: () => void): () => void {
   storageRootListeners.add(listener);
@@ -92,7 +92,7 @@ function isSafeImageUrl(url: string): boolean {
 }
 
 /**
- * Kamus standar mapping key teknis bawaan plugin ke label, unit, dan kind.
+ * Standard dictionary mapping built-in plugin technical keys to labels, units, and kinds.
  */
 export const STANDARD_FIELD_DICTIONARY: Record<
   string,
@@ -150,7 +150,7 @@ export const STANDARD_FIELD_DICTIONARY: Record<
 };
 
 /**
- * Mengubah string snake_case menjadi label Title Case (misal: "mean_score" -> "Mean Score").
+ * Converts a snake_case string into a Title Case label (e.g., "mean_score" -> "Mean Score").
  */
 export function humanizeKey(key: string): string {
   return key
@@ -160,7 +160,7 @@ export function humanizeKey(key: string): string {
 }
 
 /**
- * Menurunkan kind dari tipe nilai runtime.
+ * Infers the field kind from a runtime value type.
  */
 export function inferFieldKind(value: unknown): FieldKind {
   if (typeof value === "number") return "number";
@@ -169,8 +169,8 @@ export function inferFieldKind(value: unknown): FieldKind {
 }
 
 /**
- * Menurunkan satuan tampilan dari penamaan key metrik/atribut plugin
- * ketika key tersebut belum tercatat di `STANDARD_FIELD_DICTIONARY`.
+ * Infers the display unit from a plugin metric/attribute key name
+ * when the key is not listed in `STANDARD_FIELD_DICTIONARY`.
  */
 export function inferMetricUnit(key: string): string | null {
   const lower = key.toLowerCase();
@@ -208,15 +208,15 @@ function buildDefaultFieldDef(key: string, inferredKind: FieldKind): FieldDef {
 }
 
 /**
- * Menyelesaikan daftar definisi field yang aktif secara fungsional (tanpa loop `for`).
+ * Resolves the active field definition list functionally (without `for` loops).
  *
- * Jika `fieldsDef` sudah tersimpan:
- * 1. Gunakan field yang ada.
- * 2. Tambahkan key baru bawaan plugin yang belum tercatat di akhir daftar.
+ * If `fieldsDef` is already saved:
+ * 1. Keep the existing fields.
+ * 2. Append any newly discovered built-in plugin keys at the end of the list.
  *
- * Jika `fieldsDef` belum ada:
- * 1. Telusuri seluruh properties dari semua fitur secara urut kemunculan pertama.
- * 2. Cocokkan dengan kamus standar atau fallback otomatis + `inferMetricUnit`.
+ * If `fieldsDef` does not exist yet:
+ * 1. Scan all properties across all features in order of first appearance.
+ * 2. Match against the standard dictionary or fall back automatically + `inferMetricUnit`.
  */
 export function resolveDisplayFields(
   savedFields: FieldDef[] | null | undefined,
@@ -276,7 +276,7 @@ function formatRawFieldValue(val: unknown, kind?: FieldKind): string {
 }
 
 /**
- * Format nilai properti untuk tampilan detail atau tabel dengan unit dan locale aktif.
+ * Formats a property value for detail or table display using its unit and active locale.
  */
 export function formatFieldValue(val: unknown, unit?: string | null, kind?: FieldKind): string {
   if (val === null || val === undefined) return "-";
@@ -289,7 +289,7 @@ export function formatFieldValue(val: unknown, unit?: string | null, kind?: Fiel
 }
 
 /**
- * Menghasilkan nama representasi fitur untuk mini-popup dan inspector berdasarkan prioritas field.
+ * Generates a feature display name for the mini-popup and inspector based on field priority.
  */
 export function getFeatureDisplayName(
   feat: { properties?: Record<string, unknown> },
@@ -319,8 +319,8 @@ export function getFeatureDisplayName(
 }
 
 /**
- * Menstandarisasi URL/path citra untuk tampilan browser maupun Tauri desktop.
- * Mencegah path traversal ("..") dan menangani assetProtocol secara aman.
+ * Normalizes an image URL/path for both browser and Tauri desktop display.
+ * Prevents path traversal ("..") and handles assetProtocol safely.
  */
 export function resolveImageSrc(
   rawUrl: string | null | undefined,
@@ -348,20 +348,20 @@ export function resolveImageSrc(
     return null;
   }
 
-  // 2. Tolak keras path traversal ("..")
+  // 2. Strictly reject path traversal ("..")
   if (trimmed.includes("..")) {
     console.warn("Peringatan Keamanan: Path traversal terdeteksi pada image URL:", trimmed);
     return null;
   }
 
-  // 3. Tangani berkas penyimpanan /map_storage/...
+  // 3. Handle /map_storage/... storage files
   const storageIdx = trimmed.indexOf("map_storage/");
   if (storageIdx !== -1) {
     const relAfterStorage = trimmed.substring(storageIdx + "map_storage/".length);
     if (isTauri()) {
       const activeRoot = storageRoot || cachedStorageRoot;
       if (!activeRoot) {
-        // Jangan gunakan path mentah /map_storage/... sebelum storage root backend siap
+        // Do not use a raw /map_storage/... path before the backend storage root is ready
         return null;
       }
       const cleanRoot = activeRoot.replace(/\\/g, "/").replace(/\/$/, "");
@@ -371,7 +371,7 @@ export function resolveImageSrc(
     return `/${trimmed.substring(storageIdx)}`;
   }
 
-  // 4. Aset publik lokal (/sample_drone.*)
+  // 4. Local public assets (/sample_drone.*)
   if (trimmed.startsWith("/")) {
     return trimmed;
   }
@@ -379,10 +379,10 @@ export function resolveImageSrc(
 }
 
 /**
- * Resolusi foto untuk detail fitur/layer:
- * Prioritas 1: Foto spesifik fitur tersebut (feature.image_url atau properties.image_url)
- * Prioritas 2: Foto layer (display_preference.image_url)
- * Prioritas 3: null (tidak ada foto)
+ * Resolves the photo URL for feature/layer details:
+ * Priority 1: Feature-specific photo (feature.image_url or properties.image_url)
+ * Priority 2: Layer photo (display_preference.image_url)
+ * Priority 3: null (no photo)
  */
 export function resolveFeaturePhoto(
   featureImageUrl: string | null | undefined,

@@ -1,13 +1,13 @@
-//! Berkas ini berisi logika kompresi adaptif dan penulisan berkas display (JPEG & PNG banded).
+//! Adaptive compression logic and display file writing (JPEG & banded PNG).
 //!
-//! Daftar Struktur & Fungsi:
-//! - `AdaptiveEncodeResult`: Struktur penyimpan metadata hasil encoding display (path, ukuran, dimensi, format, warning).
-//! - `CancellableWriter`: Wrapper I/O writer yang memeriksa `CancellationToken` pada setiap blok penulisan.
-//! - `encode_display_adaptive`: Dispatcher kompresi display adaptif berdasarkan tipe format citra.
-//! - `encode_display_jpeg_adaptive`: Loop adaptif multi-pass JPEG (penurunan kualitas lalu tangga resolusi).
-//! - `encode_display_png_alpha_adaptive`: Loop adaptif multi-pass PNG dengan transparansi Alpha.
-//! - `encode_single_jpeg_pass`: Eksekusi penulisan berkas JPEG satu putaran dengan rasio kualitas tertentu.
-//! - `encode_single_png_pass`: Eksekusi penulisan berkas PNG satu putaran dengan dimensi target.
+//! Structures & Functions:
+//! - `AdaptiveEncodeResult`: Struct holding display encoding result metadata (path, size, dimensions, format, warnings).
+//! - `CancellableWriter`: I/O writer wrapper that checks `CancellationToken` on every write block.
+//! - `encode_display_adaptive`: Adaptive display compression dispatcher based on image format type.
+//! - `encode_display_jpeg_adaptive`: Multi-pass JPEG adaptive loop (quality reduction followed by resolution ladder).
+//! - `encode_display_png_alpha_adaptive`: Multi-pass PNG adaptive loop with alpha transparency.
+//! - `encode_single_jpeg_pass`: Executes a single JPEG file write pass at a given quality ratio.
+//! - `encode_single_png_pass`: Executes a single PNG file write pass at a target dimension.
 
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
@@ -27,7 +27,7 @@ use crate::modules::module_03::ortho_source::pipeline::image_resampling_logic::{
     resample_dynamic_image_box_filter, resample_rgb_image_box_filter,
 };
 
-/// Batas ukuran berkas display dalam bytes (MiB, basis 1024): JPEG 5 MiB, PNG ber-alpha 10 MiB.
+/// Display file size limit in bytes (MiB, base 1024): 5 MiB for JPEG, 10 MiB for PNG with alpha.
 fn display_limit_bytes(has_alpha: bool) -> u64 {
     if has_alpha {
         DISPLAY_MAX_BYTES_PNG_ALPHA
@@ -36,8 +36,8 @@ fn display_limit_bytes(has_alpha: bool) -> u64 {
     }
 }
 
-/// Anak tangga awal: dimensi tangga terbesar yang tidak melebihi sisi terpanjang sumber;
-/// jika sumber lebih kecil dari lantai, kembalikan lantai (1.024 px).
+/// Starting rung: the largest ladder dimension not exceeding the source's longest side;
+/// if the source is smaller than the floor, return the floor (1,024 px).
 fn png_initial_dimension(max_orig_dim: u32) -> u32 {
     PNG_DIMENSION_LADDER
         .iter()
@@ -46,9 +46,9 @@ fn png_initial_dimension(max_orig_dim: u32) -> u32 {
         .unwrap_or(DISPLAY_MIN_DIMENSION_PX)
 }
 
-/// Anak tangga berikutnya setelah encode berukuran `size` pada dimensi `cur_dim`.
-/// Estimasi kuadratik (ukuran ~ dimensi^2) dengan margin 5%, melompat ke anak tangga terdekat
-/// yang diperkirakan muat; minimal turun satu anak tangga; tidak pernah di bawah lantai 1.024 px.
+/// Next rung after an encode of size `size` at dimension `cur_dim`.
+/// Uses a quadratic estimate (size ~ dimension^2) with a 5% margin, jumping to the nearest rung
+/// expected to fit; drops by at least one rung; never goes below the 1,024 px floor.
 fn png_next_dimension(cur_dim: u32, size: u64, limit_bytes: u64) -> u32 {
     if cur_dim <= DISPLAY_MIN_DIMENSION_PX {
         return DISPLAY_MIN_DIMENSION_PX;
@@ -69,11 +69,11 @@ fn png_next_dimension(cur_dim: u32, size: u64, limit_bytes: u64) -> u32 {
         })
 }
 
-/// Jumlah baris per band saat menulis PNG; token pembatalan diperiksa di antara band.
+/// Number of rows per band when writing PNG; the cancellation token is checked between bands.
 const PNG_ENCODE_BAND_ROWS: usize = 64;
 
-/// Encode RGBA8 ke PNG per band baris lewat `png::StreamWriter` sehingga pembatalan dapat
-/// terjadi di antara band (bukan satu panggilan monolitik). Mengembalikan ukuran berkas (bytes).
+/// Encodes RGBA8 to PNG in row bands via `png::StreamWriter` so cancellation can
+/// happen between bands (rather than in a single monolithic call). Returns the file size in bytes.
 fn encode_png_banded(
     image: &image::DynamicImage,
     path: &Path,
@@ -94,7 +94,7 @@ fn encode_png_banded(
         OrthoImportError::InternalError(format!("Failed to create display.png file: {}", e))
     })?;
     let writer = CancellableWriter::new(BufWriter::new(file), cancel_token);
-    // Alasan teknis `let mut encoder`: method konfigurasi `png::Encoder::set_*` membutuhkan `&mut self`.
+    // Technical reason for `let mut encoder`: `png::Encoder::set_*` configuration methods require `&mut self`.
     let mut encoder = png::Encoder::new(writer, w, h);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
@@ -110,12 +110,12 @@ fn encode_png_banded(
         }
     };
 
-    // Alasan teknis `let mut png_writer`: `png::Writer::stream_writer` membutuhkan `&mut self`.
+    // Technical reason for `let mut png_writer`: `png::Writer::stream_writer` requires `&mut self`.
     let mut png_writer = encoder
         .write_header()
         .map_err(|e| map_err("Failed to write PNG header", e.to_string()))?;
     {
-        // Alasan teknis `let mut stream`: `std::io::Write::write_all` pada `png::StreamWriter` membutuhkan `&mut self`.
+        // Technical reason for `let mut stream`: `std::io::Write::write_all` on `png::StreamWriter` requires `&mut self`.
         let mut stream = png_writer
             .stream_writer()
             .map_err(|e| map_err("Failed to open PNG stream", e.to_string()))?;
@@ -141,9 +141,9 @@ fn encode_png_banded(
     Ok(fs::metadata(path).map(|m| m.len()).unwrap_or(0))
 }
 
-/// Loop adaptif PNG ber-alpha: encode, lalu lompat kuadratik ke anak tangga berikutnya
-/// sampai ukuran <= `limit_bytes` atau mencapai lantai 1.024 px. Selalu mengubah ukuran
-/// dari kanvas asli di memori.
+/// Adaptive loop for alpha PNG: encode, then jump quadratically to the next rung
+/// until size <= `limit_bytes` or the 1,024 px floor is reached. Always resizes
+/// from the original in-memory canvas.
 fn adaptive_encode_png(
     image: &image::DynamicImage,
     target_dir: &Path,
@@ -214,7 +214,7 @@ fn adaptive_encode_png(
     }
 }
 
-/// Menulis satu percobaan berkas JPEG ke disk dengan pengawasan pembatalan.
+/// Writes a single JPEG attempt to disk with cancellation monitoring.
 fn encode_jpeg_attempt(
     resized: &image::RgbImage,
     display_jpg: &Path,
@@ -229,10 +229,10 @@ fn encode_jpeg_attempt(
         OrthoImportError::InternalError(format!("Failed to create display.jpg file: {}", e))
     })?;
     let buf_writer = BufWriter::new(file);
-    // Alasan teknis `let mut writer`: trait `std::io::Write` dan `JpegEncoder` memerlukan referensi mutable.
+    // Technical reason for `let mut writer`: `std::io::Write` trait and `JpegEncoder` require a mutable reference.
     let mut writer = CancellableWriter::new(buf_writer, cancel_token);
 
-    // Alasan teknis `let mut encoder`: `JpegEncoder::encode_image` memerlukan `&mut self`.
+    // Technical reason for `let mut encoder`: `JpegEncoder::encode_image` requires `&mut self`.
     let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, quality);
     encoder.encode_image(resized).map_err(|e| {
         if cancel_token.is_some_and(CancellationToken::is_cancelled) {
@@ -250,7 +250,7 @@ fn encode_jpeg_attempt(
     Ok(fs::metadata(display_jpg).map(|m| m.len()).unwrap_or(0))
 }
 
-/// Membangun hasil akhir adaptif JPEG beserta daftar peringatan resolusi secara murni.
+/// Purely builds the final adaptive JPEG result along with its list of resolution warnings.
 fn build_jpeg_result(
     size: u64,
     tw: u32,
@@ -285,14 +285,14 @@ fn build_jpeg_result(
     }
 }
 
-/// Menghasilkan berkas display adaptif (display.jpg atau display.png) dengan kontrol ketat:
-/// - JPEG: batas maksimal 5 MiB (`DISPLAY_MAX_BYTES_JPEG`).
-/// - PNG (citra dengan transparansi alpha): batas maksimal 10 MiB (`DISPLAY_MAX_BYTES_PNG_ALPHA`).
-///   Alasan: PNG lossless pada foto udara berentropi tinggi tidak dapat mencapai 2.048 px dalam 5 MiB,
-///   sedangkan JPEG bisa.
-/// - Tangga dimensi (sisi terpanjang): 4096, 3584, 3072, 2560, 2304, 2048, 1792, 1536, 1280, 1024.
-/// - Estimasi kuadratik: lihat [`png_next_dimension`].
-/// - Downscale selalu dilakukan langsung dari kanvas asli di memori (`image`).
+/// Generates an adaptive display file (`display.jpg` or `display.png`) under strict constraints:
+/// - JPEG: maximum limit of 5 MiB (`DISPLAY_MAX_BYTES_JPEG`).
+/// - PNG (images with alpha transparency): maximum limit of 10 MiB (`DISPLAY_MAX_BYTES_PNG_ALPHA`).
+///   Reason: lossless PNG on high-entropy aerial imagery cannot fit 2,048 px within 5 MiB,
+///   whereas JPEG can.
+/// - Dimension ladder (longest side): 4096, 3584, 3072, 2560, 2304, 2048, 1792, 1536, 1280, 1024.
+/// - Quadratic estimation: see [`png_next_dimension`].
+/// - Downscaling is always performed directly from the original in-memory canvas (`image`).
 pub fn adaptive_encode_display(
     image: &image::DynamicImage,
     target_dir: &Path,
@@ -308,7 +308,7 @@ pub fn adaptive_encode_display(
             PngEncodeSettings::default(),
         )
     } else {
-        // Enkode JPEG: Kualitas dulu, baru dimensi (lazy short-circuit melalui ControlFlow::Break)
+        // JPEG encoding: quality first, then dimension (lazy short-circuit via ControlFlow::Break)
         let display_jpg = target_dir.join("display.jpg");
         let rgb_img = image.to_rgb8();
         let (orig_w, orig_h) = (rgb_img.width(), rgb_img.height());

@@ -1,9 +1,9 @@
-//! Managed state Tauri ([`MapStore`]) untuk koneksi Diesel ORM SQLite pada Modul 03.
+//! Tauri managed state ([`MapStore`]) for Diesel ORM SQLite connections in Module 03.
 //!
-//! Seragam dengan pola `SessionStore` Modul 1, `MapStore` membuka koneksi `diesel::SqliteConnection`
-//! ke `aerial.db` secara **lazy** pada akses pertama, mengaktifkan PRAGMA WAL + `busy_timeout` +
-//! `foreign_keys`, dan menjalankan `migrate_map_schema` secara idempoten satu kali — **100% pure
-//! Diesel ORM (0 `rusqlite`, 0 `static` global singleton, 0 ketergantungan pada `AppState`)**.
+//! Consistent with Module 1's `SessionStore` pattern, `MapStore` opens a `diesel::SqliteConnection`
+//! to `aerial.db` **lazily** on first access, enables PRAGMA WAL + `busy_timeout` +
+//! `foreign_keys`, and runs `migrate_map_schema` idempotently once — **100% pure
+//! Diesel ORM (zero `rusqlite`, zero `static` global singleton, zero dependency on `AppState`)**.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -22,12 +22,12 @@ const ORM_PRAGMAS_SQL: &str = "
     PRAGMA foreign_keys = ON;
 ";
 
-/// Membuka koneksi Diesel SQLite baru ke `db_path` dan mengaktifkan PRAGMA WAL + FK.
+/// Opens a new Diesel SQLite connection to `db_path` and enables PRAGMA WAL + FK.
 fn open_orm_connection(db_path: &Path) -> Result<SqliteConnection, MapControllerError> {
     let url = db_path.to_str().ok_or_else(|| {
         MapControllerError::StorageError("SQLite database path is not valid UTF-8".to_string())
     })?;
-    // Alasan teknis `let mut`: Diesel `batch_execute` memerlukan referensi mutable pada koneksi baru.
+    // Technical reason for `let mut`: Diesel `batch_execute` requires a mutable reference on the new connection.
     let mut conn = SqliteConnection::establish(url).map_err(|e| {
         MapControllerError::StorageError(format!(
             "Failed to open Diesel SQLite connection '{}': {e}",
@@ -40,19 +40,19 @@ fn open_orm_connection(db_path: &Path) -> Result<SqliteConnection, MapController
     Ok(conn)
 }
 
-/// Membuka koneksi Diesel SQLite dan menjalankan migrasi skema Modul 03 secara idempoten.
+/// Opens a Diesel SQLite connection and runs the Module 03 schema migration idempotently.
 fn open_and_migrate(db_path: &Path) -> Result<SqliteConnection, MapControllerError> {
-    // Alasan teknis `let mut`: migrasi Diesel memerlukan `&mut SqliteConnection`.
+    // Technical reason for `let mut`: Diesel migrations require `&mut SqliteConnection`.
     let mut conn = open_orm_connection(db_path)?;
     migrate_map_schema(&mut conn)?;
     Ok(conn)
 }
 
-/// Tauri managed state untuk akses database SQLite Modul 03 via Diesel ORM (100% pure Diesel).
+/// Tauri managed state for Module 03 SQLite database access via Diesel ORM (100% pure Diesel).
 ///
-/// Koneksi bersifat *lazy* (`Option<SqliteConnection>`): konstruksi [`MapStore::new`] tidak
-/// menyentuh disk, dan koneksi baru dibuka + dimigrasi sekali saat operasi pertama dijalankan.
-/// `#[derive(Clone)]` membagikan handle `Arc<Mutex<_>>` yang sama ke background workers.
+/// The connection is *lazy* (`Option<SqliteConnection>`): constructing [`MapStore::new`] does not
+/// touch disk, and the connection is opened and migrated once on the first operation.
+/// `#[derive(Clone)]` shares the same `Arc<Mutex<_>>` handle with background workers.
 #[derive(Clone)]
 pub struct MapStore {
     path: PathBuf,
@@ -60,7 +60,7 @@ pub struct MapStore {
 }
 
 impl MapStore {
-    /// Membuat instance `MapStore` secara lazy untuk path database `aerial.db`.
+    /// Lazily creates a `MapStore` instance for the `aerial.db` database path.
     pub fn new(path: PathBuf) -> Self {
         Self {
             path,
@@ -68,7 +68,7 @@ impl MapStore {
         }
     }
 
-    /// Membungkus koneksi Diesel yang sudah terbuka (khusus pengujian terisolasi).
+    /// Wraps an already-open Diesel connection (for isolated testing only).
     #[cfg(test)]
     pub fn from_connection(conn: SqliteConnection) -> Self {
         Self {
@@ -77,20 +77,20 @@ impl MapStore {
         }
     }
 
-    /// Membuat instance `MapStore` in-memory terisolasi (skema Modul 1 + Modul 3 lengkap)
-    /// untuk unit test paralel tanpa konflik global singleton.
+    /// Creates an isolated in-memory `MapStore` instance (full Module 1 + Module 3 schema)
+    /// for parallel unit tests without global singleton conflicts.
     #[cfg(test)]
     pub fn in_memory() -> Self {
         let conn = crate::modules::module_03::tests::open_in_memory_orm_db();
         Self::from_connection(conn)
     }
 
-    /// Menjalankan operasi database Modul 03 dengan error domain [`MapControllerError`].
+    /// Runs a Module 03 database operation returning the [`MapControllerError`] domain error.
     pub fn with_connection<T, F>(&self, operation: F) -> Result<T, MapControllerError>
     where
         F: FnOnce(&mut SqliteConnection) -> Result<T, MapControllerError>,
     {
-        // Alasan teknis `let mut`: MutexGuard perlu akses mutable untuk inisialisasi lazy & query Diesel.
+        // Technical reason for `let mut`: MutexGuard requires mutable access for lazy initialization and Diesel queries.
         let mut guard = self.connection.lock().map_err(|e| {
             MapControllerError::StorageError(format!("Failed to lock MapStore: {e}"))
         })?;
@@ -101,13 +101,13 @@ impl MapStore {
         operation(conn)
     }
 
-    /// Menjalankan operasi database untuk Tauri IPC command dengan pemetaan error [`CommandError`].
+    /// Runs a database operation for a Tauri IPC command with [`CommandError`] error mapping.
     pub fn with_db<T, E, F>(&self, operation: F) -> Result<T, CommandError>
     where
         E: Into<CommandError>,
         F: FnOnce(&mut SqliteConnection) -> Result<T, E>,
     {
-        // Alasan teknis `let mut`: MutexGuard perlu akses mutable untuk inisialisasi lazy & query Diesel.
+        // Technical reason for `let mut`: MutexGuard requires mutable access for lazy initialization and Diesel queries.
         let mut guard = self.connection.lock().map_err(|e| CommandError {
             code: "DATABASE_ERROR".to_string(),
             message: format!("Failed to lock MapStore: {e}"),

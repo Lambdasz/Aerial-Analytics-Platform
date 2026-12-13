@@ -1,7 +1,7 @@
-//! Berkas ini berisi definisi struct metadata foto drone hasil ekstraksi EXIF.
+//! Struct definitions for drone photo metadata extracted from EXIF.
 //!
-//! Komponen dan tipe data yang didefinisikan dalam berkas ini:
-//! - `PhotoMetadata`: Struct metadata foto drone (ID, nama file, koordinat GPS, altitude AGL, heading derajat, thumbnail path).
+//! Components and data types defined in this file:
+//! - `PhotoMetadata`: Drone photo metadata struct (ID, file name, GPS coordinates, AGL altitude, heading in degrees, thumbnail path).
 
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +10,7 @@ fn default_schema_version() -> u32 {
     1
 }
 
-/// Metadata foto drone riil yang diekstrak dari EXIF foto udara asli atau tabel `image` Modul 1.
+/// Real drone photo metadata extracted from aerial photo EXIF or Module 1's `image` table.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PhotoMetadata {
     pub id: String,

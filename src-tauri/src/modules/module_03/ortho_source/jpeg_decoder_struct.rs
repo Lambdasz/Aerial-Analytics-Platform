@@ -1,9 +1,9 @@
-//! Berkas ini mendefinisikan struktur hasil dekompresi JPEG berskala IDCT.
+//! Data structure for IDCT-scaled JPEG decompression results.
 //!
-//! Komponen yang didefinisikan dalam berkas ini:
-//! - `JpegIdctDecoded`: Struktur dimensi dan buffer piksel RGB hasil dekode IDCT.
+//! Components defined in this file:
+//! - `JpegIdctDecoded`: Dimensions and RGB pixel buffer produced by IDCT decoding.
 
-/// Hasil dekompresi JPEG pada domain DCT berskala.
+/// Result of JPEG decompression in the scaled DCT domain.
 pub struct JpegIdctDecoded {
     pub width: u32,
     pub height: u32,

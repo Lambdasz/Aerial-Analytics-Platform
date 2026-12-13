@@ -1,19 +1,19 @@
-//! Layanan persistensi SQLite berbasis Diesel ORM dan manajemen berkas biner citra
-//! ortomosaik/raster (`map_storage/images/{id}/`).
+//! Diesel ORM SQLite persistence service and binary file management for
+//! orthomosaic/raster imagery (`map_storage/images/{id}/`).
 //!
-//! Seluruh metadata citra (`StoredImageMetadata` dan `TechnicalMetadata`) disimpan pada
-//! tabel SQLite `ortho_image`, sedangkan direktori disk hanya menyimpan berkas biner
-//! citra (`original.*`, `display.png`, `display.jpg`).
+//! All image metadata (`StoredImageMetadata` and `TechnicalMetadata`) is stored in
+//! the SQLite `ortho_image` table, while the disk directory stores only binary image
+//! files (`original.*`, `display.png`, `display.jpg`).
 //!
-//! Daftar Fungsi:
-//! - `get_images_dir`: Mengambil direktori root berkas biner citra (`map_storage/images/`).
-//! - `save_ortho_image_with_conn`: Upsert metadata citra ke tabel `ortho_image`.
-//! - `commit_imported_ortho` / `commit_imported_ortho_with_conn`: Transaksi ACID untuk menyimpan
-//!   `ortho_image`, mendaftarkan `layer`, dan menyelesaikan `import_job`.
-//! - `list_ortho_images` / `list_ortho_images_with_conn`: Mengambil daftar seluruh citra dari SQLite.
-//! - `get_ortho_image` / `get_ortho_image_with_conn`: Mengambil satu metadata citra berdasarkan ID.
-//! - `update_ortho_image` / `update_ortho_image_with_conn`: Memperbarui nama/bounds secara transaksional.
-//! - `delete_ortho_image_single`: Menghapus folder biner & baris SQLite (`ortho_image`, `layer`, `annotation`) secara 2-fase.
+//! Functions:
+//! - `get_images_dir`: Returns the root directory for binary image files (`map_storage/images/`).
+//! - `save_ortho_image_with_conn`: Upserts image metadata into the `ortho_image` table.
+//! - `commit_imported_ortho` / `commit_imported_ortho_with_conn`: ACID transaction to save
+//!   `ortho_image`, register `layer`, and finalize `import_job`.
+//! - `list_ortho_images` / `list_ortho_images_with_conn`: Retrieves all images from SQLite.
+//! - `get_ortho_image` / `get_ortho_image_with_conn`: Retrieves a single image metadata entry by ID.
+//! - `update_ortho_image` / `update_ortho_image_with_conn`: Transactionally updates name/bounds.
+//! - `delete_ortho_image_single`: Two-phase deletion of the binary folder and SQLite rows (`ortho_image`, `layer`, `annotation`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -40,7 +40,7 @@ use crate::modules::module_03::layers::store as layer_store;
 use crate::modules::module_03::orm_schema::ortho_image;
 use crate::modules::module_03::storage_utils::get_storage_root;
 
-/// Mengembalikan direktori root penyimpanan berkas biner citra (`map_storage/images/`).
+/// Returns the root directory for storing binary image files (`map_storage/images/`).
 pub fn get_images_dir() -> PathBuf {
     let dir = get_storage_root().join("images");
     if !dir.exists() {
@@ -49,7 +49,7 @@ pub fn get_images_dir() -> PathBuf {
     dir
 }
 
-/// Memvalidasi ID citra dengan allowlist regex `^ortho_[0-9]+$` serta pencegahan path traversal.
+/// Validates an image ID against the allowlist pattern `^ortho_[0-9]+$` and prevents path traversal.
 pub fn validate_ortho_id(id: &str) -> Result<(), MapControllerError> {
     let is_valid_pattern = id
         .strip_prefix("ortho_")
@@ -72,7 +72,7 @@ pub fn validate_ortho_id(id: &str) -> Result<(), MapControllerError> {
     Ok(())
 }
 
-/// Memeriksa keberadaan berkas biner citra pada folder `images_dir/{id}/` dan ukuran display fallback.
+/// Checks for binary image files under `images_dir/{id}/` and returns a fallback display file size.
 fn inspect_binary_assets(images_dir: &Path, image_id: &str) -> (bool, Option<u64>) {
     let target_dir = images_dir.join(image_id);
     if !target_dir.is_dir() {
@@ -96,7 +96,7 @@ fn inspect_binary_assets(images_dir: &Path, image_id: &str) -> (bool, Option<u64
     (!has_any_binary, display_size)
 }
 
-/// Menyimpan atau memperbarui metadata citra ke tabel SQLite `ortho_image` via Diesel ORM.
+/// Saves or updates image metadata in the SQLite `ortho_image` table via Diesel ORM.
 fn save_ortho_image_with_conn(
     conn: &mut SqliteConnection,
     meta: &StoredImageMetadata,
@@ -154,8 +154,8 @@ fn save_ortho_image_with_conn(
     Ok(())
 }
 
-/// Menjalankan satu transaksi ACID Diesel untuk menyimpan `ortho_image`, mendaftarkan `layer`,
-/// dan (opsional) memperbarui `import_job` setelah folder staging berhasil dipindah.
+/// Runs a single Diesel ACID transaction to save `ortho_image`, register `layer`,
+/// and (optionally) update `import_job` after the staging folder has been moved into place.
 pub fn commit_imported_ortho_with_conn(
     conn: &mut SqliteConnection,
     meta: &StoredImageMetadata,
@@ -174,7 +174,7 @@ pub fn commit_imported_ortho_with_conn(
     })
 }
 
-/// Menjalankan transaksi commit hasil impor citra menggunakan managed state [`MapStore`].
+/// Runs the import commit transaction using the managed [`MapStore`] state.
 pub fn commit_imported_ortho(
     store: &MapStore,
     meta: &StoredImageMetadata,
@@ -187,8 +187,8 @@ pub fn commit_imported_ortho(
     })
 }
 
-/// Fungsi murni-terisolasi: memindai berkas gambar hasil analisis di `images/result_image/`
-/// untuk ditampilkan pada Galeri (tanpa berkas JSON).
+/// Isolated helper: scans analysis result image files in `images/result_image/`
+/// for display in the Gallery (without JSON metadata files).
 fn scan_result_images(images_dir: &Path) -> Vec<StoredImageMetadata> {
     let result_img_dir = images_dir.join("result_image");
     if !result_img_dir.is_dir() {
@@ -255,12 +255,12 @@ fn scan_result_images(images_dir: &Path) -> Vec<StoredImageMetadata> {
         .collect()
 }
 
-/// Mengambil daftar citra dari tabel SQLite `ortho_image` untuk proyek aktif (ditambah foto hasil analisis),
-/// terurut descending (terbaru di atas).
+/// Lists images from the SQLite `ortho_image` table for the active project (plus analysis result images),
+/// sorted in descending order (newest first).
 ///
-/// Jika `project_id` bernilai `Some(pid)`, hanya orthomosaic dengan `ortho_image.project_id == pid`
-/// yang dikembalikan sehingga proyek baru tidak pernah memuat orthomosaic proyek lama.
-/// Jika `project_id` bernilai `None`, tidak ada baris `ortho_image` yang dimuat.
+/// If `project_id` is `Some(pid)`, only orthomosaics with `ortho_image.project_id == pid`
+/// are returned so a new project never loads orthomosaics from older projects.
+/// If `project_id` is `None`, no `ortho_image` rows are loaded.
 pub fn list_ortho_images_with_conn(
     conn: &mut SqliteConnection,
     images_dir: &Path,
@@ -275,7 +275,7 @@ pub fn list_ortho_images_with_conn(
         None => Vec::new(),
     };
 
-    // Alasan teknis `let mut images`: `Vec::sort_by` Rust melakukan pengurutan in-place tanpa alokasi ekstra.
+    // Technical reason for `let mut images`: Rust's `Vec::sort_by` performs in-place sorting without extra allocation.
     let mut images: Vec<StoredImageMetadata> = rows
         .into_iter()
         .map(|row| {
@@ -294,7 +294,7 @@ pub fn list_ortho_images_with_conn(
     Ok(images)
 }
 
-/// Mengambil daftar citra orthomosaic untuk proyek aktif terurut descending via [`MapStore`].
+/// Lists orthomosaic images for the active project in descending order via [`MapStore`].
 pub fn list_ortho_images(
     store: &MapStore,
     project_id: Option<&str>,
@@ -303,7 +303,7 @@ pub fn list_ortho_images(
     store.with_connection(|conn| list_ortho_images_with_conn(conn, &images_dir, project_id))
 }
 
-/// Mengambil satu metadata citra berdasarkan ID dari tabel SQLite `ortho_image`.
+/// Retrieves a single image metadata record by ID from the SQLite `ortho_image` table.
 pub fn get_ortho_image_with_conn(
     conn: &mut SqliteConnection,
     images_dir: &Path,
@@ -322,7 +322,7 @@ pub fn get_ortho_image_with_conn(
     Ok(row.into_metadata(is_corrupted, fallback_size))
 }
 
-/// Mengambil satu metadata citra berdasarkan ID via [`MapStore`].
+/// Retrieves a single image metadata record by ID via [`MapStore`].
 pub fn get_ortho_image(
     store: &MapStore,
     id: &str,
@@ -331,8 +331,8 @@ pub fn get_ortho_image(
     store.with_connection(|conn| get_ortho_image_with_conn(conn, &images_dir, id))
 }
 
-/// Memperbarui nama dan koordinat bounds citra orthomosaic secara transaksional di SQLite
-/// (`ortho_image` + `layer`), menjamin field immutable (`id`, `imported_at`, `schema_version`).
+/// Transactionally updates the name and coordinate bounds of an orthomosaic image in SQLite
+/// (`ortho_image` + `layer`), preserving immutable fields (`id`, `imported_at`, `schema_version`).
 pub fn update_ortho_image_with_conn(
     conn: &mut SqliteConnection,
     images_dir: &Path,
@@ -373,7 +373,7 @@ pub fn update_ortho_image_with_conn(
     })
 }
 
-/// Memperbarui nama dan koordinat bounds citra orthomosaic via [`MapStore`].
+/// Updates the name and coordinate bounds of an orthomosaic image via [`MapStore`].
 pub fn update_ortho_image(
     store: &MapStore,
     payload: UpdateOrthoImagePayload,
@@ -382,10 +382,10 @@ pub fn update_ortho_image(
     store.with_connection(|conn| update_ortho_image_with_conn(conn, &images_dir, payload))
 }
 
-/// Menghapus satu citra orthomosaic secara tuntas dengan mekanisme 2 fase:
-/// 1. Karantina folder biner citra via rename atomik (`.trash_{id}_{timestamp}`) jika ada.
-/// 2. Hapus `ortho_image`, `layer`, dan `annotation` terikat dalam satu transaksi Diesel ORM.
-/// 3. Hapus permanen folder karantina (atau rollback rename jika transaksi SQLite gagal).
+/// Permanently deletes a single orthomosaic image using a two-phase commit:
+/// 1. Quarantine the binary image folder via atomic rename (`.trash_{id}_{timestamp}`) if it exists.
+/// 2. Delete `ortho_image`, `layer`, and linked `annotation` records in a single Diesel ORM transaction.
+/// 3. Permanently remove the quarantine folder (or roll back the rename if the SQLite transaction fails).
 pub fn delete_ortho_image_single(
     store: &MapStore,
     id: &str,

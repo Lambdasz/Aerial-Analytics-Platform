@@ -341,10 +341,10 @@ fn build_layer_extra(
 /// heading: plugins work on the photo's unrotated north-up box, so their
 /// vector output is turned about the photo centre and raster overlays are
 /// placed and drawn turned (see `sp_result::photo_frame_logic`).
-/// Menentukan `project_id` efektif saat mempublikasikan hasil plugin ke `sp_result`:
-/// 1. `incoming_project_id` eksplisit bila non-kosong.
-/// 2. Lookup `session.project_id` dari SQLite bila `session_id` diberikan.
-/// 3. Lookup `aoi.project_id` dari SQLite bila `aoi_id` diberikan.
+/// Determines the effective `project_id` when publishing plugin results to `sp_result`:
+/// 1. Explicit `incoming_project_id` if non-empty.
+/// 2. Lookup of `session.project_id` in SQLite when `session_id` is provided.
+/// 3. Lookup of `aoi.project_id` in SQLite when `aoi_id` is provided.
 fn resolve_publish_project_id(
     conn: &mut diesel::sqlite::SqliteConnection,
     incoming_project_id: Option<&str>,
@@ -914,7 +914,7 @@ mod tests {
         use crate::modules::module_03::orm_schema::{aoi, project, session};
         use crate::modules::module_03::tests::open_in_memory_orm_db;
 
-        // Alasan teknis `let mut`: Diesel `SqliteConnection` memerlukan referensi mutable untuk query.
+        // Technical reason for `let mut`: Diesel `SqliteConnection` requires a mutable reference for queries.
         let mut conn = open_in_memory_orm_db();
         diesel::insert_into(project::table)
             .values((

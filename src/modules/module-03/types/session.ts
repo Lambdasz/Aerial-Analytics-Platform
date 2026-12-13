@@ -1,6 +1,6 @@
 /**
- * Kontrak tipe data untuk ringkasan sesi foto penerbangan (Module 1 → Module 3)
- * dan mode seleksi sesi pada Session Selector Map Explorer.
+ * Type contracts for flight photo session summaries (Module 1 → Module 3)
+ * and session selection modes in the Map Explorer Session Selector.
  */
 
 export interface SessionPhotoSummary {

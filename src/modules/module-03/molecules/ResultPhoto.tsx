@@ -27,7 +27,7 @@ export interface ResultPhotoProps {
   size?: "small" | "medium" | "large";
   alt?: string;
   onClick?: () => void;
-  /** Fallback ikon geometri bersih saat gambar gagal dimuat (tanpa teks "No Image"). */
+  /** Clean geometry icon fallback when the image fails to load (without "No Image" text). */
   fallbackIcon?: IconName;
   fallbackColor?: string;
 }
@@ -43,7 +43,7 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
 }) => {
   const { t } = useI18n();
   const alt = altProp ?? t("m03.pop.resultPhoto");
-  // Re-render saat storage root backend selesai dimuat (convertFileSrc butuh root ini).
+  // Re-render once the backend storage root finishes loading (convertFileSrc requires this root).
   const storageRoot = useSyncExternalStore(subscribeStorageRoot, getCachedStorageRoot);
   const resolvedSrc = resolveImageSrc(imageUrl, storageRoot);
   const safeResolvedSrc = isSafeResolvedImageSrc(resolvedSrc) ? resolvedSrc : null;
@@ -65,7 +65,7 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
     }
   };
 
-  // 1. Kondisi: Tidak ada gambar atau gambar gagal dimuat
+  // 1. Condition: No image or image failed to load
   if (!safeResolvedSrc || hasFailed) {
     if (fallbackIcon) {
       const accent = fallbackColor || "#22c55e";
@@ -130,7 +130,7 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
     );
   }
 
-  // 2. Kondisi: Foto tersedia -> Tampilkan gambar
+  // 2. Condition: Photo available -> Display image
   return (
     <div
       className="result-photo-container"

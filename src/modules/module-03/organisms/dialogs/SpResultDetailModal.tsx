@@ -62,8 +62,8 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
 
   useEffect(() => {
     if (!activeLayerId) return;
-    // Alasan teknis `let` mutable: callback cleanup React useEffect harus membatalkan update
-    // state dari Promise Tauri invoke() saat modal ditutup/berpindah layer (invoke tidak mendukung AbortSignal).
+    // Technical reason for mutable `let`: React useEffect cleanup must cancel state updates
+    // from Tauri invoke() Promises when the modal closes or switches layers (invoke does not support AbortSignal).
     let cancelled = false;
 
     onLoadDetail(activeLayerId)
@@ -173,7 +173,7 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
           overflow: "hidden",
         }}
       >
-        {/* Sticky Header: tetap menempel di atas saat area konten di-scroll */}
+        {/* Sticky Header: stays pinned at the top while the content area scrolls */}
         {item && (
           <div
             style={{
@@ -279,7 +279,7 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
               </div>
             </div>
 
-            {/* Tombol aksi cepat */}
+            {/* Quick action buttons */}
             <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
               {detail && onFocusMap && (
                 <Button
@@ -301,7 +301,7 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
           </div>
         )}
 
-        {/* Area konten scrollable terpisah di bawah header */}
+        {/* Separate scrollable content area below the header */}
         <div style={{ flex: 1, overflowY: "auto", padding: "16px 20px 18px 20px" }}>
           {isLoading ? (
             <div style={{ textAlign: "center", padding: "36px 0" }}>
@@ -316,7 +316,7 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
             </Callout>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-              {/* 1. Pratinjau Gambar Kondisional (ZERO "No Image") */}
+              {/* 1. Conditional Image Preview (ZERO "No Image") */}
               {showImage && resolvedImageUrl && (
                 <div
                   style={{
@@ -343,7 +343,7 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                 </div>
               )}
 
-              {/* 2. Analysis Metrics Dinamis (sp_result.extra.metrics) */}
+              {/* 2. Dynamic Analysis Metrics (sp_result.extra.metrics) */}
               {metrics.length > 0 && (
                 <section>
                   <div
@@ -417,7 +417,7 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                 </section>
               )}
 
-              {/* 3. Feature Attributes (hanya tampil jika ada properti fitur bermakna) */}
+              {/* 3. Feature Attributes (shown only if meaningful feature properties exist) */}
               {showAttributes && (
                 <section>
                   <div
@@ -486,7 +486,7 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                 </section>
               )}
 
-              {/* Fallback bersih jika layer tidak memiliki gambar, metrik, maupun atribut */}
+              {/* Clean fallback if the layer has no image, metrics, or attributes */}
               {!showImage && metrics.length === 0 && !showAttributes && (
                 <div
                   style={{
@@ -503,7 +503,7 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                 </div>
               )}
 
-              {/* 4. Footer Referensi Spasial & Identitas Layer */}
+              {/* 4. Spatial Reference & Layer Identity Footer */}
               <section
                 style={{
                   background: "#f8fafc",

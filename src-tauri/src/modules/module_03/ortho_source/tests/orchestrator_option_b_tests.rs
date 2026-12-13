@@ -1,4 +1,4 @@
-//! Unit test integrasi untuk orkestrator impor Opsi B (GeoTIFF dengan transparansi border hitam).
+//! Integration unit test for the Option B import orchestrator (GeoTIFF with black-border transparency).
 
 use std::fs;
 

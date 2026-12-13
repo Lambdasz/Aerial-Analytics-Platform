@@ -1,9 +1,9 @@
-//! Berkas ini berisi implementasi endpoint Tauri IPC Command untuk Area of Interest (AOI).
+//! Tauri IPC command endpoints for Area of Interest (AOI).
 //!
-//! Komponen dan fungsi command yang didefinisikan dalam berkas ini:
-//! - `save_aoi`: Command terpadu (upsert) untuk membuat baru atau memperbarui AOI di SQLite secara atomik.
-//! - `get_saved_aois`: Command untuk mengambil daftar seluruh AOI yang tersimpan di SQLite.
-//! - `delete_saved_aoi`: Command untuk menghapus AOI tertentu dari SQLite berdasarkan ID.
+//! Components and command functions defined in this file:
+//! - `save_aoi`: Unified command (upsert) to atomically create or update an AOI in SQLite.
+//! - `get_saved_aois`: Command to fetch all saved AOIs from SQLite.
+//! - `delete_saved_aoi`: Command to delete a specific AOI from SQLite by ID.
 
 use diesel::sqlite::SqliteConnection;
 
@@ -18,7 +18,7 @@ use crate::modules::module_03::session_scope_logic::normalize_scope_query;
 use crate::modules::module_03::{error::MapControllerError, geometry, ipc_handler};
 use crate::plugin_manager::error::CommandError;
 
-/// Memvalidasi poligon, menghitung luas & keliling geodesik, lalu melakukan upsert AOI ke SQLite.
+/// Validates the polygon, computes geodesic area & perimeter, and upserts the AOI into SQLite.
 pub(super) fn save_aoi_from_request(
     conn: &mut SqliteConnection,
     request: SaveAoiRequest,
@@ -47,7 +47,7 @@ pub(super) fn save_aoi_from_request(
     Ok(aoi_feature)
 }
 
-/// Membuat baru atau memperbarui data AOI ke database SQLite dari flat DTO `SaveAoiRequest`.
+/// Creates or updates an AOI in the SQLite database from a flat `SaveAoiRequest` DTO.
 #[tauri::command]
 pub fn save_aoi(
     store: tauri::State<'_, MapStore>,
@@ -62,7 +62,7 @@ pub fn save_aoi(
     )
 }
 
-/// Mengambil data AOI tersimpan pada SQLite sesuai filter proyek, sesi, dan status arsip.
+/// Fetches saved AOIs from SQLite filtered by project, session, and archive status.
 #[tauri::command]
 pub fn get_saved_aois(
     store: tauri::State<'_, MapStore>,
@@ -87,7 +87,7 @@ pub fn get_saved_aois(
     )
 }
 
-/// Menghapus AOI yang tersimpan berdasarkan ID dari SQLite.
+/// Deletes a saved AOI by ID from SQLite.
 #[tauri::command]
 pub fn delete_saved_aoi(
     store: tauri::State<'_, MapStore>,

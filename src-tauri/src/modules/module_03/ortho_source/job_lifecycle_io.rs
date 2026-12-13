@@ -1,16 +1,16 @@
-//! Berkas ini berisi manajemen siklus hidup pekerjaan (job) impor asinkron, registri atomik, pembatalan, RAII guard direktori staging, dan pembersihan crash saat startup via Diesel ORM SQLite.
+//! Async import job lifecycle management, atomic registry, cancellation, staging directory RAII guards, and startup crash cleanup via Diesel ORM SQLite.
 //!
-//! Catatan fungsi bawaan Rust: memanfaatkan `std::sync::{Arc, Mutex, OnceLock, atomic::AtomicBool}`,
-//! trait `core::ops::Drop` (RAII `StagingGuard` & `JobRegistrationGuard`),
-//! serta Diesel ORM SQLite untuk persistensi status job pada tabel `import_job`.
+//! Rust stdlib & crate notes: uses `std::sync::{Arc, Mutex, OnceLock, atomic::AtomicBool}`,
+//! the `core::ops::Drop` trait (RAII `StagingGuard` & `JobRegistrationGuard`),
+//! and Diesel ORM SQLite for persisting job status in the `import_job` table.
 //!
-//! Daftar Struktur & Fungsi:
-//! - `CancellationToken`: Token pembatalan thread-safe untuk alur kerja impor citra berdurasi panjang.
-//! - `JobRegistrationGuard`: RAII guard untuk mendaftarkan dan merelease active cancellation token.
-//! - `StagingGuard`: RAII guard yang otomatis menghapus folder staging sementara saat scope berakhir atau gagal.
-//! - `save_job_record` / `save_job_record_with_conn`: Menyimpan atau memperbarui rekam jejak progres pekerjaan ke tabel SQLite `import_job`.
-//! - `load_job_record` / `load_job_record_with_conn`: Membaca status rekam jejak pekerjaan dari SQLite berdasarkan `job_id`.
-//! - `cleanup_stale_import_jobs` / `cleanup_stale_import_jobs_with_conn`: Mendeteksi dan memulihkan pekerjaan yang menggantung akibat crash aplikasi.
+//! Structs & Functions:
+//! - `CancellationToken`: Thread-safe cancellation token for long-running image import workflows.
+//! - `JobRegistrationGuard`: RAII guard that registers and releases the active cancellation token.
+//! - `StagingGuard`: RAII guard that automatically deletes the temporary staging folder when leaving scope or on failure.
+//! - `save_job_record` / `save_job_record_with_conn`: Saves or updates job progress records in the SQLite `import_job` table.
+//! - `load_job_record` / `load_job_record_with_conn`: Reads job progress status from SQLite by `job_id`.
+//! - `cleanup_stale_import_jobs` / `cleanup_stale_import_jobs_with_conn`: Detects and recovers jobs left dangling after an application crash.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,7 +28,7 @@ use crate::modules::module_03::error::OrthoImportError;
 use crate::modules::module_03::orm_schema::import_job;
 use crate::modules::module_03::storage_utils::get_storage_root;
 
-/// Token pembatalan thread-safe untuk alur kerja asinkron.
+/// Thread-safe cancellation token for asynchronous workflows.
 #[derive(Clone, Debug)]
 pub struct CancellationToken {
     cancelled: Arc<AtomicBool>,
@@ -60,17 +60,17 @@ impl CancellationToken {
     }
 }
 
-/// Guard RAII untuk folder staging.
-/// Jika keluar dari scope sebelum `disarm()` dipanggil (mis. karena panic atau error),
-/// folder staging otomatis dihapus tanpa meninggalkan sampah di disk.
+/// RAII guard for a staging directory.
+/// If dropped before `disarm()` is called (e.g., due to a panic or error),
+/// the staging folder is automatically removed without leaving leftover files on disk.
 pub struct StagingGuard {
     staging_dir: PathBuf,
     disarmed: bool,
 }
 
 impl StagingGuard {
-    /// Membuat StagingGuard dengan path folder yang diturunkan secara aman dari job_id
-    /// dan dijamin berada tepat di bawah `map_storage/images/.staging_{job_id}`.
+    /// Creates a `StagingGuard` with a folder path safely derived from `job_id`,
+    /// guaranteed to live directly under `map_storage/images/.staging_{job_id}`.
     pub fn for_job(job_id: &str) -> Result<Self, OrthoImportError> {
         let safe_id: String = job_id
             .chars()
@@ -93,7 +93,7 @@ impl StagingGuard {
         &self.staging_dir
     }
 
-    /// Menonaktifkan pembersihan otomatis (dipanggil setelah operasi Point-of-No-Return berhasil di-rename).
+    /// Disables automatic cleanup (called after the point-of-no-return rename succeeds).
     pub fn disarm(&mut self) {
         self.disarmed = true;
     }
@@ -103,7 +103,7 @@ impl Drop for StagingGuard {
     /// Automatically purges staging directory upon drop if guard has not been disarmed.
     fn drop(&mut self) {
         if !self.disarmed && self.staging_dir.exists() {
-            // Batasan keamanan: hanya hapus jika berada tepat di bawah images_dir dan diawali .staging_
+            // Safety boundary: only delete if directly inside images_dir and prefixed with .staging_
             let images_dir = super::store::get_images_dir();
             let is_safe = self.staging_dir.starts_with(&images_dir)
                 && self
@@ -125,8 +125,8 @@ impl Drop for StagingGuard {
     }
 }
 
-/// Guard RAII untuk pelepasan slot job aktif di registri global.
-/// Menjamin slot job selalu dilepaskan saat thread pekerja selesai, error, dibatalkan, atau panic.
+/// RAII guard for releasing the active job slot in the global registry.
+/// Guarantees the job slot is always released when the worker thread completes, errors, cancels, or panics.
 pub struct JobRegistrationGuard {
     job_id: String,
 }
@@ -145,13 +145,13 @@ impl Drop for JobRegistrationGuard {
     }
 }
 
-/// Struktur registri internal untuk job aktif.
+/// Internal registry entry for an active job.
 struct ActiveJobEntry {
     job_id: String,
     token: CancellationToken,
 }
 
-/// Registri global untuk membatasi eksekusi hanya 1 job aktif pada satu waktu.
+/// Global registry limiting execution to only 1 active job at a time.
 static ACTIVE_JOB_REGISTRY: OnceLock<Mutex<Option<ActiveJobEntry>>> = OnceLock::new();
 
 /// Returns the global static mutex guarding active job registry slots.
@@ -159,9 +159,9 @@ fn get_registry() -> &'static Mutex<Option<ActiveJobEntry>> {
     ACTIVE_JOB_REGISTRY.get_or_init(|| Mutex::new(None))
 }
 
-/// Mencoba mendaftarkan job baru. Jika sudah ada job aktif, mengembalikan error `JobSedangBerjalan`.
+/// Attempts to register a new job. If another job is already active, returns `JobSedangBerjalan`.
 pub fn try_acquire_job(job_id: &str) -> Result<CancellationToken, OrthoImportError> {
-    // Alasan teknis `let mut reg`: `MutexGuard` membutuhkan akses mutable (`DerefMut`) untuk menulis slot registri job aktif.
+    // Technical reason for `let mut reg`: `MutexGuard` requires mutable access (`DerefMut`) to write the active job registry slot.
     let mut reg = get_registry().lock().map_err(|e| {
         OrthoImportError::InternalError(format!("Failed to lock job registry: {}", e))
     })?;
@@ -179,7 +179,7 @@ pub fn try_acquire_job(job_id: &str) -> Result<CancellationToken, OrthoImportErr
     Ok(token)
 }
 
-/// Melepaskan lock registri job aktif saat job selesai, gagal, atau dibatalkan.
+/// Releases the active job registry lock when a job finishes, fails, or is cancelled.
 pub fn release_job(job_id: &str) {
     if let Ok(mut reg) = get_registry().lock() {
         if let Some(existing) = reg.as_ref() {
@@ -190,7 +190,7 @@ pub fn release_job(job_id: &str) {
     }
 }
 
-/// Mengambil token pembatalan dari job aktif jika ID-nya cocok.
+/// Retrieves the cancellation token for the active job if its ID matches.
 pub fn get_active_job_token(job_id: &str) -> Option<CancellationToken> {
     if let Ok(reg) = get_registry().lock() {
         if let Some(existing) = reg.as_ref() {
@@ -202,7 +202,7 @@ pub fn get_active_job_token(job_id: &str) -> Option<CancellationToken> {
     None
 }
 
-/// Menyimpan atau memperbarui data status job ke tabel SQLite `import_job` via Diesel ORM.
+/// Saves or updates job status data in the SQLite `import_job` table via Diesel ORM.
 pub fn save_job_record_with_conn(
     conn: &mut SqliteConnection,
     record: &JobRecord,
@@ -228,14 +228,14 @@ pub fn save_job_record_with_conn(
     Ok(())
 }
 
-/// Menyimpan atau memperbarui data status job ke tabel SQLite `import_job` via [`MapStore`].
+/// Saves or updates job status data in the SQLite `import_job` table via [`MapStore`].
 pub fn save_job_record(store: &MapStore, record: &JobRecord) -> Result<(), OrthoImportError> {
     store
         .with_connection(|conn| save_job_record_with_conn(conn, record).map_err(Into::into))
         .map_err(|e| OrthoImportError::InternalError(e.to_string()))
 }
 
-/// Membaca satu catatan job dari tabel SQLite `import_job` berdasarkan `job_id`.
+/// Reads a single job record from the SQLite `import_job` table by `job_id`.
 pub fn load_job_record_with_conn(
     conn: &mut SqliteConnection,
     job_id: &str,
@@ -251,7 +251,7 @@ pub fn load_job_record_with_conn(
     Ok(row.map(ImportJobRow::into_record))
 }
 
-/// Membaca satu catatan job dari tabel SQLite `import_job` via [`MapStore`].
+/// Reads a single job record from the SQLite `import_job` table via [`MapStore`].
 pub fn load_job_record(
     store: &MapStore,
     job_id: &str,
@@ -261,11 +261,11 @@ pub fn load_job_record(
         .map_err(|e| OrthoImportError::InternalError(e.to_string()))
 }
 
-/// Pembersihan startup dengan injeksi dependensi eksplisit (koneksi SQLite & path direktori):
-/// 1. Mengubah seluruh job berstatus `"running"` menjadi `"interrupted"` di tabel `import_job`.
-/// 2. Menerapkan retensi `MAX_JOB_HISTORY_RETENTION` (20) job terbaru di tabel `import_job`.
-/// 3. Menghapus seluruh folder staging sisa crash `map_storage/images/.staging_*`.
-/// 4. Menghapus direktori legacy `map_storage/.jobs/` jika masih tersisa di disk.
+/// Startup cleanup with explicit dependency injection (SQLite connection and directory paths):
+/// 1. Marks all `"running"` jobs as `"interrupted"` in the `import_job` table.
+/// 2. Enforces retention of the latest `MAX_JOB_HISTORY_RETENTION` (20) jobs in `import_job`.
+/// 3. Deletes any leftover crash staging folders `map_storage/images/.staging_*`.
+/// 4. Removes the legacy `map_storage/.jobs/` directory if still present on disk.
 pub fn cleanup_stale_import_jobs_with_conn(
     conn: &mut SqliteConnection,
     images_dir: &Path,
@@ -324,7 +324,7 @@ pub fn cleanup_stale_import_jobs_with_conn(
     Ok(())
 }
 
-/// Pembersihan startup untuk tabel SQLite `import_job`, folder `.staging_*`, dan sisa `.jobs/` legacy.
+/// Startup cleanup for the SQLite `import_job` table, `.staging_*` directories, and legacy `.jobs/` leftovers.
 pub fn cleanup_stale_import_jobs(store: &MapStore) -> Result<(), OrthoImportError> {
     let images_dir = super::store::get_images_dir();
     let legacy_jobs_dir = get_storage_root().join(".jobs");

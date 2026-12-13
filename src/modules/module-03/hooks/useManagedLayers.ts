@@ -189,8 +189,8 @@ export function useManagedLayers({
   }, [effectiveLayers, onLayersChange]);
 
   useEffect(() => {
-    // Alasan teknis `let` mutable: callback cleanup React useEffect harus membatalkan update
-    // state dari Promise Tauri invoke() saat activeProjectId berubah atau komponen unmount.
+    // Technical reason for `let`: the React useEffect cleanup callback must cancel state
+    // updates from the Tauri invoke() Promise when activeProjectId changes or the component unmounts.
     let cancelled = false;
 
     Promise.all([
@@ -302,8 +302,8 @@ export function useManagedLayers({
     window.addEventListener("ortho_image:saved", handleOrthoImageSaved);
     window.addEventListener("ortho_image:deleted", handleOrthoImageDeleted);
 
-    // Alasan teknis `let` mutable: handle unlisten dari Tauri listen() baru tersedia secara async
-    // namun harus dipanggil secara sinkron pada fungsi cleanup React useEffect.
+    // Technical reason for `let`: unlisten handles from Tauri listen() are resolved asynchronously
+    // but must be called synchronously inside the React useEffect cleanup function.
     let unlistenSaved: (() => void) | undefined;
     let unlistenDeleted: (() => void) | undefined;
 

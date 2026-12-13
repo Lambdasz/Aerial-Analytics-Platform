@@ -1,4 +1,4 @@
-//! Layanan persistensi SQLite berbasis Diesel ORM untuk entitas Area of Interest (AOI).
+//! Diesel ORM SQLite persistence service for Area of Interest (AOI) entities.
 
 use std::collections::HashSet;
 
@@ -14,7 +14,7 @@ use crate::modules::module_03::session_scope_logic::{
     filter_scoped_entities, resolve_persisted_scope, EntityScopeQuery,
 };
 
-/// Memuat himpunan `session.id` berstatus `archived` secara lazy dari SQLite.
+/// Lazily loads the set of `session.id` values with `archived` status from SQLite.
 fn load_archived_session_ids(
     conn: &mut SqliteConnection,
 ) -> Result<HashSet<String>, MapControllerError> {
@@ -28,7 +28,7 @@ fn load_archived_session_ids(
         .collect())
 }
 
-/// Menyimpan atau memperbarui entitas AOI ke dalam database SQLite via Diesel ORM.
+/// Saves or updates an AOI entity in the SQLite database via Diesel ORM.
 pub fn save_aoi(
     conn: &mut SqliteConnection,
     feature: &AoiFeature,
@@ -89,7 +89,7 @@ pub fn save_aoi(
     Ok(())
 }
 
-/// Mengambil data AOI tersimpan yang sesuai dengan `EntityScopeQuery` (proyek, sesi, & status arsip).
+/// Fetches saved AOIs matching the `EntityScopeQuery` (project, session, and archive status).
 pub fn get_saved_aois_scoped(
     conn: &mut SqliteConnection,
     query: &EntityScopeQuery,
@@ -126,7 +126,7 @@ pub fn get_saved_aois_scoped(
     ))
 }
 
-/// Menghapus AOI berdasarkan ID dari tabel SQLite `aoi`.
+/// Deletes an AOI by ID from the SQLite `aoi` table.
 pub fn delete_saved_aoi(
     conn: &mut SqliteConnection,
     aoi_id: &str,

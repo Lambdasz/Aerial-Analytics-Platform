@@ -1,4 +1,4 @@
-//! Layanan persistensi SQLite berbasis Diesel ORM untuk hasil analitik spasial (Spatial Results).
+//! Diesel ORM SQLite persistence service for spatial analytics results (Spatial Results).
 
 use std::collections::HashSet;
 
@@ -22,7 +22,7 @@ use crate::modules::module_03::session_scope_logic::{
     filter_scoped_entities, normalize_scope_query, resolve_persisted_scope,
 };
 
-/// Memuat himpunan `session.id` berstatus `archived` secara lazy dari SQLite.
+/// Lazily loads the set of `archived` `session.id` values from SQLite.
 fn load_archived_session_ids(
     conn: &mut SqliteConnection,
 ) -> Result<HashSet<String>, MapControllerError> {
@@ -36,8 +36,8 @@ fn load_archived_session_ids(
         .collect())
 }
 
-/// Menyimpan atau memperbarui satu kesatuan layer Spatial Result dan seluruh fiturnya ke SQLite,
-/// sambil mempertahankan kepemilikan `(project_id, session_id)` pada `sp_result` dan `layer`.
+/// Saves or updates a complete Spatial Result layer and all of its features in SQLite,
+/// while preserving `(project_id, session_id)` ownership on `sp_result` and `layer`.
 pub fn save_spatial_result(
     conn: &mut SqliteConnection,
     payload: &LayerPayload,
@@ -128,7 +128,7 @@ pub fn save_spatial_result(
     })
 }
 
-/// Mengambil satu data Spatial Result lengkap berdasarkan layer ID dari database SQLite.
+/// Retrieves a single full Spatial Result record by layer ID from SQLite.
 pub fn get_saved_spatial_result(
     conn: &mut SqliteConnection,
     layer_id: &str,
@@ -151,8 +151,8 @@ pub fn get_saved_spatial_result(
     rows_to_layer_payload(header, features)
 }
 
-/// Mengambil data Spatial Result milik `project_id` aktif (berbasis proyek, menyembunyikan
-/// hasil milik sesi berstatus `archived` kecuali `include_archived == true`).
+/// Retrieves Spatial Result records for the active `project_id` (project-scoped, hiding
+/// results belonging to `archived` sessions unless `include_archived == true`).
 pub fn get_saved_spatial_results_scoped(
     conn: &mut SqliteConnection,
     project_id: Option<&str>,
@@ -195,7 +195,7 @@ pub fn get_saved_spatial_results_scoped(
         .collect())
 }
 
-/// Mengambil daftar ringkasan Spatial Result (ringan) ter-scope proyek untuk UI Analysis Results.
+/// Retrieves project-scoped lightweight Spatial Result summaries for the Analysis Results UI.
 pub fn get_saved_spatial_results_summary_scoped(
     conn: &mut SqliteConnection,
     project_id: Option<&str>,
@@ -242,7 +242,7 @@ pub fn get_saved_spatial_results_summary_scoped(
         .collect())
 }
 
-/// Memperbarui field aman Spatial Result (nama layer, display_color, icon, fields, edit fitur) di SQLite.
+/// Updates safe Spatial Result fields (layer name, `display_color`, `icon`, `fields`, feature edits) in SQLite.
 pub fn update_saved_spatial_result(
     conn: &mut SqliteConnection,
     payload: UpdateSpatialResultPayload,
@@ -253,7 +253,7 @@ pub fn update_saved_spatial_result(
     Ok(updated)
 }
 
-/// Menghitung dependensi sebelum penghapusan spatial result di SQLite.
+/// Counts dependents in SQLite before deleting a spatial result.
 pub fn count_spatial_result_dependents(
     conn: &mut SqliteConnection,
     layer_id: &str,
@@ -279,7 +279,7 @@ pub fn count_spatial_result_dependents(
     })
 }
 
-/// Menghapus Spatial Result dari SQLite beserta seluruh fiturnya dan layer terkait.
+/// Deletes a Spatial Result from SQLite along with all its features and associated layer.
 pub fn delete_saved_spatial_result(
     conn: &mut SqliteConnection,
     layer_id: &str,

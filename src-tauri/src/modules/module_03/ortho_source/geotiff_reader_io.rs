@@ -1,14 +1,14 @@
-//! Berkas ini berisi logika I/O pembacaan dan decoding GeoTIFF pure Rust menggunakan pustaka `tiff`.
+//! Pure-Rust GeoTIFF reading and decoding I/O logic using the `tiff` crate.
 //!
-//! Daftar Struktur & Fungsi:
-//! - `GeoTiffHeaderSummary`: Struktur ringkasan metadata teknis header GeoTIFF.
-//! - `GeoTiffGeoreference`: Struktur georeferensi internal (tiepoint, pixel scale, EPSG CRS, bounding box WGS84).
-//! - `validate_geotiff_header`: Validasi fast-fail header berkas TIFF (magic bytes, batas ukuran, dimensi piksel).
-//! - `extract_georeference`: Ekstraksi tag georeferensi ModelTiepoint, ModelPixelScale, dan GeoKeyDirectory CRS.
-//! - `read_geotiff_technical_details`: Ekstraksi rincian teknis kompresi, tile layout, dan photometric interpretation.
-//! - `calculate_16bit_percentiles`: Analisis persentil deterministik p0,5 - p99,5 untuk peregangan kontras citra 16-bit.
-//! - `stream_geotiff_to_resampler`: Streaming tile/strip TIFF langsung ke resampler tanpa alokasi gambar penuh.
-//! - `find_best_overview_ifd`: Deteksi dan pemilihan overview IFD piramida resolusi rendah (COG).
+//! Structs & Functions:
+//! - `GeoTiffHeaderSummary`: Summary of technical GeoTIFF header metadata.
+//! - `GeoTiffGeoreference`: Internal georeferencing data (tiepoint, pixel scale, EPSG CRS, WGS84 bounding box).
+//! - `validate_geotiff_header_fast`: Fast-fail validation of TIFF file headers (magic bytes, size limits, pixel dimensions).
+//! - `extract_geotiff_georeference`: Extraction of ModelTiepoint, ModelPixelScale, and GeoKeyDirectory CRS tags.
+//! - `extract_tiff_technical_details`: Extraction of technical details for compression, tile layout, and photometric interpretation.
+//! - `compute_16bit_percentiles`: Deterministic p0.5 - p99.5 percentile analysis for 16-bit contrast stretching.
+//! - `stream_geotiff_to_resampler`: Streams TIFF tiles/strips directly into the resampler without allocating the full image.
+//! - `find_best_overview_ifd`: Detects and selects a low-resolution overview pyramid IFD (COG).
 
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Seek};
@@ -32,13 +32,13 @@ use crate::modules::module_03::error::OrthoImportError;
 use crate::modules::module_03::geometry::geospatial_projection_logic::compute_wgs84_envelope_from_corners;
 
 // ============================================================================
-// 1. VALIDASI FAST-FAIL HEADER
+// 1. FAST-FAIL HEADER VALIDATION
 // ============================================================================
 
-/// Memeriksa keabsahan berkas TIFF sebelum folder staging dibuat di disk.
+/// Validates a TIFF file before any staging directory is created on disk.
 ///
-/// Memeriksa ukuran berkas (<= 250 MB), magic bytes (II*, MM*, II+, MM+),
-/// dimensi piksel (<= 25.000 px per sisi), dan batasan megapiksel (<= 500 MP).
+/// Checks file size (<= 250 MB), magic bytes (II*, MM*, II+, MM+),
+/// pixel dimensions (<= 25,000 px per side), and megapixel limit (<= 500 MP).
 pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary, OrthoImportError> {
     if !path.exists() {
         return Err(OrthoImportError::FileKorup(format!(
@@ -65,8 +65,8 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
         });
     }
 
-    // Periksa magic bytes (8 byte pertama)
-    // Alasan teknis `let mut file` & `let mut header`: `std::io::Read::read` membutuhkan `&mut self` & `&mut [u8]`.
+    // Check magic bytes (first 8 bytes)
+    // Technical reason for `let mut file` & `let mut header`: `std::io::Read::read` requires `&mut self` & `&mut [u8]`.
     let mut file = File::open(path).map_err(|e| {
         OrthoImportError::InternalError(format!("Failed to open GeoTIFF file: {}", e))
     })?;
@@ -96,11 +96,11 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
         ));
     }
 
-    // Buka berkas dengan Decoder tiff untuk membaca IFD0
+    // Open the file with the tiff Decoder to read IFD0
     let file = File::open(path)
         .map_err(|e| OrthoImportError::InternalError(format!("Failed to open TIFF file: {}", e)))?;
     let reader = BufReader::new(file);
-    // Alasan teknis `let mut decoder`: `tiff::decoder::Decoder` membutuhkan `&mut self` untuk seek/read tag TIFF.
+    // Technical reason for `let mut decoder`: `tiff::decoder::Decoder` requires `&mut self` to seek/read TIFF tags.
     let mut decoder = Decoder::new(reader)?;
 
     let (width, height) = decoder.dimensions()?;
@@ -136,7 +136,7 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
         });
     }
 
-    // 1. Periksa PlanarConfiguration (Tag 284): 1=Chunky (didukung), 2=Planar (ditolak)
+    // 1. Check PlanarConfiguration (Tag 284): 1=Chunky (supported), 2=Planar (rejected)
     if let Ok(val) = decoder.get_tag(Tag::PlanarConfiguration) {
         let is_planar = matches!(val, Value::Short(2) | Value::Unsigned(2));
         if is_planar {
@@ -146,7 +146,7 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
         }
     }
 
-    // 2. Periksa PhotometricInterpretation (Tag 262) & Kompresi (Tag 259)
+    // 2. Check PhotometricInterpretation (Tag 262) & Compression (Tag 259)
     let comp_id = decoder.get_tag_u32(Tag::Compression).unwrap_or(1);
     let photo_val = if let Ok(val) = decoder.get_tag(Tag::PhotometricInterpretation) {
         match val {
@@ -179,7 +179,7 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
 
     let is_min_is_white = photo_val == Some(0);
 
-    // 3. Validasi Kompresi: 1=None, 5=LZW, 7=JPEG, 8=Deflate, 32773=PackBits, 32946=PKZIP Deflate
+    // 3. Validate Compression: 1=None, 5=LZW, 7=JPEG, 8=Deflate, 32773=PackBits, 32946=PKZIP Deflate
     match comp_id {
         1 | 5 | 7 | 8 | 32773 | 32946 => {}
         _ => {
@@ -219,10 +219,10 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
         )));
     }
 
-    // Deteksi ExtraSamples (Tag 338) untuk alpha
+    // Detect ExtraSamples (Tag 338) for alpha
     let has_alpha = detect_alpha_from_tags(&mut decoder, samples_per_pixel);
 
-    // Deteksi GDAL_NODATA (Tag 42113) lalu fallback ke deteksi border hitam drone
+    // Detect GDAL_NODATA (Tag 42113) then fall back to drone black-border detection
     let raw_nodata = detect_nodata_from_tags(&mut decoder);
     let compression_name = detect_compression_name(&mut decoder);
     let nodata_value = raw_nodata.or_else(|| {
@@ -243,17 +243,17 @@ pub fn validate_geotiff_header_fast(path: &Path) -> Result<GeoTiffHeaderSummary,
 }
 
 // ============================================================================
-// 2. EKSTRAKSI GEOREFERENSI & REPROYEKSI WGS84
+// 2. GEOREFERENCING EXTRACTION & WGS84 REPROJECTION
 // ============================================================================
 
-/// Mengekstrak koordinat tiepoint, pixel scale, dan direktori GeoKey untuk menghitung
-/// bounding box WGS84 `[[south, west], [north, east]]`.
+/// Extracts tiepoint coordinates, pixel scale, and GeoKey directory to compute
+/// the WGS84 bounding box `[[south, west], [north, east]]`.
 pub fn extract_geotiff_georeference<R: Read + Seek>(
     decoder: &mut Decoder<R>,
     width: u32,
     height: u32,
 ) -> Result<GeoTiffGeoreference, OrthoImportError> {
-    // 1. Periksa rotasi / affine matrix (Tag 34264)
+    // 1. Check rotation / affine matrix (Tag 34264)
     if let Ok(transform_matrix) = decoder.get_tag_f64_vec(Tag::ModelTransformationTag) {
         if transform_matrix.len() >= 16 {
             let m01 = transform_matrix[1];
@@ -265,7 +265,7 @@ pub fn extract_geotiff_georeference<R: Read + Seek>(
         }
     }
 
-    // 2. Baca ModelTiepointTag (Tag 33922)
+    // 2. Read ModelTiepointTag (Tag 33922)
     let tiepoints = decoder
         .get_tag_f64_vec(Tag::ModelTiepointTag)
         .map_err(|_| {
@@ -286,7 +286,7 @@ pub fn extract_geotiff_georeference<R: Read + Seek>(
     let x_origin_raw = tiepoints[3];
     let y_origin_raw = tiepoints[4];
 
-    // 3. Baca ModelPixelScaleTag (Tag 33550)
+    // 3. Read ModelPixelScaleTag (Tag 33550)
     let pixel_scales = decoder
         .get_tag_f64_vec(Tag::ModelPixelScaleTag)
         .map_err(|_| {
@@ -311,11 +311,11 @@ pub fn extract_geotiff_georeference<R: Read + Seek>(
         )));
     }
 
-    // Sesuaikan origin jika tiepoint tidak berada di (0, 0)
+    // Adjust origin if the tiepoint is not located at (0, 0)
     let x_origin = x_origin_raw - i_pixel * scale_x;
     let y_origin = y_origin_raw + j_pixel * scale_y;
 
-    // 4. Baca GeoKeyDirectoryTag (Tag 34735)
+    // 4. Read GeoKeyDirectoryTag (Tag 34735)
     let geokeys_raw = decoder
         .get_tag_u16_vec(Tag::GeoKeyDirectoryTag)
         .map_err(|_| {
@@ -330,7 +330,7 @@ pub fn extract_geotiff_georeference<R: Read + Seek>(
     let half_x = if is_point_raster { 0.5 } else { 0.0 };
     let half_y = if is_point_raster { 0.5 } else { 0.0 };
 
-    // 5. Hitung batas 4 sudut citra dalam sistem koordinat proyeksi asal
+    // 5. Compute the 4 image corners in the source projected coordinate system
     let x_min = x_origin - half_x * scale_x;
     let x_max = x_origin + (width as f64 - half_x) * scale_x;
     let y_max = y_origin + half_y * scale_y;
@@ -343,7 +343,7 @@ pub fn extract_geotiff_georeference<R: Read + Seek>(
         (x_max, y_min), // Bottom-Right
     ];
 
-    // 6. Proyeksikan keempat sudut ke WGS84 untuk mendapatkan bounding box envelope
+    // 6. Reproject all four corners to WGS84 to obtain the bounding box envelope
     let bounds = compute_wgs84_envelope_from_corners(&corners, crs_code)?;
 
     let crs_string = format_crs_name(crs_code);
@@ -355,10 +355,10 @@ pub fn extract_geotiff_georeference<R: Read + Seek>(
     })
 }
 
-/// Mengurai pasangan GeoKey dari array `u16` GeoKeyDirectoryTag.
+/// Parses GeoKey entries from the `u16` GeoKeyDirectoryTag array.
 ///
-/// Format Header: `[DirectoryVersion, KeyRevision, MinorRevision, NumberOfKeys]`
-/// Setiap Key: `[KeyID, TIFFTagLocation, Count, Value_Offset]`
+/// Header format: `[DirectoryVersion, KeyRevision, MinorRevision, NumberOfKeys]`
+/// Each key: `[KeyID, TIFFTagLocation, Count, Value_Offset]`
 fn parse_geokeys(keys: &[u16]) -> Result<(u16, u32), OrthoImportError> {
     if keys.len() < 4 {
         return Err(OrthoImportError::FileKorup(
@@ -385,7 +385,7 @@ fn parse_geokeys(keys: &[u16]) -> Result<(u16, u32), OrthoImportError> {
                 1025 => (entry[3], proj, geo),
                 // GeographicTypeGeoKey (e.g. 4326)
                 2048 => (raster, proj, Some(entry[3] as u32)),
-                // ProjectedCSTypeGeoKey (32767 = user-defined, bukan kode konkret)
+                // ProjectedCSTypeGeoKey (32767 = user-defined, not a concrete EPSG code)
                 3072 if entry[3] != 32767 => (raster, Some(entry[3] as u32), geo),
                 _ => (raster, proj, geo),
             },
@@ -416,7 +416,7 @@ fn format_crs_name(code: u32) -> String {
 }
 
 // ============================================================================
-// 3. EKSTRAKSI DETAIL TEKNIS & TAG KHUSUS
+// 3. TECHNICAL DETAILS & SPECIAL TAG EXTRACTION
 // ============================================================================
 
 /// Detects whether an image contains an alpha transparency channel by inspecting ExtraSamples tags or RGBA color type.
@@ -445,7 +445,7 @@ fn detect_alpha_from_tags<R: Read + Seek>(
         }
     }
 
-    // Jika kanal >= 4 dan colortype RGBA murni
+    // If channels >= 4 and pure RGBA colortype
     if samples_per_pixel == 4 {
         if let Ok(ColorType::RGBA(_)) = decoder.colortype() {
             return true;
@@ -490,8 +490,8 @@ fn detect_compression_name<R: Read + Seek>(decoder: &mut Decoder<R>) -> String {
     }
 }
 
-/// Memeriksa apakah sudut-sudut citra GeoTIFF berwarna hitam pekat (0, 0, 0),
-/// yang mencerminkan padding batas NoData penerbangan drone tanpa tag GDAL_NODATA eksplisit.
+/// Checks whether the GeoTIFF image corners are pure black (0, 0, 0),
+/// indicating drone flight NoData border padding without an explicit GDAL_NODATA tag.
 fn detect_black_border_nodata<R: Read + Seek>(
     decoder: &mut Decoder<R>,
     width: u32,
@@ -642,7 +642,7 @@ fn detect_black_border_nodata<R: Read + Seek>(
     checked_corners >= 2 && black_corners >= 2
 }
 
-/// Mengekstrak detail teknis berkas GeoTIFF untuk disimpan pada kolom `technical_metadata` tabel SQLite `ortho_image`.
+/// Extracts technical GeoTIFF file details to store in the `technical_metadata` column of the SQLite `ortho_image` table.
 pub fn extract_tiff_technical_details<R: Read + Seek>(
     decoder: &mut Decoder<R>,
     width: u32,
@@ -717,15 +717,10 @@ pub fn extract_tiff_technical_details<R: Read + Seek>(
 }
 
 // ============================================================================
-// 4. ANALISIS PERSENTIL DETERMINISTIK 16-BIT (p0,5 - p99,5)
+// 4. DETERMINISTIC 16-BIT PERCENTILE ANALYSIS (p0.5 - p99.5)
 // ============================================================================
 
-/// Menghitung persentil kontras deterministik `p0,5` (lo) dan `p99,5` (hi)
-/// dari sampel grid minimal 9 tile/strip terdistribusi merata.
-///
-/// Mengecualikan piksel transparan (alpha=0) dan nilai nodata.
-/// Mengembalikan `(lo, hi, is_full_range)`.
-/// Memetakan `tiff::ColorType` ke jumlah channel piksel sumber.
+/// Maps `tiff::ColorType` to the source pixel channel count.
 fn color_type_channels(color_type: ColorType) -> usize {
     match color_type {
         ColorType::Gray(_) => 1,
@@ -736,7 +731,7 @@ fn color_type_channels(color_type: ColorType) -> usize {
     }
 }
 
-/// Mengakumulasikan piksel valid satu chunk U16 ke histogram 65.536-bin tanpa indexing manual.
+/// Accumulates valid pixels from a single U16 chunk into a 65,536-bin histogram without manual indexing.
 fn accumulate_u16_chunk_histogram(
     data: &[u16],
     channels: usize,
@@ -764,6 +759,11 @@ fn accumulate_u16_chunk_histogram(
         })
 }
 
+/// Computes deterministic contrast percentiles `p0.5` (lo) and `p99.5` (hi)
+/// from an evenly distributed grid sample of at least 9 tiles/strips.
+///
+/// Excludes transparent pixels (alpha=0) and nodata values.
+/// Returns `(lo, hi, is_full_range)`.
 pub fn compute_16bit_percentiles<R: Read + Seek>(
     decoder: &mut Decoder<R>,
     width: u32,
@@ -771,7 +771,7 @@ pub fn compute_16bit_percentiles<R: Read + Seek>(
     has_alpha: bool,
     nodata_val: Option<f64>,
 ) -> Result<(f64, f64, bool), OrthoImportError> {
-    // Alasan teknis `let mut histogram`: buffer 65.536-bin di heap yang diperbarui in-place per piksel valid.
+    // Technical reason for `let mut histogram`: heap-allocated 65,536-bin buffer updated in-place per valid pixel.
     let mut histogram = vec![0u64; 65536];
     let nodata_u16 = nodata_val.map(|nd| nd.round() as u16);
 
@@ -804,7 +804,7 @@ pub fn compute_16bit_percentiles<R: Read + Seek>(
                             r * tiles_across + c
                         })
                     })
-                    // Alasan teknis `mut acc`: akumulator dedup terurut pada `Iterator::fold`.
+                    // Technical reason for `mut acc`: ordered deduplication accumulator in `Iterator::fold`.
                     .fold(Vec::new(), |mut acc, idx| {
                         if !acc.contains(&idx) {
                             acc.push(idx);
@@ -820,7 +820,7 @@ pub fn compute_16bit_percentiles<R: Read + Seek>(
             } else {
                 (0..64)
                     .map(|step| (step * (count - 1)) / 63)
-                    // Alasan teknis `mut acc`: akumulator dedup terurut pada `Iterator::fold`.
+                    // Technical reason for `mut acc`: ordered deduplication accumulator in `Iterator::fold`.
                     .fold(Vec::new(), |mut acc, idx| {
                         if !acc.contains(&idx) {
                             acc.push(idx);
@@ -863,7 +863,7 @@ pub fn compute_16bit_percentiles<R: Read + Seek>(
         ControlFlow::Break(res) => res?,
     };
 
-    // Jika histogram masih kosong (semua 64 tile nodata/alpha=0), scan tile tambahan
+    // If the histogram is still empty (all 64 sampled tiles were nodata/alpha=0), scan additional tiles
     let total_samples = if primary_samples > 0 {
         primary_samples
     } else {
@@ -937,21 +937,21 @@ pub fn compute_16bit_percentiles<R: Read + Seek>(
         ControlFlow::Continue((_, lo, hi, _)) => (lo, hi),
     };
 
-    // Periksa apakah data sudah full-range
+    // Check whether the data is already full-range
     let is_full_range = lo <= 50.0 && hi >= 65400.0;
 
     Ok((lo, hi, is_full_range))
 }
 
 // ============================================================================
-// 5. STREAMING TILE-ROW ASSEMBLY KE RESAMPLER
+// 5. STREAMING TILE-ROW ASSEMBLY TO RESAMPLER
 // ============================================================================
 
-/// Memproses seluruh data GeoTIFF dan mengalirkannya ke `StreamingResampler`.
+/// Processes all GeoTIFF image data and streams it into `StreamingResampler`.
 ///
-/// Untuk citra Tiled: Merakit satu strip tile penuh ($W \times TileHeight$) lalu
-/// menyuapkannya per baris ke resampler (pilihan arsitektur Opsi i).
-/// Untuk citra Stripped: Membaca per strip langsung dan menyuapkan baris-barisnya.
+/// For tiled images: assembles one full tile strip ($W \times TileHeight$) and feeds it
+/// row-by-row into the resampler (Option i architecture choice).
+/// For stripped images: reads each strip directly and feeds its rows.
 #[allow(clippy::too_many_arguments)]
 pub fn stream_geotiff_to_resampler<R: Read + Seek>(
     decoder: &mut Decoder<R>,
@@ -998,7 +998,7 @@ pub fn stream_geotiff_to_resampler<R: Read + Seek>(
 
                 if is_16bit {
                     let (lo, hi) = u16_stretch.unwrap_or((0.0, 65535.0));
-                    // Alasan teknis `let mut strip_buf`: buffer strip 1 baris tile yang diisi in-place dari banyak tile horizontal.
+                    // Technical reason for `let mut strip_buf`: single tile-row strip buffer populated in-place from multiple horizontal tiles.
                     let mut strip_buf = vec![0u16; width_usize * actual_h_usize * target_channels];
 
                     (0..tiles_across).for_each(|tc| {
@@ -1036,7 +1036,7 @@ pub fn stream_geotiff_to_resampler<R: Read + Seek>(
                         }
                     });
 
-                    // Suapkan baris-baris strip ke resampler
+                    // Feed strip rows into the resampler
                     strip_buf
                         .chunks_exact(width_usize * target_channels)
                         .enumerate()
@@ -1048,7 +1048,7 @@ pub fn stream_geotiff_to_resampler<R: Read + Seek>(
                             resampler.push_row_u16(y_in, row, lo, hi, cancel_token)
                         })
                 } else {
-                    // Alasan teknis `let mut strip_buf`: buffer strip 1 baris tile yang diisi in-place dari banyak tile horizontal.
+                    // Technical reason for `let mut strip_buf`: single tile-row strip buffer populated in-place from multiple horizontal tiles.
                     let mut strip_buf = vec![0u8; width_usize * actual_h_usize * target_channels];
 
                     (0..tiles_across).for_each(|tc| {
@@ -1086,7 +1086,7 @@ pub fn stream_geotiff_to_resampler<R: Read + Seek>(
                         }
                     });
 
-                    // Suapkan baris-baris strip ke resampler
+                    // Feed strip rows into the resampler
                     strip_buf
                         .chunks_exact(width_usize * target_channels)
                         .enumerate()
@@ -1125,7 +1125,7 @@ pub fn stream_geotiff_to_resampler<R: Read + Seek>(
                         let Ok(DecodingResult::U16(strip_data)) = decoder.read_chunk(si) else {
                             return Ok(current_y);
                         };
-                        // Alasan teknis `let mut row_buf`: satu buffer baris tunggal dipakai ulang per baris strip agar RAM O(1).
+                        // Technical reason for `let mut row_buf`: single reusable row buffer per strip row to keep RAM O(1).
                         let mut row_buf = vec![0u16; width_usize * target_channels];
 
                         strip_data
@@ -1153,7 +1153,7 @@ pub fn stream_geotiff_to_resampler<R: Read + Seek>(
                         let Ok(DecodingResult::U8(strip_data)) = decoder.read_chunk(si) else {
                             return Ok(current_y);
                         };
-                        // Alasan teknis `let mut row_buf`: satu buffer baris tunggal dipakai ulang per baris strip agar RAM O(1).
+                        // Technical reason for `let mut row_buf`: single reusable row buffer per strip row to keep RAM O(1).
                         let mut row_buf = vec![0u8; width_usize * target_channels];
 
                         strip_data
@@ -1326,11 +1326,11 @@ fn blit_pixel_u16(
 }
 
 // ============================================================================
-// 6. DETEKSI PIRAMIDA INTERNAL (OVERVIEW IFD)
+// 6. INTERNAL PYRAMID DETECTION (OVERVIEW IFD)
 // ============================================================================
 
-/// Memeriksa apakah berkas memiliki sub-IFD piramida resolusi (overview)
-/// dan memilih indeks IFD yang paling mendekati target display (>= 4.096 px).
+/// Checks whether the file contains resolution pyramid (overview) sub-IFDs
+/// and selects the IFD index closest to the display target (>= 4,096 px).
 pub fn find_best_overview_ifd<R: Read + Seek>(
     decoder: &mut Decoder<R>,
 ) -> Result<Option<usize>, OrthoImportError> {
@@ -1352,7 +1352,7 @@ pub fn find_best_overview_ifd<R: Read + Seek>(
     .min_by_key(|&(_, longest)| longest)
     .map(|(ifd_idx, _)| ifd_idx);
 
-    // Kembalikan cursor ke IFD pertama (indeks 0) jika overview tidak digunakan
+    // Reset cursor back to the first IFD (index 0) if no overview is used
     let _ = decoder.seek_to_image(0);
 
     Ok(best_ifd)

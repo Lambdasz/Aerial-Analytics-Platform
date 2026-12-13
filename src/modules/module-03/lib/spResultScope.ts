@@ -1,18 +1,18 @@
 /**
- * Helper fungsional murni (zero I/O, zero `for`, zero `let`) untuk isolasi
- * Spatial Result berbasis proyek (`project_id`) di Modul 03.
+ * Pure functional helpers (zero I/O, zero `for`, zero `let`) for project-scoped
+ * Spatial Result isolation (`project_id`) in Module 03.
  */
 
-/** Memangkas whitespace pada `projectId` dan mengubah string kosong menjadi `null`. Pure. */
+/** Trims whitespace on `projectId` and converts empty strings to `null`. Pure. */
 export function normalizeProjectId(raw?: string | null): string | null {
   const trimmed = raw?.trim();
   return trimmed && trimmed.length > 0 ? trimmed : null;
 }
 
 /**
- * Mengembalikan `true` hanya apabila `entityProjectId` cocok persis dengan `activeProjectId`
- * (keduanya non-kosong). Digunakan sebagai guard ketat pada event real-time `spatial_result:saved`
- * agar hasil dari proyek lain atau baris legacy `null` tidak bocor ke proyek aktif/baru. Pure.
+ * Returns `true` only when `entityProjectId` exactly matches `activeProjectId`
+ * (both non-empty). Used as a strict guard on real-time `spatial_result:saved` events
+ * so results from other projects or legacy `null` rows never leak into the active/new project. Pure.
  */
 export function matchesActiveProject(
   entityProjectId: string | null | undefined,
@@ -24,8 +24,8 @@ export function matchesActiveProject(
 }
 
 /**
- * Defense-in-depth pure filter: menyaring koleksi hasil spasial (baik `LayerPayload`
- * maupun `SpatialResultSummary`) sehingga hanya entitas milik `activeProjectId` yang lolos. Pure.
+ * Defense-in-depth pure filter: filters a collection of spatial results (both `LayerPayload`
+ * and `SpatialResultSummary`) so only entities owned by `activeProjectId` pass through. Pure.
  */
 export function filterSpatialResultsForProject<T extends { project_id?: string | null }>(
   items: ReadonlyArray<T>,

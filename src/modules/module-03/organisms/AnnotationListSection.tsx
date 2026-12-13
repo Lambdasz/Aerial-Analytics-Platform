@@ -8,7 +8,7 @@ import { useI18n } from "../../../lib/i18n";
 
 export interface AnnotationListSectionProps {
   annotations: AnnotationFeature[];
-  /** Label konteks sesi target saat membuat anotasi baru. */
+  /** Target session context label when creating a new annotation. */
   createScopeLabel?: string | null;
   isPickingAnnotation: boolean;
   pickingGeomType: AnnotationGeomType;
@@ -43,7 +43,7 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
         borderTop: "1px solid var(--color-hairline-silver)",
       }}
     >
-      {/* Header Seksi Anotasi */}
+      {/* Annotations Section Header */}
       <div
         style={{
           display: "flex",
@@ -89,7 +89,7 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
         )}
       </div>
 
-      {/* Tombol Utama Catat Anotasi Spasial */}
+      {/* Primary Button to Record a Spatial Annotation */}
       <Button
         fill
         icon="plus"
@@ -108,10 +108,10 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
         }}
       />
 
-      {/* Interactive Helper Banner saat Mode Menentukan Lokasi Anotasi di Peta */}
+      {/* Interactive Helper Banner when Picking an Annotation Location on the Map */}
       {isPickingAnnotation && <AnnotationInteractiveBanner pickingGeomType={pickingGeomType} />}
 
-      {/* Daftar Anotasi */}
+      {/* Annotation List */}
       {annotations.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
           {annotations.map((annotation) => {

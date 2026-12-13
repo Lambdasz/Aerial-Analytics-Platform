@@ -5,9 +5,9 @@ import type { AoiFeature } from "../types/aoi";
 import type { SessionSelection } from "../types/session";
 
 export interface UseSavedAoisOptions {
-  /** ID proyek aktif dari Modul 1 — mengisolasi daftar AOI per proyek. */
+  /** Active project ID from Module 1 — isolates the AOI list per project. */
   activeProjectId?: string | null;
-  /** Pilihan sesi aktif dari FlightSessionSelector. */
+  /** Active session selection from FlightSessionSelector. */
   selection?: SessionSelection;
 }
 
@@ -24,8 +24,8 @@ export function useSavedAois({
   const selectionSessionId = selection.type === "session" ? selection.sessionId : null;
 
   useEffect(() => {
-    // Alasan teknis `let` mutable: callback cleanup React useEffect harus membatalkan update
-    // state dari Promise Tauri invoke() saat scope berubah atau komponen unmount.
+    // Technical reason for `let`: the React useEffect cleanup callback must cancel state
+    // updates from the Tauri invoke() Promise when the scope changes or the component unmounts.
     let cancelled = false;
     const effectiveSelection: SessionSelection =
       selectionType === "session" && selectionSessionId
