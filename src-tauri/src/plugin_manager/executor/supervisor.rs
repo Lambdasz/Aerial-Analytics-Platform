@@ -184,20 +184,21 @@ fn verify_artifact_sandbox(
         )));
     }
 
-    match (output_dir.canonicalize(), fp.canonicalize()) {
-        (Ok(canonical_dir), Ok(canonical_art)) => {
-            if !canonical_art.starts_with(&canonical_dir) {
-                return Err(PluginError::SecurityViolation(format!(
-                    "Artifact '{}' escapes sandboxed output directory: {:?}",
-                    key, fp
-                )));
-            }
-            Ok(())
-        }
-        _ => Err(PluginError::SecurityViolation(format!(
+    let (Ok(canonical_dir), Ok(canonical_art)) = (output_dir.canonicalize(), fp.canonicalize())
+    else {
+        return Err(PluginError::SecurityViolation(format!(
             "Failed to verify sandbox canonical boundaries for artifact '{}': {:?}",
             key, fp
-        ))),
+        )));
+    };
+
+    if canonical_art.starts_with(&canonical_dir) {
+        Ok(())
+    } else {
+        Err(PluginError::SecurityViolation(format!(
+            "Artifact '{}' escapes sandboxed output directory: {:?}",
+            key, fp
+        )))
     }
 }
 

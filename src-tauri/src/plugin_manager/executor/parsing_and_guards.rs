@@ -96,6 +96,26 @@ fn has_only_string_keys(val: &serde_yaml::Value) -> bool {
     }
 }
 
+/// Builds one artifact entry, resolving a relative `file_path` against `output_dir`.
+///
+/// # Purity
+/// Pure deterministic projection of a JSON value; zero I/O.
+fn parse_artifact_entry(art: &serde_json::Value, output_dir: &Path) -> VerifiedArtifactDto {
+    let fp_str = art["file_path"].as_str().unwrap_or_default();
+    let fp = if Path::new(fp_str).is_absolute() {
+        PathBuf::from(fp_str)
+    } else {
+        output_dir.join(fp_str)
+    };
+    VerifiedArtifactDto {
+        file_path: fp.to_string_lossy().into_owned(),
+        format: art["format"].as_str().unwrap_or_default().to_string(),
+        bounds: art["bounds"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(|b| b.as_f64()).collect()),
+    }
+}
+
 /// Parses a plugin's raw `result.yaml` payload into a [`StandardJobResultDto`],
 /// resolving relative artifact paths against `output_dir` cleanly via lazy iteration.
 ///
@@ -147,27 +167,7 @@ pub(super) fn parse_result_yaml(
         .as_object()
         .map(|arts| {
             arts.iter()
-                .map(|(key, art)| {
-                    let fp_str = art["file_path"].as_str().unwrap_or_default();
-                    let fp = if Path::new(fp_str).is_absolute() {
-                        PathBuf::from(fp_str)
-                    } else {
-                        output_dir.join(fp_str)
-                    };
-                    let format_str = art["format"].as_str().unwrap_or_default().to_string();
-                    let bounds = art["bounds"]
-                        .as_array()
-                        .map(|arr| arr.iter().filter_map(|b| b.as_f64()).collect::<Vec<f64>>());
-
-                    (
-                        key.clone(),
-                        VerifiedArtifactDto {
-                            file_path: fp.to_string_lossy().into_owned(),
-                            format: format_str,
-                            bounds,
-                        },
-                    )
-                })
+                .map(|(key, art)| (key.clone(), parse_artifact_entry(art, output_dir)))
                 .collect()
         })
         .unwrap_or_default();
