@@ -63,7 +63,6 @@ pub(super) async fn supervise_execution_with_emitter<F>(
 where
     F: FnMut(&JobProgress) + Send,
 {
-    use tokio::io::AsyncBufReadExt;
     use tokio::time::{timeout, Duration};
 
     let child_pid = child.id();
@@ -85,85 +84,118 @@ where
         String::from_utf8_lossy(&buf).into_owned()
     });
 
-    // Throttle window for progress updates: a chatty plugin writing many
-    // PROGRESS: lines per second must not flood the shared jobs_tracker
-    // write-lock or the Tauri IPC channel.
-    const PROGRESS_MIN_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
-
     let supervise_fut = async {
-        let mut lines = tokio::io::BufReader::new(stdout).lines();
-        let mut last_emitted: Option<(u8, String, std::time::Instant)> = None;
-        while let Ok(Some(line)) = lines.next_line().await {
-            if let Some(progress) = parse_progress_line(&line) {
-                let now = std::time::Instant::now();
-                let emit = should_emit_progress(
-                    last_emitted
-                        .as_ref()
-                        .map(|(pct, stage, at)| (*pct, stage.as_str(), *at)),
-                    &progress,
-                    now,
-                    PROGRESS_MIN_INTERVAL,
-                );
-
-                if emit {
-                    // Update tracker status in memory
-                    {
-                        let mut tracker = jobs_tracker.write().await;
-                        if let Some(record) = tracker.jobs.get_mut(&job_id) {
-                            record.status = JobStatusDto::Running {
-                                progress_pct: progress.percent,
-                                stage: progress.stage.clone(),
-                            };
-                        }
-                    }
-                    on_progress(&progress);
-                    last_emitted = Some((progress.percent, progress.stage.clone(), now));
-                }
-            }
-        }
+        stream_stdout_progress(stdout, &job_id, &jobs_tracker, &mut on_progress).await;
         child.wait().await
     };
 
-    let execution_result = timeout(Duration::from_secs(timeout_secs), supervise_fut).await;
-
-    match execution_result {
-        Err(_) => {
-            // Kill the process group while the child is still unreaped so /proc/<pid>/stat
-            // retains its pgrp and grandchild workers are terminated cleanly before wait().
-            if let Some(pid) = child_pid {
-                let _ = tokio::task::spawn_blocking(move || {
-                    kill_process_tree(pid);
-                })
-                .await;
-            }
-            let _ = child.kill().await;
-            stderr_handle.abort();
-            Err(PluginError::Timeout(timeout_secs))
-        }
+    match timeout(Duration::from_secs(timeout_secs), supervise_fut).await {
+        Err(_) => Err(abort_timed_out(&mut child, child_pid, &stderr_handle, timeout_secs).await),
         Ok(Err(io_err)) => {
             stderr_handle.abort();
             Err(PluginError::Io(io_err.to_string()))
         }
-        Ok(Ok(status)) => {
-            let stderr_output = stderr_handle.await.unwrap_or_default();
-            let has_result_file = tokio::fs::try_exists(&result_path).await.unwrap_or(false);
-            if status.success() || has_result_file {
-                // Plugin may have written a structured failure result.yaml before exit 1.
-                // Offload synchronous fs checks and result.yaml parsing off the Tokio worker.
-                let rp = result_path.clone();
-                let od = output_dir.clone();
-                tokio::task::spawn_blocking(move || read_and_validate_result(&rp, &od))
-                    .await
-                    .map_err(|e| PluginError::Io(format!("Result validation task failed: {}", e)))?
-            } else {
-                Err(PluginError::SpawnFailed(format!(
-                    "Plugin process failed with status {}. Stderr: {}",
-                    status,
-                    stderr_output.trim()
-                )))
-            }
-        }
+        Ok(Ok(status)) => collect_result(status, stderr_handle, result_path, output_dir).await,
     }
+}
+
+/// Throttle window for progress updates: a chatty plugin writing many
+/// `PROGRESS:` lines per second must not flood the shared jobs_tracker
+/// write-lock or the Tauri IPC channel.
+const PROGRESS_MIN_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Reads the plugin's stdout until it closes; every `PROGRESS:` line that
+/// passes the throttle updates the job's `Running` status and reaches `on_progress`.
+///
+/// # Purity
+/// Impure async I/O: reads the pipe, the monotonic clock and the tracker lock.
+async fn stream_stdout_progress<F>(
+    stdout: tokio::process::ChildStdout,
+    job_id: &str,
+    jobs_tracker: &std::sync::Arc<tokio::sync::RwLock<ActiveJobTracker>>,
+    on_progress: &mut F,
+) where
+    F: FnMut(&JobProgress),
+{
+    use tokio::io::AsyncBufReadExt;
+
+    let mut lines = tokio::io::BufReader::new(stdout).lines();
+    let mut last_emitted: Option<(u8, String, std::time::Instant)> = None;
+    while let Ok(Some(line)) = lines.next_line().await {
+        let Some(progress) = parse_progress_line(&line) else {
+            continue;
+        };
+        let now = std::time::Instant::now();
+        let last = last_emitted
+            .as_ref()
+            .map(|(pct, stage, at)| (*pct, stage.as_str(), *at));
+        if !should_emit_progress(last, &progress, now, PROGRESS_MIN_INTERVAL) {
+            continue;
+        }
+        record_progress(jobs_tracker, job_id, &progress).await;
+        on_progress(&progress);
+        last_emitted = Some((progress.percent, progress.stage.clone(), now));
+    }
+}
+
+/// Stores `progress` as the job's `Running` status, if the job is still tracked.
+async fn record_progress(
+    jobs_tracker: &std::sync::Arc<tokio::sync::RwLock<ActiveJobTracker>>,
+    job_id: &str,
+    progress: &JobProgress,
+) {
+    if let Some(record) = jobs_tracker.write().await.jobs.get_mut(job_id) {
+        record.status = JobStatusDto::Running {
+            progress_pct: progress.percent,
+            stage: progress.stage.clone(),
+        };
+    }
+}
+
+/// Kills a plugin that outlived its timeout and returns the error to report.
+///
+/// The process group is killed while the child is still unreaped, so
+/// `/proc/<pid>/stat` retains its pgrp and grandchild workers are terminated
+/// cleanly before `wait()`.
+async fn abort_timed_out(
+    child: &mut tokio::process::Child,
+    child_pid: Option<u32>,
+    stderr_handle: &tokio::task::JoinHandle<String>,
+    timeout_secs: u64,
+) -> PluginError {
+    if let Some(pid) = child_pid {
+        let _ = tokio::task::spawn_blocking(move || kill_process_tree(pid)).await;
+    }
+    let _ = child.kill().await;
+    stderr_handle.abort();
+    PluginError::Timeout(timeout_secs)
+}
+
+/// Turns a finished child into the job result.
+///
+/// A plugin may write a structured failure `result.yaml` before exiting
+/// non-zero, so a result file is read whenever it exists. Without one, a failed
+/// exit becomes an error carrying the plugin's stderr. File checks and YAML
+/// parsing run on the blocking pool.
+async fn collect_result(
+    status: std::process::ExitStatus,
+    stderr_handle: tokio::task::JoinHandle<String>,
+    result_path: PathBuf,
+    output_dir: PathBuf,
+) -> Result<StandardJobResultDto, PluginError> {
+    let stderr_output = stderr_handle.await.unwrap_or_default();
+    let has_result_file = tokio::fs::try_exists(&result_path).await.unwrap_or(false);
+    if !(status.success() || has_result_file) {
+        return Err(PluginError::SpawnFailed(format!(
+            "Plugin process failed with status {}. Stderr: {}",
+            status,
+            stderr_output.trim()
+        )));
+    }
+
+    tokio::task::spawn_blocking(move || read_and_validate_result(&result_path, &output_dir))
+        .await
+        .map_err(|e| PluginError::Io(format!("Result validation task failed: {}", e)))?
 }
 
 /// Validates that a single artifact exists on disk and resides strictly inside `output_dir`.
