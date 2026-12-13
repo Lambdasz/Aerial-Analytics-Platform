@@ -5,14 +5,67 @@ import { Navbar } from "./Navbar";
 import { Sidebar } from "./Sidebar";
 import { DEFAULT_MODULE_ID, findModule, findModuleBySlug, moduleHash } from "./modules";
 
+const SIDEBAR_COLLAPSED_KEY = "aap_sidebar_collapsed";
+const SIDEBAR_WIDTH_KEY = "aap_sidebar_width";
+export const DEFAULT_SIDEBAR_WIDTH = 260;
+export const MIN_SIDEBAR_WIDTH = 220;
+export const MAX_SIDEBAR_WIDTH = 520;
+
+function clampSidebarWidth(width: number): number {
+  return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(width)));
+}
+
+function readStoredCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function readStoredWidth(): number {
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_WIDTH_KEY);
+    if (!raw) return DEFAULT_SIDEBAR_WIDTH;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? clampSidebarWidth(parsed) : DEFAULT_SIDEBAR_WIDTH;
+  } catch {
+    return DEFAULT_SIDEBAR_WIDTH;
+  }
+}
+
 export function AppShell() {
   // Read the URL syncs on first render
   const [activeModuleId, setActiveModuleId] = useState(
     () => findModuleBySlug(window.location.hash)?.id ?? DEFAULT_MODULE_ID,
   );
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readStoredCollapsed);
+  const [sidebarWidth, setSidebarWidth] = useState(readStoredWidth);
 
   const activeModule = findModule(activeModuleId);
   const ActivePage = activeModule.Page;
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
+      } catch {
+        // Ignore storage errors in restricted environments.
+      }
+      return next;
+    });
+  }, []);
+
+  const handleResizeSidebar = useCallback((nextWidth: number) => {
+    const clamped = clampSidebarWidth(nextWidth);
+    setSidebarWidth(clamped);
+    try {
+      window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(clamped));
+    } catch {
+      // Ignore storage errors in restricted environments.
+    }
+  }, []);
 
   // Writes slug to url
   const navigateToModule = useCallback((moduleId: string) => {
@@ -65,9 +118,23 @@ export function AppShell() {
   return (
     <CurrentProjectProvider>
       <div className="app-shell">
-        <Navbar />
+        <Navbar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} />
         <div className="app-shell_body">
-          <Sidebar activeModuleId={activeModuleId} onSelectModule={navigateToModule} />
+          <Sidebar
+            activeModuleId={activeModuleId}
+            onSelectModule={navigateToModule}
+            collapsed={sidebarCollapsed}
+            onClose={() => {
+              setSidebarCollapsed(true);
+              try {
+                window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "true");
+              } catch {
+                // Ignore storage errors in restricted environments.
+              }
+            }}
+            width={sidebarWidth}
+            onResizeWidth={handleResizeSidebar}
+          />
           <main className="app-shell_content">
             <ActivePage />
           </main>
