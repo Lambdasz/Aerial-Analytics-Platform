@@ -18,10 +18,10 @@ python3 -m venv /tmp/aap-guide-venv
 
 ## Current state
 
-The committed PDF is edition 1.3. This source already carries the edition 1.4 text changes: the
-cover series line, the current commit in the imprint, the GPL-3.0 licence and the sections for
-drone profiles, background tasks, plot promotion and the export preview.
+The committed PDF is edition 1.3. This source already carries the edition 1.4 cover and imprint:
+the series line, the current commit, the GPL-3.0 licence and the edition number.
 
-The screenshot set is not in the repository. Edition 1.4 cannot be rebuilt until the shots are
-taken from the running app with realistic data; the figure names in `build.py` are the list of
-files the build expects.
+The screenshot set is not in the repository, so edition 1.4 cannot be rebuilt yet. It also needs
+the new sections for drone profiles, background tasks, plot promotion and the export preview,
+written against the shots taken from the running app. The figure names in `build.py` are the list
+of files the build expects.
