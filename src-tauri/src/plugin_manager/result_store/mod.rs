@@ -21,8 +21,8 @@ mod schema;
 mod store;
 
 pub use legacy_compat::{
-    all_artifacts, delete_for_image, latest_artifact, latest_artifact_for_plugin, latest_for_image,
-    latest_metric, migrate_result_schema, stored_artifacts_for_images, upsert_result,
+    delete_for_image, latest_artifact, latest_artifact_for_plugin, latest_for_image, latest_metric,
+    migrate_result_schema, upsert_result,
 };
 pub use models::{ImagePluginResult, ResultStoreError, StoredArtifact};
 pub use store::ResultStore;

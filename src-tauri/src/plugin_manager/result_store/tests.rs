@@ -434,3 +434,59 @@ fn scope_read_queries_order_sessions_and_report_missing_ids() {
         SessionError::NotFound { .. }
     ));
 }
+
+#[test]
+fn legacy_compat_refuses_in_memory_rusqlite_connection() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    let err = super::migrate_result_schema(&conn).unwrap_err();
+    assert!(matches!(err, super::ResultStoreError::InMemoryUnsupported));
+}
+
+#[test]
+fn legacy_compat_roundtrips_via_diesel_on_tempdir_db() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("compat.db");
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+
+    super::migrate_result_schema(&conn).unwrap();
+    super::upsert_result(
+        &conn,
+        "img-compat",
+        Some("sess-1"),
+        "rgb-vegetation-detection",
+        Some("exec-1"),
+        &json!({ "coverage_percentage": 48.5 }),
+        &json!({ "vegetation_mask": { "file_path": "/tmp/compat_mask.png", "format": "image/png" } }),
+    )
+    .unwrap();
+
+    let diesel_store = ResultStore::new(db_path);
+    let via_diesel = diesel_store.latest_for_image("img-compat").unwrap();
+    let via_compat = super::latest_for_image(&conn, "img-compat").unwrap();
+    assert_eq!(via_compat.len(), 1);
+    assert_eq!(via_compat, via_diesel);
+    assert_eq!(
+        super::latest_metric(&conn, "img-compat", &["coverage_percentage"]).unwrap(),
+        Some((48.5, "rgb-vegetation-detection".to_string()))
+    );
+    assert_eq!(
+        super::latest_artifact(&conn, "img-compat", &["vegetation_mask"], "image/").unwrap(),
+        Some("/tmp/compat_mask.png".to_string())
+    );
+    assert_eq!(
+        super::latest_artifact_for_plugin(
+            &conn,
+            "img-compat",
+            "rgb-vegetation-detection",
+            "vegetation_mask",
+            Some("image/"),
+        )
+        .unwrap(),
+        Some("/tmp/compat_mask.png".to_string())
+    );
+    assert_eq!(super::delete_for_image(&conn, "img-compat").unwrap(), 1);
+    assert!(diesel_store
+        .latest_for_image("img-compat")
+        .unwrap()
+        .is_empty());
+}
