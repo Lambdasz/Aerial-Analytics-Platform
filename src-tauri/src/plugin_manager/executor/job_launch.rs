@@ -16,8 +16,8 @@ use super::request_validation::{
 use super::supervisor::supervise_execution;
 use super::target_lookup::autofill_image_metadata;
 use super::types_and_gating::{
-    build_execution_payload, extract_execution_target, JobHandleDto, JobStatusDto,
-    PluginExecutionTarget, StartJobRequestDto,
+    build_execution_payload, extract_execution_target, resolve_effective_parameters, JobHandleDto,
+    JobStatusDto, PluginExecutionTarget, StartJobRequestDto,
 };
 use super::{ActiveJobTracker, JobRecord};
 use crate::plugin_manager::error::CommandError;
@@ -36,12 +36,13 @@ pub(crate) async fn start_plugin_job_internal(
     app: Option<tauri::AppHandle>,
     state: &crate::AppState,
 ) -> Result<JobHandleDto, CommandError> {
-    let (target, contract) = resolve_plugin_target(&request.plugin_id, state).await?;
+    let (target, contract, effective_parameters) =
+        resolve_plugin_target_and_params(&request.plugin_id, &request.parameters, state).await?;
     // Reject a request the plugin's own contract forbids before any sandbox
     // or process exists; form values are normalised to their declared types.
     validate_mime_type(&contract.supported_mime_types, &request.mime_type)?;
     validate_aoi(request.aoi.as_ref())?;
-    request.parameters = validate_parameters(&contract.parameter_defs, &request.parameters)?;
+    request.parameters = validate_parameters(&contract.parameter_defs, &effective_parameters)?;
     validate_and_autofill_request(&mut request, state).await?;
 
     let job_id = generate_job_id();
@@ -143,16 +144,36 @@ pub(crate) async fn start_plugin_job_internal(
 }
 
 /// Acquires a short read lock on `state.plugins` and delegates pure execution
-/// gating, target extraction ([`extract_execution_target`]) and contract
-/// projection ([`extract_request_contract`]).
-async fn resolve_plugin_target(
+/// gating, target extraction ([`extract_execution_target`]), contract projection
+/// ([`extract_request_contract`]), and three-layer parameter resolution
+/// ([`resolve_effective_parameters`]).
+async fn resolve_plugin_target_and_params(
     plugin_id: &str,
+    overrides: &std::collections::HashMap<String, serde_json::Value>,
     state: &crate::AppState,
-) -> Result<(PluginExecutionTarget, RequestContract), CommandError> {
+) -> Result<
+    (
+        PluginExecutionTarget,
+        RequestContract,
+        std::collections::HashMap<String, serde_json::Value>,
+    ),
+    CommandError,
+> {
     let registry = state.plugins.read().await;
     let target = extract_execution_target(plugin_id, &registry)?;
     let contract = extract_request_contract(plugin_id, &registry)?;
-    Ok((target, contract))
+    let effective_parameters = registry
+        .plugins
+        .get(plugin_id)
+        .map(|bundle| {
+            resolve_effective_parameters(
+                &bundle.parameters_raw,
+                &bundle.custom_parameters,
+                overrides,
+            )
+        })
+        .unwrap_or_else(|| overrides.clone());
+    Ok((target, contract, effective_parameters))
 }
 
 /// Validates target image existence on disk and backfills missing EXIF/image

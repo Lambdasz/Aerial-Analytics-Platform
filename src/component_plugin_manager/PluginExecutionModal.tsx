@@ -22,6 +22,8 @@ export interface PluginExecutionTarget {
   imageId?: string;
   mimeType: string;
   sessionId?: string;
+  /** Optional display name of the flight session for structured layer naming. */
+  sessionName?: string;
   aoi?: unknown;
   /** Optional georeference / EXIF metadata (e.g., for clipped orthomosaic targets). */
   metadata?: Record<string, unknown>;
