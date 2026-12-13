@@ -30,8 +30,9 @@ pub fn vegetation_index(rgb: &RgbArray, method: &str) -> Result<Vec<f64>> {
 }
 
 /// Thresholds index values into a 0/1 mask. Pure.
+#[allow(clippy::manual_range_contains)]
 pub fn apply_threshold(index: &[f64], threshold_value: f64) -> Result<Vec<u8>> {
-    if !(0.0..=1.0).contains(&threshold_value) {
+    if !(threshold_value >= 0.0 && threshold_value <= 1.0) {
         return Err(PluginError::Value(format!(
             "threshold_value must be between 0.0 and 1.0, got {threshold_value}"
         )));
@@ -76,5 +77,8 @@ mod tests {
     fn unknown_method_and_out_of_range_threshold_fail() {
         assert!(pixel_index("XYZ", [0.1, 0.2, 0.3]).is_err());
         assert!(apply_threshold(&[0.5], 1.5).is_err());
+        assert!(apply_threshold(&[0.5], f64::NAN).is_err());
+        assert!(apply_threshold(&[0.5], f64::INFINITY).is_err());
+        assert!(apply_threshold(&[0.5], f64::NEG_INFINITY).is_err());
     }
 }
