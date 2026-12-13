@@ -4,7 +4,7 @@ metadata:
   id: vegetation-coverage-analytics
   name: Vegetation Coverage Analytics
   version: 1.2.3
-  author: PBL Team 2026
+  author: Lambdasz
   license: GPL-3.0
   description: "Quantifies vegetation coverage from a binary vegetation mask: coverage
     percentage, vegetated area, low/medium/high classification, NxN zonation grid

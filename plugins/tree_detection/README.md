@@ -1,4 +1,4 @@
-# Tree Detection & Counting (Module 7)
+# Tree Detection and Counting
 
 An Aerial Analytics Platform plugin that detects tree crowns in RGB drone imagery, filters them by
 confidence, maps each tree to WGS84 coordinates, and counts the trees and computes their density.
@@ -7,6 +7,13 @@ confidence, maps each tree to WGS84 coordinates, and counts the trees and comput
 - **Category:** `tree_detection`
 - **Runtime:** Rust binary (`bin/main`); DeepForest runs through ONNX Runtime, no Python needed
 - **Inter-module contract:** [CONTRACT.md](CONTRACT.md) (read this if you work on Module 2, 3, 9, 10, or 11)
+
+## Install
+
+1. Build and pack the plugin from the repository root: `npm run plugins:build && npm run plugins:pack`.
+2. Open the **Plugin Manager** in the app and install
+   `plugins/dist/tree-detection-counting-1.3.0-<os>-<arch>.zip`.
+3. Confirm the model download when the Plugin Manager asks for it.
 
 The plugin is written in Rust: payload parsing, image preprocessing, canopy filtering,
 deduplication, georeferencing, counting, density, the PNG overlay and the result files. The

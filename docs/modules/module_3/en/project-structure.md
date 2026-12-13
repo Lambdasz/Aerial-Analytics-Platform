@@ -160,7 +160,6 @@ src/modules/module-03/
 ├── store/                        # Cross-component state stores
 │   └── ImageSyncContext.tsx      # Context provider synchronizing active image highlights
 └── docs/                         # Internal specifications and reference documents
-    ├── Proyek.md                 # PBL 2026 project specification copy
     ├── README_UMUM.md            # General overview of aerial visualization
     └── README_modul3.md          # Technical notes on Module 3 requirements
 ```

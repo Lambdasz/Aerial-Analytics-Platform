@@ -5,7 +5,7 @@ metadata:
   id: "template-analysis-plugin"
   name: "Template Analysis Plugin"
   version: "1.1.0"
-  author: "PBL Team 2026"
+  author: "Lambdasz"
   license: "GPL-3.0"
   description: "Canonical starter template for analytical plugins in the Aerial Analytics Platform. Returns sample metrics; disabled by default."
   category: "vegetation"
