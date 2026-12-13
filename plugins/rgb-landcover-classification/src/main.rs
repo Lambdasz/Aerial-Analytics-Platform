@@ -1,7 +1,7 @@
 //! Imperative Shell for Module 8 (CLI, YAML/JSON I/O, image loading, PROGRESS emission).
 
 use rgb_landcover_classification::geo::{rasterize_geometry_mask, resolve_wgs84_georeference};
-use rgb_landcover_classification::health::{health_report, HealthProbe};
+use rgb_landcover_classification::health::{health_report, manifest_metadata, HealthProbe};
 use rgb_landcover_classification::inference::run_tiled_onnx_inference;
 use rgb_landcover_classification::params::validate_parameters;
 use rgb_landcover_classification::paths::resolve_from_env;
@@ -57,6 +57,28 @@ fn write_failure(path: &Path, execution_id: &str, message: &str) -> ExitCode {
     ExitCode::from(1)
 }
 
+/// Plugin id and version read from the `plugin.yaml` in the plugin folder, so
+/// the report carries the version the manifest declares. I/O.
+fn manifest_identity() -> (String, String) {
+    let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let beside_exe = env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent()?.parent().map(Path::to_path_buf));
+    beside_exe
+        .into_iter()
+        .chain([cwd])
+        .find_map(|dir| fs::read_to_string(dir.join("plugin.yaml")).ok())
+        .map_or_else(
+            || {
+                (
+                    "rgb-landcover-classification".to_string(),
+                    env!("CARGO_PKG_VERSION").to_string(),
+                )
+            },
+            |text| manifest_metadata(&text),
+        )
+}
+
 /// Probes the runtime (I/O) and prints the pure [`health_report`].
 fn handle_healthcheck() -> ExitCode {
     let resolved = resolve_from_env(Path::new(Backbone::Resnet101.default_onnx_path()));
@@ -65,9 +87,10 @@ fn handle_healthcheck() -> ExitCode {
         weights_found: resolved.is_file(),
         weights_path: resolved.display().to_string(),
     };
+    let (plugin_id, version) = manifest_identity();
     // Exit 0 either way: the report itself carries the status, and the core
     // reads `status`/`error` from stdout.
-    println!("{}", health_report("rgb-landcover-classification", "1.0.0", &probe));
+    println!("{}", health_report(&plugin_id, &version, &probe));
     ExitCode::SUCCESS
 }
 
