@@ -8,11 +8,6 @@ use crate::coverage::{area_metrics, calculate_coverage, classification_style, cl
 use crate::types::{BinaryMask, PlotComparison, PlotResult, PluginError, Result};
 use crate::zonation::round6;
 
-/// Ray casting point-in-polygon on lon/lat (`aap_geo::point_in_ring`). Pure.
-pub fn point_in_polygon(lon: f64, lat: f64, ring: &[(f64, f64)]) -> bool {
-    aap_geo::point_in_ring((lon, lat), ring)
-}
-
 /// Pixel selector for a polygon, using pixel centers
 /// (`aap_geo::polygon_pixel_mask`). Pure.
 pub fn polygon_pixel_mask(
@@ -176,14 +171,6 @@ mod tests {
             height,
             data,
         }
-    }
-
-    #[test]
-    fn point_in_polygon_handles_ring_and_outside() {
-        let square = [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)];
-        assert!(point_in_polygon(1.0, 1.0, &square));
-        assert!(!point_in_polygon(3.0, 1.0, &square));
-        assert!(!point_in_polygon(1.0, 1.0, &[(0.0, 0.0), (1.0, 1.0)]));
     }
 
     #[test]
