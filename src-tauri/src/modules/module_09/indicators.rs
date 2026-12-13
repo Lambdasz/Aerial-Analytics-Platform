@@ -10,13 +10,25 @@
 //! `normalise_indicators` is pure; the read/write helpers are impure and take
 //! an open SQLite connection. Follows the functional style rules NFR-9.1.6–9.1.7
 //! (`src/modules/module-09/REQUIREMENTS.md`).
+//!
+//! # Storage
+//!
+//! Queries use Diesel's query builder ([`super::orm_schema`],
+//! [`super::orm_struct`]) through [`super::db_io::with_orm`]; the additive
+//! startup DDL ([`migrate_indicator_schema`]) stays plain SQL.
 
 use chrono::{SecondsFormat, Utc};
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use diesel::prelude::*;
+use diesel::upsert::excluded;
+use diesel::Connection as _;
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+use super::db_io::with_orm;
+use super::orm_schema::{plot, plot_indicator};
+use super::orm_struct::{IndicatorRow, NewIndicatorRow};
 use super::plots::PlotError;
 
 /// DDL for the indicator table. Additive migration.
@@ -32,9 +44,6 @@ const INDICATOR_TABLE_DDL: &str = "CREATE TABLE IF NOT EXISTS plot_indicator (
     created_at   TEXT NOT NULL,
     UNIQUE(plot_id, plugin_id, indicator)
 )";
-
-const INDICATOR_COLUMNS: &str =
-    "plot_id, plugin_id, execution_id, indicator, unit, value, text_value, created_at";
 
 /// One indicator value to store.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -92,28 +101,35 @@ pub fn normalise_indicators(metrics: &Value) -> Vec<IndicatorInput> {
         .as_object()
         .into_iter()
         .flat_map(|map| map.iter())
-        .filter_map(|(key, value)| {
-            let unit = default_unit(key).map(str::to_string);
-            match value {
-                Value::Number(number) => number.as_f64().map(|value| IndicatorInput {
-                    key: key.clone(),
-                    unit,
-                    value: Value::from(value),
-                }),
-                Value::String(text) => Some(IndicatorInput {
-                    key: key.clone(),
-                    unit: None,
-                    value: Value::from(text.clone()),
-                }),
-                Value::Bool(flag) => Some(IndicatorInput {
-                    key: key.clone(),
-                    unit: None,
-                    value: Value::from(*flag),
-                }),
-                _ => None,
-            }
-        })
+        .filter_map(|(key, value)| indicator_input(key, value))
         .collect()
+}
+
+/// Indicator input for one metric, or `None` when the metric has no
+/// indicator value (see [`indicator_unit_and_value`]). Pure.
+fn indicator_input(key: &str, value: &Value) -> Option<IndicatorInput> {
+    let (unit, value) = indicator_unit_and_value(key, value)?;
+    Some(IndicatorInput {
+        key: key.to_string(),
+        unit,
+        value,
+    })
+}
+
+/// Unit and stored value of one metric: a number as `f64` with the key's
+/// known unit, text and booleans unchanged without a unit, and `None` for
+/// nulls, objects and arrays. Pure.
+fn indicator_unit_and_value(key: &str, value: &Value) -> Option<(Option<String>, Value)> {
+    match value {
+        Value::Number(number) => Some((number_unit(key), Value::from(number.as_f64()?))),
+        Value::String(_) | Value::Bool(_) => Some((None, value.clone())),
+        _ => None,
+    }
+}
+
+/// Known unit of a numeric metric, owned. Pure.
+fn number_unit(key: &str) -> Option<String> {
+    default_unit(key).map(str::to_string)
 }
 
 /// Known units for metrics the vegetation plugins emit. Pure.
@@ -139,45 +155,10 @@ pub fn default_unit(key: &str) -> Option<&'static str> {
     }
 }
 
-fn upsert_indicator(
-    conn: &Connection,
-    plot_id: &str,
-    plugin_id: &str,
-    execution_id: Option<&str>,
-    input: &IndicatorInput,
-    created_at: &str,
-) -> Result<(), PlotError> {
-    let (value, text_value): (Option<f64>, Option<String>) = match &input.value {
-        Value::Number(number) => (number.as_f64(), None),
-        Value::String(text) => (None, Some(text.clone())),
-        Value::Bool(flag) => (Some(f64::from(u8::from(*flag))), Some(flag.to_string())),
-        _ => (None, None),
-    };
-    conn.execute(
-        "INSERT INTO plot_indicator (id, plot_id, plugin_id, execution_id, indicator, unit, value, text_value, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-         ON CONFLICT(plot_id, plugin_id, indicator) DO UPDATE SET
-            execution_id = excluded.execution_id,
-            unit = excluded.unit,
-            value = excluded.value,
-            text_value = excluded.text_value,
-            created_at = excluded.created_at",
-        params![
-            Uuid::new_v4().to_string(),
-            plot_id,
-            plugin_id,
-            execution_id,
-            input.key,
-            input.unit,
-            value,
-            text_value,
-            created_at,
-        ],
-    )?;
-    Ok(())
-}
-
-/// Stores (or refreshes) the indicators of one plugin run for one plot. Impure.
+/// Stores (or refreshes) the indicators of one plugin run for one plot, in
+/// one transaction: a row per `(plot_id, plugin_id, indicator)` is inserted,
+/// or updated in place when it exists. Every row of the run gets the same
+/// `created_at`. Impure.
 pub fn save_indicators(
     conn: &Connection,
     plot_id: &str,
@@ -186,58 +167,72 @@ pub fn save_indicators(
     indicators: &[IndicatorInput],
 ) -> Result<usize, PlotError> {
     let created_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-    indicators.iter().try_for_each(|input| {
-        upsert_indicator(conn, plot_id, plugin_id, execution_id, input, &created_at)
-    })?;
-    Ok(indicators.len())
-}
-
-fn row_to_indicator(row: &Row) -> rusqlite::Result<IndicatorRecord> {
-    Ok(IndicatorRecord {
-        plot_id: row.get(0)?,
-        plugin_id: row.get(1)?,
-        execution_id: row.get(2)?,
-        indicator: row.get(3)?,
-        unit: row.get(4)?,
-        value: row.get(5)?,
-        text_value: row.get(6)?,
-        created_at: row.get(7)?,
+    let rows: Vec<NewIndicatorRow> = indicators
+        .iter()
+        .map(|input| {
+            NewIndicatorRow::new(
+                Uuid::new_v4().to_string(),
+                plot_id,
+                plugin_id,
+                execution_id,
+                input,
+                &created_at,
+            )
+        })
+        .collect();
+    with_orm(conn, |db| {
+        db.transaction(|tx| {
+            rows.iter().try_for_each(|row| {
+                diesel::insert_into(plot_indicator::table)
+                    .values(row)
+                    .on_conflict((
+                        plot_indicator::plot_id,
+                        plot_indicator::plugin_id,
+                        plot_indicator::indicator,
+                    ))
+                    .do_update()
+                    .set((
+                        plot_indicator::execution_id.eq(excluded(plot_indicator::execution_id)),
+                        plot_indicator::unit.eq(excluded(plot_indicator::unit)),
+                        plot_indicator::value.eq(excluded(plot_indicator::value)),
+                        plot_indicator::text_value.eq(excluded(plot_indicator::text_value)),
+                        plot_indicator::created_at.eq(excluded(plot_indicator::created_at)),
+                    ))
+                    .execute(tx)
+                    .map(|_| ())
+            })
+        })?;
+        Ok(rows.len())
     })
 }
 
-/// Lists indicators, optionally narrowed to one plot or one project. Impure.
+/// Lists indicators, optionally narrowed to one plot or one project. Only
+/// indicators of existing plots are listed. Impure.
 pub fn list_indicators(
     conn: &Connection,
     plot_id: Option<&str>,
     project_id: Option<&str>,
 ) -> Result<Vec<IndicatorRecord>, PlotError> {
-    let base = format!(
-        "SELECT {} FROM plot_indicator i JOIN plot p ON p.id = i.plot_id",
-        INDICATOR_COLUMNS
-            .split(',')
-            .map(|column| format!("i.{}", column.trim()))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    let (sql, args): (String, Vec<String>) = match (plot_id, project_id) {
-        (Some(id), _) => (
-            format!("{base} WHERE i.plot_id = ?1 ORDER BY i.indicator"),
-            vec![id.to_string()],
-        ),
-        (None, Some(id)) => (
-            format!("{base} WHERE p.project_id = ?1 ORDER BY i.plot_id, i.indicator"),
-            vec![id.to_string()],
-        ),
-        (None, None) => (
-            format!("{base} ORDER BY i.plot_id, i.indicator"),
-            Vec::new(),
-        ),
+    let all = plot_indicator::table
+        .inner_join(plot::table)
+        .select(IndicatorRow::as_select())
+        .into_boxed();
+    let query = match (plot_id, project_id) {
+        (Some(id), _) => all
+            .filter(plot_indicator::plot_id.eq(id))
+            .order(plot_indicator::indicator),
+        (None, Some(id)) => all
+            .filter(plot::project_id.eq(id))
+            .order((plot_indicator::plot_id, plot_indicator::indicator)),
+        (None, None) => all.order((plot_indicator::plot_id, plot_indicator::indicator)),
     };
-    let rows = conn
-        .prepare(&sql)?
-        .query_map(rusqlite::params_from_iter(args.iter()), row_to_indicator)?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(rows)
+    with_orm(conn, |db| {
+        Ok(query
+            .load(db)?
+            .into_iter()
+            .map(IndicatorRow::into_record)
+            .collect())
+    })
 }
 
 /// Latest value of one indicator for one plot. Impure.
@@ -246,24 +241,25 @@ pub fn latest_indicator(
     plot_id: &str,
     indicator: &str,
 ) -> Result<Option<IndicatorRecord>, PlotError> {
-    Ok(conn
-        .query_row(
-            &format!(
-                "SELECT {} FROM plot_indicator WHERE plot_id = ?1 AND indicator = ?2",
-                INDICATOR_COLUMNS
-            ),
-            params![plot_id, indicator],
-            row_to_indicator,
-        )
-        .optional()?)
+    with_orm(conn, |db| {
+        Ok(plot_indicator::table
+            .filter(plot_indicator::plot_id.eq(plot_id))
+            .filter(plot_indicator::indicator.eq(indicator))
+            .select(IndicatorRow::as_select())
+            .first(db)
+            .optional()?
+            .map(IndicatorRow::into_record))
+    })
 }
 
 /// Deletes every indicator of a plot (called when the plot is removed). Impure.
 pub fn delete_plot_indicators(conn: &Connection, plot_id: &str) -> Result<usize, PlotError> {
-    Ok(conn.execute(
-        "DELETE FROM plot_indicator WHERE plot_id = ?1",
-        params![plot_id],
-    )?)
+    with_orm(conn, |db| {
+        Ok(
+            diesel::delete(plot_indicator::table.filter(plot_indicator::plot_id.eq(plot_id)))
+                .execute(db)?,
+        )
+    })
 }
 
 /// Empty-safe map helper used by tests.
@@ -282,8 +278,10 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn memory_db() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
+    /// A temporary database file with one plot (the Diesel connection needs
+    /// a file; see `db_io`).
+    fn memory_db() -> crate::modules::module_09::db_io::TestDb {
+        let conn = crate::modules::module_09::db_io::test_db();
         crate::modules::module_09::plots::migrate_plot_schema(&conn).unwrap();
         migrate_indicator_schema(&conn).unwrap();
         let polygon = crate::modules::module_09::plots::polygon_from_geometry(&json!({
