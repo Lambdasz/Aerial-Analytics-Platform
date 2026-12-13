@@ -43,7 +43,7 @@ pub(crate) use job_control::{
     abort_plugin_job_internal, get_job_result_internal, get_job_status_internal,
 };
 pub(crate) use job_launch::start_plugin_job_internal;
-pub(crate) use job_retention::JOB_RETENTION;
+pub(crate) use job_retention::{retention_from_setting, JOB_RETENTION_ENV};
 pub(crate) use job_sweep_io::job_root;
 pub use job_sweep_io::{init_job_root, sweep_stale_job_dirs};
 pub(crate) use process_runner::{build_plugin_command, kill_process_tree};

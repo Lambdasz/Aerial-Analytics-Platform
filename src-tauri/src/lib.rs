@@ -1289,12 +1289,14 @@ pub fn run() {
             // off the startup path.
             let runs_db = Arc::clone(&db);
             let run_roots = vec![app_data.join("plugin_runs"), std::env::temp_dir()];
+            let retention = plugin_manager::executor::retention_from_setting(
+                std::env::var(plugin_manager::executor::JOB_RETENTION_ENV)
+                    .ok()
+                    .as_deref(),
+            );
             std::thread::spawn(move || {
-                let removed = plugin_manager::executor::sweep_stale_job_dirs(
-                    &runs_db,
-                    &run_roots,
-                    plugin_manager::executor::JOB_RETENTION,
-                );
+                let removed =
+                    plugin_manager::executor::sweep_stale_job_dirs(&runs_db, &run_roots, retention);
                 if removed > 0 {
                     eprintln!("info: removed {removed} stale plugin run folder(s)");
                 }

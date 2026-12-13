@@ -6,6 +6,7 @@
 //! results point at their artifacts (`plugin_image_result.artifacts`, read by
 //! Modules 10 and 11). A folder is deleted only when it is older than the
 //! retention period **and** no stored result references a file inside it.
+//! The period is 7 days unless `AAP_JOB_RETENTION_DAYS` sets another one.
 //!
 //! ## Purity Boundary
 //!
@@ -20,6 +21,24 @@ use serde_json::Value;
 
 /// How long an unreferenced run folder is kept before the sweep removes it.
 pub(crate) const JOB_RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Environment variable that overrides [`JOB_RETENTION`], in whole days.
+pub(crate) const JOB_RETENTION_ENV: &str = "AAP_JOB_RETENTION_DAYS";
+
+/// Retention period for a raw `AAP_JOB_RETENTION_DAYS` value.
+///
+/// A whole number of days of at least 1 sets the period; a missing, empty,
+/// zero, negative or non-numeric value keeps [`JOB_RETENTION`], so a typo can
+/// never make the sweep delete everything unreferenced right away.
+///
+/// # Purity
+/// Pure deterministic parse; the shell reads the environment.
+pub(crate) fn retention_from_setting(raw: Option<&str>) -> Duration {
+    raw.and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|days| *days >= 1)
+        .and_then(|days| days.checked_mul(24 * 60 * 60))
+        .map_or(JOB_RETENTION, Duration::from_secs)
+}
 
 /// One candidate folder as seen by the shell.
 #[derive(Debug, Clone, PartialEq, Eq)]
