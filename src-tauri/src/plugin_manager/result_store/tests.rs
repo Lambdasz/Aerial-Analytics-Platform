@@ -243,10 +243,11 @@ fn stored_artifacts_for_images_batches_lookup_across_multiple_images() {
 #[test]
 fn upsert_returns_exact_plugin_row_when_multiple_plugins_exist() {
     let store = ResultStore::in_memory();
-    // Seed both plugins manually with identical `created_at` timestamps so tie-breaking cannot guess.
+    // Seed a sibling plugin with a future timestamp so `ORDER BY created_at DESC` alone
+    // would return `"plugin-b"`, proving `upsert_result` looks up `(image_id, plugin_id)`.
     store
         .with_connection(|conn| {
-            let fixed_ts = "2026-12-01T00:00:00.000Z";
+            let future_ts = "2099-12-31T23:59:59.999Z";
             diesel::insert_into(plugin_image_result::table)
                 .values(&NewPluginImageResult {
                     id: "row-b",
@@ -256,7 +257,7 @@ fn upsert_returns_exact_plugin_row_when_multiple_plugins_exist() {
                     execution_id: Some("exec-b"),
                     metrics: r#"{"score":99}"#,
                     artifacts: "{}",
-                    created_at: fixed_ts,
+                    created_at: future_ts,
                 })
                 .execute(conn)?;
             Ok(())
@@ -289,6 +290,12 @@ fn upsert_returns_exact_plugin_row_when_multiple_plugins_exist() {
     assert_eq!(updated.plugin_id, "plugin-a");
     assert_eq!(updated.execution_id.as_deref(), Some("exec-a2"));
     assert_eq!(updated.metrics["coverage_percentage"], 55.0);
+
+    // Ensure `plugin-b` remains untouched on conflict update of `(img-1, plugin-a)`.
+    let latest = store.latest_for_image("img-1").unwrap();
+    assert_eq!(latest.len(), 2);
+    let sibling = latest.iter().find(|r| r.plugin_id == "plugin-b").unwrap();
+    assert_eq!(sibling.metrics["score"], 99);
 }
 
 #[test]
