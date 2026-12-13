@@ -85,7 +85,9 @@
 }
 
 .plugin-shell .stats-grid > div {
+  min-width: 0;
   padding: 14px;
+  overflow-wrap: anywhere;
 }
 
 .plugin-shell .stats-grid strong {
@@ -102,7 +104,10 @@
 
 .plugin-shell .plugin-panel,
 .plugin-shell .details-panel {
+  min-width: 0;
+  max-width: 100%;
   padding: 16px;
+  overflow-wrap: anywhere;
 }
 
 .plugin-shell .panel-heading {
@@ -127,6 +132,7 @@
 .plugin-shell .details-panel h2 {
   margin-top: 28px;
   font-size: 21px;
+  overflow-wrap: anywhere;
 }
 
 .plugin-shell .version {
@@ -134,6 +140,7 @@
   font:
     11px "DM Mono",
     monospace;
+  overflow-wrap: anywhere;
 }
 
 .plugin-shell .status-ready {
@@ -146,6 +153,67 @@
 
 .plugin-shell .details-copy {
   line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.plugin-shell .details-primary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.plugin-shell .details-primary-actions .bp6-button {
+  flex: 1 1 140px;
+  width: auto;
+}
+
+.plugin-shell .bp6-callout,
+.plugin-manager-dialog .bp6-callout {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.plugin-shell .bp6-callout .bp6-heading,
+.plugin-manager-dialog .bp6-callout .bp6-heading {
+  overflow-wrap: anywhere;
+}
+
+.plugin-shell .bp6-tag,
+.plugin-manager-dialog .bp6-tag {
+  max-width: 100%;
+  height: auto;
+  min-height: 20px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.plugin-shell .bp6-button,
+.plugin-manager-dialog .bp6-button {
+  max-width: 100%;
+  height: auto;
+  min-height: 30px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+.plugin-shell .bp6-button.bp6-small,
+.plugin-manager-dialog .bp6-button.bp6-small {
+  min-height: 24px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+.plugin-shell .bp6-button-text,
+.plugin-manager-dialog .bp6-button-text {
+  min-width: 0;
+  flex: 0 1 auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+  line-height: 1.25;
 }
 
 @media (max-width: 900px) {
@@ -173,6 +241,7 @@
 /* Contract & Schemas Inspector Modal */
 .contract-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -183,8 +252,10 @@
 
 .contract-toolbar-left {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .contract-toolbar-label {
@@ -219,7 +290,8 @@
 
 .contract-prop-label-col {
   flex: 0 0 230px;
-  min-width: 190px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .contract-prop-label {
@@ -227,6 +299,7 @@
   font-weight: 600;
   color: var(--color-ink, #1d1d1f);
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .contract-prop-meta {
@@ -244,6 +317,8 @@
   background: rgba(0, 0, 0, 0.05);
   padding: 1px 5px;
   border-radius: 3px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .contract-prop-badge {
@@ -265,6 +340,23 @@
   color: var(--color-slate, #707070);
   line-height: 1.45;
   margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 620px) {
+  .contract-prop-row {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .contract-prop-label-col {
+    flex: none;
+    width: 100%;
+  }
+
+  .contract-prop-value-col {
+    width: 100%;
+  }
 }
 
 .contract-subgroup-title {
@@ -279,6 +371,7 @@
 }
 
 .contract-raw-yaml {
+  max-width: 100%;
   max-height: 440px;
   overflow: auto;
   padding: 14px;
