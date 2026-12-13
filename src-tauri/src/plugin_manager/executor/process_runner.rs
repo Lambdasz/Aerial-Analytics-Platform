@@ -80,17 +80,16 @@ fn process_group_of(_pid: u32) -> Option<u32> {
 
 /// Error text for a binary plugin whose entrypoint file does not exist.
 ///
-/// Says how to fix it, because "unhealthy" alone leaves a new user stuck: a
-/// built-in plugin in a checkout has not been built yet, and a `.zip` plugin
-/// was packed without the binary for this system.
+/// Says how to fix it, because "unhealthy" alone leaves a new user stuck: a `.zip`
+/// plugin may have been packed without the binary for this system.
 ///
 /// # Purity
 /// Pure string formatting.
 pub(crate) fn missing_binary_message(bin_path: &Path) -> String {
     format!(
-        "Plugin binary not found: {bin_path:?}. In a source checkout, build the \
-         built-in plugins with `npm run plugins:build`. A plugin installed from \
-         a .zip must contain its binary for this system ({os}/{arch}).",
+        "Plugin binary not found: {bin_path:?}. A plugin installed from a .zip \
+         must contain its binary for this system ({os}/{arch}). When packaging from \
+         a source checkout, run `npm run plugins:build` before `npm run plugins:pack`.",
         os = std::env::consts::OS,
         arch = std::env::consts::ARCH,
     )

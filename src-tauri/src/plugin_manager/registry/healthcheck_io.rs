@@ -1,7 +1,7 @@
 //! Imperative shell for plugin pre-flight healthcheck execution and state persistence.
 
 use super::super::error::PluginError;
-use super::super::models::{HealthStatusDto, PluginBundle, PluginSource};
+use super::super::models::{HealthStatusDto, PluginBundle};
 use super::discovery_core::{
     parse_healthcheck_value, with_healthcheck_state, HealthcheckStateInput,
 };
@@ -40,36 +40,24 @@ pub(crate) async fn check_plugin_health_internal(
             .unwrap_or(bundle.enabled)
     };
 
-    // Persist healthcheck status to plugin_state.yaml on blocking pool if state_path is configured or default exists
+    // Persist healthcheck status to plugin_state.yaml on blocking pool when state_path is configured
     let configured_state_path = app_state.state_path.clone();
     let plugin_id_owned = plugin_id.to_string();
     let bundle_version = bundle.manifest.metadata.version.clone();
-    let bundle_source = bundle.source.clone();
     let result_status = result.status.clone();
     let result_error = result.error.clone();
     let now_iso = chrono::Utc::now().to_rfc3339();
 
     let _ = tokio::task::spawn_blocking(move || {
         crate::plugin_manager::lifecycle::with_state_file_lock(|| {
-            let state_path_opt = configured_state_path.or_else(|| {
-                let candidate = crate::plugin_manager::lifecycle::default_state_path();
-                if candidate.exists() {
-                    Some(candidate)
-                } else {
-                    None
-                }
-            });
-
-            if let Some(state_path) = state_path_opt {
+            if let Some(state_path) = configured_state_path {
                 let store = crate::plugin_manager::lifecycle::load_plugin_state(&state_path)
                     .unwrap_or_default();
-                let source = PluginSource::from_label(&bundle_source);
                 let next_store = with_healthcheck_state(
                     &store,
                     &HealthcheckStateInput {
                         plugin_id: &plugin_id_owned,
                         bundle_version: &bundle_version,
-                        source,
                         enabled: current_enabled,
                         status: &result_status,
                         error_msg: result_error.as_deref(),

@@ -463,8 +463,16 @@ export function PluginManager() {
                 gap: 8,
               }}
             >
-              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{successNotice}</span>
-              <Button small minimal icon="cross" onClick={() => setSuccessNotice(null)} />
+              <span style={{ minWidth: 0, flex: 1, overflowWrap: "anywhere" }}>
+                {successNotice}
+              </span>
+              <Button
+                small
+                minimal
+                icon="cross"
+                style={{ flexShrink: 0 }}
+                onClick={() => setSuccessNotice(null)}
+              />
             </div>
           </Callout>
         )}
@@ -483,8 +491,14 @@ export function PluginManager() {
                 gap: 8,
               }}
             >
-              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{errorNotice}</span>
-              <Button small minimal icon="cross" onClick={() => setErrorNotice(null)} />
+              <span style={{ minWidth: 0, flex: 1, overflowWrap: "anywhere" }}>{errorNotice}</span>
+              <Button
+                small
+                minimal
+                icon="cross"
+                style={{ flexShrink: 0 }}
+                onClick={() => setErrorNotice(null)}
+              />
             </div>
           </Callout>
         )}
@@ -588,7 +602,7 @@ export function PluginManager() {
             title={t("plugins.page.emptyTitle")}
             description={t("plugins.page.emptyDescription")}
             action={
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <Button
                   icon="cloud-upload"
                   intent={Intent.PRIMARY}
@@ -826,17 +840,15 @@ export function PluginManager() {
                   style={{ marginTop: 8 }}
                 />
 
-                {selectedPlugin.source === "user" && (
-                  <Button
-                    intent={Intent.DANGER}
-                    icon="trash"
-                    text={t("plugins.action.uninstall")}
-                    onClick={() => setIsConfirmRemoveOpen(true)}
-                    loading={isRemoving}
-                    fill
-                    style={{ marginTop: 8 }}
-                  />
-                )}
+                <Button
+                  intent={Intent.DANGER}
+                  icon="trash"
+                  text={t("plugins.action.uninstall")}
+                  onClick={() => setIsConfirmRemoveOpen(true)}
+                  loading={isRemoving}
+                  fill
+                  style={{ marginTop: 8 }}
+                />
               </aside>
             )}
           </section>

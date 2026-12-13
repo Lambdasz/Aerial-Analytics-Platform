@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use crate::plugin_manager::error::PluginError;
 use crate::plugin_manager::models::{
     extract_parameters_slice, is_valid_plugin_id, InputsSpec, PluginBundle, PluginManifest,
-    PluginSource,
 };
 
 /// Resolves the plugin root directory from staging inspection results.
@@ -48,16 +47,13 @@ pub(super) fn resolve_staged_plugin_root(
         .expect("candidates verified to have length 1"))
 }
 
-/// Validates whether a plugin can be installed based on ID format, active job
-/// status, and existing source in the registry or state store.
+/// Validates whether a plugin can be installed based on ID format and active job status.
 ///
 /// # Purity
 /// Pure deterministic validation over borrowed arguments; zero I/O, zero side effects.
 pub(super) fn validate_installation_preconditions(
     plugin_id: &str,
     is_job_active: bool,
-    existing_registry_source: Option<&str>,
-    existing_state_source: Option<&PluginSource>,
 ) -> Result<(), PluginError> {
     if !is_valid_plugin_id(plugin_id) {
         return Err(PluginError::SecurityViolation(format!(
@@ -69,20 +65,6 @@ pub(super) fn validate_installation_preconditions(
     if is_job_active {
         return Err(PluginError::ExecutionError(format!(
             "Cannot overwrite plugin '{}' because it is currently executing a job",
-            plugin_id
-        )));
-    }
-
-    if let Some("builtin") = existing_registry_source {
-        return Err(PluginError::SecurityViolation(format!(
-            "Cannot overwrite builtin plugin '{}'",
-            plugin_id
-        )));
-    }
-
-    if let Some(PluginSource::Builtin) = existing_state_source {
-        return Err(PluginError::SecurityViolation(format!(
-            "Cannot overwrite builtin plugin '{}'",
             plugin_id
         )));
     }
@@ -110,7 +92,6 @@ pub(super) fn assemble_user_plugin_bundle(
         parameters_raw,
         outputs_raw,
         enabled: true,
-        source: "user".to_string(),
         health_status: "unknown".to_string(),
         custom_parameters: serde_json::json!({}),
     }

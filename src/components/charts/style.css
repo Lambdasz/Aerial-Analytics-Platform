@@ -62,7 +62,12 @@
 
 .chart_tick {
   fill: var(--chart-text);
-  font-family: "DM Sans", sans-serif;
+  font-family:
+    "Plus Jakarta Sans",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   font-size: 11px;
 }
 
@@ -77,7 +82,12 @@
 
 .chart_slice-label {
   fill: var(--chart-slice-label);
-  font-family: "DM Sans", sans-serif;
+  font-family:
+    "Plus Jakarta Sans",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   font-size: 12px;
   font-weight: 700;
   pointer-events: none;
@@ -85,14 +95,24 @@
 
 .chart_total-value {
   fill: var(--chart-ink);
-  font-family: "DM Sans", sans-serif;
+  font-family:
+    "Plus Jakarta Sans",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   font-size: 20px;
   font-weight: 700;
 }
 
 .chart_total-label {
   fill: var(--chart-text-muted);
-  font-family: "DM Sans", sans-serif;
+  font-family:
+    "Plus Jakarta Sans",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   font-size: 12px;
 }
 
@@ -131,7 +151,12 @@
   border-radius: 6px;
   background: var(--chart-ink);
   color: var(--chart-tooltip-text);
-  font-family: "DM Sans", sans-serif;
+  font-family:
+    "Plus Jakarta Sans",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   font-size: 12px;
   white-space: nowrap;
   pointer-events: none;

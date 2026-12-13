@@ -10,16 +10,29 @@
 //! Validation and metric helpers are pure; the `load`/`insert`/`update`/
 //! `delete` functions are impure and take an open SQLite connection.
 //!
+//! # Storage
+//!
+//! Queries use Diesel's query builder on the tables in
+//! [`super::orm_schema`] and the row structs in [`super::orm_struct`], run
+//! through [`super::db_io::with_orm`] on the database file of the rusqlite
+//! connection the caller passes. The additive startup DDL
+//! ([`migrate_plot_schema`]) stays plain SQL, as in Module 3.
+//!
 //! Follows the functional style rules NFR-9.1.6–9.1.7 in
 //! `src/modules/module-09/REQUIREMENTS.md`: branching is `match` and
 //! `Option`/`Result` combinators, collections are built with iterators.
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use diesel::prelude::*;
+use diesel::sqlite::SqliteConnection;
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::db_io::with_orm;
+use super::orm_schema::{plot, project};
+use super::orm_struct::PlotRow;
 use crate::modules::module_03::geometry::spherical_excess::{calculate_area, calculate_perimeter};
 use crate::modules::module_03::types::aoi_type::Polygon;
 
@@ -36,9 +49,6 @@ const PLOT_TABLE_DDL: &str = "CREATE TABLE IF NOT EXISTS plot (
     created_at    TEXT NOT NULL,
     updated_at    TEXT NOT NULL
 )";
-
-const PLOT_COLUMNS: &str = "id, project_id, session_id, name, geometry, source_aoi_id, \
-    area_m2, perimeter_m, created_at, updated_at";
 
 /// A stored plot boundary with its geodesic metrics.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -73,6 +83,18 @@ impl std::error::Error for PlotError {}
 
 impl From<rusqlite::Error> for PlotError {
     fn from(error: rusqlite::Error) -> Self {
+        PlotError(error.to_string())
+    }
+}
+
+impl From<diesel::result::Error> for PlotError {
+    fn from(error: diesel::result::Error) -> Self {
+        PlotError(error.to_string())
+    }
+}
+
+impl From<diesel::ConnectionError> for PlotError {
+    fn from(error: diesel::ConnectionError) -> Self {
         PlotError(error.to_string())
     }
 }
@@ -201,26 +223,6 @@ pub fn geometry_value(polygon: &Polygon) -> Value {
     json!({ "type": "Polygon", "coordinates": polygon })
 }
 
-fn row_to_plot(row: &Row) -> rusqlite::Result<PlotRecord> {
-    let geometry_text: String = row.get(4)?;
-    let geometry: Value = serde_json::from_str(&geometry_text)
-        .unwrap_or_else(|_| json!({"type": "Polygon", "coordinates": []}));
-    let area_m2: f64 = row.get(6)?;
-    Ok(PlotRecord {
-        id: row.get(0)?,
-        project_id: row.get(1)?,
-        session_id: row.get(2)?,
-        name: row.get(3)?,
-        geometry,
-        source_aoi_id: row.get(5)?,
-        area_m2,
-        area_ha: area_m2 / 10_000.0,
-        perimeter_m: row.get(7)?,
-        created_at: row.get(8)?,
-        updated_at: row.get(9)?,
-    })
-}
-
 fn validate_name(name: &str) -> Result<String, PlotError> {
     match name.trim() {
         "" => Err(PlotError("plot name must not be empty".into())),
@@ -260,24 +262,11 @@ pub fn insert_plot(
         created_at: timestamp.clone(),
         updated_at: timestamp,
     };
-    conn.execute(
-        &format!(
-            "INSERT INTO plot ({PLOT_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
-        ),
-        params![
-            record.id,
-            record.project_id,
-            record.session_id,
-            record.name,
-            serde_json::to_string(&record.geometry).map_err(|e| PlotError(e.to_string()))?,
-            record.source_aoi_id,
-            record.area_m2,
-            record.perimeter_m,
-            record.created_at,
-            record.updated_at,
-        ],
-    )?;
-    Ok(record)
+    let row = PlotRow::from_record(&record)?;
+    with_orm(conn, |db| {
+        diesel::insert_into(plot::table).values(&row).execute(db)?;
+        Ok(record)
+    })
 }
 
 /// Lists plots, newest first, optionally filtered to one project. Impure.
@@ -285,37 +274,38 @@ pub fn list_plots(
     conn: &Connection,
     project_id: Option<&str>,
 ) -> Result<Vec<PlotRecord>, PlotError> {
-    let sql = match project_id {
+    let all = plot::table
+        .select(PlotRow::as_select())
+        .order(plot::created_at.desc())
+        .into_boxed();
+    let query = match project_id {
         // Plots imported before a project was selected carry NULL; keep them
         // visible instead of hiding them behind the project filter.
-        Some(_) => format!(
-            "SELECT {PLOT_COLUMNS} FROM plot \
-             WHERE project_id = ?1 OR project_id IS NULL ORDER BY created_at DESC"
-        ),
-        None => format!("SELECT {PLOT_COLUMNS} FROM plot ORDER BY created_at DESC"),
+        Some(id) => all.filter(plot::project_id.eq(id).or(plot::project_id.is_null())),
+        None => all,
     };
-    let rows = match project_id {
-        Some(id) => conn
-            .prepare(&sql)?
-            .query_map(params![id], row_to_plot)?
-            .collect::<Result<Vec<_>, _>>()?,
-        None => conn
-            .prepare(&sql)?
-            .query_map([], row_to_plot)?
-            .collect::<Result<Vec<_>, _>>()?,
-    };
-    Ok(rows)
+    with_orm(conn, |db| {
+        Ok(query
+            .load(db)?
+            .into_iter()
+            .map(PlotRow::into_record)
+            .collect())
+    })
+}
+
+/// One plot by id on an open Diesel connection. Impure.
+fn load_plot(db: &mut SqliteConnection, plot_id: &str) -> Result<Option<PlotRecord>, PlotError> {
+    Ok(plot::table
+        .find(plot_id)
+        .select(PlotRow::as_select())
+        .first(db)
+        .optional()?
+        .map(PlotRow::into_record))
 }
 
 /// Fetches one plot by id. Impure.
 pub fn get_plot(conn: &Connection, plot_id: &str) -> Result<Option<PlotRecord>, PlotError> {
-    Ok(conn
-        .query_row(
-            &format!("SELECT {PLOT_COLUMNS} FROM plot WHERE id = ?1"),
-            params![plot_id],
-            row_to_plot,
-        )
-        .optional()?)
+    with_orm(conn, |db| load_plot(db, plot_id))
 }
 
 /// Name of a Module 1 project, read-only; `None` without a project id or when
@@ -326,13 +316,14 @@ pub fn project_name(
 ) -> Result<Option<String>, PlotError> {
     match project_id {
         None => Ok(None),
-        Some(id) => Ok(conn
-            .query_row(
-                "SELECT name FROM project WHERE id = ?1",
-                params![id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?),
+        Some(id) => with_orm(conn, |db| {
+            Ok(project::table
+                .find(id)
+                .select(project::name)
+                .first::<Option<String>>(db)
+                .optional()?
+                .flatten())
+        }),
     }
 }
 
@@ -340,21 +331,23 @@ pub fn project_name(
 pub fn rename_plot(conn: &Connection, plot_id: &str, name: &str) -> Result<PlotRecord, PlotError> {
     let name = validate_name(name)?;
     let updated = now();
-    let changed = conn.execute(
-        "UPDATE plot SET name = ?1, updated_at = ?2 WHERE id = ?3",
-        params![name, updated, plot_id],
-    )?;
-    match changed {
-        0 => Err(PlotError(format!("plot '{plot_id}' not found"))),
-        _ => {
-            get_plot(conn, plot_id)?.ok_or_else(|| PlotError(format!("plot '{plot_id}' not found")))
+    with_orm(conn, |db| {
+        let changed = diesel::update(plot::table.find(plot_id))
+            .set((plot::name.eq(&name), plot::updated_at.eq(&updated)))
+            .execute(db)?;
+        match changed {
+            0 => Ok(None),
+            _ => load_plot(db, plot_id),
         }
-    }
+    })?
+    .ok_or_else(|| PlotError(format!("plot '{plot_id}' not found")))
 }
 
 /// Deletes a plot. Impure.
 pub fn delete_plot(conn: &Connection, plot_id: &str) -> Result<(), PlotError> {
-    match conn.execute("DELETE FROM plot WHERE id = ?1", params![plot_id])? {
+    match with_orm(conn, |db| {
+        Ok(diesel::delete(plot::table.find(plot_id)).execute(db)?)
+    })? {
         0 => Err(PlotError(format!("plot '{plot_id}' not found"))),
         _ => Ok(()),
     }
@@ -383,8 +376,10 @@ mod tests {
         })
     }
 
-    fn memory_db() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
+    /// A temporary database file with the plot table (the Diesel connection
+    /// needs a file; see `db_io`).
+    fn memory_db() -> crate::modules::module_09::db_io::TestDb {
+        let conn = crate::modules::module_09::db_io::test_db();
         migrate_plot_schema(&conn).unwrap();
         conn
     }

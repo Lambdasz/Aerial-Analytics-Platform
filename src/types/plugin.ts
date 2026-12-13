@@ -27,7 +27,6 @@ export interface PluginSummary {
   tags: string[];
   runtime_type: "python" | "binary" | "wasm";
   enabled: boolean;
-  source: string;
   health_status: "healthy" | "unhealthy" | "unknown";
 }
 
