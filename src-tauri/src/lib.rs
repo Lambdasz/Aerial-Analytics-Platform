@@ -427,7 +427,7 @@
 //! - [`plugin_manager::executor`] — request validation against `plugin.yaml` (parameter types/ranges/options and MIME type, before any process starts), async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::batch`] — pure batch planner and sequential async runner across Project / Session / Image targets integrated with [`services::background_tasks`].
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
-//! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale ones no stored result references.
+//! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale ones no stored result references (older than 7 days, or `AAP_JOB_RETENTION_DAYS`).
 //! - `commands::plugins` & `commands::plugin_batch` — thin Tauri IPC command wrappers for Module 2.
 //!
 //! ### Tauri Commands
@@ -1153,12 +1153,14 @@ pub fn run() {
             // off the startup path.
             let runs_db = Arc::clone(&db);
             let run_roots = vec![app_data.join("plugin_runs"), std::env::temp_dir()];
+            let retention = plugin_manager::executor::retention_from_setting(
+                std::env::var(plugin_manager::executor::JOB_RETENTION_ENV)
+                    .ok()
+                    .as_deref(),
+            );
             std::thread::spawn(move || {
-                let removed = plugin_manager::executor::sweep_stale_job_dirs(
-                    &runs_db,
-                    &run_roots,
-                    plugin_manager::executor::JOB_RETENTION,
-                );
+                let removed =
+                    plugin_manager::executor::sweep_stale_job_dirs(&runs_db, &run_roots, retention);
                 if removed > 0 {
                     eprintln!("info: removed {removed} stale plugin run folder(s)");
                 }

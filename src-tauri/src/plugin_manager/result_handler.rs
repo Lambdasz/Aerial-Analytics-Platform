@@ -150,15 +150,16 @@ pub fn parse_execution_result(output_dir: &Path) -> Result<ExecutionResult, Stri
 /// # Purity
 /// Impure filesystem I/O: reads existing history YAML if present and writes updated YAML to disk.
 pub fn record_run_history(history_file_path: &Path, entry: RunHistoryEntry) -> Result<(), String> {
-    let mut history: Vec<RunHistoryEntry> = if history_file_path.exists() {
+    let previous: Vec<RunHistoryEntry> = if history_file_path.exists() {
         let content = fs::read_to_string(history_file_path)
             .map_err(|e| format!("Failed to read run history: {}", e))?;
-        serde_yaml::from_str(&content).unwrap_or_else(|_| Vec::new())
+        serde_yaml::from_str(&content).unwrap_or_default()
     } else {
         Vec::new()
     };
 
-    history.push(entry);
+    let history: Vec<RunHistoryEntry> =
+        previous.into_iter().chain(std::iter::once(entry)).collect();
 
     let yaml_data = serde_yaml::to_string(&history)
         .map_err(|e| format!("Failed to serialise run history YAML: {}", e))?;

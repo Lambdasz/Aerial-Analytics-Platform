@@ -6,7 +6,8 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::plugin_manager::executor::job_retention::{
-    is_job_dir_name, plan_job_sweep, referenced_job_dirs, JobDirEntry, JOB_RETENTION,
+    is_job_dir_name, plan_job_sweep, referenced_job_dirs, retention_from_setting, JobDirEntry,
+    JOB_RETENTION,
 };
 use crate::plugin_manager::executor::job_sweep_io::sweep_stale_job_dirs;
 
@@ -108,4 +109,28 @@ fn sweep_removes_only_unreferenced_old_run_folders() {
         0
     );
     assert!(fresh.exists());
+}
+
+#[test]
+fn retention_setting_overrides_only_with_a_valid_number_of_days() {
+    assert_eq!(retention_from_setting(None), JOB_RETENTION);
+    assert_eq!(retention_from_setting(Some("30")), 30 * DAY);
+    assert_eq!(retention_from_setting(Some(" 14 ")), 14 * DAY);
+    // Anything unusable falls back, never to "delete everything".
+    for bad in ["", "0", "-3", "abc", "1.5", "99999999999999999999"] {
+        assert_eq!(retention_from_setting(Some(bad)), JOB_RETENTION, "{bad}");
+    }
+}
+
+#[test]
+fn a_referenced_folder_survives_however_old_it_is() {
+    let referenced = HashSet::from([PathBuf::from("/runs/exec_20250101_kept_1")]);
+    let entries = vec![
+        entry("/runs/exec_20250101_kept_1", 400 * DAY),
+        entry("/runs/exec_20250101_gone_1", 400 * DAY),
+    ];
+    assert_eq!(
+        plan_job_sweep(&entries, &referenced, JOB_RETENTION),
+        vec![PathBuf::from("/runs/exec_20250101_gone_1")]
+    );
 }
