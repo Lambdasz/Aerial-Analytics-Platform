@@ -426,7 +426,7 @@
 //!   which every plugin process gets in `AAP_PLUGIN_ASSETS_DIR`.
 //! - [`plugin_manager::executor`] — request validation against `plugin.yaml` (parameter types/ranges/options and MIME type, before any process starts), async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::batch`] — pure batch planner and sequential async runner across Project / Session / Image targets integrated with [`services::background_tasks`].
-//! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
+//! - [`plugin_manager::result_store`] — Diesel ORM persistence (`ResultStore`) for per-image plugin metrics and artifacts (`plugin_image_result`).
 //! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale ones no stored result references (older than 7 days, or `AAP_JOB_RETENTION_DAYS`).
 //! - `commands::plugins` & `commands::plugin_batch` — thin Tauri IPC command wrappers for Module 2.
 //!
