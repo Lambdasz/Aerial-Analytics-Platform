@@ -1,7 +1,7 @@
 # Module 2: Plugin Architecture & Extension Manager
 
 > **Master Overview & System Architecture**  
-> **Project**: Aerial Analytics Platform (PBL 2026 - Pemrograman Fungsional)  
+> **Project**: Aerial Analytics Platform  
 > **Scope**: Module 2 (Extension System & Plugin Manager)
 
 ---
