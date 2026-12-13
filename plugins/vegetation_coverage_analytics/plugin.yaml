@@ -3,7 +3,7 @@ manifest_version: 1
 metadata:
   id: vegetation-coverage-analytics
   name: Vegetation Coverage Analytics
-  version: 1.2.1
+  version: 1.2.2
   author: PBL Team 2026
   license: GPL-3.0
   description: "Quantifies vegetation coverage from a binary vegetation mask: coverage

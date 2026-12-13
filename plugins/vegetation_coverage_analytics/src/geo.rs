@@ -68,10 +68,6 @@ pub fn bounds_from_aoi(payload: &Value) -> Option<[f64; 4]> {
     aap_geo::aoi_bounds(payload)
 }
 
-pub fn metadata_number(metadata: &Value, key: &str) -> Option<f64> {
-    metadata[key].as_f64()
-}
-
 /// Helper to extract numeric values from JSON parameters. Pure.
 pub fn number_param(parameters: &Value, key: &str) -> Option<f64> {
     match &parameters[key] {
@@ -93,13 +89,14 @@ pub fn resolve_gsd(
     }
     // Module 1 computes one GSD per image at import; prefer it so every
     // module measures area at the same scale.
-    if let Some(gsd) = metadata_number(metadata, "gsd_m").filter(|g| *g > 0.0) {
+    if let Some(gsd) = metadata["gsd_m"].as_f64().filter(|g| *g > 0.0) {
         return Some(gsd);
     }
-    let altitude = metadata_number(metadata, "relative_altitude")
-        .or_else(|| metadata_number(metadata, "altitude"));
+    let altitude = metadata["relative_altitude"]
+        .as_f64()
+        .or_else(|| metadata["altitude"].as_f64());
     let altitude = altitude.filter(|a| *a > 0.0)?;
-    if let Some(focal) = metadata_number(metadata, "focal_length_35mm") {
+    if let Some(focal) = metadata["focal_length_35mm"].as_f64() {
         if focal > 0.0 {
             return calculate_gsd(altitude, focal, width, height);
         }
