@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useContext } from "react";
 import * as L from "leaflet";
 import "../leaflet-setup";
 import { useImageSync } from "../store/ImageSyncContext";
@@ -8,6 +8,9 @@ import {
   deleteOrthoImage,
   getOrthoCascadeSummary,
 } from "../services/api";
+import { filterOrthosForProject } from "../lib/sessionLayers";
+import { CurrentProjectContext } from "../../../shell/currentProject";
+import { readSavedProjectId } from "./useSessionImageMarkers";
 import type {
   DeleteOrthoSummary,
   StoredImageMetadata,
@@ -26,6 +29,8 @@ export interface UseGalleryImagesOptions {
 }
 
 export function useGalleryImages({ map, markers = [] }: UseGalleryImagesOptions = {}) {
+  const projectCtx = useContext(CurrentProjectContext);
+  const activeProjectId = projectCtx ? projectCtx.currentProjectId : readSavedProjectId();
   const { activeImageId, setActiveImage, interactionSource } = useImageSync();
   const [storedImages, setStoredImages] = useState<StoredImageMetadata[]>([]);
   const [isImagesLoading, setIsImagesLoading] = useState(true);
@@ -39,16 +44,23 @@ export function useGalleryImages({ map, markers = [] }: UseGalleryImagesOptions 
   const [isActionProcessing, setIsActionProcessing] = useState(false);
 
   const fetchImages = useCallback(() => {
-    listOrthoImages()
+    if (!activeProjectId) {
+      queueMicrotask(() => {
+        setStoredImages([]);
+        setIsImagesLoading(false);
+      });
+      return;
+    }
+    listOrthoImages(activeProjectId)
       .then((data) => {
-        setStoredImages(data || []);
+        setStoredImages(filterOrthosForProject(data || [], activeProjectId));
         setIsImagesLoading(false);
       })
       .catch((err) => {
         console.error("Gagal memuat citra tersimpan:", err);
         setIsImagesLoading(false);
       });
-  }, []);
+  }, [activeProjectId]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -171,7 +183,6 @@ export function useGalleryImages({ map, markers = [] }: UseGalleryImagesOptions 
             id: img.id || "",
             image_deleted: false,
             layer_deleted: true,
-            annotations_deleted_count: 0,
           });
         })
         .finally(() => {

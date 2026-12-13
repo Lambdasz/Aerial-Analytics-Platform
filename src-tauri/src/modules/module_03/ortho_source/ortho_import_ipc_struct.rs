@@ -1,21 +1,21 @@
-//! Berkas ini mendefinisikan Data Transfer Object (DTO / Struct IPC) untuk impor dan inspeksi citra ortomosaik.
+//! Data Transfer Objects (IPC DTO structs) for importing and inspecting orthomosaic imagery.
 //!
-//! Daftar Struktur IPC DTO:
-//! - `InstanceStatus`: Status instansi aplikasi (primer vs sekunder baca-saja).
-//! - `GeotiffInspectionResult`: Hasil inspeksi awal header dan CRS berkas GeoTIFF sebelum impor.
+//! IPC DTO Structs:
+//! - `InstanceStatus`: Application instance status (primary vs. read-only secondary).
+//! - `GeotiffInspectionResult`: Initial GeoTIFF header and CRS inspection result prior to import.
 
 use serde::{Deserialize, Serialize};
 
 use super::ortho_metadata_struct::ImportBoundsPayload;
 
-/// Status instansi aplikasi untuk visualisasi banner UI (primer vs sekunder baca-saja).
+/// Application instance status for UI banner display (primary vs. read-only secondary).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstanceStatus {
     pub is_primary: bool,
     pub is_read_only: bool,
 }
 
-/// Hasil inspeksi awal berkas GeoTIFF untuk tampilan UI Tab B sebelum impor dimulai.
+/// Initial GeoTIFF file inspection result for the Tab B UI before import begins.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GeotiffInspectionResult {
     pub file_path: String,

@@ -18,7 +18,7 @@ export const DroneImageMarker: React.FC<DroneImageMarkerProps> = ({ image, opaci
   const isActive = activeImageId === image.image_id;
 
   useEffect(() => {
-    // Buka popup secara programatis jika diaktifkan dari Galeri
+    // Programmatically open popup when activated from the Gallery
     if (isActive && interactionSource === "gallery") {
       markerRef.current?.openPopup();
     }
@@ -32,7 +32,7 @@ export const DroneImageMarker: React.FC<DroneImageMarkerProps> = ({ image, opaci
       position={[image.latitude, image.longitude]}
       icon={customIcon}
       eventHandlers={{
-        click: () => setActiveImage(image.image_id, "map"), // Alur B
+        click: () => setActiveImage(image.image_id, "map"), // Flow B
       }}
     >
       <Popup>

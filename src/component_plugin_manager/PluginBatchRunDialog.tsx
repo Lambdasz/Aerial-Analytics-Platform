@@ -258,6 +258,7 @@ export function PluginBatchRunDialog({
       imagePath: resolvedSingleImage.filePath,
       imageId: resolvedSingleImage.id,
       mimeType: mimeTypeOf(resolvedSingleImage),
+      projectId: selectedProjectId || undefined,
       sessionId: resolvedSingleImage.sessionId,
       sessionName: session?.name,
       photoFrame: isTurned(frame) ? frame : undefined,

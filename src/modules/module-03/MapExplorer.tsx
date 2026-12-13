@@ -1,4 +1,4 @@
-import React, { Component, useState, useCallback, useEffect, type ReactNode } from "react";
+import React, { Component, useState, useCallback, useEffect, useMemo, type ReactNode } from "react";
 import type * as L from "leaflet";
 import Leaflet from "leaflet";
 
@@ -34,7 +34,17 @@ import { getStorageRootPath, getInstanceStatus } from "./services/api";
 import { setCachedStorageRoot } from "./lib/fieldResolution";
 import { useSessionImageMarkers } from "./hooks/useSessionImageMarkers";
 import { useOrthoImages } from "./hooks/useOrthoImages";
+import { useSavedAois } from "./hooks/useSavedAois";
+import { useAnnotations } from "./hooks/useAnnotations";
 import { useAoiPluginWorkflow } from "./hooks/useAoiPluginWorkflow";
+import { buildSessionLayerStates, computeEffectiveHiddenPhotoIds } from "./lib/sessionLayers";
+import {
+  buildAnnotationSessionLayerStates,
+  buildAoiSessionLayerStates,
+  groupAnnotationsByLayerId,
+  groupAoisByLayerId,
+  resolveScopeForNewFeature,
+} from "./lib/sessionOverlays";
 import { isTauri } from "@tauri-apps/api/core";
 
 // Leaflet default icon fix for Vite bundler
@@ -92,28 +102,28 @@ class ExplorerErrorBoundary extends Component<{ children: ReactNode }, ExplorerB
 }
 
 export interface MapExplorerProps {
-  /** Nama kelas CSS opsional untuk kontainer terluar */
+  /** Optional CSS class name for the outer container. */
   className?: string;
   /**
-   * Override gaya CSS inline untuk kontainer terluar.
-   * Nilai ini DIGABUNG (shallow merge) dengan default:
+   * Inline CSS style overrides for the outer container.
+   * Shallow-merged with the defaults:
    * `{ width: "100%", height: "100%", position: "relative", ...style }`
    */
   style?: React.CSSProperties;
-  /** Callback opsional saat daftar layer mengalami perubahan */
+  /** Optional callback when the layer list changes. */
   onLayersChange?: (layers: LayerState[]) => void;
-  /** Callback opsional saat daftar anotasi mengalami perubahan */
+  /** Optional callback when the annotation list changes. */
   onAnnotationsChange?: (annotations: AnnotationFeature[]) => void;
 }
 
 /**
- * Composition Root mandiri untuk Modul 03 (Aerial Image Map Explorer).
+ * Self-contained Composition Root for Module 03 (Aerial Image Map Explorer).
  *
- * Mengenkapsulasi:
- * - ImageSyncProvider untuk sinkronisasi dua arah foto dan peta
- * - Perbaikan Leaflet default icon URL pada Vite
- * - Impor mandiri style Leaflet, Geoman, dan stylesheet modul
- * - Orkestrasi state antara MapLeftPanel, MapCanvas, MapTypeThumbnail, dan MapLegend
+ * Encapsulates:
+ * - `ImageSyncProvider` for two-way synchronization between photos and the map
+ * - Leaflet default icon URL fix for Vite
+ * - Self-contained imports for Leaflet, Geoman, and module stylesheets
+ * - State orchestration between `MapLeftPanel`, `MapCanvas`, `MapTypeThumbnail`, and `MapLegend`
  */
 export const MapExplorer: React.FC<MapExplorerProps> = ({
   className,
@@ -125,22 +135,96 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
   const [activeBasemap, setActiveBasemap] = useState<BasemapKey>("osm");
   const [activeLayers, setActiveLayers] = useState<LayerPayload[]>([]);
   const [layers, setLayers] = useState<LayerState[]>([]);
-  const [annotations, setAnnotations] = useState<AnnotationFeature[]>([]);
   const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [isReadOnly, setIsReadOnly] = useState<boolean>(false);
   const [resolutionWarning, setResolutionWarning] = useState<string | null>(null);
-  // Session photo markers: unified via get_photos, shared by map + gallery + layers.
-  const { markers, scopeKey } = useSessionImageMarkers();
-  // Saved orthomosaics: shared between SavedOrthoImageLayer and AOI right-click matching.
-  const orthoImages = useOrthoImages();
-  // Per-photo visibility, toggled from the Layers panel (resets when project/session changes).
+  // Session photo markers & active sessions: unified via get_project_photo_sessions + get_photos.
+  const {
+    markers,
+    markersBySession,
+    sessions,
+    archivedSessionCount,
+    defaultSessionId,
+    selection,
+    setSelection,
+    isLoading: isLoadingSessions,
+    activeProjectId,
+    scopeKey,
+  } = useSessionImageMarkers();
+  // Target scope when creating a new AOI or Annotation follows the active session selection.
+  const createScope = useMemo(
+    () => resolveScopeForNewFeature(activeProjectId, selection, defaultSessionId, sessions),
+    [activeProjectId, selection, defaultSessionId, sessions],
+  );
+  const createScopeLabel = useMemo(() => {
+    if (!createScope.projectId) return null;
+    if (!createScope.sessionId) return t("m03.scope.projectLevel");
+    const sessionName =
+      sessions.find((s) => s.session_id === createScope.sessionId)?.name ?? createScope.sessionId;
+    return t("m03.scope.targetSession", { session: sessionName });
+  }, [createScope.projectId, createScope.sessionId, sessions, t]);
+  // Single Source of Truth: AOIs & Annotations scoped per project and per active session.
+  const { savedAois, isLoadingAois } = useSavedAois({ activeProjectId, selection });
+  const { annotations, addAnnotation, editAnnotation, removeAnnotation } = useAnnotations({
+    activeProjectId,
+    selection,
+    createScope,
+  });
+  useEffect(() => {
+    onAnnotationsChange?.(annotations);
+  }, [annotations, onAnnotationsChange]);
+  // Saved orthomosaics scoped to the active project.
+  const orthoImages = useOrthoImages(activeProjectId);
+  // Dynamic per-session LayerState entries (only populated sessions; zero ghost layers).
+  // Saved visibility/opacity overrides from SQLite are merged inside `useManagedLayers`.
+  const sessionLayers = useMemo(
+    () => buildSessionLayerStates(sessions, markersBySession, {}, {}, defaultSessionId),
+    [sessions, markersBySession, defaultSessionId],
+  );
+  const aoisByLayerId = useMemo(() => groupAoisByLayerId(savedAois), [savedAois]);
+  const annotationsByLayerId = useMemo(() => groupAnnotationsByLayerId(annotations), [annotations]);
+  const aoiLayers = useMemo(
+    () =>
+      buildAoiSessionLayerStates(
+        savedAois,
+        sessions,
+        activeProjectId,
+        (sessionName) => t("m03.aoi.sessionLayerName", { session: sessionName }),
+        t("m03.aoi.title"),
+      ),
+    [savedAois, sessions, activeProjectId, t],
+  );
+  const annotationLayers = useMemo(
+    () =>
+      buildAnnotationSessionLayerStates(
+        annotations,
+        sessions,
+        activeProjectId,
+        (sessionName) => t("m03.ann.sessionLayerName", { session: sessionName }),
+        t("m03.ann.title"),
+      ),
+    [annotations, sessions, activeProjectId, t],
+  );
+  // Per-item visibility toggles from the Layers panel (reset when project/session changes).
   const [hiddenPhotoIds, setHiddenPhotoIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [hiddenAoiIds, setHiddenAoiIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [hiddenAnnotationIds, setHiddenAnnotationIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [prevScopeKey, setPrevScopeKey] = useState(scopeKey);
   if (prevScopeKey !== scopeKey) {
     setPrevScopeKey(scopeKey);
     setHiddenPhotoIds(new Set());
+    setHiddenAoiIds(new Set());
+    setHiddenAnnotationIds(new Set());
   }
+
+  // Combine per-photo hidden IDs + photos from sessions whose layer card is toggled OFF.
+  const effectiveHiddenPhotoIds = useMemo(
+    () => computeEffectiveHiddenPhotoIds(markers, layers, hiddenPhotoIds),
+    [markers, layers, hiddenPhotoIds],
+  );
 
   const {
     contextMenuRequest,
@@ -156,8 +240,9 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
     handleOpenAoiTab,
   } = useAoiPluginWorkflow({
     map: mapInstance,
+    activeProjectId,
     markers,
-    hiddenPhotoIds,
+    hiddenPhotoIds: effectiveHiddenPhotoIds,
     orthoImages,
   });
 
@@ -168,6 +253,30 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
         next.delete(imageId);
       } else {
         next.add(imageId);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleAoiHidden = useCallback((aoiId: string) => {
+    setHiddenAoiIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(aoiId)) {
+        next.delete(aoiId);
+      } else {
+        next.add(aoiId);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleAnnotationHidden = useCallback((annotationId: string) => {
+    setHiddenAnnotationIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(annotationId)) {
+        next.delete(annotationId);
+      } else {
+        next.add(annotationId);
       }
       return next;
     });
@@ -223,14 +332,6 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
       onLayersChange?.(newLayers);
     },
     [onLayersChange],
-  );
-
-  const handleAnnotationsChange = useCallback(
-    (newAnnotations: AnnotationFeature[]) => {
-      setAnnotations(newAnnotations);
-      onAnnotationsChange?.(newAnnotations);
-    },
-    [onAnnotationsChange],
   );
 
   const mergedStyle: React.CSSProperties = {
@@ -320,10 +421,34 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
           sidebar={
             <MapLeftPanel
               map={mapInstance}
+              activeProjectId={activeProjectId}
+              sessions={sessions}
+              archivedSessionCount={archivedSessionCount}
+              defaultSessionId={defaultSessionId}
+              selection={selection}
+              onChangeSelection={setSelection}
+              isLoadingSessions={isLoadingSessions}
+              sessionLayers={sessionLayers}
+              aoiLayers={aoiLayers}
+              annotationLayers={annotationLayers}
               markers={markers}
+              markersBySession={markersBySession}
               hiddenPhotoIds={hiddenPhotoIds}
               onTogglePhotoHidden={handleTogglePhotoHidden}
-              onAnnotationsChange={handleAnnotationsChange}
+              savedAois={savedAois}
+              isLoadingAois={isLoadingAois}
+              aoisByLayerId={aoisByLayerId}
+              hiddenAoiIds={hiddenAoiIds}
+              onToggleAoiHidden={handleToggleAoiHidden}
+              annotations={annotations}
+              annotationsByLayerId={annotationsByLayerId}
+              hiddenAnnotationIds={hiddenAnnotationIds}
+              onToggleAnnotationHidden={handleToggleAnnotationHidden}
+              createScope={createScope}
+              createScopeLabel={createScopeLabel}
+              onAddAnnotation={addAnnotation}
+              onEditAnnotation={editAnnotation}
+              onRemoveAnnotation={removeAnnotation}
               onLayersChange={handleLayersChange}
               onAnalyzeAoi={handleAnalyzeAoiFromCard}
               isCollapsed={isSidebarCollapsed}
@@ -341,12 +466,17 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
           map={
             <MapCanvas
               activeBasemap={activeBasemap}
+              activeProjectId={activeProjectId}
               layers={layers}
+              aois={savedAois}
+              hiddenAoiIds={hiddenAoiIds}
               annotations={annotations}
+              hiddenAnnotationIds={hiddenAnnotationIds}
               markers={markers}
               orthoImages={orthoImages}
               markerScopeKey={scopeKey}
               hiddenPhotoIds={hiddenPhotoIds}
+              effectiveHiddenPhotoIds={effectiveHiddenPhotoIds}
               onMapReady={setMapInstance}
               onActiveLayersChange={setActiveLayers}
               onAoiContextMenu={handleOpenContextMenu}

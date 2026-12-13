@@ -2,8 +2,8 @@ import { useState, useEffect } from "react";
 import { useMap } from "react-leaflet";
 
 /**
- * Custom hook untuk membaca dan mereaksikan perubahan level zoom peta Leaflet secara real-time.
- * Mendengarkan event Leaflet "zoom" dan "zoomend".
+ * Custom hook to read and react to Leaflet map zoom level changes in real time.
+ * Listens to Leaflet's "zoom" and "zoomend" events.
  */
 export function useMapZoom(): number {
   const map = useMap();

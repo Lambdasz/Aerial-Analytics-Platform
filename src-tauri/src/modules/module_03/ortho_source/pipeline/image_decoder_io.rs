@@ -1,12 +1,13 @@
-//! Berkas ini berisi operasi I/O pembukaan & dekoding berkas citra JPEG dan PNG dari disk.
+//! I/O operations for opening and decoding JPEG and PNG image files from disk.
 //!
-//! Daftar Fungsi:
-//! - `detect_jpeg_progressive_and_dimensions`: Membaca 128 KB awal berkas JPEG dan memanggil `parse_jpeg_sof_from_bytes`.
-//! - `decode_and_scale_jpeg_idct`: Mendecode JPEG dengan IDCT downscaling lalu meresampling secara paralel via Rayon.
-//! - `decode_and_scale_png`: Membuka PNG dari disk dan melakukan resampling (paralel untuk interlaced, streaming O(1) RAM untuk non-interlaced).
+//! Functions:
+//! - `detect_jpeg_progressive_and_dimensions`: Reads the first 128 KB of a JPEG file and calls `parse_jpeg_sof_from_bytes`.
+//! - `decode_and_scale_jpeg_idct`: Decodes a JPEG with IDCT downscaling and resamples in parallel via Rayon.
+//! - `decode_and_scale_png`: Opens a PNG from disk and resamples it (parallel for interlaced, O(1) RAM streaming for non-interlaced).
 
 use std::fs::File;
 use std::io::{BufReader, Read};
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use crate::modules::module_03::error::OrthoImportError;
@@ -20,18 +21,19 @@ use crate::modules::module_03::ortho_source::streaming_resampler::{
     resample_buffer_parallel, ChannelCount, StreamingResampler,
 };
 
-/// Mendeteksi apakah berkas JPEG bertipe progressive (SOF2 marker) dan mengekstrak dimensi.
-/// Menolak JPEG progressive > 40 MP secara instan tanpa mengalokasikan RAM buffer piksel.
+/// Detects whether a JPEG file is progressive (SOF2 marker) and extracts its dimensions.
+/// Rejects progressive JPEGs > 40 MP immediately without allocating pixel buffers in RAM.
 pub fn detect_jpeg_progressive_and_dimensions(
     path: &Path,
 ) -> Result<(bool, u32, u32), OrthoImportError> {
+    // Technical reason for `let mut file` & `let mut buf`: `std::io::Read::read_to_end` requires `&mut self` & `&mut Vec<u8>`.
     let mut file = File::open(path)
-        .map_err(|e| OrthoImportError::FileKorup(format!("Gagal membuka berkas JPEG: {}", e)))?;
+        .map_err(|e| OrthoImportError::FileKorup(format!("Failed to open JPEG file: {}", e)))?;
     let mut buf = Vec::new();
     Read::by_ref(&mut file)
         .take(131072)
         .read_to_end(&mut buf)
-        .map_err(|e| OrthoImportError::FileKorup(format!("Gagal membaca header JPEG: {}", e)))?;
+        .map_err(|e| OrthoImportError::FileKorup(format!("Failed to read JPEG header: {}", e)))?;
 
     match parse_jpeg_sof_from_bytes(&buf)? {
         JpegHeaderProbe::Found {
@@ -41,15 +43,15 @@ pub fn detect_jpeg_progressive_and_dimensions(
         } => Ok((is_progressive, width, height)),
         JpegHeaderProbe::NotFoundInPrefix => {
             let (w, h) = image::image_dimensions(path).map_err(|e| {
-                OrthoImportError::FileKorup(format!("Gagal membaca dimensi berkas JPEG: {}", e))
+                OrthoImportError::FileKorup(format!("Failed to read JPEG image dimensions: {}", e))
             })?;
             Ok((false, w, h))
         }
     }
 }
 
-/// Mendecode baseline JPEG dengan IDCT Downscaling ke batas target (4.096 px)
-/// lalu meresampling buffer hasil secara paralel menggunakan Rayon.
+/// Decodes a baseline JPEG with IDCT downscaling to the target limit (4,096 px)
+/// and resamples the resulting buffer in parallel using Rayon.
 pub fn decode_and_scale_jpeg_idct(
     source_path: &Path,
     target_dim: u32,
@@ -58,22 +60,23 @@ pub fn decode_and_scale_jpeg_idct(
     resample_rgb_buffer_parallel(decoded.pixels, decoded.width, decoded.height, target_dim)
 }
 
-/// Mendecode PNG dan memeriksa channel alpha.
-/// - PNG non-interlaced diproses baris-demi-baris via `StreamingResampler` (RAM O(1) < 50 KB).
-/// - PNG interlaced (Adam7 <= 25 MP) didecode penuh lalu di-resample secara paralel menggunakan Rayon.
+/// Decodes a PNG and checks for an alpha channel.
+/// - Non-interlaced PNGs are processed row-by-row via `StreamingResampler` (O(1) RAM < 50 KB).
+/// - Interlaced PNGs (Adam7 <= 25 MP) are decoded in full and resampled in parallel using Rayon.
 pub fn decode_and_scale_png(
     source_path: &Path,
     target_dim: u32,
 ) -> Result<(image::DynamicImage, bool), OrthoImportError> {
     let file = File::open(source_path)
-        .map_err(|e| OrthoImportError::FileKorup(format!("Gagal membuka berkas PNG: {}", e)))?;
+        .map_err(|e| OrthoImportError::FileKorup(format!("Failed to open PNG file: {}", e)))?;
     let buf_reader = BufReader::new(file);
 
+    // Technical reason for `let mut decoder` & `let mut reader`: the `png` crate requires `&mut self` for configuration & stream decoding.
     let mut decoder = png::Decoder::new(buf_reader);
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder
         .read_info()
-        .map_err(|e| OrthoImportError::FileKorup(format!("Gagal membaca info PNG: {}", e)))?;
+        .map_err(|e| OrthoImportError::FileKorup(format!("Failed to read PNG info: {}", e)))?;
 
     let info = reader.info();
     let (orig_w, orig_h) = (info.width, info.height);
@@ -86,7 +89,7 @@ pub fn decode_and_scale_png(
         && color_type != png::ColorType::GrayscaleAlpha
     {
         return Err(OrthoImportError::FormatTidakDidukung(
-            "Format warna PNG tidak didukung.".to_string(),
+            "Unsupported PNG color format.".to_string(),
         ));
     }
 
@@ -104,7 +107,7 @@ pub fn decode_and_scale_png(
             height: orig_h,
             max_dimension: MAX_IMAGE_DIMENSION_PX,
             message: format!(
-                "Dimensi PNG {}x{} melebihi batas aman 144 MP.",
+                "PNG dimensions {}x{} exceed the 144 MP safety limit.",
                 orig_w, orig_h
             ),
         });
@@ -116,7 +119,7 @@ pub fn decode_and_scale_png(
             height: orig_h,
             max_dimension: 5000,
             message: format!(
-                "PNG interlaced (Adam7) dengan resolusi {}x{} ({:.1} MP) melebihi batas aman 25 MP karena memerlukan alokasi frame penuh di memori. Harap simpan citra sebagai PNG non-interlaced atau JPEG.",
+                "Interlaced (Adam7) PNG at {}x{} ({:.1} MP) exceeds the 25 MP safety limit because it requires full-frame memory allocation. Please save as non-interlaced PNG or JPEG.",
                 orig_w, orig_h, total_pixels as f64 / 1_000_000.0
             ),
         });
@@ -129,10 +132,11 @@ pub fn decode_and_scale_png(
     };
 
     let resampled = if is_interlaced {
-        // Interlaced (Adam7) <= 25 MP: seluruh frame di memori -> ekspan kanal + resample paralel Rayon
+        // Interlaced (Adam7) <= 25 MP: full frame in memory -> channel expansion + parallel Rayon resampling
+        // Technical reason for `let mut buf`: `png::Reader::next_frame(&mut [u8])` writes pixels directly into the destination buffer.
         let mut buf = vec![0; reader.output_buffer_size()];
         let output_info = reader.next_frame(&mut buf).map_err(|e| {
-            OrthoImportError::FileKorup(format!("Gagal mendecode frame PNG interlaced: {}", e))
+            OrthoImportError::FileKorup(format!("Failed to decode interlaced PNG frame: {}", e))
         })?;
         buf.truncate(output_info.buffer_size());
 
@@ -143,29 +147,44 @@ pub fn decode_and_scale_png(
         };
         resample_buffer_parallel(&normalized_buf, orig_w, orig_h, target_dim, channel_count)?
     } else {
-        // Non-interlaced: streaming langsung per baris via reader.next_row() agar RAM O(1)
+        // Non-interlaced: stream directly row-by-row via reader.next_row() to maintain O(1) RAM
+        // Technical reason for `let mut resampler`: row-by-row streaming `push_row_u8(&mut self)` to maintain O(1) RAM.
         let mut resampler = StreamingResampler::new(orig_w, orig_h, target_dim, channel_count)?;
-        let mut y_in = 0u32;
-        while let Some(row) = reader
-            .next_row()
-            .map_err(|e| OrthoImportError::FileKorup(format!("Gagal membaca baris PNG: {}", e)))?
-        {
-            let row_slice = row.data();
-            match color_type {
-                png::ColorType::Rgba | png::ColorType::Rgb => {
-                    resampler.push_row_u8(y_in, row_slice, None)?;
+        let stream_res = std::iter::repeat(()).try_fold(
+            0u32,
+            |y_in, ()| -> ControlFlow<Result<(), OrthoImportError>, u32> {
+                match reader.next_row() {
+                    Ok(Some(row)) => {
+                        let row_slice = row.data();
+                        let push_res = match color_type {
+                            png::ColorType::Rgba | png::ColorType::Rgb => {
+                                resampler.push_row_u8(y_in, row_slice, None)
+                            }
+                            png::ColorType::Grayscale => {
+                                let rgb_row = expand_grayscale_to_rgb_parallel(row_slice);
+                                resampler.push_row_u8(y_in, &rgb_row, None)
+                            }
+                            png::ColorType::GrayscaleAlpha => {
+                                let rgba_row = expand_grayscale_alpha_to_rgba_parallel(row_slice);
+                                resampler.push_row_u8(y_in, &rgba_row, None)
+                            }
+                            _ => Ok(()),
+                        };
+                        match push_res {
+                            Ok(()) => ControlFlow::Continue(y_in + 1),
+                            Err(err) => ControlFlow::Break(Err(err)),
+                        }
+                    }
+                    Ok(None) => ControlFlow::Break(Ok(())),
+                    Err(e) => ControlFlow::Break(Err(OrthoImportError::FileKorup(format!(
+                        "Failed to read PNG row: {}",
+                        e
+                    )))),
                 }
-                png::ColorType::Grayscale => {
-                    let rgb_row = expand_grayscale_to_rgb_parallel(row_slice);
-                    resampler.push_row_u8(y_in, &rgb_row, None)?;
-                }
-                png::ColorType::GrayscaleAlpha => {
-                    let rgba_row = expand_grayscale_alpha_to_rgba_parallel(row_slice);
-                    resampler.push_row_u8(y_in, &rgba_row, None)?;
-                }
-                _ => {}
-            }
-            y_in += 1;
+            },
+        );
+        if let ControlFlow::Break(res) = stream_res {
+            res?;
         }
         resampler.finish()?
     };
@@ -173,17 +192,13 @@ pub fn decode_and_scale_png(
     if has_alpha {
         let rgba = image::RgbaImage::from_raw(resampled.width, resampled.height, resampled.data)
             .ok_or_else(|| {
-                OrthoImportError::InternalError(
-                    "Buffer RGBA hasil resampling tidak sesuai".to_string(),
-                )
+                OrthoImportError::InternalError("Resampled RGBA buffer size mismatch".to_string())
             })?;
         Ok((image::DynamicImage::ImageRgba8(rgba), true))
     } else {
         let rgb = image::RgbImage::from_raw(resampled.width, resampled.height, resampled.data)
             .ok_or_else(|| {
-                OrthoImportError::InternalError(
-                    "Buffer RGB hasil resampling tidak sesuai".to_string(),
-                )
+                OrthoImportError::InternalError("Resampled RGB buffer size mismatch".to_string())
             })?;
         Ok((image::DynamicImage::ImageRgb8(rgb), false))
     }

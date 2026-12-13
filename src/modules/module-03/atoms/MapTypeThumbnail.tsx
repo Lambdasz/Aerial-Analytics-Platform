@@ -14,7 +14,7 @@ export const MapTypeThumbnail: React.FC<Props> = ({
 }) => {
   const { t } = useI18n();
   const isOsm = activeBasemap === "osm";
-  // Gunakan tile yang lebih reliable untuk preview
+  // Use a more reliable tile for preview
   const bgImage = isOsm
     ? "url(https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/4/8/12)" // Satellite
     : "url(https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/4/8/12)"; // Street Map
@@ -34,7 +34,7 @@ export const MapTypeThumbnail: React.FC<Props> = ({
       }}
       style={{
         position: "absolute",
-        bottom: "40px" /* Sejajar dengan legend button yang baru */,
+        bottom: "40px" /* Aligned with the new legend button */,
         left: isSidebarCollapsed ? "24px" : "404px",
         transition:
           "left 0.3s cubic-bezier(0.4, 0.0, 0.2, 1), transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s",

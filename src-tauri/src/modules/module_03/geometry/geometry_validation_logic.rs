@@ -1,31 +1,31 @@
-//! Berkas ini berisi logika validasi murni untuk koordinat geografis dan geometri GeoJSON.
+//! Pure validation logic for geographic coordinates and GeoJSON geometries.
 //!
-//! Catatan fungsi bawaan Rust: memanfaatkan `f64::is_finite` (`core::f64`) untuk menolak nilai
-//! `NaN`/`Infinity`, range check bawaan `core::ops::RangeInclusive::contains`, serta `enumerate`
-//! dan `iter` untuk memvalidasi setiap ring poligon.
+//! Rust built-in note: uses `f64::is_finite` (`core::f64`) to reject `NaN`/`Infinity`,
+//! built-in range checks via `core::ops::RangeInclusive::contains`, and `enumerate`/`iter`
+//! to validate every polygon ring.
 //!
-//! Komponen dan fungsi yang didefinisikan dalam berkas ini:
-//! - `validate_coordinate`: Memastikan nilai lintang dan bujur finite dan dalam rentang sah WGS84.
-//! - `validate_fixed_ring`: Memastikan cincin poligon koordinat tetap tertutup dan minimal 4 titik.
-//! - `validate_dynamic_ring`: Memastikan cincin poligon dinamis tertutup dan valid.
-//! - `validate_polygon`: Memvalidasi seluruh cincin batas luar dan lubang poligon.
-//! - `SpatialGeometry::validate`: Memeriksa validitas Point, LineString, dan Polygon GeoJSON.
+//! Components and functions defined in this file:
+//! - `validate_coordinate`: Ensures latitude and longitude are finite and within valid WGS84 bounds.
+//! - `validate_fixed_ring`: Ensures a fixed-size coordinate polygon ring is closed and has at least 4 points.
+//! - `validate_dynamic_ring`: Ensures a dynamic coordinate polygon ring is closed and valid.
+//! - `validate_polygon`: Validates all outer and hole rings of a polygon.
+//! - `SpatialGeometry::validate`: Validates GeoJSON Point, LineString, and Polygon geometries.
 
 use crate::modules::module_03::aoi::aoi_entity_struct::Polygon;
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 
-/// Memvalidasi satu koordinat geografis WGS84.
+/// Validates a single WGS84 geographic coordinate.
 ///
 /// # Arguments
 ///
-/// * `longitude` — bujur, rentang valid `-180.0..=180.0`.
-/// * `latitude` — lintang, rentang valid `-90.0..=90.0`.
+/// * `longitude` — longitude, valid range `-180.0..=180.0`.
+/// * `latitude` — latitude, valid range `-90.0..=90.0`.
 ///
 /// # Errors
 ///
-/// Mengembalikan [`MapControllerError::InvalidGeometry`] jika koordinat tidak hingga
-/// atau berada di luar batas yang diizinkan.
+/// Returns [`MapControllerError::InvalidGeometry`] if coordinates are non-finite
+/// or outside the allowed bounds.
 ///
 /// # Example
 ///
@@ -38,76 +38,76 @@ use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 pub fn validate_coordinate(longitude: f64, latitude: f64) -> Result<(), MapControllerError> {
     if !longitude.is_finite() || !latitude.is_finite() {
         return Err(MapControllerError::InvalidGeometry(
-            "Koordinat mengandung NaN atau infinity".to_string(),
+            "Coordinates contain NaN or infinity".to_string(),
         ));
     }
     if !(-180.0..=180.0).contains(&longitude) {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "Longitude {longitude} di luar rentang -180..=180"
+            "Longitude {longitude} is out of range -180..=180"
         )));
     }
     if !(-90.0..=90.0).contains(&latitude) {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "Latitude {latitude} di luar rentang -90..=90"
+            "Latitude {latitude} is out of range -90..=90"
         )));
     }
     Ok(())
 }
 
-/// Memvalidasi satu pasangan koordinat WGS84 pada konteks geometri tertentu.
+/// Validates a single WGS84 coordinate pair within a given geometry context.
 fn validate_point_coords(lon: f64, lat: f64, context: &str) -> Result<(), MapControllerError> {
     validate_coordinate(lon, lat)
         .map_err(|err| MapControllerError::InvalidGeometry(format!("{context}: {err}")))
 }
 
-/// Memvalidasi ring poligon koordinat tetap `&[[f64; 2]]`.
-pub fn validate_fixed_ring(ring_idx: usize, ring: &[[f64; 2]]) -> Result<(), MapControllerError> {
+/// Validates a fixed-coordinate polygon ring `&[[f64; 2]]`.
+fn validate_fixed_ring(ring_idx: usize, ring: &[[f64; 2]]) -> Result<(), MapControllerError> {
     if ring.len() < 4 {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "Ring {ring_idx} minimal butuh 4 titik (termasuk penutup)"
+            "Ring {ring_idx} requires at least 4 points (including closing vertex)"
         )));
     }
     if ring.first() != ring.last() {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "Ring {ring_idx} tidak tertutup"
+            "Ring {ring_idx} is not closed"
         )));
     }
-    for (point_idx, &[lon, lat]) in ring.iter().enumerate() {
-        validate_point_coords(lon, lat, &format!("Ring {ring_idx}, titik {point_idx}"))?;
-    }
-    Ok(())
+    ring.iter()
+        .enumerate()
+        .try_for_each(|(point_idx, &[lon, lat])| {
+            validate_point_coords(lon, lat, &format!("Ring {ring_idx}, point {point_idx}"))
+        })
 }
 
-/// Memvalidasi ring poligon koordinat dinamis `&[Vec<f64>]`.
-pub fn validate_dynamic_ring(ring_idx: usize, ring: &[Vec<f64>]) -> Result<(), MapControllerError> {
+/// Validates a dynamic-coordinate polygon ring `&[Vec<f64>]`.
+fn validate_dynamic_ring(ring_idx: usize, ring: &[Vec<f64>]) -> Result<(), MapControllerError> {
     if ring.len() < 4 {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "Ring {ring_idx} minimal butuh 4 titik (termasuk penutup)"
+            "Ring {ring_idx} requires at least 4 points (including closing vertex)"
         )));
     }
     let first = ring.first().unwrap();
     let last = ring.last().unwrap();
     if first != last {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "Ring {ring_idx} tidak tertutup"
+            "Ring {ring_idx} is not closed"
         )));
     }
-    for (point_idx, point) in ring.iter().enumerate() {
+    ring.iter().enumerate().try_for_each(|(point_idx, point)| {
         if point.len() != 2 {
             return Err(MapControllerError::InvalidGeometry(format!(
-                "Titik ke-{point_idx} pada ring {ring_idx} membutuhkan tepat 2 koordinat [lon, lat]"
+                "Point {point_idx} in ring {ring_idx} requires exactly 2 coordinates [lon, lat]"
             )));
         }
         validate_point_coords(
             point[0],
             point[1],
-            &format!("Ring {ring_idx}, titik {point_idx}"),
-        )?;
-    }
-    Ok(())
+            &format!("Ring {ring_idx}, point {point_idx}"),
+        )
+    })
 }
 
-/// Memvalidasi geometri poligon AOI (ring tertutup, minimal 4 titik, koordinat valid).
+/// Validates AOI polygon geometry (closed rings, at least 4 points, valid coordinates).
 ///
 /// # Example
 ///
@@ -126,57 +126,61 @@ pub fn validate_dynamic_ring(ring_idx: usize, ring: &[Vec<f64>]) -> Result<(), M
 pub fn validate_polygon(polygon: &Polygon) -> Result<(), MapControllerError> {
     if polygon.is_empty() {
         return Err(MapControllerError::InvalidGeometry(
-            "Polygon tidak memiliki ring".to_string(),
+            "Polygon has no rings".to_string(),
         ));
     }
-    for (ring_idx, ring) in polygon.iter().enumerate() {
-        validate_fixed_ring(ring_idx, ring)?;
-    }
-    Ok(())
+    polygon
+        .iter()
+        .enumerate()
+        .try_for_each(|(ring_idx, ring)| validate_fixed_ring(ring_idx, ring))
 }
 
 impl SpatialGeometry {
-    /// Memvalidasi integritas koordinat geometri spasial GeoJSON secara deterministik.
+    /// Deterministically validates the coordinate integrity of a GeoJSON spatial geometry.
     pub fn validate(&self) -> Result<(), MapControllerError> {
         match self {
             SpatialGeometry::Point { coordinates } => {
                 if coordinates.len() != 2 {
                     return Err(MapControllerError::InvalidGeometry(format!(
-                        "Geometri Point membutuhkan tepat 2 koordinat [lon, lat], tapi mendapat {}",
+                        "Point geometry requires exactly 2 coordinates [lon, lat], got {}",
                         coordinates.len()
                     )));
                 }
-                validate_point_coords(coordinates[0], coordinates[1], "Geometri Point")?;
+                validate_point_coords(coordinates[0], coordinates[1], "Point geometry")?;
             }
             SpatialGeometry::Polygon { coordinates } => {
                 if coordinates.is_empty() {
                     return Err(MapControllerError::InvalidGeometry(
-                        "Polygon tidak memiliki ring".to_string(),
+                        "Polygon has no rings".to_string(),
                     ));
                 }
-                for (ring_idx, ring) in coordinates.iter().enumerate() {
-                    validate_dynamic_ring(ring_idx, ring)?;
-                }
+                coordinates
+                    .iter()
+                    .enumerate()
+                    .try_for_each(|(ring_idx, ring)| validate_dynamic_ring(ring_idx, ring))?;
             }
             SpatialGeometry::LineString { coordinates } => {
                 if coordinates.len() < 2 {
                     return Err(MapControllerError::InvalidGeometry(format!(
-                        "Geometri LineString membutuhkan setidaknya 2 titik, mendapat {}",
+                        "LineString geometry requires at least 2 points, got {}",
                         coordinates.len()
                     )));
                 }
-                for (point_idx, point) in coordinates.iter().enumerate() {
-                    if point.len() != 2 {
-                        return Err(MapControllerError::InvalidGeometry(format!(
-                            "Titik ke-{point_idx} pada LineString membutuhkan tepat 2 koordinat [lon, lat]"
-                        )));
-                    }
-                    validate_point_coords(
-                        point[0],
-                        point[1],
-                        &format!("LineString titik ke-{point_idx}"),
-                    )?;
-                }
+                coordinates
+                    .iter()
+                    .enumerate()
+                    .try_for_each(|(point_idx, point)| {
+                        if point.len() != 2 {
+                            return Err(MapControllerError::InvalidGeometry(format!(
+                                "Point {point_idx} in LineString requires exactly 2 coordinates [lon, lat]"
+                            )));
+                        }
+                        validate_point_coords(
+                            point[0],
+                            point[1],
+                            &format!("LineString point {point_idx}"),
+                        )
+                    })?;
             }
         }
         Ok(())

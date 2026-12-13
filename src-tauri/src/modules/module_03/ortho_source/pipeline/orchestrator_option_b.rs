@@ -1,21 +1,22 @@
-//! Berkas ini berisi orkestrator pipeline impor citra Opsi B (citra GeoTIFF dengan pembacaan georeferensi internal).
+//! Orchestrator for the Option B image import pipeline (GeoTIFF images with internal georeference reading).
 //!
-//! Alur Eksekusi Pipeline Opsi B:
-//! 1. Validasi fast-fail header berkas GeoTIFF (Magic bytes TIFF, IFD).
-//! 2. Ekstraksi georeferensi internal (ModelTiepoint, ModelPixelScale, CRS metadata).
-//! 3. Salinan berkas asli secara streaming ber-buffer dengan dukungan pembatalan (`CancellationToken`).
-//! 4. Dekompresi streaming per-strip / per-tile dengan peregangan 16-bit percentile dan akselerasi overview IFD.
-//! 5. Kompresi adaptif display ke berkas display ringan.
-//! 6. Staging RAII & registrasi layer atomik ke registri layer.
+//! Option B Pipeline Execution Flow:
+//! 1. Fast-fail GeoTIFF file header validation (TIFF magic bytes, IFD).
+//! 2. Internal georeference extraction (ModelTiepoint, ModelPixelScale, CRS metadata).
+//! 3. Buffered streaming copy of the original file with cancellation support (`CancellationToken`).
+//! 4. Streaming per-strip / per-tile decompression with 16-bit percentile stretch and overview IFD acceleration.
+//! 5. Adaptive display compression into a lightweight display file.
+//! 6. RAII staging & atomic layer registration into the layer registry.
 //!
-//! Daftar Fungsi:
-//! - `execute_import_option_b`: Fungsi orkestrasi utama impor citra Opsi B (GeoTIFF) secara asinkron.
+//! Functions:
+//! - `execute_import_option_b`: Main orchestration function for asynchronous Option B (GeoTIFF) image import.
 
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use crate::modules::module_03::db_io::MapStore;
 use crate::modules::module_03::error::OrthoImportError;
 use crate::modules::module_03::ortho_source::constants::DISPLAY_TARGET_DIMENSION_PX;
 use crate::modules::module_03::ortho_source::geotiff_reader;
@@ -35,8 +36,9 @@ use crate::modules::module_03::ortho_source::types::{
     TechnicalMetadata,
 };
 
-/// Orkestrasi eksekusi impor Opsi B (GeoTIFF -> Konversi) secara asinkron.
+/// Orchestrates Option B (GeoTIFF -> Conversion) import execution asynchronously.
 pub fn execute_import_option_b(
+    store: &MapStore,
     job_id: &str,
     payload: ImportDualModePayload,
     cancel_token: CancellationToken,
@@ -56,12 +58,12 @@ pub fn execute_import_option_b(
             error: None,
             result_image_id: None,
         };
-        let _ = save_job_record(&record);
+        let _ = save_job_record(store, &record);
     };
 
     let t_total_start = Instant::now();
 
-    // 1. TAHAP VALIDASI FAST-FAIL SEBELUM STAGING
+    // 1. FAST-FAIL VALIDATION STAGE BEFORE STAGING
     let t_header_start = Instant::now();
     update_progress(
         "validasi",
@@ -74,7 +76,7 @@ pub fn execute_import_option_b(
 
     if !source_path.is_file() {
         return Err(OrthoImportError::FileKorup(format!(
-            "Berkas GeoTIFF tidak ditemukan di disk: {}",
+            "GeoTIFF file not found on disk: {}",
             source_path.display()
         )));
     }
@@ -86,10 +88,11 @@ pub fn execute_import_option_b(
     let header_summary = geotiff_reader::validate_geotiff_header_fast(&source_path)?;
     let (orig_width, orig_height) = (header_summary.width, header_summary.height);
 
-    // Buka berkas untuk membaca georeferensi dan detail teknis
+    // Open file to read georeferencing and technical details
     let file = File::open(&source_path).map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal membuka berkas GeoTIFF: {}", e))
+        OrthoImportError::InternalError(format!("Failed to open GeoTIFF file: {}", e))
     })?;
+    // Technical reason for `let mut decoder`: `tiff::decoder::Decoder` requires `&mut self` to seek/read TIFF tags.
     let mut decoder = tiff::decoder::Decoder::new(BufReader::new(file))?;
 
     let georef_res =
@@ -116,21 +119,20 @@ pub fn execute_import_option_b(
     let tiff_details =
         geotiff_reader::extract_tiff_technical_details(&mut decoder, orig_width, orig_height)?;
 
-    let mut pipeline_warnings = Vec::new();
-
-    // Siapkan Guard Staging RAII yang aman
+    // Prepare safe RAII Staging Guard
+    // Technical reason for `let mut staging_guard`: `StagingGuard::commit(&mut self)` disarms auto-cleanup upon successful rename.
     let mut staging_guard = StagingGuard::for_job(job_id)?;
     let staging_dir = staging_guard.staging_dir().to_path_buf();
     fs::create_dir_all(&staging_dir).map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal membuat folder staging: {}", e))
+        OrthoImportError::InternalError(format!("Failed to create staging folder: {}", e))
     })?;
 
-    // Preflight cek ruang hard disk
+    // Preflight disk space check
     check_disk_space_preflight(&staging_dir, source_size_bytes, payload.save_original)?;
     let t_header_ms = t_header_start.elapsed().as_millis();
     println!("STAGE_TIMING|stage=header_georef|ms={}", t_header_ms);
 
-    // 2. TAHAP SALIN ORIGINAL STREAMING (JIKA OPSI "Simpan Berkas Asli" DIAKTIFKAN)
+    // 2. STREAMING ORIGINAL COPY STAGE (IF THE "Save Original File" OPTION IS ENABLED)
     let original_staging_file = staging_dir.join("original.tif");
     if payload.save_original {
         update_progress("salin_asli", 15.0, "Menyalin berkas GeoTIFF asli...");
@@ -139,7 +141,7 @@ pub fn execute_import_option_b(
             &original_staging_file,
             &cancel_token,
             |pct| {
-                let overall = 15.0 + (pct * 0.20); // 15% sampai 35%
+                let overall = 15.0 + (pct * 0.20); // 15% to 35%
                 update_progress("salin_asli", overall, "Menyalin berkas GeoTIFF asli...");
             },
         )?;
@@ -149,22 +151,23 @@ pub fn execute_import_option_b(
         return Err(OrthoImportError::Dibatalkan);
     }
 
-    // 3. TAHAP DEKODE & STREAMING RESAMPLING
+    // 3. DECODE & STREAMING RESAMPLING STAGE
     update_progress(
         "dekompresi",
         40.0,
         "Mendekompresi tile GeoTIFF dan meresampling...",
     );
 
-    // Buka ulang decoder untuk streaming (posisi cursor fresh)
+    // Reopen decoder for streaming (fresh cursor position)
     let file_stream = File::open(&source_path).map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal membuka berkas untuk streaming: {}", e))
+        OrthoImportError::InternalError(format!("Failed to open file for streaming: {}", e))
     })?;
+    // Technical reason for `let mut stream_decoder`: `tiff::decoder::Decoder` requires `&mut self` to read chunks & switch IFDs.
     let mut stream_decoder = tiff::decoder::Decoder::new(BufReader::new(file_stream))?;
 
-    // Analisis peregangan 16-bit jika bit_depth == 16
+    // 16-bit contrast stretch analysis when bit_depth == 16
     let t_sample_start = Instant::now();
-    let u16_stretch = if header_summary.bit_depth == 16 {
+    let (u16_stretch, stretch_warning) = if header_summary.bit_depth == 16 {
         let (lo, hi, is_full_range) = geotiff_reader::compute_16bit_percentiles(
             &mut stream_decoder,
             orig_width,
@@ -173,94 +176,89 @@ pub fn execute_import_option_b(
             header_summary.nodata_value,
         )?;
         if is_full_range {
-            pipeline_warnings.push(
-                "Citra 16-bit terdeteksi full-range, peregangan kontras dilewati (linear mapping)."
-                    .to_string(),
-            );
-            Some((0.0, 65535.0))
+            (
+                Some((0.0, 65535.0)),
+                Some(
+                    "16-bit image detected as full-range; contrast stretch skipped (linear mapping)."
+                        .to_string(),
+                ),
+            )
         } else {
-            pipeline_warnings.push(format!(
-                "Peregangan kontras 16-bit diterapkan: p0,5 = {:.1}, p99,5 = {:.1}",
-                lo, hi
-            ));
-            Some((lo, hi))
+            (
+                Some((lo, hi)),
+                Some(format!(
+                    "16-bit contrast stretch applied: p0.5 = {:.1}, p99.5 = {:.1}",
+                    lo, hi
+                )),
+            )
         }
     } else {
-        None
+        (None, None)
     };
     let t_sample_ms = t_sample_start.elapsed().as_millis();
     println!("STAGE_TIMING|stage=sampling_16bit|ms={}", t_sample_ms);
 
     let has_alpha_or_nodata = header_summary.has_alpha || header_summary.nodata_value.is_some();
-    if header_summary.nodata_value.is_some() && !header_summary.has_alpha {
-        pipeline_warnings.push(
-            "Batas hitam / NoData pada GeoTIFF dikonversi menjadi transparansi (kanal alpha)."
-                .to_string(),
-        );
-    }
+    let nodata_warning =
+        (header_summary.nodata_value.is_some() && !header_summary.has_alpha).then(|| {
+            "GeoTIFF black border / NoData pixels were converted to transparency (alpha channel)."
+                .to_string()
+        });
     let channel_type = if has_alpha_or_nodata {
         ChannelCount::Rgba
     } else {
         ChannelCount::Rgb
     };
 
+    let t_stream_start = Instant::now();
+    // Check whether a pyramid overview sub-IFD can be utilized
+    let best_overview_ifd = geotiff_reader::find_best_overview_ifd(&mut stream_decoder)?;
+    let overview_dims = best_overview_ifd.and_then(|ifd_idx| {
+        stream_decoder.seek_to_image(ifd_idx).ok()?;
+        let (ow, oh) = stream_decoder.dimensions().ok()?;
+        if ow >= DISPLAY_TARGET_DIMENSION_PX || oh >= DISPLAY_TARGET_DIMENSION_PX {
+            Some((ifd_idx, ow, oh))
+        } else {
+            let _ = stream_decoder.seek_to_image(0);
+            None
+        }
+    });
+
+    let (stream_w, stream_h, overview_warning) = match overview_dims {
+        Some((ifd_idx, ow, oh)) => (
+            ow,
+            oh,
+            Some(format!(
+                "Internal overview pyramid IFD {} ({}x{}) was used to accelerate display decompression.",
+                ifd_idx, ow, oh
+            )),
+        ),
+        None => (orig_width, orig_height, None),
+    };
+
+    // Technical reason for `let mut resampler`: `StreamingResampler::push_row_*` requires `&mut self` to keep streaming RAM at O(1).
     let mut resampler = StreamingResampler::new(
-        orig_width,
-        orig_height,
+        stream_w,
+        stream_h,
         DISPLAY_TARGET_DIMENSION_PX,
         channel_type,
     )?;
 
-    let t_stream_start = Instant::now();
-    // Periksa apakah overview sub-IFD piramida dapat dimanfaatkan
-    let best_overview_ifd = geotiff_reader::find_best_overview_ifd(&mut stream_decoder)?;
-    if let Some(ifd_idx) = best_overview_ifd {
-        if stream_decoder.seek_to_image(ifd_idx).is_ok() {
-            if let Ok((ow, oh)) = stream_decoder.dimensions() {
-                if ow >= DISPLAY_TARGET_DIMENSION_PX || oh >= DISPLAY_TARGET_DIMENSION_PX {
-                    resampler =
-                        StreamingResampler::new(ow, oh, DISPLAY_TARGET_DIMENSION_PX, channel_type)?;
-                    pipeline_warnings.push(format!(
-                        "Piramida internal IFD {} ({}x{}) digunakan untuk akselerasi dekompresi display.",
-                        ifd_idx, ow, oh
-                    ));
-                    geotiff_reader::stream_geotiff_to_resampler(
-                        &mut stream_decoder,
-                        ow,
-                        oh,
-                        &mut resampler,
-                        u16_stretch,
-                        header_summary.nodata_value,
-                        header_summary.is_min_is_white,
-                        Some(&cancel_token),
-                    )?;
-                } else {
-                    let _ = stream_decoder.seek_to_image(0);
-                    geotiff_reader::stream_geotiff_to_resampler(
-                        &mut stream_decoder,
-                        orig_width,
-                        orig_height,
-                        &mut resampler,
-                        u16_stretch,
-                        header_summary.nodata_value,
-                        header_summary.is_min_is_white,
-                        Some(&cancel_token),
-                    )?;
-                }
-            }
-        }
-    } else {
-        geotiff_reader::stream_geotiff_to_resampler(
-            &mut stream_decoder,
-            orig_width,
-            orig_height,
-            &mut resampler,
-            u16_stretch,
-            header_summary.nodata_value,
-            header_summary.is_min_is_white,
-            Some(&cancel_token),
-        )?;
-    }
+    geotiff_reader::stream_geotiff_to_resampler(
+        &mut stream_decoder,
+        stream_w,
+        stream_h,
+        &mut resampler,
+        u16_stretch,
+        header_summary.nodata_value,
+        header_summary.is_min_is_white,
+        Some(&cancel_token),
+    )?;
+
+    let pipeline_warnings: Vec<String> = [stretch_warning, nodata_warning, overview_warning]
+        .into_iter()
+        .flatten()
+        .collect();
 
     if cancel_token.is_cancelled() {
         return Err(OrthoImportError::Dibatalkan);
@@ -273,17 +271,13 @@ pub fn execute_import_option_b(
     let dynamic_image = if has_alpha_or_nodata {
         let rgba = image::RgbaImage::from_raw(resampled.width, resampled.height, resampled.data)
             .ok_or_else(|| {
-                OrthoImportError::InternalError(
-                    "Buffer RGBA hasil resampling tidak sesuai".to_string(),
-                )
+                OrthoImportError::InternalError("Resampled RGBA buffer size mismatch".to_string())
             })?;
         image::DynamicImage::ImageRgba8(rgba)
     } else {
         let rgb = image::RgbImage::from_raw(resampled.width, resampled.height, resampled.data)
             .ok_or_else(|| {
-                OrthoImportError::InternalError(
-                    "Buffer RGB hasil resampling tidak sesuai".to_string(),
-                )
+                OrthoImportError::InternalError("Resampled RGB buffer size mismatch".to_string())
             })?;
         image::DynamicImage::ImageRgb8(rgb)
     };
@@ -292,7 +286,7 @@ pub fn execute_import_option_b(
         return Err(OrthoImportError::Dibatalkan);
     }
 
-    // 4. TAHAP LOOP ADAPTIF DISPLAY (JPEG <= 5 MiB, PNG alpha <= 10 MiB)
+    // 4. ADAPTIVE DISPLAY LOOP STAGE (JPEG <= 5 MiB, PNG alpha <= 10 MiB)
     update_progress(
         "loop_adaptif",
         70.0,
@@ -312,7 +306,7 @@ pub fn execute_import_option_b(
         return Err(OrthoImportError::Dibatalkan);
     }
 
-    // 5. TAHAP POINT OF NO RETURN: RENAME FOLDER & REGISTRASI ATOMIK
+    // 5. POINT OF NO RETURN STAGE: FOLDER RENAME & ATOMIC REGISTRATION
     let t_write_start = Instant::now();
     update_progress(
         "registrasi",
@@ -327,7 +321,7 @@ pub fn execute_import_option_b(
     let image_id = format!("ortho_{}", now_ms);
     let final_image_dir = get_images_dir().join(&image_id);
 
-    // Susun TechnicalMetadata & StoredImageMetadata untuk disimpan ke tabel SQLite `ortho_image`
+    // Assemble TechnicalMetadata & StoredImageMetadata to persist into the SQLite `ortho_image` table
     let tech_meta = TechnicalMetadata {
         schema_version: 1,
         image_id: image_id.clone(),
@@ -393,6 +387,10 @@ pub fn execute_import_option_b(
     let stored_meta = StoredImageMetadata {
         schema_version: 1,
         id: image_id.clone(),
+        project_id:
+            crate::modules::module_03::ortho_source::ortho_scope_logic::normalize_project_scope(
+                payload.project_id.as_deref(),
+            ),
         filename: layer_name.clone(),
         category: ImageCategory::Ortho,
         extension: final_ext,
@@ -410,16 +408,16 @@ pub fn execute_import_option_b(
         is_corrupted: Some(false),
     };
 
-    // POINT OF NO RETURN: Rename folder staging biner ke tujuan akhir
+    // POINT OF NO RETURN: Rename binary staging folder to final destination
     fs::rename(&staging_dir, &final_image_dir).map_err(|e| {
         OrthoImportError::InternalError(format!(
-            "Gagal memindahkan folder staging ke tujuan akhir: {}",
+            "Failed to move staging folder to final destination: {}",
             e
         ))
     })?;
-    staging_guard.disarm(); // Matikan guard agar folder final tidak dihapus saat drop
+    staging_guard.disarm(); // Disarm guard so the final folder is not deleted on drop
 
-    // 6. TAHAP SELESAI: Simpan `ortho_image`, registrasi `layer`, dan selesaikan `import_job` dalam 1 transaksi ACID
+    // 6. COMPLETION STAGE: Save `ortho_image`, register `layer`, and complete `import_job` in 1 ACID transaction
     let final_record = JobRecord {
         job_id: job_id.to_string(),
         status: "completed".to_string(),
@@ -433,6 +431,7 @@ pub fn execute_import_option_b(
     };
 
     if let Err(err) = commit_imported_ortho(
+        store,
         &stored_meta,
         Some(&tech_meta),
         &layer_name,
@@ -440,7 +439,7 @@ pub fn execute_import_option_b(
     ) {
         let _ = fs::remove_dir_all(&final_image_dir);
         return Err(OrthoImportError::InternalError(format!(
-            "Gagal menyimpan metadata GeoTIFF ke SQLite (folder telah di-rollback): {err}"
+            "Failed to save GeoTIFF metadata to SQLite (folder rolled back): {err}"
         )));
     }
 

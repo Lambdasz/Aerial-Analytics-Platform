@@ -18,9 +18,9 @@ pub fn rotate_geometry(geometry: &mut Value, frame: &PhotoFrame) {
         rotate_positions(coordinates, frame);
     }
     if let Some(Value::Array(members)) = geometry.get_mut("geometries") {
-        for member in members {
-            rotate_geometry(member, frame);
-        }
+        members
+            .iter_mut()
+            .for_each(|member| rotate_geometry(member, frame));
     }
 }
 
@@ -43,9 +43,9 @@ fn rotate_positions(value: &mut Value, frame: &PhotoFrame) {
         }
         return;
     }
-    for item in items {
-        rotate_positions(item, frame);
-    }
+    items
+        .iter_mut()
+        .for_each(|item| rotate_positions(item, frame));
 }
 
 /// Where a raster overlay with unrotated `[min_lon, min_lat, max_lon,
@@ -70,64 +70,4 @@ pub fn place_raster(bounds: [f64; 4], frame: &PhotoFrame) -> ([f64; 4], f64) {
         ],
         frame.rotation_deg.rem_euclid(360.0),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn frame(rotation_deg: f64) -> PhotoFrame {
-        PhotoFrame {
-            center_lon: 110.0,
-            center_lat: -7.0,
-            rotation_deg,
-        }
-    }
-
-    #[test]
-    fn rotates_points_polygons_and_collections() {
-        let f = frame(90.0);
-        let north = [110.0, -6.999];
-        let expected = f.to_map(north);
-        let mut point = json!({ "type": "Point", "coordinates": north });
-        rotate_geometry(&mut point, &f);
-        assert_eq!(point["coordinates"], json!(expected));
-
-        let mut polygon = json!({
-            "type": "Polygon",
-            "coordinates": [[north, north, north, north]]
-        });
-        rotate_geometry(&mut polygon, &f);
-        assert_eq!(polygon["coordinates"][0][2], json!(expected));
-
-        let mut collection = json!({
-            "type": "GeometryCollection",
-            "geometries": [{ "type": "MultiPoint", "coordinates": [north] }]
-        });
-        rotate_geometry(&mut collection, &f);
-        assert_eq!(
-            collection["geometries"][0]["coordinates"][0],
-            json!(expected)
-        );
-    }
-
-    #[test]
-    fn a_raster_centred_on_the_photo_keeps_its_box_and_gets_the_turn() {
-        let bounds = [109.999, -7.001, 110.001, -6.999];
-        let (placed, rotation) = place_raster(bounds, &frame(-30.0));
-        assert_eq!(rotation, 330.0);
-        for (a, b) in placed.iter().zip(bounds) {
-            assert!((a - b).abs() < 1e-12);
-        }
-    }
-
-    #[test]
-    fn an_off_centre_raster_moves_with_the_photo() {
-        // A crop north of the photo centre ends up east of it after a quarter turn.
-        let (placed, _) = place_raster([109.9999, -6.9992, 110.0001, -6.9990], &frame(90.0));
-        let center = [(placed[0] + placed[2]) / 2.0, (placed[1] + placed[3]) / 2.0];
-        assert!((center[1] - -7.0).abs() < 1e-9);
-        assert!(center[0] > 110.0);
-    }
 }

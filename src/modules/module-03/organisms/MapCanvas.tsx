@@ -13,46 +13,62 @@ import { AutoCenterOnImages } from "./AutoCenterOnImages";
 import { SpatialMeasurementLayer } from "./SpatialMeasurementLayer";
 import { PopupLocaleRefresher } from "./PopupLocaleRefresher";
 import type { LayerPayload, MeasurementMode } from "../types/map";
+import type { AoiFeature } from "../types/aoi";
 import type { LayerState, AnnotationFeature } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
 import type { StoredImageMetadata } from "../types/storage";
 
 export interface MapCanvasProps {
-  /** Basemap aktif yang sedang digunakan */
+  /** Active basemap currently in use */
   activeBasemap?: BasemapKey;
-  /** Daftar layer aktif dari Layer Manager */
+  /** Active project ID from Module 1 (isolates spatial result rendering per project) */
+  activeProjectId?: string | null;
+  /** Active layer list from the Layer Manager */
   layers?: LayerState[];
-  /** Daftar fitur anotasi spasial titik */
+  /** Scoped active AOI list from the Single Source of Truth */
+  aois?: ReadonlyArray<AoiFeature>;
+  /** Individual AOIs hidden from the Layers panel */
+  hiddenAoiIds?: ReadonlySet<string>;
+  /** Scoped spatial annotation feature list */
   annotations?: AnnotationFeature[];
-  /** Marker foto drone dari sesi terbaru (session imagery) */
+  /** Individual annotations hidden from the Layers panel */
+  hiddenAnnotationIds?: ReadonlySet<string>;
+  /** Drone photo markers from the latest session (session imagery) */
   markers?: ReadonlyArray<DroneImageMetadata>;
-  /** Daftar citra orthomosaic tersimpan (dibagikan ke SavedOrthoImageLayer & SavedAoiLayer) */
+  /** Saved orthomosaic images list (shared with SavedOrthoImageLayer & SavedAoiLayer) */
   orthoImages?: ReadonlyArray<StoredImageMetadata>;
-  /** Kunci proyek/sesi aktif agar AutoCenterOnImages menyesuaikan saat proyek berganti */
+  /** Active project/session key so AutoCenterOnImages re-centers when the project changes */
   markerScopeKey?: string | null;
-  /** image_id yang disembunyikan per-foto dari panel Layers */
+  /** image_ids hidden per-photo from the Layers panel */
   hiddenPhotoIds?: ReadonlySet<string>;
-  /** Callback ref saat instance Leaflet map siap */
+  /** Combined hiddenPhotoIds + photos from sessions whose layer card is OFF (for AOI matching) */
+  effectiveHiddenPhotoIds?: ReadonlySet<string>;
+  /** Ref callback when the Leaflet map instance is ready */
   onMapReady?: (map: L.Map | null) => void;
-  /** Callback saat daftar layer hasil spasial diperbarui */
+  /** Callback when the spatial result layer list is updated */
   onActiveLayersChange?: (layers: LayerPayload[]) => void;
-  /** Callback saat pengguna klik kanan pada poligon AOI */
+  /** Callback when the user right-clicks an AOI polygon */
   onAoiContextMenu?: (request: AoiContextMenuRequest) => void;
-  /** Callback untuk menutup context menu AOI */
+  /** Callback to dismiss the AOI context menu */
   onDismissAoiContextMenu?: () => void;
 }
 
 /**
- * Organism mesin peta Leaflet (MapContainer, TileLayer, ScaleControl, dan sub-layer).
+ * Leaflet map engine organism (MapContainer, TileLayer, ScaleControl, and sub-layers).
  */
 export const MapCanvas: React.FC<MapCanvasProps> = ({
   activeBasemap = "osm",
+  activeProjectId = null,
   layers = [],
+  aois = [],
+  hiddenAoiIds,
   annotations = [],
+  hiddenAnnotationIds,
   markers = [],
   orthoImages = [],
   markerScopeKey,
   hiddenPhotoIds,
+  effectiveHiddenPhotoIds,
   onMapReady,
   onActiveLayersChange,
   onAoiContextMenu,
@@ -99,11 +115,14 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       <FlightPhotoLayer markers={markers} layers={layers} hiddenPhotoIds={hiddenPhotoIds} />
 
       {/* =========================
-          AREA OF INTEREST (AOI PANE Z-INDEX 350)
+          AREA OF INTEREST (UNIFIED MULTI-PANE PER SESSION 240–440)
           ========================= */}
       <SavedAoiLayer
+        aois={aois}
+        hiddenAoiIds={hiddenAoiIds}
+        layers={layers}
         markers={markers}
-        hiddenPhotoIds={hiddenPhotoIds}
+        hiddenPhotoIds={effectiveHiddenPhotoIds ?? hiddenPhotoIds}
         orthoImages={orthoImages}
         isInteractionBlocked={measureMode !== "off"}
         onAoiContextMenu={onAoiContextMenu}
@@ -111,14 +130,22 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       />
 
       {/* =========================
-          SPATIAL RESULTS (OVERLAY PANE Z-INDEX 400 & MARKER PANE 600)
+          SPATIAL RESULTS (UNIFIED LAYER PANE 240–440, SCOPED PER PROJECT)
           ========================= */}
-      <SpatialResultLayer layers={layers} onLayersChange={onActiveLayersChange} />
+      <SpatialResultLayer
+        activeProjectId={activeProjectId}
+        layers={layers}
+        onLayersChange={onActiveLayersChange}
+      />
 
       {/* =========================
-          SPATIAL ANNOTATIONS (OVERLAY PANE Z-INDEX 400 & MARKER PANE 600)
+          SPATIAL ANNOTATIONS (UNIFIED MULTI-PANE PER SESSION 240–440)
           ========================= */}
-      <AnnotationLayer annotations={annotations} />
+      <AnnotationLayer
+        annotations={annotations}
+        hiddenAnnotationIds={hiddenAnnotationIds}
+        layers={layers}
+      />
 
       {/* =========================
           AUTO-CENTER (ONCE PER PROJECT/SESSION SCOPE)

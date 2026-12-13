@@ -21,6 +21,7 @@ use tauri::Emitter;
 
 use crate::modules::module_03::ortho_source::clipper::clip_orthomosaic_for_plot;
 use crate::modules::module_03::ortho_source::store::get_ortho_image;
+use crate::modules::module_03::MapStore;
 use crate::modules::module_09::appended;
 use crate::modules::module_09::indicators::{normalise_indicators, save_indicators};
 use crate::modules::module_09::layer::{CLASSIFICATION_KEY, FILL_COLOR_KEY};
@@ -373,6 +374,7 @@ pub async fn wait_for_job_completion(
 struct ShellContext<'a> {
     app: &'a tauri::AppHandle,
     state: &'a tauri::State<'a, crate::AppState>,
+    map_store: &'a MapStore,
     payload: &'a AnalysePlotsOrthoPayload,
     staging: &'a Path,
     total_plots: usize,
@@ -478,6 +480,7 @@ fn clip_plot(ctx: &ShellContext<'_>, plot: &PlotRecord) -> Result<Vec<PathBuf>, 
         .first()
         .ok_or_else(|| format!("{}: Poligon kosong", plot.name))?;
     clip_orthomosaic_for_plot(
+        ctx.map_store,
         &ctx.payload.ortho_id,
         exterior_coords,
         ctx.staging,
@@ -583,10 +586,11 @@ fn load_plots(
 pub async fn analyse_plots_from_ortho_impl(
     app: &tauri::AppHandle,
     state: &tauri::State<'_, crate::AppState>,
+    map_store: &MapStore,
     payload: AnalysePlotsOrthoPayload,
 ) -> Result<PlotAnalysisOutcome, CommandError> {
     // 1. Verifikasi keberadaan citra orthomosaic di Modul 03
-    let ortho_meta = get_ortho_image(&payload.ortho_id).map_err(|e| CommandError {
+    let ortho_meta = get_ortho_image(map_store, &payload.ortho_id).map_err(|e| CommandError {
         code: "ORTHO_NOT_FOUND".to_string(),
         message: format!(
             "Citra orthomosaic '{}' tidak ditemukan: {}",
@@ -622,6 +626,7 @@ pub async fn analyse_plots_from_ortho_impl(
     let ctx = ShellContext {
         app,
         state,
+        map_store,
         payload: &payload,
         staging: staging_temp.path(),
         total_plots: plots.len(),

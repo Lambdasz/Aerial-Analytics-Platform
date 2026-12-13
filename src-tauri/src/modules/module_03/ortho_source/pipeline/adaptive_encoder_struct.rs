@@ -1,15 +1,15 @@
-//! Berkas ini mendefinisikan struktur data untuk encoder display adaptif (JPEG & PNG).
+//! Data structures for the adaptive display encoder (JPEG & PNG).
 //!
-//! Komponen yang didefinisikan dalam berkas ini:
-//! - `AdaptiveEncodeResult`: Hasil akhir loop kompresi adaptif display.
-//! - `CancellableWriter`: Wrapper `Write` yang memeriksa `CancellationToken` di setiap blok I/O.
-//! - `PngEncodeSettings`: Parameter kompresi dan filter untuk encoding PNG.
+//! Components defined in this file:
+//! - `AdaptiveEncodeResult`: Final result of the adaptive display compression loop.
+//! - `CancellableWriter`: `Write` wrapper that checks `CancellationToken` on every I/O block.
+//! - `PngEncodeSettings`: Compression and filter parameters for PNG encoding.
 
 use std::io::Write;
 
 use crate::modules::module_03::ortho_source::job_manager::CancellationToken;
 
-/// Hasil dari loop kompresi adaptif display.
+/// Result of the adaptive display compression loop.
 #[derive(Debug, Clone)]
 pub struct AdaptiveEncodeResult {
     pub display_size_bytes: u64,
@@ -18,38 +18,38 @@ pub struct AdaptiveEncodeResult {
     pub warnings: Vec<String>,
 }
 
-/// Wrapper `std::io::Write` + `std::io::Seek` yang memeriksa `CancellationToken` pada setiap blok write.
+/// `std::io::Write` + `std::io::Seek` wrapper that checks `CancellationToken` on every write block.
 pub struct CancellableWriter<'a, W: Write> {
     inner: W,
     token: Option<&'a CancellationToken>,
 }
 
 impl<'a, W: Write> CancellableWriter<'a, W> {
-    /// Membuat `CancellableWriter` baru yang membungkus writer internal dengan token pembatalan opsional.
+    /// Creates a new `CancellableWriter` wrapping the inner writer with an optional cancellation token.
     pub fn new(inner: W, token: Option<&'a CancellationToken>) -> Self {
         Self { inner, token }
     }
 }
 
 impl<'a, W: Write> Write for CancellableWriter<'a, W> {
-    /// Menulis buffer ke writer internal dan mengembalikan error jika dibatalkan.
+    /// Writes the buffer to the inner writer and returns an error if cancelled.
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         if let Some(t) = self.token {
             if t.is_cancelled() {
                 return Err(std::io::Error::other(
-                    "Operasi dibatalkan saat proses kompresi display",
+                    "Operation cancelled during display compression",
                 ));
             }
         }
         self.inner.write(buf)
     }
 
-    /// Melakukan flush ke writer internal dan mengembalikan error jika dibatalkan.
+    /// Flushes the inner writer and returns an error if cancelled.
     fn flush(&mut self) -> std::io::Result<()> {
         if let Some(t) = self.token {
             if t.is_cancelled() {
                 return Err(std::io::Error::other(
-                    "Operasi dibatalkan saat proses kompresi display",
+                    "Operation cancelled during display compression",
                 ));
             }
         }
@@ -57,7 +57,7 @@ impl<'a, W: Write> Write for CancellableWriter<'a, W> {
     }
 }
 
-/// Parameter encode PNG (kompresi dan filter).
+/// PNG encoding parameters (compression and filter).
 #[derive(Debug, Clone, Copy)]
 pub struct PngEncodeSettings {
     pub compression: png::Compression,
@@ -66,7 +66,7 @@ pub struct PngEncodeSettings {
 }
 
 impl Default for PngEncodeSettings {
-    /// Mengembalikan pengaturan default encode PNG (Default compression, Sub filter, Adaptive).
+    /// Returns the default PNG encoding settings (Default compression, Sub filter, Adaptive).
     fn default() -> Self {
         Self {
             compression: png::Compression::Default,

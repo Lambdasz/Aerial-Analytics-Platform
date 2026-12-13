@@ -13,6 +13,10 @@ export function formatCategoryLabel(category: string, t: TFunction): string {
       return t("m03.geom.polygon");
     case "spatial_result":
       return t("m03.category.spatialResult");
+    case "aoi":
+      return t("m03.tab.aoi");
+    case "annotation":
+      return t("m03.ann.title");
     default:
       return category.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   }

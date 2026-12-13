@@ -1,9 +1,17 @@
 import React, { useRef, useState } from "react";
-import { Button, NonIdealState, Tooltip, Tag, InputGroup } from "@blueprintjs/core";
-import type { LayerState } from "../types/layer";
+import { NonIdealState } from "@blueprintjs/core";
+import type { AoiFeature } from "../types/aoi";
+import type { AnnotationFeature, LayerState } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
 import { LayerItem } from "../molecules/LayerItem";
-import { FLIGHT_PHOTOS_LAYER_ID } from "../config/mapConfig";
+import { SessionPhotoSublist } from "../molecules/SessionPhotoSublist";
+import {
+  SessionFeatureSublist,
+  type SessionFeatureSublistItem,
+} from "../molecules/SessionFeatureSublist";
+import { parseFlightSessionLayerId, sessionAccentColor } from "../lib/sessionLayers";
+import { parseAnnotationSessionLayerId, parseAoiSessionLayerId } from "../lib/sessionOverlays";
+import { ANNOTATIONS_LAYER_ID, AOI_LAYER_ID } from "../lib/layerOrder";
 import { useI18n } from "../../../lib/i18n";
 
 export interface RasterLayerListSectionProps {
@@ -12,9 +20,15 @@ export interface RasterLayerListSectionProps {
   onOpacityChange: (layer: LayerState, value: number) => void;
   /** Moves a layer to `targetIndex` of `visibleLayers` (counted without the moved layer). */
   onReorder?: (layerId: string, targetIndex: number) => void;
-  markers?: ReadonlyArray<DroneImageMetadata>;
+  markersBySession?: ReadonlyMap<string, ReadonlyArray<DroneImageMetadata>>;
   hiddenPhotoIds?: ReadonlySet<string>;
   onTogglePhotoHidden?: (imageId: string) => void;
+  aoisByLayerId?: ReadonlyMap<string, ReadonlyArray<AoiFeature>>;
+  hiddenAoiIds?: ReadonlySet<string>;
+  onToggleAoiHidden?: (aoiId: string) => void;
+  annotationsByLayerId?: ReadonlyMap<string, ReadonlyArray<AnnotationFeature>>;
+  hiddenAnnotationIds?: ReadonlySet<string>;
+  onToggleAnnotationHidden?: (annotationId: string) => void;
 }
 
 export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
@@ -22,12 +36,20 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
   onToggleVisibility,
   onOpacityChange,
   onReorder,
-  markers,
+  markersBySession,
   hiddenPhotoIds,
   onTogglePhotoHidden,
+  aoisByLayerId,
+  hiddenAoiIds,
+  onToggleAoiHidden,
+  annotationsByLayerId,
+  hiddenAnnotationIds,
+  onToggleAnnotationHidden,
 }) => {
   const { t } = useI18n();
   const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const [expandedLayerIds, setExpandedLayerIds] = useState<ReadonlySet<string>>(() => new Set());
+
   // Pointer-driven drag (HTML5 drag-and-drop is unreliable inside the Tauri webview,
   // whose native file-drop handler can swallow drag events).
   const [drag, setDrag] = useState<{
@@ -37,6 +59,18 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
     targetIndex: number;
     originIndex: number;
   } | null>(null);
+
+  const toggleLayerExpanded = (layerId: string) => {
+    setExpandedLayerIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(layerId)) {
+        next.delete(layerId);
+      } else {
+        next.add(layerId);
+      }
+      return next;
+    });
+  };
 
   /** Drop index among the other layers: how many of them sit above the pointer. */
   const dropIndexAt = (layerId: string, clientY: number): number =>
@@ -110,21 +144,9 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
       />
     </div>
   );
-  const [isPhotoListOpen, setIsPhotoListOpen] = useState(false);
-  const [photoFilter, setPhotoFilter] = useState("");
-
-  const photoList = markers ?? [];
-  const hiddenPhotoCount = photoList.filter((m) => hiddenPhotoIds?.has(m.image_id)).length;
-  const query = photoFilter.trim().toLowerCase();
-  const filteredPhotoList = query
-    ? photoList.filter((m) => m.file_name.toLowerCase().includes(query))
-    : photoList;
-  const showPhotoList =
-    photoList.length > 0 && visibleLayers.some((l) => l.layer_id === FLIGHT_PHOTOS_LAYER_ID);
 
   return (
     <div>
-      {/* Layer List */}
       {visibleLayers.length === 0 ? (
         <NonIdealState
           icon="layers"
@@ -140,7 +162,6 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
           )}
           {visibleLayers.map((layer, index) => {
             const isDragging = drag?.layerId === layer.layer_id;
-            // Position of this layer among the non-dragged ones, for the drop marker.
             const restIndex =
               drag && index > visibleLayers.findIndex((l) => l.layer_id === drag.layerId)
                 ? index - 1
@@ -150,6 +171,71 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
               !isDragging &&
               drag.targetIndex !== drag.originIndex &&
               restIndex === drag.targetIndex;
+
+            const flightSid = parseFlightSessionLayerId(layer.layer_id);
+            const aoiSid = parseAoiSessionLayerId(layer.layer_id);
+            const annSid = parseAnnotationSessionLayerId(layer.layer_id);
+            const isAoiCard = Boolean(aoiSid) || layer.layer_id === AOI_LAYER_ID;
+            const isAnnCard = Boolean(annSid) || layer.layer_id === ANNOTATIONS_LAYER_ID;
+
+            const sessionPhotos = flightSid ? (markersBySession?.get(flightSid) ?? []) : [];
+            const groupAois = isAoiCard ? (aoisByLayerId?.get(layer.layer_id) ?? []) : [];
+            const groupAnns = isAnnCard ? (annotationsByLayerId?.get(layer.layer_id) ?? []) : [];
+
+            const hiddenPhotoCount = sessionPhotos.filter((p) =>
+              hiddenPhotoIds?.has(p.image_id),
+            ).length;
+            const hiddenAoiCount = groupAois.filter((a) =>
+              hiddenAoiIds?.has(a.properties.aoi_id),
+            ).length;
+            const hiddenAnnCount = groupAnns.filter((ann) =>
+              hiddenAnnotationIds?.has(ann.id || ann.annotation_id || ""),
+            ).length;
+
+            const subtitleMeta = flightSid
+              ? hiddenPhotoCount > 0
+                ? `${t("m03.session.photoCount", { count: sessionPhotos.length })} · ${t("m03.raster.hidden", { count: hiddenPhotoCount })}`
+                : t("m03.session.photoCount", { count: sessionPhotos.length })
+              : isAoiCard && groupAois.length > 0
+                ? hiddenAoiCount > 0
+                  ? `${t("m03.aoi.areaCount", { count: groupAois.length })} · ${t("m03.raster.hidden", { count: hiddenAoiCount })}`
+                  : t("m03.aoi.areaCount", { count: groupAois.length })
+                : isAnnCard && groupAnns.length > 0
+                  ? hiddenAnnCount > 0
+                    ? `${t("m03.ann.count", { count: groupAnns.length })} · ${t("m03.raster.hidden", { count: hiddenAnnCount })}`
+                    : t("m03.ann.count", { count: groupAnns.length })
+                  : undefined;
+
+            const accentColor = flightSid
+              ? sessionAccentColor(flightSid)
+              : aoiSid
+                ? sessionAccentColor(aoiSid)
+                : annSid
+                  ? sessionAccentColor(annSid)
+                  : layer.layer_id === AOI_LAYER_ID
+                    ? "#007aff"
+                    : layer.layer_id === ANNOTATIONS_LAYER_ID
+                      ? "#f59e0b"
+                      : undefined;
+
+            const aoiSublistItems: SessionFeatureSublistItem[] = groupAois.map((aoi) => ({
+              id: aoi.properties.aoi_id,
+              label: aoi.properties.name || aoi.properties.aoi_id,
+              badge: aoi.properties.aoi_type || undefined,
+            }));
+
+            const annSublistItems: SessionFeatureSublistItem[] = groupAnns.map((ann) => ({
+              id: ann.id || ann.annotation_id || "",
+              label: ann.text || ann.id,
+              badge: ann.geometry.type,
+            }));
+
+            const canExpand =
+              (Boolean(flightSid) && sessionPhotos.length > 0) ||
+              (isAoiCard && aoiSublistItems.length > 0) ||
+              (isAnnCard && annSublistItems.length > 0);
+            const isExpanded = expandedLayerIds.has(layer.layer_id);
+
             return (
               <React.Fragment key={layer.layer_id}>
                 {showMarker && dropMarker}
@@ -174,7 +260,37 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
                     onOpacityChange={onOpacityChange}
                     dragHandleProps={handleProps(layer.layer_id, index)}
                     isDragging={isDragging}
-                  />
+                    accentColor={accentColor}
+                    subtitleMeta={subtitleMeta}
+                    isExpanded={isExpanded}
+                    onToggleExpand={
+                      canExpand ? () => toggleLayerExpanded(layer.layer_id) : undefined
+                    }
+                  >
+                    {flightSid && sessionPhotos.length > 0 && (
+                      <SessionPhotoSublist
+                        photos={sessionPhotos}
+                        hiddenPhotoIds={hiddenPhotoIds}
+                        onTogglePhotoHidden={onTogglePhotoHidden}
+                      />
+                    )}
+                    {isAoiCard && aoiSublistItems.length > 0 && (
+                      <SessionFeatureSublist
+                        items={aoiSublistItems}
+                        hiddenIds={hiddenAoiIds}
+                        onToggleHidden={onToggleAoiHidden}
+                        accentColor={accentColor}
+                      />
+                    )}
+                    {isAnnCard && annSublistItems.length > 0 && (
+                      <SessionFeatureSublist
+                        items={annSublistItems}
+                        hiddenIds={hiddenAnnotationIds}
+                        onToggleHidden={onToggleAnnotationHidden}
+                        accentColor={accentColor}
+                      />
+                    )}
+                  </LayerItem>
                 </div>
               </React.Fragment>
             );
@@ -185,133 +301,6 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
               <div style={{ marginTop: "-4px", marginBottom: "12px" }}>{dropMarker}</div>
             )}
         </>
-      )}
-
-      {/* Daftar Per-Foto (Anak Layer Flight Photos) */}
-      {showPhotoList && (
-        <div
-          style={{
-            marginBottom: "16px",
-            padding: "12px 16px 16px",
-            background: "var(--color-gallery-white)",
-            borderRadius: "var(--radius-cards)",
-            boxShadow: "var(--shadow-subtle)",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "8px",
-            }}
-          >
-            <Button
-              minimal
-              small
-              icon={isPhotoListOpen ? "chevron-down" : "chevron-right"}
-              text={t("m03.raster.flightPhotos", { count: photoList.length })}
-              style={{ fontWeight: 600, paddingLeft: 0 }}
-              onClick={() => setIsPhotoListOpen((open) => !open)}
-            />
-            {hiddenPhotoCount > 0 && (
-              <Tag
-                minimal
-                round
-                style={{
-                  background: "var(--color-control-gray)",
-                  color: "var(--color-slate)",
-                  fontSize: "10px",
-                  fontWeight: 600,
-                }}
-              >
-                {t("m03.raster.hidden", { count: hiddenPhotoCount })}
-              </Tag>
-            )}
-          </div>
-
-          {isPhotoListOpen && (
-            <>
-              <InputGroup
-                small
-                fill
-                leftIcon="search"
-                placeholder={t("m03.raster.filterPlaceholder")}
-                value={photoFilter}
-                onChange={(event) => setPhotoFilter(event.target.value)}
-                style={{ margin: "8px 0" }}
-              />
-              {hiddenPhotoCount > 0 && (
-                <Button
-                  minimal
-                  small
-                  text={t("m03.raster.showAll")}
-                  onClick={() => {
-                    for (const photo of photoList) {
-                      if (hiddenPhotoIds?.has(photo.image_id)) {
-                        onTogglePhotoHidden?.(photo.image_id);
-                      }
-                    }
-                  }}
-                  style={{ marginBottom: "6px" }}
-                />
-              )}
-              <div style={{ maxHeight: "280px", overflowY: "auto" }}>
-                {filteredPhotoList.length === 0 ? (
-                  <div style={{ fontSize: "11px", color: "var(--color-slate)" }}>
-                    {t("m03.raster.noMatch")}
-                  </div>
-                ) : (
-                  filteredPhotoList.map((photo) => {
-                    const isHidden = hiddenPhotoIds?.has(photo.image_id) ?? false;
-                    return (
-                      <div
-                        key={photo.image_id}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: "8px",
-                          padding: "4px 0",
-                          borderBottom: "1px solid var(--color-hairline-silver)",
-                        }}
-                      >
-                        <span
-                          title={photo.file_name}
-                          style={{
-                            flex: 1,
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                            fontSize: "11px",
-                            fontFamily: "monospace",
-                            color: isHidden ? "var(--color-slate)" : "var(--color-ink)",
-                          }}
-                        >
-                          {photo.file_name}
-                        </span>
-                        <Tooltip
-                          content={isHidden ? t("m03.raster.showPhoto") : t("m03.raster.hidePhoto")}
-                          placement="top"
-                        >
-                          <Button
-                            minimal
-                            small
-                            icon={isHidden ? "eye-off" : "eye-open"}
-                            style={{
-                              color: isHidden ? "var(--color-slate)" : "var(--color-apple-blue)",
-                            }}
-                            onClick={() => onTogglePhotoHidden?.(photo.image_id)}
-                          />
-                        </Tooltip>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </>
-          )}
-        </div>
       )}
     </div>
   );

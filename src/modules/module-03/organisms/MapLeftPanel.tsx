@@ -5,20 +5,50 @@ import { AoiToolbar } from "./AoiToolbar";
 import { SpResultListPanel } from "./SpResultListPanel";
 import { PlotAnalyticsPanel } from "../../module-09/PlotAnalyticsPanel";
 import { MapSearchBar } from "../molecules/MapSearchBar";
+import { FlightSessionSelector } from "../molecules/FlightSessionSelector";
 import L from "leaflet";
 
 import type { AoiFeature } from "../types/aoi";
-import type { LayerState, AnnotationFeature } from "../types/layer";
+import type { LayerState, AnnotationFeature, SpatialGeometry } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
+import type { SessionPhotoSummary, SessionSelection } from "../types/session";
+import type { EntityCreateScope } from "../lib/sessionOverlays";
 import { useI18n } from "../../../lib/i18n";
 
 interface MapLeftPanelProps {
   map: L.Map | null;
+  activeProjectId: string | null;
+  sessions: ReadonlyArray<SessionPhotoSummary>;
+  archivedSessionCount: number;
+  defaultSessionId: string | null;
+  selection: SessionSelection;
+  onChangeSelection: (next: SessionSelection) => void;
+  isLoadingSessions?: boolean;
+  sessionLayers: ReadonlyArray<LayerState>;
+  aoiLayers: ReadonlyArray<LayerState>;
+  annotationLayers: ReadonlyArray<LayerState>;
   markers: ReadonlyArray<DroneImageMetadata>;
-  /** image_id yang disembunyikan per-foto (panel Layers) */
+  markersBySession: ReadonlyMap<string, ReadonlyArray<DroneImageMetadata>>;
+  /** image_ids hidden per-photo (Layers panel) */
   hiddenPhotoIds?: ReadonlySet<string>;
   onTogglePhotoHidden?: (imageId: string) => void;
-  onAnnotationsChange?: (annotations: AnnotationFeature[]) => void;
+  savedAois: AoiFeature[];
+  isLoadingAois?: boolean;
+  aoisByLayerId: ReadonlyMap<string, ReadonlyArray<AoiFeature>>;
+  hiddenAoiIds?: ReadonlySet<string>;
+  onToggleAoiHidden?: (aoiId: string) => void;
+  annotations: AnnotationFeature[];
+  annotationsByLayerId: ReadonlyMap<string, ReadonlyArray<AnnotationFeature>>;
+  hiddenAnnotationIds?: ReadonlySet<string>;
+  onToggleAnnotationHidden?: (annotationId: string) => void;
+  createScope: EntityCreateScope;
+  createScopeLabel?: string | null;
+  onAddAnnotation: (args: {
+    text: string;
+    geometry: SpatialGeometry;
+  }) => Promise<AnnotationFeature>;
+  onEditAnnotation: (annotation: AnnotationFeature) => Promise<AnnotationFeature>;
+  onRemoveAnnotation: (id: string) => Promise<boolean>;
   onLayersChange?: (layers: LayerState[]) => void;
   onAnalyzeAoi?: (aoi: AoiFeature, anchorRect?: DOMRect) => void;
   isCollapsed: boolean;
@@ -27,10 +57,34 @@ interface MapLeftPanelProps {
 
 export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
   map,
+  activeProjectId,
+  sessions,
+  archivedSessionCount,
+  defaultSessionId,
+  selection,
+  onChangeSelection,
+  isLoadingSessions,
+  sessionLayers,
+  aoiLayers,
+  annotationLayers,
   markers,
+  markersBySession,
   hiddenPhotoIds,
   onTogglePhotoHidden,
-  onAnnotationsChange,
+  savedAois,
+  isLoadingAois,
+  aoisByLayerId,
+  hiddenAoiIds,
+  onToggleAoiHidden,
+  annotations,
+  annotationsByLayerId,
+  hiddenAnnotationIds,
+  onToggleAnnotationHidden,
+  createScope,
+  createScopeLabel,
+  onAddAnnotation,
+  onEditAnnotation,
+  onRemoveAnnotation,
   onLayersChange,
   onAnalyzeAoi,
   isCollapsed,
@@ -74,13 +128,13 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
         zIndex: 500,
       }}
     >
-      {/* SEARCH BAR (SELALU MUNCUL, FLOATING OVER MAP JIKA COLLAPSED) */}
+      {/* SEARCH BAR (ALWAYS VISIBLE, FLOATING OVER MAP WHEN COLLAPSED) */}
       <div
         style={{
           position: "absolute",
           top: "15px",
           left: "15px",
-          width: "350px", // Tetap 350px walau panel 0px
+          width: "350px", // Remains 350px even when panel is 0px
           zIndex: 501,
           pointerEvents: "auto",
         }}
@@ -88,7 +142,7 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
         <MapSearchBar onMenuClick={() => setIsCollapsed(!isCollapsed)} />
       </div>
 
-      {/* ISI SIDEBAR (TABS & KONTEN) */}
+      {/* SIDEBAR CONTENT (TABS & CONTENT) */}
       <div
         style={{
           width: "380px",
@@ -97,7 +151,7 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
           borderRight: "1px solid rgba(0, 0, 0, 0.06)",
           display: "flex",
           flexDirection: "column",
-          paddingTop: "70px" /* Spacer untuk Search Bar */,
+          paddingTop: "70px" /* Spacer for Search Bar */,
           opacity: isCollapsed ? 0 : 1,
           pointerEvents: isCollapsed ? "none" : "auto",
           transition: "opacity 0.2s",
@@ -166,6 +220,16 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
               </div>
             ))}
           </div>
+
+          <FlightSessionSelector
+            activeProjectId={activeProjectId}
+            sessions={sessions}
+            archivedSessionCount={archivedSessionCount}
+            defaultSessionId={defaultSessionId}
+            selection={selection}
+            onChangeSelection={onChangeSelection}
+            isLoading={isLoadingSessions}
+          />
         </div>
 
         <div
@@ -188,10 +252,24 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
           >
             <LayerManager
               map={map}
-              markers={markers}
+              activeProjectId={activeProjectId}
+              sessionLayers={sessionLayers}
+              aoiLayers={aoiLayers}
+              annotationLayers={annotationLayers}
+              markersBySession={markersBySession}
               hiddenPhotoIds={hiddenPhotoIds}
               onTogglePhotoHidden={onTogglePhotoHidden}
-              onAnnotationsChange={onAnnotationsChange}
+              aoisByLayerId={aoisByLayerId}
+              hiddenAoiIds={hiddenAoiIds}
+              onToggleAoiHidden={onToggleAoiHidden}
+              annotations={annotations}
+              annotationsByLayerId={annotationsByLayerId}
+              hiddenAnnotationIds={hiddenAnnotationIds}
+              onToggleAnnotationHidden={onToggleAnnotationHidden}
+              createScopeLabel={createScopeLabel}
+              onAddAnnotation={onAddAnnotation}
+              onEditAnnotation={onEditAnnotation}
+              onRemoveAnnotation={onRemoveAnnotation}
               onLayersChange={onLayersChange}
             />
           </div>
@@ -204,7 +282,14 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
               padding: "15px",
             }}
           >
-            <AoiToolbar map={map} onAnalyzeAoi={onAnalyzeAoi} />
+            <AoiToolbar
+              map={map}
+              savedAois={savedAois}
+              isLoadingAois={isLoadingAois}
+              createScope={createScope}
+              createScopeLabel={createScopeLabel}
+              onAnalyzeAoi={onAnalyzeAoi}
+            />
           </div>
           <div
             className="no-scrollbar"
@@ -215,7 +300,7 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
               padding: "15px",
             }}
           >
-            <SpResultListPanel map={map} />
+            <SpResultListPanel map={map} activeProjectId={activeProjectId} />
           </div>
           <div
             className="no-scrollbar"

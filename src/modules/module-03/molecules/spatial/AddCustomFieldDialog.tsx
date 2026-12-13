@@ -54,14 +54,14 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
   };
 
   const handleSave = () => {
-    // 1. Validasi label
+    // 1. Validate label
     const labelErr = validateFieldLabel(newLabel);
     if (labelErr) {
       setAddError(labelErr);
       return;
     }
 
-    // 2. Validasi key
+    // 2. Validate key
     const existingKeys = existingFields.map((f) => f.key);
     const keyErr = validateCustomFieldKey(newKey, existingKeys);
     if (keyErr) {
@@ -69,14 +69,14 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
       return;
     }
 
-    // 3. Validasi unit
+    // 3. Validate unit
     const unitErr = validateFieldUnit(newUnit);
     if (unitErr) {
       setAddError(unitErr);
       return;
     }
 
-    // 4. Validasi kuota custom
+    // 4. Validate custom field quota
     const countErr = validateCustomFieldsCount([
       ...existingFields,
       {

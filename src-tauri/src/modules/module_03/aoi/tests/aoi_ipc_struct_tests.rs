@@ -1,4 +1,4 @@
-//! Unit tests serialisasi/deserialisasi DTO IPC Area of Interest (`aoi_ipc_struct`).
+//! Serialization/deserialization unit tests for Area of Interest IPC DTOs (`aoi_ipc_struct`).
 
 use crate::modules::module_03::aoi::aoi_ipc_struct::SaveAoiRequest;
 

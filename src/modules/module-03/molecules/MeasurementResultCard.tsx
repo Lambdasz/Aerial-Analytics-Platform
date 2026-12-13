@@ -39,8 +39,8 @@ const MODE_TABS: ReadonlyArray<{ id: ActiveMeasurementMode; label: MessageKey }>
 ];
 
 /**
- * Molecule presentasional untuk panel hasil pengukuran spasial (Jarak / Poligon / Kotak).
- * Tidak mengakses instance Leaflet maupun IPC secara langsung.
+ * Presentational molecule for the spatial measurement results panel (Distance / Polygon / Rectangle).
+ * Does not directly access the Leaflet instance or IPC.
  */
 export const MeasurementResultCard: React.FC<MeasurementResultCardProps> = ({
   mode,

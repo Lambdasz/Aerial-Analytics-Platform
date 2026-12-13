@@ -1,4 +1,4 @@
-//! Unit tests untuk siklus hidup job impor & pembersihan staging (`job_lifecycle_io`).
+//! Unit tests for import job lifecycle and staging cleanup (`job_lifecycle_io`).
 
 use std::fs;
 
@@ -62,12 +62,12 @@ fn test_cleanup_marks_running_interrupted_enforces_retention_and_purges_staging_
     fs::create_dir_all(&legacy_jobs_dir).expect("create legacy jobs");
     fs::write(legacy_jobs_dir.join("old.json"), "{}").expect("write legacy json");
 
-    for i in 0..25 {
+    (0..25).for_each(|i| {
         let status = if i == 24 { "running" } else { "completed" };
         let ts = format!("2026-12-06T00:00:{i:02}Z");
         save_job_record_with_conn(&mut conn, &make_job(&format!("job_{i:02}"), status, &ts))
             .expect("seed job");
-    }
+    });
 
     cleanup_stale_import_jobs_with_conn(&mut conn, &images_dir, &legacy_jobs_dir)
         .expect("cleanup succeeds");

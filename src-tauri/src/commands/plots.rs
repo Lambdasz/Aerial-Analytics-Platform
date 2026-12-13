@@ -212,6 +212,7 @@ fn plot_layer_inputs(
 pub fn publish_plots_layer(
     app: tauri::AppHandle,
     state: State<'_, crate::AppState>,
+    map_store: State<'_, crate::modules::module_03::MapStore>,
     project_id: Option<String>,
     layer_name: Option<String>,
 ) -> Result<LayerPayload, CommandError> {
@@ -237,7 +238,7 @@ pub fn publish_plots_layer(
         &indicators,
         chrono::Utc::now().to_rfc3339(),
     );
-    let saved = crate::modules::module_03::db_io::with_db_connection(&state, |conn| {
+    let saved = map_store.with_db(|conn| {
         crate::modules::module_03::sp_result::sqlite_store::save_spatial_result(conn, &payload)
             .map(|()| payload)
     })?;
@@ -257,10 +258,10 @@ pub fn publish_plots_layer(
 pub fn sync_plots_layer(
     app: tauri::AppHandle,
     state: State<'_, crate::AppState>,
+    map_store: State<'_, crate::modules::module_03::MapStore>,
     project_id: Option<String>,
     create_if_missing: bool,
 ) -> Result<Option<LayerPayload>, CommandError> {
-    use crate::modules::module_03::db_io::with_db_connection;
     use crate::modules::module_03::sp_result::sqlite_store;
     use tauri::Emitter;
 
@@ -271,7 +272,7 @@ pub fn sync_plots_layer(
         project,
     } = plot_layer_inputs(&state, project_id.as_deref())?;
     let layer_id = plot_layer_id(project_id.as_deref());
-    let layer_exists = with_db_connection(&state, |conn| {
+    let layer_exists = map_store.with_db(|conn| {
         Ok::<_, CommandError>(sqlite_store::get_saved_spatial_result(conn, &layer_id).is_ok())
     })?;
 
@@ -284,16 +285,14 @@ pub fn sync_plots_layer(
                 &indicators,
                 chrono::Utc::now().to_rfc3339(),
             );
-            let saved = with_db_connection(&state, |conn| {
+            let saved = map_store.with_db(|conn| {
                 sqlite_store::save_spatial_result(conn, &payload).map(|()| payload)
             })?;
             let _ = app.emit("spatial_result:saved", &saved);
             Ok(Some(saved))
         }
         LayerSync::Remove => {
-            with_db_connection(&state, |conn| {
-                sqlite_store::delete_saved_spatial_result(conn, &layer_id)
-            })?;
+            map_store.with_db(|conn| sqlite_store::delete_saved_spatial_result(conn, &layer_id))?;
             let _ = app.emit(
                 "spatial_result:deleted",
                 serde_json::json!({ "id": layer_id }),
@@ -313,10 +312,13 @@ pub fn sync_plots_layer(
 pub async fn analyse_plots_from_ortho(
     app: tauri::AppHandle,
     state: State<'_, crate::AppState>,
+    map_store: State<'_, crate::modules::module_03::MapStore>,
     payload: crate::modules::module_09::ortho_analysis::AnalysePlotsOrthoPayload,
 ) -> Result<crate::modules::module_09::ortho_analysis::PlotAnalysisOutcome, CommandError> {
-    crate::modules::module_09::ortho_analysis::analyse_plots_from_ortho_impl(&app, &state, payload)
-        .await
+    crate::modules::module_09::ortho_analysis::analyse_plots_from_ortho_impl(
+        &app, &state, &map_store, payload,
+    )
+    .await
 }
 
 /// Runs database and raster work off the main thread, which a sync command

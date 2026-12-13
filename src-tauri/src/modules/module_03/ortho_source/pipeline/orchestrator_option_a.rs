@@ -1,20 +1,21 @@
-//! Berkas ini berisi orkestrator pipeline impor citra Opsi A (citra JPG/PNG dengan georeferensi eksternal/manual).
+//! Orchestrator for the Option A image import pipeline (JPG/PNG images with external/manual georeferencing).
 //!
-//! Alur Eksekusi Pipeline Opsi A:
-//! 1. Validasi fast-fail (ukuran berkas, signature magic bytes, dimensi piksel, CRS bounds).
-//! 2. Streaming copy berkas asli ke folder penyimpanan dengan dukungan pembatalan (`CancellationToken`).
-//! 3. Ekstraksi koordinat georeferensi dari World File (.jgw/.pgw) atau Sidecar JSON.
-//! 4. Dekompresi dan downscaling gambar secara hemat memori (IDCT-scaling untuk JPEG / row-by-row PNG).
-//! 5. Kompresi adaptif display (menghasilkan berkas display turunan yang optimal).
-//! 6. Staging RAII & penulisan atomik metadata citra ke registri layer.
+//! Option A Pipeline Execution Flow:
+//! 1. Fast-fail validation (file size, magic bytes signature, pixel dimensions, CRS bounds).
+//! 2. Streaming copy of the original file to the storage folder with cancellation support (`CancellationToken`).
+//! 3. Georeference coordinate extraction from World File (.jgw/.pgw) or Sidecar JSON.
+//! 4. Memory-efficient image decompression and downscaling (IDCT-scaling for JPEG / row-by-row PNG).
+//! 5. Adaptive display compression (producing an optimized derivative display file).
+//! 6. RAII staging & atomic writing of image metadata to the layer registry.
 //!
-//! Daftar Fungsi:
-//! - `execute_import_option_a`: Fungsi orkestrasi utama impor citra Opsi A dari validasi hingga registrasi layer.
+//! Functions:
+//! - `execute_import_option_a`: Main orchestration function for Option A image import from validation to layer registration.
 
 use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::modules::module_03::db_io::MapStore;
 use crate::modules::module_03::error::OrthoImportError;
 use crate::modules::module_03::ortho_source::constants::{
     DISPLAY_TARGET_DIMENSION_PX, MAX_IMAGE_DIMENSION_PX, MAX_IMAGE_FILE_SIZE_BYTES,
@@ -38,8 +39,9 @@ use crate::modules::module_03::ortho_source::types::{
 };
 use crate::modules::module_03::ortho_source::{exif_reader, sidecar_reader, world_file_reader};
 
-/// Orkestrasi eksekusi impor Opsi A secara asinkron.
+/// Orchestrates Option A import execution asynchronously.
 pub fn execute_import_option_a(
+    store: &MapStore,
     job_id: &str,
     payload: ImportDualModePayload,
     cancel_token: CancellationToken,
@@ -59,10 +61,10 @@ pub fn execute_import_option_a(
             error: None,
             result_image_id: None,
         };
-        let _ = save_job_record(&record);
+        let _ = save_job_record(store, &record);
     };
 
-    // 1. TAHAP VALIDASI
+    // 1. VALIDATION STAGE
     update_progress("validasi", 5.0, "Memvalidasi berkas dan koordinat...");
     if cancel_token.is_cancelled() {
         return Err(OrthoImportError::Dibatalkan);
@@ -70,7 +72,7 @@ pub fn execute_import_option_a(
 
     if !source_path.is_file() {
         return Err(OrthoImportError::FileKorup(format!(
-            "Berkas citra tidak ditemukan di disk: {}",
+            "Image file not found on disk: {}",
             source_path.display()
         )));
     }
@@ -85,7 +87,7 @@ pub fn execute_import_option_a(
             height: 0,
             max_dimension: 0,
             message: format!(
-                "Ukuran berkas ({:.1} MB) melebihi batas maksimal 50 MB.",
+                "File size ({:.1} MB) exceeds the 50 MB maximum limit.",
                 source_size_bytes as f64 / (1024.0 * 1024.0)
             ),
         });
@@ -94,7 +96,7 @@ pub fn execute_import_option_a(
     let ext = validate_magic_bytes(&source_path)
         .map_err(|e| OrthoImportError::FormatTidakDidukung(e.to_string()))?;
 
-    // Periksa fast-fail dimensi dan batas 144 MP serta progressive JPEG > 40 MP
+    // Fast-fail check for dimensions, 144 MP limit, and progressive JPEG > 40 MP
     let (orig_width, orig_height) = if ext == "jpg" {
         let (is_prog, w, h) = detect_jpeg_progressive_and_dimensions(&source_path)?;
         let total_pixels = w as u64 * h as u64;
@@ -104,7 +106,7 @@ pub fn execute_import_option_a(
                 height: h,
                 max_dimension: 6324,
                 message: format!(
-                    "JPEG progressive dengan resolusi {}x{} melebihi batas aman 40 MP.",
+                    "Progressive JPEG at {}x{} exceeds the 40 MP safety limit.",
                     w, h
                 ),
             });
@@ -117,7 +119,10 @@ pub fn execute_import_option_a(
                 width: w,
                 height: h,
                 max_dimension: MAX_IMAGE_DIMENSION_PX,
-                message: format!("Dimensi JPEG {}x{} melebihi batas aman 144 MP.", w, h),
+                message: format!(
+                    "JPEG dimensions {}x{} exceed the 144 MP safety limit.",
+                    w, h
+                ),
             });
         }
         (w, h)
@@ -133,18 +138,14 @@ pub fn execute_import_option_a(
                 width: w,
                 height: h,
                 max_dimension: MAX_IMAGE_DIMENSION_PX,
-                message: format!("Dimensi PNG {}x{} melebihi batas aman 144 MP.", w, h),
+                message: format!("PNG dimensions {}x{} exceed the 144 MP safety limit.", w, h),
             });
         }
         (w, h)
     };
 
-    // Tentukan Bounding Box (Hierarki: World File -> Sidecar JSON -> Manual)
-    let mut bounds_source = "manual".to_string();
-    let mut detected_crs_code = 4326u32;
-    let mut pipeline_warnings = Vec::new();
-
-    let bounds = if let Some(world_file) =
+    // Determine Bounding Box (Hierarchy: World File -> Sidecar JSON -> Manual)
+    let (bounds, bounds_source, detected_crs_code, bounds_warning) = if let Some(world_file) =
         world_file_reader::find_candidate_world_file(&source_path)
     {
         let prj = world_file_reader::find_candidate_prj_file(&source_path);
@@ -154,20 +155,28 @@ pub fn execute_import_option_a(
             orig_width,
             orig_height,
         ) {
-            Ok(wf_res) => {
-                bounds_source = "world_file".to_string();
-                detected_crs_code = wf_res.detected_crs;
-                wf_res.bounds
-            }
+            Ok(wf_res) => (
+                wf_res.bounds,
+                "world_file".to_string(),
+                wf_res.detected_crs,
+                None,
+            ),
             Err(e) => {
                 if let Some(ref manual) = payload.manual_bounds {
-                    pipeline_warnings.push(format!(
-                        "Gagal membaca World File: {}. Menggunakan batas koordinat manual sebagai fallback.",
-                        e.user_friendly_message()
-                    ));
-                    bounds_source = "manual_fallback".to_string();
-                    validate_wgs84_bounds(manual.west, manual.south, manual.east, manual.north)
-                        .map_err(|err| OrthoImportError::KoordinatTidakValid(err.to_string()))?
+                    let b =
+                        validate_wgs84_bounds(manual.west, manual.south, manual.east, manual.north)
+                            .map_err(|err| {
+                                OrthoImportError::KoordinatTidakValid(err.to_string())
+                            })?;
+                    (
+                        b,
+                        "manual_fallback".to_string(),
+                        4326u32,
+                        Some(format!(
+                            "Failed to read World File: {}. Falling back to manual coordinate bounds.",
+                            e.user_friendly_message()
+                        )),
+                    )
                 } else {
                     return Err(e);
                 }
@@ -175,51 +184,59 @@ pub fn execute_import_option_a(
         }
     } else if let Some(sidecar_file) = sidecar_reader::find_candidate_sidecar_file(&source_path) {
         match sidecar_reader::read_sidecar_envelope(&sidecar_file) {
-            Ok(s_bounds) => {
-                bounds_source = "sidecar_json".to_string();
-                s_bounds
-            }
+            Ok(s_bounds) => (s_bounds, "sidecar_json".to_string(), 4326u32, None),
             Err(e) => {
                 if let Some(ref manual) = payload.manual_bounds {
-                    pipeline_warnings.push(format!(
-                        "Gagal membaca Sidecar JSON: {}. Menggunakan batas koordinat manual sebagai fallback.",
-                        e.user_friendly_message()
-                    ));
-                    bounds_source = "manual_fallback".to_string();
-                    validate_wgs84_bounds(manual.west, manual.south, manual.east, manual.north)
-                        .map_err(|err| OrthoImportError::KoordinatTidakValid(err.to_string()))?
+                    let b =
+                        validate_wgs84_bounds(manual.west, manual.south, manual.east, manual.north)
+                            .map_err(|err| {
+                                OrthoImportError::KoordinatTidakValid(err.to_string())
+                            })?;
+                    (
+                        b,
+                        "manual_fallback".to_string(),
+                        4326u32,
+                        Some(format!(
+                            "Failed to read Sidecar JSON: {}. Falling back to manual coordinate bounds.",
+                            e.user_friendly_message()
+                        )),
+                    )
                 } else {
                     return Err(e);
                 }
             }
         }
     } else if let Some(ref manual) = payload.manual_bounds {
-        validate_wgs84_bounds(manual.west, manual.south, manual.east, manual.north)
-            .map_err(|e| OrthoImportError::KoordinatTidakValid(e.to_string()))?
+        let b = validate_wgs84_bounds(manual.west, manual.south, manual.east, manual.north)
+            .map_err(|e| OrthoImportError::KoordinatTidakValid(e.to_string()))?;
+        (b, "manual".to_string(), 4326u32, None)
     } else {
         return Err(OrthoImportError::KoordinatTidakValid(
-            "Tidak ditemukan informasi koordinat georeferensi (World File / Sidecar JSON) dan koordinat manual tidak disediakan."
+            "No georeference coordinate information found (World File / Sidecar JSON) and no manual coordinates were provided."
                 .to_string(),
         ));
     };
 
-    // Ekstrak EXIF (hanya titik kamera drone)
+    // Extract EXIF (drone camera point only)
     let exif_meta = exif_reader::read_exif_metadata(&source_path).unwrap_or(None);
-    if let Some(orient_warn) = exif_reader::check_exif_orientation_warning(&source_path) {
-        pipeline_warnings.push(orient_warn);
-    }
+    let orient_warning = exif_reader::check_exif_orientation_warning(&source_path);
+    let pipeline_warnings: Vec<String> = [bounds_warning, orient_warning]
+        .into_iter()
+        .flatten()
+        .collect();
 
-    // Siapkan Guard Staging RAII yang aman
+    // Prepare safe RAII Staging Guard
+    // Technical reason for `let mut staging_guard`: `StagingGuard::commit(&mut self)` disarms auto-cleanup upon successful rename.
     let mut staging_guard = StagingGuard::for_job(job_id)?;
     let staging_dir = staging_guard.staging_dir().to_path_buf();
     fs::create_dir_all(&staging_dir).map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal membuat folder staging: {}", e))
+        OrthoImportError::InternalError(format!("Failed to create staging folder: {}", e))
     })?;
 
-    // Preflight cek ruang hard disk
+    // Preflight disk space check
     check_disk_space_preflight(&staging_dir, source_size_bytes, payload.save_original)?;
 
-    // 2. TAHAP SALIN ORIGINAL STREAMING
+    // 2. STREAMING ORIGINAL COPY STAGE
     let normalized_ext = if ext == "png" { "png" } else { "jpg" };
     let original_staging_file = staging_dir.join(format!("original.{}", normalized_ext));
 
@@ -230,7 +247,7 @@ pub fn execute_import_option_a(
             &original_staging_file,
             &cancel_token,
             |pct| {
-                let overall = 15.0 + (pct * 0.20); // 15% sampai 35%
+                let overall = 15.0 + (pct * 0.20); // 15% to 35%
                 update_progress("salin_asli", overall, "Menyalin berkas citra asli...");
             },
         )?;
@@ -240,7 +257,7 @@ pub fn execute_import_option_a(
         return Err(OrthoImportError::Dibatalkan);
     }
 
-    // 3. TAHAP DEKODE & DOWNSCALING
+    // 3. DECODE & DOWNSCALING STAGE
     update_progress(
         "dekompresi",
         40.0,
@@ -258,7 +275,7 @@ pub fn execute_import_option_a(
         return Err(OrthoImportError::Dibatalkan);
     }
 
-    // 4. TAHAP LOOP ADAPTIF DISPLAY (JPEG <= 5 MiB, PNG alpha <= 10 MiB)
+    // 4. ADAPTIVE DISPLAY LOOP STAGE (JPEG <= 5 MiB, PNG alpha <= 10 MiB)
     update_progress(
         "loop_adaptif",
         70.0,
@@ -271,7 +288,7 @@ pub fn execute_import_option_a(
         return Err(OrthoImportError::Dibatalkan);
     }
 
-    // 5. TAHAP POINT OF NO RETURN: RENAME FOLDER & REGISTRASI ATOMIK
+    // 5. POINT OF NO RETURN STAGE: FOLDER RENAME & ATOMIC REGISTRATION
     update_progress(
         "registrasi",
         90.0,
@@ -285,7 +302,7 @@ pub fn execute_import_option_a(
     let image_id = format!("ortho_{}", now_ms);
     let final_image_dir = get_images_dir().join(&image_id);
 
-    // Susun TechnicalMetadata & StoredImageMetadata untuk disimpan ke tabel SQLite `ortho_image`
+    // Assemble TechnicalMetadata & StoredImageMetadata to persist into the SQLite `ortho_image` table
     let tech_meta = TechnicalMetadata {
         schema_version: 1,
         image_id: image_id.clone(),
@@ -358,6 +375,10 @@ pub fn execute_import_option_a(
     let stored_meta = StoredImageMetadata {
         schema_version: 1,
         id: image_id.clone(),
+        project_id:
+            crate::modules::module_03::ortho_source::ortho_scope_logic::normalize_project_scope(
+                payload.project_id.as_deref(),
+            ),
         filename: layer_name.clone(),
         category: ImageCategory::Ortho,
         extension: final_ext,
@@ -375,16 +396,16 @@ pub fn execute_import_option_a(
         is_corrupted: Some(false),
     };
 
-    // POINT OF NO RETURN: Rename folder staging biner ke tujuan akhir
+    // POINT OF NO RETURN: Rename binary staging folder to final destination
     fs::rename(&staging_dir, &final_image_dir).map_err(|e| {
         OrthoImportError::InternalError(format!(
-            "Gagal memindahkan folder staging ke tujuan akhir: {}",
+            "Failed to move staging folder to final destination: {}",
             e
         ))
     })?;
-    staging_guard.disarm(); // Matikan guard agar folder final tidak dihapus saat drop
+    staging_guard.disarm(); // Disarm guard so the final folder is not deleted on drop
 
-    // 6. TAHAP SELESAI: Simpan `ortho_image`, registrasi `layer`, dan selesaikan `import_job` dalam 1 transaksi ACID
+    // 6. COMPLETION STAGE: Save `ortho_image`, register `layer`, and complete `import_job` in 1 ACID transaction
     let final_record = JobRecord {
         job_id: job_id.to_string(),
         status: "completed".to_string(),
@@ -398,6 +419,7 @@ pub fn execute_import_option_a(
     };
 
     if let Err(err) = commit_imported_ortho(
+        store,
         &stored_meta,
         Some(&tech_meta),
         &layer_name,
@@ -405,7 +427,7 @@ pub fn execute_import_option_a(
     ) {
         let _ = fs::remove_dir_all(&final_image_dir);
         return Err(OrthoImportError::InternalError(format!(
-            "Gagal menyimpan metadata citra ke SQLite (folder telah di-rollback): {err}"
+            "Failed to save image metadata to SQLite (folder rolled back): {err}"
         )));
     }
 

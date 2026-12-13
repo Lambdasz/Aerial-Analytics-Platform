@@ -1,4 +1,4 @@
-//! Unit tests reproyeksi geospasial (`geospatial_projection_logic`) beserta helper forward roundtrip.
+//! Geospatial reprojection unit tests (`geospatial_projection_logic`) with forward roundtrip helpers.
 
 use std::f64::consts::FRAC_PI_4;
 
@@ -8,7 +8,7 @@ use crate::modules::module_03::geometry::geospatial_projection_logic::{
     WGS84_A, WGS84_INV_F,
 };
 
-/// Helper test-only: mengonversi koordinat WGS84 (lat, lon) ke Web Mercator (EPSG:3857) meter.
+/// Test-only helper: converts WGS84 (lat, lon) coordinates to Web Mercator (EPSG:3857) meters.
 fn wgs84_to_epsg3857(lat: f64, lon: f64) -> Result<(f64, f64), OrthoImportError> {
     if !(-85.05112878..=85.05112878).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
@@ -24,7 +24,7 @@ fn wgs84_to_epsg3857(lat: f64, lon: f64) -> Result<(f64, f64), OrthoImportError>
     Ok((x, y))
 }
 
-/// Helper test-only: mengonversi koordinat WGS84 (lat, lon) ke UTM WGS84 (Easting, Northing).
+/// Test-only helper: converts WGS84 (lat, lon) coordinates to UTM WGS84 (Easting, Northing).
 fn wgs84_to_utm(
     lat: f64,
     lon: f64,
@@ -116,7 +116,7 @@ fn test_epsg3857_roundtrip() {
 
 #[test]
 fn test_utm_south_balikpapan_precision_roundtrip() {
-    // Balikpapan (UTM Zona 50S, EPSG:32750):
+    // Balikpapan (UTM Zone 50S, EPSG:32750):
     let orig_lat = -1.253814;
     let orig_lon = 116.850648;
 
@@ -129,7 +129,7 @@ fn test_utm_south_balikpapan_precision_roundtrip() {
 
     let (inv_lat, inv_lon) = utm_to_wgs84(easting, northing, 50, true).expect("Inverse UTM 50S");
 
-    // Evaluasi toleransi jarak < 1 milimeter (1e-7 derajat ~= 0.011 meter):
+    // Evaluate distance tolerance < 1 millimeter (1e-7 degrees ~= 0.011 meters):
     assert!(
         (inv_lat - orig_lat).abs() < 1e-6,
         "Selisih lat: {}",
@@ -144,16 +144,16 @@ fn test_utm_south_balikpapan_precision_roundtrip() {
 
 #[test]
 fn test_utm_north_greenwich_zone_30n() {
-    // Greenwich Royal Observatory (UTM Zona 30N, EPSG:32630):
-    // Bujur 0.0000° merupakan batas timur persis dari Zona 30 UTM (-6° s/d 0°).
-    // Nilai referensi: golden values (deret Krüger, diverifikasi dengan implementasi independen)
+    // Greenwich Royal Observatory (UTM Zone 30N, EPSG:32630):
+    // Longitude 0.0000° is the exact eastern boundary of UTM Zone 30 (-6° to 0°).
+    // Reference values: golden values (Krüger series, verified against an independent implementation)
     let orig_lat = 51.476852;
     let orig_lon = 0.000000;
 
     let (easting, northing) =
         wgs84_to_utm(orig_lat, orig_lon, 30, false).expect("Forward UTM 30N Greenwich");
 
-    // Golden reference independen (deret Krüger WGS84 n-orde 4 terpisah):
+    // Independent golden reference (separate 4th-order n-series WGS84 Krüger calculation):
     // E = 708322.41 m, N = 5707123.41 m
     assert!(
         (easting - 708322.41).abs() < 0.5,
@@ -183,9 +183,9 @@ fn test_utm_north_greenwich_zone_30n() {
 
 #[test]
 fn test_utm_north_paris_zone_31n() {
-    // Paris / Eiffel Tower (UTM Zona 31N, EPSG:32631):
-    // Meridian sentral Zona 31N adalah 3.0°E. Paris berada di 2.29448°E (sebelah barat meridian sentral).
-    // Diverifikasi independen via kalkulasi deret Krüger n-orde 4 terpisah:
+    // Paris / Eiffel Tower (UTM Zone 31N, EPSG:32631):
+    // Zone 31N central meridian is 3.0°E. Paris lies at 2.29448°E (west of the central meridian).
+    // Independently verified via a separate 4th-order n-series Krüger calculation:
     // E = 448250.50 m, N = 5411951.59 m
     let orig_lat = 48.858370;
     let orig_lon = 2.294480;
@@ -222,11 +222,11 @@ fn test_utm_north_paris_zone_31n() {
 
 #[test]
 fn test_utm_zone_boundary_points_precision() {
-    // UTM Zona 50 mencakup bujur 114°E hingga 120°E (meridian sentral 117°E).
-    // Uji titik di dekat batas barat zona (114.001°E) dan batas timur zona (119.999°E)
+    // UTM Zone 50 spans longitudes 114°E to 120°E (central meridian 117°E).
+    // Test points near the western zone edge (114.001°E) and eastern zone edge (119.999°E).
     let lat = -1.500000;
 
-    // 1. Batas Barat Zona 50
+    // 1. Western edge of Zone 50
     let west_lon = 114.001000;
     let (e_w, n_w) = wgs84_to_utm(lat, west_lon, 50, true).expect("Forward UTM 50S West edge");
     assert!(
@@ -239,7 +239,7 @@ fn test_utm_zone_boundary_points_precision() {
     assert!((inv_lat_w - lat).abs() < 1e-6);
     assert!((inv_lon_w - west_lon).abs() < 1e-6);
 
-    // 2. Batas Timur Zona 50
+    // 2. Eastern edge of Zone 50
     let east_lon = 119.999000;
     let (e_e, n_e) = wgs84_to_utm(lat, east_lon, 50, true).expect("Forward UTM 50S East edge");
     assert!(

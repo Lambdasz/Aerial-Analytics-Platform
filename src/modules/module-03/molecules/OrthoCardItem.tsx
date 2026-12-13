@@ -52,7 +52,7 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
         borderColor: isCorrupted ? "rgba(217, 56, 56, 0.4)" : undefined,
       }}
     >
-      {/* Kiri: Thumbnail & Info Utama */}
+      {/* Left: Thumbnail & Main Info */}
       <button
         type="button"
         style={{
@@ -201,7 +201,7 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
         </div>
       </button>
 
-      {/* Kanan: Toolbar Aksi */}
+      {/* Right: Action Toolbar */}
       <div
         className="gallery-card-actions"
         style={{
