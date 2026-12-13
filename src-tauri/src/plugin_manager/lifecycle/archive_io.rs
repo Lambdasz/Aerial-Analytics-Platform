@@ -204,21 +204,23 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), PluginError> {
 ///
 /// # Purity
 /// Impure archive extraction and filesystem write/permission helper.
-pub(super) fn verify_and_extract_entry(
-    entry: &mut zip::read::ZipFile,
+pub(super) fn verify_and_extract_entry<R: std::io::Read + ?Sized>(
+    entry: &mut zip::read::ZipFile<'_, R>,
     dest_dir: &Path,
 ) -> Result<PathBuf, PluginError> {
+    let entry_name = entry.name()?;
+
     if let Some(mode) = entry.unix_mode() {
         if (mode & 0o170000) == 0o120000 {
             return Err(PluginError::SecurityViolation(format!(
                 "Symlinks are prohibited in plugin archives: {}",
-                entry.name()
+                entry_name
             )));
         }
     }
 
     let enclosed = entry.enclosed_name().ok_or_else(|| {
-        PluginError::SecurityViolation(format!("Zip-Slip attempt: {}", entry.name()))
+        PluginError::SecurityViolation(format!("Zip-Slip attempt: {}", entry_name))
     })?;
 
     let target_path = dest_dir.join(enclosed);
@@ -226,11 +228,11 @@ pub(super) fn verify_and_extract_entry(
     if !target_path.starts_with(dest_dir) {
         return Err(PluginError::SecurityViolation(format!(
             "Path escapes sandbox: {}",
-            entry.name()
+            entry_name
         )));
     }
 
-    if entry.is_dir() || entry.name().ends_with('/') {
+    if entry.is_dir() || entry_name.ends_with('/') {
         std::fs::create_dir_all(&target_path).map_err(|e| {
             PluginError::Io(format!("Failed to create dir {:?}: {}", target_path, e))
         })?;

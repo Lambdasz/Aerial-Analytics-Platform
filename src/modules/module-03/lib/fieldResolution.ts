@@ -57,12 +57,11 @@ export function subscribeStorageRoot(listener: () => void): () => void {
   };
 }
 
-function isSafeImageUrl(url: string): boolean {
-  const hasControlChar = Array.from(url).some((character) => {
+export function isSafeImageUrl(url: string): boolean {
+  for (const character of url) {
     const code = character.charCodeAt(0);
-    return code <= 0x1f || code === 0x7f;
-  });
-  if (hasControlChar) return false;
+    if (code <= 0x1f || code === 0x7f) return false;
+  }
   if (SAFE_DATA_IMAGE_URL.test(url)) return true;
   if (url.startsWith("/") && !url.startsWith("//")) return true;
 
@@ -330,6 +329,13 @@ export function resolveImageSrc(
   const trimmed = rawUrl.trim().replace(/\\/g, "/");
   if (!trimmed) return null;
 
+  const isSafeLocalImagePath = (value: string): boolean => {
+    if (!value.startsWith("/")) return false;
+    if (value.includes("..")) return false;
+    if (/[<>"'`\\\s]/.test(value)) return false;
+    return /^\/[a-z0-9._~!$&()*+,;=:@/%-]+$/i.test(value);
+  };
+
   // 1. Allow only safe image schemes; reject active SVG and other data URLs.
   if (/^blob:/i.test(trimmed)) {
     return isSafeBlobImageUrl(trimmed) ? trimmed : null;
@@ -368,14 +374,16 @@ export function resolveImageSrc(
       const convertedUrl = convertFileSrc(`${cleanRoot}/${relAfterStorage}`);
       return isSafeImageUrl(convertedUrl) ? convertedUrl : null;
     }
-    return `/${trimmed.substring(storageIdx)}`;
+    const browserPath = `/${trimmed.substring(storageIdx)}`;
+    return isSafeLocalImagePath(browserPath) ? browserPath : null;
   }
 
   // 4. Local public assets (/sample_drone.*)
   if (trimmed.startsWith("/")) {
-    return trimmed;
+    return isSafeLocalImagePath(trimmed) ? trimmed : null;
   }
-  return `/${trimmed}`;
+  const normalizedLocalPath = `/${trimmed}`;
+  return isSafeLocalImagePath(normalizedLocalPath) ? normalizedLocalPath : null;
 }
 
 /**

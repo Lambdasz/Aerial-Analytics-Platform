@@ -33,7 +33,7 @@ libc = "0.2"
 tokio = { version = "1", features = ["process", "time", "sync", "rt", "fs", "macros"] }
 thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 walkdir = "2"
 sha2 = "0.10"
 # Plugin asset downloads (model weights): rustls, so no system OpenSSL is needed.

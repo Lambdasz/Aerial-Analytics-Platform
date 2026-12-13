@@ -1,4 +1,4 @@
-# Vegetation Coverage Analytics (Module 5)
+# Vegetation Coverage Analytics
 
 Plugin for the Aerial Analytics Platform. Given a vegetation mask — either
 derived from the input image with an RGB index (like the Module 4 plugin) or
@@ -8,6 +8,13 @@ zonation grid, and compares coverage between plots.
 
 Written in Rust with pure calculation functions and `Result`-based errors; I/O
 is confined to the file-reading and artifact-writing edges.
+
+## Install
+
+1. Build and pack the plugin from the repository root: `npm run plugins:build && npm run plugins:pack`.
+2. Open the **Plugin Manager** in the app and install
+   `plugins/dist/vegetation-coverage-analytics-1.2.3-<os>-<arch>.zip`.
+3. Run the health check before the first analysis.
 
 ## Files
 
@@ -19,9 +26,14 @@ is confined to the file-reading and artifact-writing edges.
 | `src/contract_check.rs` | Pure input checks shared by the RGB plugins (identical copy in each): payload parameters against the embedded `plugin.yaml`, and rejection of JPEGs whose picture is incomplete |
 | `src/main.rs`           | Entrypoint (`--healthcheck`, `--input`/`--output`)                                                                                                                              |
 
-## Building the Binary
+## Build
 
-### Linux / macOS
+```bash
+npm run plugins:build
+```
+
+The script builds every plugin and copies each binary to the path in its `plugin.yaml`
+(`runtime.entrypoint`). To build this crate by hand, run from the repository root:
 
 ```bash
 cargo build --release --manifest-path plugins/vegetation_coverage_analytics/Cargo.toml
@@ -29,15 +41,7 @@ mkdir -p plugins/vegetation_coverage_analytics/bin
 cp plugins/vegetation_coverage_analytics/target/release/main plugins/vegetation_coverage_analytics/bin/
 ```
 
-### Windows (PowerShell)
-
-```powershell
-cargo build --release --manifest-path plugins\vegetation_coverage_analytics\Cargo.toml
-if (!(Test-Path plugins\vegetation_coverage_analytics\bin)) { New-Item -ItemType Directory plugins\vegetation_coverage_analytics\bin }
-Copy-Item plugins\vegetation_coverage_analytics\target\release\main.exe plugins\vegetation_coverage_analytics\bin\
-```
-
-## Public functions (Module 2 interface)
+## Plugin contract
 
 1. `./plugins/vegetation_coverage_analytics/bin/main --healthcheck` prints a healthy JSON and exits 0.
 2. `./plugins/vegetation_coverage_analytics/bin/main --input <payload.yaml> --output <result.yaml>` runs the analysis, prints a completion line, and writes the YAML result file. On error it writes `status: "failure"` and exits 1.

@@ -4,7 +4,7 @@ Instructions for AI coding agents working in this repository. Every line answers
 
 ## Project
 
-Aerial Analytics Platform — a Tauri 2 + React desktop app for processing RGB aerial imagery via a plugin-based architecture. University PBL project (2026). 11 planned modules; several are partially implemented. Favors functional programming principles.
+Aerial Analytics Platform — a Tauri 2 + React desktop app for processing RGB aerial imagery via a plugin-based architecture. 11 modules; several are partially implemented. Favors functional programming principles.
 
 ## Commands
 

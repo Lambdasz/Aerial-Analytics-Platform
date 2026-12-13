@@ -288,6 +288,7 @@ export function buildAoiPopupHtml(aoi: AoiFeature): string {
     // fallback
   }
 
+  const safeDateFormatted = escapeHtml(dateFormatted);
   const safeName = escapeHtml(name);
   const safeAoiId = escapeHtml(aoi_id);
   const safeTypeName = escapeHtml(typeName);
@@ -305,7 +306,7 @@ export function buildAoiPopupHtml(aoi: AoiFeature): string {
   const rows = `
     ${renderPopupTableRow(escapeHtml(translate("m03.measure.area")), `${areaFormatted} m²${haFormatted}`)}
     ${renderPopupTableRow(escapeHtml(translate("m03.measure.perimeter")), `${perimeterFormatted} m`)}
-    ${renderPopupTableRow(escapeHtml(translate("m03.pop.saved")), dateFormatted, true)}
+    ${renderPopupTableRow(escapeHtml(translate("m03.pop.saved")), safeDateFormatted, true)}
   `;
   const table = renderPopupTable(rows);
 
@@ -389,6 +390,7 @@ export function buildAnnotationPopupHtml(annotation: AnnotationFeature): string 
     // fallback
   }
 
+  const safeDateFormatted = escapeHtml(dateFormatted);
   const safeId = escapeHtml(annotation.id || annotation.annotation_id || "");
   const safeText = escapeHtml(annotation.text || translate("m03.pop.noDescription"));
 
@@ -404,7 +406,7 @@ export function buildAnnotationPopupHtml(annotation: AnnotationFeature): string 
   const divider = renderPopupDivider(10);
   const rows = `
     ${detailRows}
-    ${renderPopupTableRow(escapeHtml(translate("m03.pop.created")), dateFormatted, true)}
+    ${renderPopupTableRow(escapeHtml(translate("m03.pop.created")), safeDateFormatted, true)}
   `;
   const table = renderPopupTable(rows);
 

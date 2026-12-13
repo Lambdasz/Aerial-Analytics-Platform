@@ -9,7 +9,7 @@ import type {
 } from "../types/spatialResult";
 import type { LayerPayload } from "../types/map";
 import { resolveDisplayFields } from "../lib/fieldResolution";
-import { isValidHexColor, validateFieldLabel } from "../lib/fieldValidation";
+import { isValidHexColor, sanitizeFileName, validateFieldLabel } from "../lib/fieldValidation";
 import { translate } from "../../../lib/i18n";
 import { localizeError } from "../../../lib/i18n/errors";
 
@@ -125,7 +125,7 @@ export function useSpResultFormController({
         });
 
         if (selected && typeof selected === "string") {
-          const filename = selected.split(/[/\\]/).pop() || selected;
+          const filename = sanitizeFileName(selected) ?? "image";
           setSelectedFilePath(selected);
           setSelectedFileName(filename);
           setPreviewUrl(convertFileSrc(selected));
@@ -158,8 +158,9 @@ export function useSpResultFormController({
       return;
     }
 
-    setSelectedFilePath(file.name);
-    setSelectedFileName(file.name);
+    const safeName = sanitizeFileName(file.name) ?? "image";
+    setSelectedFilePath(safeName);
+    setSelectedFileName(safeName);
     setPreviewUrl(objectUrl);
     setImageAction("replace");
     setErrorMessage(null);

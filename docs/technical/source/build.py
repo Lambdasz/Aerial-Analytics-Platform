@@ -38,7 +38,7 @@ mk.setup(
         "for an RGB aerial-imagery analysis platform",
         "Tauri 2  ·  React 19  ·  Rust  ·  SQLite  ·  plugins",
     ],
-    edition="1.0",
+    edition="1.1",
     date="December 2026",
     url="github.com/Lambdasz/Aerial-Analytics-Platform",
     author="Aerial Analytics Platform contributors",

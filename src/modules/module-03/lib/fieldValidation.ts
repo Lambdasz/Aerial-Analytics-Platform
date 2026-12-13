@@ -40,6 +40,25 @@ export function escapeHtml(unsafe: string | null | undefined): string {
 }
 
 /**
+ * Normalizes a file name coming from user input (file input or Tauri dialog).
+ * Strips path separators, control characters, and HTML meta-characters, then limits the length.
+ */
+export function sanitizeFileName(name: string | null | undefined): string | null {
+  if (!name) return null;
+  const base = name.split(/[/\\]/).pop() ?? "";
+  const cleaned = Array.from(base.normalize("NFKC"))
+    .filter((character) => {
+      const code = character.charCodeAt(0);
+      return code > 0x1f && code !== 0x7f && !'<>:"|?*'.includes(character);
+    })
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  return cleaned || null;
+}
+
+/**
  * Validates a HEX color code (exactly 3, 4, 6, or 8 HEX digits: #RGB, #RGBA, #RRGGBB, #RRGGBBAA).
  */
 export function isValidHexColor(color: string): boolean {
