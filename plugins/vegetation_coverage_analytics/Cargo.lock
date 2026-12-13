@@ -5,7 +5,6 @@ version = 4
 [[package]]
 name = "aap-geo"
 version = "1.0.0"
-source = "git+https://github.com/Lambdasz/Aerial-Analytics-Platform.git?tag=v2.9.5#89dba9b769d2634b0eee9b6e159112efc8155251"
 dependencies = [
  "serde_json",
 ]
@@ -382,7 +381,7 @@ checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 
 [[package]]
 name = "vegetation-coverage-analytics"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "aap-geo",
  "image",
