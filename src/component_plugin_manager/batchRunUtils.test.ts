@@ -3,6 +3,7 @@ import type { PluginSummary } from "../types/plugin";
 import {
   applyFixOrder,
   batchPluginIdsPayload,
+  derivePreflightUiState,
   findLocalOrderViolations,
   moveIdByStep,
   reconcilePluginOrder,
@@ -126,5 +127,49 @@ describe("batchRunUtils", () => {
     const addedProducer = applyFixOrder([TREE.id, M5.id, M4.id], [M5.id], [M4, M5, TREE], true);
     expect(addedProducer.orderedIds).toEqual([TREE.id, M4.id, M5.id]);
     expect(addedProducer.selectedIds).toEqual([M4.id, M5.id]);
+  });
+
+  it("derivePreflightUiState clears error when inspectKey changes, clears, or recovers", () => {
+    const failedKey1 = { key: "session:s1|m5", report: null, error: "DB error" };
+    expect(derivePreflightUiState("session:s1|m5", failedKey1)).toEqual({
+      isChecking: false,
+      report: null,
+      error: "DB error",
+    });
+
+    // Switching scope / reordering clears old error immediately while loading key2.
+    expect(derivePreflightUiState("session:s2|m5", failedKey1)).toEqual({
+      isChecking: true,
+      report: null,
+      error: null,
+    });
+
+    // Deselecting all consumer plugins (inspectKey = null) clears checking + error.
+    expect(derivePreflightUiState(null, failedKey1)).toEqual({
+      isChecking: false,
+      report: null,
+      error: null,
+    });
+
+    // Successful inspection for new key surfaces ready report and zero error.
+    const okReport = {
+      ready: true,
+      analysableImageCount: 2,
+      skippedDngs: 0,
+      storedReady: [],
+      issues: [],
+      suggestedPluginIds: [],
+    };
+    expect(
+      derivePreflightUiState("session:s2|m5", {
+        key: "session:s2|m5",
+        report: okReport,
+        error: null,
+      }),
+    ).toEqual({
+      isChecking: false,
+      report: okReport,
+      error: null,
+    });
   });
 });

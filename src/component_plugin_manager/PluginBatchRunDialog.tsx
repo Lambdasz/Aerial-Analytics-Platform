@@ -26,12 +26,13 @@ import {
 } from "../modules/module-01/sessionCommands";
 import { isTurned, makePhotoFrame } from "../modules/module-03/lib/photoFootprint";
 import { CurrentProjectContext } from "../shell/currentProject";
-import type { BatchDependencyIssue, BatchPreflightReport, PluginSummary } from "../types/plugin";
+import type { BatchDependencyIssue, PluginSummary } from "../types/plugin";
 import {
   applyFixOrder,
   batchPluginIdsPayload,
   buildBatchScope,
   computeTargetCounts,
+  derivePreflightUiState,
   fileNameOf,
   filterImagesByName,
   findLocalOrderViolations,
@@ -51,6 +52,7 @@ import {
   togglePluginSelection,
   type BatchScopeMode,
   type ImageCounts,
+  type PreflightAsyncResult,
 } from "./batchRunUtils";
 import { formatErrorMessage, inspectPluginBatch, startPluginBatch } from "./pluginCommands";
 import type { PluginExecutionTarget } from "./PluginExecutionModal";
@@ -94,10 +96,7 @@ export function PluginBatchRunDialog({
     targetIndex: number;
     originIndex: number;
   } | null>(null);
-  const [preflightResult, setPreflightResult] = useState<{
-    key: string;
-    report: BatchPreflightReport | null;
-  } | null>(null);
+  const [preflightResult, setPreflightResult] = useState<PreflightAsyncResult | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectsLoaded, setProjectsLoaded] = useState<boolean>(false);
   const [scopeData, setScopeData] = useState<ProjectScopeData | null>(null);
@@ -290,9 +289,11 @@ export function PluginBatchRunDialog({
     isOpen && !isLoadingProjects && !isLoadingScopeData && scope !== null && hasConsumers
       ? `${JSON.stringify(scope)}|${activePluginIdsKey}`
       : null;
-  const isCheckingPreflight = inspectKey !== null && preflightResult?.key !== inspectKey;
-  const preflight =
-    inspectKey !== null && preflightResult?.key === inspectKey ? preflightResult.report : null;
+  const {
+    isChecking: isCheckingPreflight,
+    report: preflight,
+    error: preflightError,
+  } = derivePreflightUiState(inspectKey, preflightResult);
 
   // Inspect backend dependency order and stored upstream artifacts when consumers are active.
   useEffect(() => {
@@ -308,12 +309,15 @@ export function PluginBatchRunDialog({
           pluginIds: batchPluginIdsPayload(activePlugins),
         });
         if (!cancelled) {
-          setPreflightResult({ key: currentKey, report });
+          setPreflightResult({ key: currentKey, report, error: null });
         }
       } catch (err: unknown) {
         if (!cancelled) {
-          setPreflightResult({ key: currentKey, report: null });
-          setDialogError(formatErrorMessage(err));
+          setPreflightResult({
+            key: currentKey,
+            report: null,
+            error: formatErrorMessage(err),
+          });
         }
       }
     };
@@ -341,7 +345,8 @@ export function PluginBatchRunDialog({
   }, [preflight, isCheckingPreflight, localOrderViolations, targetCounts.analysable]);
 
   const preflightBlocked =
-    hasConsumers && (isCheckingPreflight || preflight === null || !preflight.ready);
+    hasConsumers &&
+    (isCheckingPreflight || preflightError !== null || preflight === null || !preflight.ready);
   const canStartBatch =
     !isLoadingProjects &&
     !isLoadingScopeData &&
@@ -496,6 +501,8 @@ export function PluginBatchRunDialog({
       ? t("plugins.batch.titleMulti", { count: activePlugins.length })
       : t("plugins.batch.titleEmpty");
 
+  const visibleError = preflightError ?? dialogError;
+
   return (
     <Dialog
       isOpen={isOpen}
@@ -504,13 +511,13 @@ export function PluginBatchRunDialog({
       style={{ width: 600, maxWidth: "94vw" }}
     >
       <div className="bp6-dialog-body" style={{ maxHeight: "72vh", overflowY: "auto" }}>
-        {dialogError && (
+        {visibleError && (
           <Callout
             intent={Intent.DANGER}
             title={t("plugins.batch.errorTitle")}
             style={{ marginBottom: 14 }}
           >
-            <span style={{ overflowWrap: "anywhere" }}>{dialogError}</span>
+            <span style={{ overflowWrap: "anywhere" }}>{visibleError}</span>
           </Callout>
         )}
 

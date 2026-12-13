@@ -124,7 +124,7 @@ pub(super) fn validate_aoi(aoi: Option<&Value>) -> Result<(), PluginError> {
 ///
 /// # Purity
 /// Pure transformation; the input map is not modified.
-pub(super) fn validate_parameters(
+pub(crate) fn validate_parameters(
     parameter_defs: &Value,
     given: &HashMap<String, Value>,
 ) -> Result<HashMap<String, Value>, PluginError> {

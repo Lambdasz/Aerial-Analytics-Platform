@@ -108,7 +108,7 @@ pub struct BatchPlan {
     pub skipped_dngs: usize,
     pub analysable_image_count: usize,
     pub plugin_count: usize,
-    pub stored_artifacts: HashMap<(Uuid, String, String), String>,
+    pub(crate) stored_artifacts: HashMap<(Uuid, String, String), VerifiedArtifactRef>,
 }
 
 /// Derives a turned [`PhotoFrame`] from a stored flight photo when it carries
@@ -760,8 +760,8 @@ pub(crate) async fn run_planned_batch(
                     rule.from_plugin.clone(),
                     rule.artifact.clone(),
                 );
-                if let Some(path) = verified_stored.get(&key) {
-                    if !tokio::fs::try_exists(path).await.unwrap_or(false) {
+                if let Some(art) = verified_stored.get(&key) {
+                    if !tokio::fs::try_exists(&art.file_path).await.unwrap_or(false) {
                         verified_stored.remove(&key);
                     }
                 }

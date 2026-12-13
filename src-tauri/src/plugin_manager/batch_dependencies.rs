@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::batch::PlannedPlugin;
 use super::error::CommandError;
 use super::models::PluginArtifactConsumption;
-use super::result_store;
+use super::result_store::{self, StoredArtifact};
 
 /// Minimal artifact metadata captured from a completed upstream plugin run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,6 +221,14 @@ fn build_suggested_order(
         .collect()
 }
 
+/// Returns `true` when `art`'s format satisfies an optional `format_prefix` constraint.
+fn artifact_matches_format(art: &VerifiedArtifactRef, format_prefix: Option<&str>) -> bool {
+    match format_prefix {
+        Some(prefix) => art.format.starts_with(prefix),
+        None => true,
+    }
+}
+
 /// Evaluates whether an ordered batch selection satisfies every `consumes` rule.
 ///
 /// # Purity
@@ -230,7 +238,7 @@ pub(crate) fn evaluate_batch_dependencies(
     installed: &HashMap<String, PlannedPlugin>,
     enabled_ids: &HashSet<String>,
     analysable_image_ids: &[Uuid],
-    verified_stored: &HashMap<(Uuid, String, String), String>,
+    verified_stored: &HashMap<(Uuid, String, String), VerifiedArtifactRef>,
     skipped_dngs: usize,
 ) -> BatchPreflightReport {
     let selected_pos: HashMap<&str, usize> = selected
@@ -270,11 +278,11 @@ pub(crate) fn evaluate_batch_dependencies(
             let ready_count = analysable_image_ids
                 .iter()
                 .filter(|image_id| {
-                    verified_stored.contains_key(&(
-                        **image_id,
-                        rule.from_plugin.clone(),
-                        rule.artifact.clone(),
-                    ))
+                    verified_stored
+                        .get(&(**image_id, rule.from_plugin.clone(), rule.artifact.clone()))
+                        .is_some_and(|art| {
+                            artifact_matches_format(art, rule.format_prefix.as_deref())
+                        })
                 })
                 .count();
 
@@ -339,7 +347,7 @@ pub(crate) fn resolve_chained_parameters(
     planned_in_batch: &HashSet<String>,
     in_batch_artifacts: &HashMap<(Uuid, String, String), VerifiedArtifactRef>,
     in_batch_failed: &HashSet<(Uuid, String)>,
-    verified_stored: &HashMap<(Uuid, String, String), String>,
+    verified_stored: &HashMap<(Uuid, String, String), VerifiedArtifactRef>,
 ) -> ChainResolution {
     if consumes.is_empty() {
         return ChainResolution::Ready(HashMap::new());
@@ -348,7 +356,7 @@ pub(crate) fn resolve_chained_parameters(
     let mut params = HashMap::new();
 
     for rule in consumes {
-        let artifact_path = if planned_in_batch.contains(&rule.from_plugin) {
+        let art = if planned_in_batch.contains(&rule.from_plugin) {
             if in_batch_failed.contains(&(image_id, rule.from_plugin.clone())) {
                 return ChainResolution::Blocked(format!(
                     "Skipped {file_name}: upstream plugin '{}' failed on this image",
@@ -365,17 +373,9 @@ pub(crate) fn resolve_chained_parameters(
                     rule.from_plugin, rule.artifact
                 ));
             };
-            if let Some(prefix) = &rule.format_prefix {
-                if !art.format.starts_with(prefix) {
-                    return ChainResolution::Blocked(format!(
-                        "Skipped {file_name}: artifact '{}' from '{}' has format '{}' (expected '{prefix}*')",
-                        rule.artifact, rule.from_plugin, art.format
-                    ));
-                }
-            }
-            art.file_path.clone()
+            art
         } else {
-            let Some(path) =
+            let Some(art) =
                 verified_stored.get(&(image_id, rule.from_plugin.clone(), rule.artifact.clone()))
             else {
                 return ChainResolution::Blocked(format!(
@@ -383,8 +383,18 @@ pub(crate) fn resolve_chained_parameters(
                     rule.artifact, rule.from_plugin
                 ));
             };
-            path.clone()
+            art
         };
+
+        if !artifact_matches_format(art, rule.format_prefix.as_deref()) {
+            let expected = rule.format_prefix.as_deref().unwrap_or_default();
+            return ChainResolution::Blocked(format!(
+                "Skipped {file_name}: artifact '{}' from '{}' has format '{}' (expected '{expected}*')",
+                rule.artifact, rule.from_plugin, art.format
+            ));
+        }
+
+        let artifact_path = art.file_path.clone();
 
         for (key, value) in &rule.set_params {
             params.insert(key.clone(), value.clone());
@@ -410,7 +420,7 @@ pub(crate) fn load_verified_stored_artifacts(
     image_ids: &[Uuid],
     selected: &[PlannedPlugin],
     path_exists: impl Fn(&Path) -> bool,
-) -> Result<HashMap<(Uuid, String, String), String>, CommandError> {
+) -> Result<HashMap<(Uuid, String, String), VerifiedArtifactRef>, CommandError> {
     if image_ids.is_empty() {
         return Ok(HashMap::new());
     }
@@ -421,16 +431,14 @@ pub(crate) fn load_verified_stored_artifacts(
         .map(|(idx, plugin)| (plugin.id.as_str(), idx))
         .collect();
 
-    let mut queries_needed: HashMap<(String, String), Option<String>> = HashMap::new();
+    let mut queries_needed: HashSet<(String, String)> = HashSet::new();
     for (consumer_idx, consumer) in selected.iter().enumerate() {
         for rule in &consumer.consumes {
             let producer_runs_before = selected_pos
                 .get(rule.from_plugin.as_str())
                 .is_some_and(|&prod_idx| prod_idx < consumer_idx);
             if !producer_runs_before {
-                queries_needed
-                    .entry((rule.from_plugin.clone(), rule.artifact.clone()))
-                    .or_insert_with(|| rule.format_prefix.clone());
+                queries_needed.insert((rule.from_plugin.clone(), rule.artifact.clone()));
             }
         }
     }
@@ -447,27 +455,27 @@ pub(crate) fn load_verified_stored_artifacts(
         .collect();
 
     let mut verified = HashMap::new();
-    for ((producer_id, artifact_key), format_prefix) in queries_needed {
+    for (producer_id, artifact_key) in queries_needed {
         let rows = result_store::stored_artifacts_for_images(
             conn,
             &image_id_strings,
             &producer_id,
             &artifact_key,
-            format_prefix.as_deref(),
+            None,
         )
         .map_err(|err| CommandError {
             code: "DB_ERROR".to_string(),
             message: format!("Failed to query stored upstream plugin artifacts: {err}"),
         })?;
 
-        for (img_str, file_path) in rows {
+        for (img_str, StoredArtifact { file_path, format }) in rows {
             if !path_exists(Path::new(&file_path)) {
                 continue;
             }
             if let Some(&img_uuid) = uuid_by_str.get(img_str.as_str()) {
                 verified.insert(
                     (img_uuid, producer_id.clone(), artifact_key.clone()),
-                    file_path,
+                    VerifiedArtifactRef { file_path, format },
                 );
             }
         }
@@ -487,6 +495,13 @@ mod tests {
             id: id.to_string(),
             name: name.to_string(),
             consumes,
+        }
+    }
+
+    fn stored_png(path: &str) -> VerifiedArtifactRef {
+        VerifiedArtifactRef {
+            file_path: path.to_string(),
+            format: "image/png".to_string(),
         }
     }
 
@@ -560,7 +575,7 @@ mod tests {
         let img = Uuid::new_v4();
         let verified_stored = HashMap::from([(
             (img, m4.id.clone(), "vegetation_mask".to_string()),
-            "/tmp/old.png".to_string(),
+            stored_png("/tmp/old.png"),
         )]);
 
         let report = evaluate_batch_dependencies(
@@ -596,11 +611,11 @@ mod tests {
         let verified_stored = HashMap::from([
             (
                 (img1, m4.id.clone(), "vegetation_mask".to_string()),
-                "/tmp/1.png".to_string(),
+                stored_png("/tmp/1.png"),
             ),
             (
                 (img2, m4.id.clone(), "vegetation_mask".to_string()),
-                "/tmp/2.png".to_string(),
+                stored_png("/tmp/2.png"),
             ),
         ]);
 
@@ -634,7 +649,7 @@ mod tests {
         let img2 = Uuid::new_v4();
         let verified_stored = HashMap::from([(
             (img1, m4.id.clone(), "vegetation_mask".to_string()),
-            "/tmp/1.png".to_string(),
+            stored_png("/tmp/1.png"),
         )]);
 
         let report = evaluate_batch_dependencies(
@@ -700,7 +715,7 @@ mod tests {
                 "rgb-vegetation-detection".to_string(),
                 "vegetation_mask".to_string(),
             ),
-            "/tmp/stale.png".to_string(),
+            stored_png("/tmp/stale.png"),
         )]);
 
         let res = resolve_chained_parameters(
@@ -755,7 +770,7 @@ mod tests {
                 "rgb-vegetation-detection".to_string(),
                 "vegetation_mask".to_string(),
             ),
-            "/runs/stored_mask.png".to_string(),
+            stored_png("/runs/stored_mask.png"),
         )]);
         let res_stored = resolve_chained_parameters(
             img,
@@ -820,7 +835,96 @@ mod tests {
                 "rgb-vegetation-detection".to_string(),
                 "vegetation_mask".to_string()
             )),
-            Some(&"/present/mask1.png".to_string())
+            Some(&VerifiedArtifactRef {
+                file_path: "/present/mask1.png".to_string(),
+                format: "image/png".to_string(),
+            })
         );
+    }
+
+    #[test]
+    fn evaluate_and_resolve_respect_distinct_format_prefixes_for_shared_stored_artifact() {
+        let conn = Connection::open_in_memory().unwrap();
+        result_store::migrate_result_schema(&conn).unwrap();
+        let img = Uuid::new_v4();
+
+        result_store::upsert_result(
+            &conn,
+            &img.to_string(),
+            None,
+            "rgb-vegetation-detection",
+            None,
+            &serde_json::json!({}),
+            &serde_json::json!({
+                "vegetation_mask": { "file_path": "/present/mask1.png", "format": "image/png" }
+            }),
+        )
+        .unwrap();
+
+        let tiff_consumer = plugin(
+            "c-tiff",
+            "TIFF Consumer",
+            vec![PluginArtifactConsumption {
+                from_plugin: "rgb-vegetation-detection".to_string(),
+                artifact: "vegetation_mask".to_string(),
+                path_param: "mask_path".to_string(),
+                set_params: BTreeMap::new(),
+                format_prefix: Some("image/tiff".to_string()),
+            }],
+        );
+        let png_consumer = plugin(
+            "c-png",
+            "PNG Consumer",
+            vec![PluginArtifactConsumption {
+                from_plugin: "rgb-vegetation-detection".to_string(),
+                artifact: "vegetation_mask".to_string(),
+                path_param: "mask_path".to_string(),
+                set_params: BTreeMap::new(),
+                format_prefix: Some("image/png".to_string()),
+            }],
+        );
+
+        let selected = vec![tiff_consumer.clone(), png_consumer.clone()];
+        let verified = load_verified_stored_artifacts(&conn, &[img], &selected, |_| true).unwrap();
+
+        let installed = HashMap::from([
+            (tiff_consumer.id.clone(), tiff_consumer.clone()),
+            (png_consumer.id.clone(), png_consumer.clone()),
+        ]);
+        let enabled_ids = HashSet::from([tiff_consumer.id.clone(), png_consumer.id.clone()]);
+        let report =
+            evaluate_batch_dependencies(&selected, &installed, &enabled_ids, &[img], &verified, 0);
+
+        // c-png matches image/png (ready); c-tiff mismatches image/tiff (ProducerUnavailable).
+        assert!(!report.ready);
+        assert_eq!(report.stored_ready.len(), 1);
+        assert_eq!(report.stored_ready[0].consumer_id, "c-png");
+        assert_eq!(report.issues.len(), 1);
+        assert_eq!(report.issues[0].consumer_id, "c-tiff");
+
+        assert!(matches!(
+            resolve_chained_parameters(
+                img,
+                "a.jpg",
+                &tiff_consumer.consumes,
+                &HashSet::new(),
+                &HashMap::new(),
+                &HashSet::new(),
+                &verified,
+            ),
+            ChainResolution::Blocked(_)
+        ));
+        assert!(matches!(
+            resolve_chained_parameters(
+                img,
+                "a.jpg",
+                &png_consumer.consumes,
+                &HashSet::new(),
+                &HashMap::new(),
+                &HashSet::new(),
+                &verified,
+            ),
+            ChainResolution::Ready(_)
+        ));
     }
 }

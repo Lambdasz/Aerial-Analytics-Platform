@@ -231,7 +231,19 @@ fn stored_artifacts_for_images_batches_lookup_across_multiple_images() {
     .unwrap();
 
     assert_eq!(map.len(), 2);
-    assert_eq!(map.get("img-1").map(String::as_str), Some("/tmp/m4_1.png"));
-    assert_eq!(map.get("img-3").map(String::as_str), Some("/tmp/m4_3.png"));
+    assert_eq!(
+        map.get("img-1"),
+        Some(&StoredArtifact {
+            file_path: "/tmp/m4_1.png".to_string(),
+            format: "image/png".to_string(),
+        })
+    );
+    assert_eq!(
+        map.get("img-3"),
+        Some(&StoredArtifact {
+            file_path: "/tmp/m4_3.png".to_string(),
+            format: "image/png".to_string(),
+        })
+    );
     assert!(!map.contains_key("img-2"));
 }

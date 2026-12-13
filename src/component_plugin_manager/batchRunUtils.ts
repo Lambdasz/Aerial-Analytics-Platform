@@ -1,5 +1,5 @@
 import type { StoredImage } from "../modules/module-01/sessionCommands";
-import type { BatchTargetScope, PluginSummary } from "../types/plugin";
+import type { BatchPreflightReport, BatchTargetScope, PluginSummary } from "../types/plugin";
 
 export const BATCH_ORDER_STORAGE_KEY = "aap_plugin_batch_order";
 
@@ -17,6 +17,39 @@ export interface LocalOrderViolation {
   producerId: string;
   producerName: string;
   artifact: string;
+}
+
+export interface PreflightAsyncResult {
+  key: string;
+  report: BatchPreflightReport | null;
+  error: string | null;
+}
+
+export interface PreflightUiState {
+  isChecking: boolean;
+  report: BatchPreflightReport | null;
+  error: string | null;
+}
+
+/**
+ * Derives UI-facing preflight inspection state keyed by `inspectKey`, so switching
+ * scope or reordering immediately clears any previous inspection error/report.
+ */
+export function derivePreflightUiState(
+  inspectKey: string | null,
+  result: PreflightAsyncResult | null,
+): PreflightUiState {
+  if (inspectKey === null) {
+    return { isChecking: false, report: null, error: null };
+  }
+  if (!result || result.key !== inspectKey) {
+    return { isChecking: true, report: null, error: null };
+  }
+  return {
+    isChecking: false,
+    report: result.report,
+    error: result.error,
+  };
 }
 
 /** Deterministic comparator matching backend `(name_lowercase, id)` tie-breaking. */

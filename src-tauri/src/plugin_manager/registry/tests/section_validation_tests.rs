@@ -225,6 +225,16 @@ parameters:
     label: Threshold
     type: number
     default: 0.1
+    min: 0.0
+    max: 1.0
+  - name: flag
+    label: Flag
+    type: boolean
+    default: false
+  - name: note
+    label: Note
+    type: string
+    default: ""
 inputs:
   granularity: single_image
   supported_mime_types:
@@ -387,6 +397,50 @@ fn test_parse_plugin_yaml_rejects_invalid_consumes() {
     artifact: mask_a
     path_param: mask_path
     format_prefix: "   "
+"#,
+        ),
+        (
+            "invalid select option in set_params",
+            "consumer-a",
+            r#"consumes:
+  - from_plugin: upstream-a
+    artifact: mask_a
+    path_param: mask_path
+    set_params:
+      mask_source: invalid_opt
+"#,
+        ),
+        (
+            "out-of-range number in set_params",
+            "consumer-a",
+            r#"consumes:
+  - from_plugin: upstream-a
+    artifact: mask_a
+    path_param: mask_path
+    set_params:
+      threshold: 9.5
+"#,
+        ),
+        (
+            "invalid boolean in set_params",
+            "consumer-a",
+            r#"consumes:
+  - from_plugin: upstream-a
+    artifact: mask_a
+    path_param: mask_path
+    set_params:
+      flag: not_bool
+"#,
+        ),
+        (
+            "non-string value for string param in set_params",
+            "consumer-a",
+            r#"consumes:
+  - from_plugin: upstream-a
+    artifact: mask_a
+    path_param: mask_path
+    set_params:
+      note: 123
 "#,
         ),
     ];

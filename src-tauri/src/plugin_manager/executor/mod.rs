@@ -47,6 +47,7 @@ pub(crate) use job_retention::JOB_RETENTION;
 pub(crate) use job_sweep_io::job_root;
 pub use job_sweep_io::{init_job_root, sweep_stale_job_dirs};
 pub(crate) use process_runner::{build_plugin_command, kill_process_tree};
+pub(crate) use request_validation::validate_parameters;
 #[allow(unused_imports)]
 pub(crate) use types_and_gating::resolve_effective_parameters;
 pub use types_and_gating::{JobHandleDto, JobProgress, JobStatusDto, StartJobRequestDto};

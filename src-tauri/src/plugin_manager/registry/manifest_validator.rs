@@ -230,6 +230,8 @@ fn validate_consumes(
                 format!("consumes[{idx}].format_prefix must not be blank when present"),
             ));
         }
+        let mut set_params_map: HashMap<String, serde_json::Value> =
+            HashMap::with_capacity(rule.set_params.len());
         for (key, value) in &rule.set_params {
             if key == &rule.path_param {
                 return Err(subcontract_err(
@@ -237,18 +239,34 @@ fn validate_consumes(
                     format!("consumes[{idx}].set_params cannot overwrite path_param '{key}'"),
                 ));
             }
-            if !param_types.contains_key(key.as_str()) {
+            let Some(&param_type) = param_types.get(key.as_str()) else {
                 return Err(subcontract_err(
                     path_label,
                     format!("consumes[{idx}].set_params key '{key}' is not declared in parameters"),
                 ));
-            }
+            };
             if value.is_null() {
                 return Err(subcontract_err(
                     path_label,
                     format!("consumes[{idx}].set_params['{key}'] cannot be null"),
                 ));
             }
+            if param_type == "string" && !value.is_string() {
+                return Err(subcontract_err(
+                    path_label,
+                    format!("consumes[{idx}].set_params['{key}'] must be a string"),
+                ));
+            }
+            set_params_map.insert(key.clone(), value.clone());
+        }
+        if !set_params_map.is_empty() {
+            crate::plugin_manager::executor::validate_parameters(parameters_raw, &set_params_map)
+                .map_err(|err| {
+                subcontract_err(
+                    path_label,
+                    format!("consumes[{idx}].set_params invalid: {err}"),
+                )
+            })?;
         }
     }
 
