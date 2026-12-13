@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::plugin_manager::error::PluginError;
-use crate::plugin_manager::models::{ExecutionPayload, ExecutionTarget};
+use crate::plugin_manager::models::{
+    ExecutionPayload, ExecutionTarget, PluginBundle, StandardJobResultDto,
+};
 use crate::plugin_manager::registry::PluginRegistry;
 
 /// Analysis request delivered by the Frontend or Modules 1 & 3.
@@ -106,25 +108,85 @@ pub(super) enum KillTarget {
     Refuse(&'static str),
 }
 
-/// Execution gating predicate verifying that a plugin is both registered in the
-/// registry and currently enabled.
+/// What the supervisor's verdict means for the job record and the UI.
+#[derive(Debug, Clone)]
+pub(super) struct CompletionOutcome {
+    /// New status of the job.
+    pub status: JobStatusDto,
+    /// Result to store on the job; `None` when supervision itself failed.
+    pub result: Option<StandardJobResultDto>,
+    /// Payload of the `plugin://completed` event.
+    pub event: CompletionEvent,
+}
+
+/// Body of the `plugin://completed` event.
+#[derive(Debug, Clone)]
+pub(super) enum CompletionEvent {
+    /// The plugin wrote a result (success or reported failure).
+    Result(StandardJobResultDto),
+    /// Supervision failed before a result existed.
+    Failure(serde_json::Value),
+}
+
+/// Maps the supervisor's result to the job's final status, stored result and
+/// completion event.
 ///
 /// # Purity
-/// Pure deterministic lookup over `&PluginRegistry`; zero I/O, zero mutation.
-pub(super) fn verify_plugin_executable(
+/// Pure deterministic projection; zero I/O, zero locking, zero emission.
+pub(super) fn resolve_completion_outcome(
+    job_id: &str,
+    res: Result<StandardJobResultDto, PluginError>,
+) -> CompletionOutcome {
+    match res {
+        Ok(dto) => {
+            let status = if dto.status == "failure" {
+                JobStatusDto::Failed {
+                    error: dto
+                        .error
+                        .clone()
+                        .unwrap_or_else(|| "Plugin reported execution failure".to_string()),
+                }
+            } else {
+                JobStatusDto::Completed {
+                    execution_time_ms: dto.execution_time_ms,
+                }
+            };
+            CompletionOutcome {
+                status,
+                result: Some(dto.clone()),
+                event: CompletionEvent::Result(dto),
+            }
+        }
+        Err(err) => {
+            let error = err.to_string();
+            CompletionOutcome {
+                status: JobStatusDto::Failed {
+                    error: error.clone(),
+                },
+                result: None,
+                event: CompletionEvent::Failure(serde_json::json!({
+                    "job_id": job_id,
+                    "status": "failure",
+                    "error": error,
+                })),
+            }
+        }
+    }
+}
+
+/// The registered bundle of `plugin_id`, only when the plugin is enabled.
+///
+/// # Purity
+/// Pure deterministic lookup over `&PluginRegistry`.
+fn enabled_bundle<'a>(
     plugin_id: &str,
-    registry: &PluginRegistry,
-) -> Result<(), PluginError> {
-    let bundle = registry
+    registry: &'a PluginRegistry,
+) -> Result<&'a PluginBundle, PluginError> {
+    registry
         .plugins
         .get(plugin_id)
-        .ok_or_else(|| PluginError::PluginUnavailable(plugin_id.to_string()))?;
-
-    if !bundle.enabled {
-        return Err(PluginError::PluginUnavailable(plugin_id.to_string()));
-    }
-
-    Ok(())
+        .filter(|bundle| bundle.enabled)
+        .ok_or_else(|| PluginError::PluginUnavailable(plugin_id.to_string()))
 }
 
 /// Verifies plugin eligibility and extracts its [`PluginExecutionTarget`]
@@ -136,11 +198,7 @@ pub(super) fn extract_execution_target(
     plugin_id: &str,
     registry: &PluginRegistry,
 ) -> Result<PluginExecutionTarget, PluginError> {
-    verify_plugin_executable(plugin_id, registry)?;
-    let bundle = registry
-        .plugins
-        .get(plugin_id)
-        .ok_or_else(|| PluginError::PluginUnavailable(plugin_id.to_string()))?;
+    let bundle = enabled_bundle(plugin_id, registry)?;
     Ok(PluginExecutionTarget {
         plugin_dir: bundle.install_path.clone(),
         entrypoint: bundle.manifest.runtime.entrypoint.clone(),

@@ -17,11 +17,11 @@ Domain 3 supervises asynchronous plugin subprocesses, constructs sandboxed `payl
 | :--- | :--- | :--- |
 | `src-tauri/src/commands/plugins.rs` | Imperative (IPC) | Thin Tauri command wrappers (`start_plugin_job`, `abort_plugin_job`, `get_job_status`, `get_job_result`) |
 | `src-tauri/src/plugin_manager/executor/mod.rs` | Facade | `JobRecord`, `ActiveJobTracker`, `pub use` re-exports (including `start_plugin_job` and `get_job_result` for Module 9 and rustdoc) |
-| `src-tauri/src/plugin_manager/executor/types_and_gating.rs` | Pure Core | Execution DTOs (`StartJobRequestDto`, `JobHandleDto`, `JobProgress`, `JobStatusDto`), `verify_plugin_executable`, `extract_execution_target`, `build_execution_payload` |
+| `src-tauri/src/plugin_manager/executor/types_and_gating.rs` | Pure Core | Execution DTOs (`StartJobRequestDto`, `JobHandleDto`, `JobProgress`, `JobStatusDto`), `extract_execution_target`, `build_execution_payload` |
 | `src-tauri/src/plugin_manager/executor/parsing_and_guards.rs` | Pure Core | `parse_progress_line`, `should_emit_progress`, `kill_target`, `parse_result_yaml` |
 | `src-tauri/src/plugin_manager/executor/job_launch.rs` | Imperative Shell | `start_plugin_job_internal`, target resolution, SQLite metadata autofill orchestration, sandbox `payload.yaml` creation, background Tokio task spawn |
 | `src-tauri/src/plugin_manager/executor/job_control.rs` | Imperative Shell | `abort_plugin_job_internal`, `get_job_status_internal`, `get_job_result_internal` (preserving `"RESULT_MISSING"`), `emit_job_progress`, `generate_job_id` |
-| `src-tauri/src/plugin_manager/executor/target_lookup.rs` | Imperative Shell | SQLite metadata lookup (`autofill_image_metadata`) and disk `plugin.yaml` fallback (`find_plugin_info`) |
+| `src-tauri/src/plugin_manager/executor/target_lookup.rs` | Imperative Shell | SQLite metadata lookup (`autofill_image_metadata`) |
 | `src-tauri/src/plugin_manager/executor/process_runner.rs` | Imperative Shell | Cross-platform command resolution (`resolve_executable`, `build_plugin_command`) and OS process-tree termination (`kill_process_tree`) |
 | `src-tauri/src/plugin_manager/executor/supervisor.rs` | Imperative Shell | Async subprocess monitoring (`supervise_execution_with_emitter`), stdout/stderr readers, timeout guard, `read_and_validate_result`, `verify_artifact_sandbox` |
 | `src-tauri/src/plugin_manager/executor/tests/` | Tests | Split pure, process/result, supervisor, job-lifecycle, and job-abort test suites |
