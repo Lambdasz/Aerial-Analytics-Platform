@@ -1124,9 +1124,8 @@ pub fn run() {
             {
                 eprintln!("warning: could not initialize the temporal comparison schema: {err}");
             }
-            if let Err(err) =
-                plugin_manager::result_store::migrate_result_schema(&db_conn)
-            {
+            let result_store = plugin_manager::result_store::ResultStore::new(db_path.clone());
+            if let Err(err) = result_store.migrate() {
                 eprintln!("warning: could not initialize the plugin result schema: {err}");
             }
             let map_store = modules::module_03::MapStore::new(db_path.clone());
@@ -1189,6 +1188,7 @@ pub fn run() {
             app.manage(services::background_tasks::BackgroundTasks::default());
             app.manage(modules::module_01::orm::SessionStore::new(db_path));
             app.manage(map_store);
+            app.manage(result_store);
             app.manage(AppState {
                 plugins: Arc::new(RwLock::new(registry)),
                 jobs: Arc::new(RwLock::new(ActiveJobTracker::new())),
