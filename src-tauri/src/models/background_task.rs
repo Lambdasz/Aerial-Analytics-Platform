@@ -19,6 +19,8 @@ pub enum TaskKind {
     DashboardExport,
     /// Downloading a plugin's model weights or other assets.
     PluginAssetDownload,
+    /// Running enabled analytical plugins across a project, session, or image.
+    PluginBatch,
 }
 
 /// Where a task is in its life.

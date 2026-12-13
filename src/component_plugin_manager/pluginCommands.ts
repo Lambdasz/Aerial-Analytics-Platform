@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { localizeError } from "../lib/i18n/errors";
 import type { TaskSnapshot } from "../lib/backgroundTasks";
+import { localizeError } from "../lib/i18n/errors";
 import type {
   HealthStatusDto,
   JobHandleDto,
@@ -9,6 +9,7 @@ import type {
   PluginSummary,
   StandardJobResult,
   StartJobRequestDto,
+  StartPluginBatchRequest,
   TargetDescriptorDto,
 } from "../types/plugin";
 
@@ -74,6 +75,13 @@ export async function setPluginStatus(pluginId: string, enabled: boolean): Promi
   return invoke<void>("set_plugin_status", { pluginId, enabled });
 }
 
+export async function setPluginsStatus(
+  pluginIds: string[],
+  enabled: boolean,
+): Promise<PluginSummary[]> {
+  return invoke<PluginSummary[]>("set_plugins_status", { pluginIds, enabled });
+}
+
 /**
  * Updates plugin configuration overrides on the backend.
  *
@@ -104,6 +112,10 @@ export async function getJobStatus(jobId: string): Promise<JobStatusDto> {
 
 export async function getJobResult(jobId: string): Promise<StandardJobResult> {
   return invoke<StandardJobResult>("get_job_result", { jobId });
+}
+
+export async function startPluginBatch(request: StartPluginBatchRequest): Promise<TaskSnapshot> {
+  return invoke<TaskSnapshot>("start_plugin_batch", { request });
 }
 
 // ---------------------------------------------------------------------------

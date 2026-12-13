@@ -427,9 +427,10 @@
 //!   `PluginAssetDownload` background task, into `<app-data-dir>/plugin_assets/<id>/`,
 //!   which every plugin process gets in `AAP_PLUGIN_ASSETS_DIR`.
 //! - [`plugin_manager::executor`] — request validation against `plugin.yaml` (parameter types/ranges/options and MIME type, before any process starts), async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
+//! - [`plugin_manager::batch`] — pure batch planner and sequential async runner across Project / Session / Image targets integrated with [`services::background_tasks`].
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
 //! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale ones no stored result references.
-//! - `commands::plugins` — thin Tauri IPC command wrappers for Module 2.
+//! - `commands::plugins` & `commands::plugin_batch` — thin Tauri IPC command wrappers for Module 2.
 //!
 //! ### Tauri Commands
 //!
@@ -438,6 +439,7 @@
 //! | `install_plugin` | Safe extraction and installation of plugin from `.zip` archive |
 //! | `remove_plugin` | Permanent uninstallation of user-installed plugin and state cleanup |
 //! | `set_plugin_status` | Toggle plugin enabled/disabled status and flush to `plugin_state.yaml` |
+//! | `set_plugins_status` | Atomically enable/disable multiple plugins in one `plugin_state.yaml` write |
 //! | `update_plugin_config` | Update and persist user custom parameters overrides |
 //! | `get_installed_plugins` | Return summary list of all registered plugins |
 //! | `reload_plugins` | Rescan plugins directory from disk and rebuild in-memory registry |
@@ -447,13 +449,16 @@
 //! | `get_plugin_assets` | List a plugin's downloadable assets and whether each is on disk |
 //! | `download_plugin_assets` | Download a plugin's missing assets as a background task (checked against size and SHA-256) |
 //! | `start_plugin_job` | Launch an async plugin subprocess |
+//! | `start_plugin_batch` | Launch an async background batch of enabled plugins across a project, session, or image |
 //! | `abort_plugin_job` | Kill a running plugin subprocess |
 //! | `get_job_status` | Poll the lifecycle state of a job |
 //! | `get_job_result` | Retrieve the full result of a completed job |
 //!
 //! **Status**: Core plugin manager domains fully implemented: registry discovery,
-//! safe zip installation with Zip-Slip protection, lifecycle state persistence,
-//! health checks, and async isolated subprocess execution.
+//! safe zip installation with Zip-Slip protection, lifecycle state persistence
+//! (including atomic bulk toggle), health checks, async isolated subprocess
+//! execution, and background batch execution (Project / Session / Image) with
+//! per-image SQLite metric storage and deterministic Map Explorer layer updates.
 //!
 //! ---
 //!
@@ -1381,6 +1386,8 @@ pub fn run() {
             commands::plugins::get_plugin_assets,
             commands::plugins::download_plugin_assets,
             commands::plugins::set_plugin_status,
+            commands::plugin_batch::set_plugins_status,
+            commands::plugin_batch::start_plugin_batch,
             commands::plugins::install_plugin,
             commands::plugins::remove_plugin,
             commands::plugins::update_plugin_config,

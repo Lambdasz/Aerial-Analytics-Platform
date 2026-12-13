@@ -11,6 +11,8 @@ pub mod image_preview;
 pub mod import;
 #[allow(unused_imports)]
 pub mod plots;
+#[allow(unused_imports)]
+pub mod plugin_batch;
 pub mod plugins;
 #[allow(unused_imports)]
 pub mod project;
@@ -29,6 +31,8 @@ pub use image_preview::*;
 pub use import::*;
 #[allow(unused_imports)]
 pub use plots::*;
+#[allow(unused_imports)]
+pub use plugin_batch::*;
 #[allow(unused_imports)]
 pub use project::*;
 #[allow(unused_imports)]
