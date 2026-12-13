@@ -5,10 +5,11 @@ name: Auto-merge
 # the `main` ruleset is satisfied: the required "CI" check passes, one approval
 # is given and every review thread is resolved. Nothing here skips those rules.
 #
-# pull_request_target is used so the label also works on pull requests from
-# forks. It never checks out or runs the pull request's code.
+# Only for branches in this repository: GitHub gives pull requests from forks a
+# read-only token, so the label does nothing there (pull_request_target, which
+# would allow it, is restricted on public repositories).
 on:
-  pull_request_target:
+  pull_request:
     types: [labeled, unlabeled]
 
 permissions:
@@ -18,7 +19,10 @@ permissions:
 jobs:
   auto-merge:
     name: Toggle auto-merge
-    if: github.event.label.name == 'automerge' && github.event.pull_request.base.ref == 'main'
+    if: >-
+      github.event.label.name == 'automerge' &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     steps:
       # A merge made with the default GITHUB_TOKEN does not start other
