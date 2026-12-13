@@ -9,8 +9,9 @@
 //! any further rings = holes.
 //!
 //! The storage layer lives in [`plots`] and [`indicators`]; the orthomosaic
-//! analysis pipeline in [`ortho_analysis`]; GeoJSON import tallying and the
-//! Map Explorer plot layer in [`layer`]. Tauri commands that expose them live
+//! analysis pipeline in [`ortho_analysis`]; reuse of stored plugin runs
+//! (vegetation masks clipped per plot) in [`existing_results`]; GeoJSON import
+//! tallying and the Map Explorer plot layer in [`layer`]. Tauri commands that expose them live
 //! in `crate::commands::plots`.
 //!
 //! Requirements (functional and non-functional) are tracked in
@@ -19,6 +20,7 @@
 //! combinators, no mutable bindings, no imperative loops over collections, and
 //! collections built with iterators. Section 7.4 of that file has the check.
 
+pub mod existing_results;
 pub mod indicators;
 pub mod layer;
 pub mod ortho_analysis;

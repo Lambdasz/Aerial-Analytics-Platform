@@ -683,6 +683,9 @@
 //! - `modules::module_09::ortho_analysis` — clip an orthomosaic per plot, run
 //!   the plugin per slice, merge slice metrics with the pure
 //!   [`modules::module_09::ortho_analysis::aggregate_slice_metrics`].
+//! - `modules::module_09::existing_results` — reuse a stored run's
+//!   `vegetation_mask` (`plugin_image_result`): clip it per plot (in the photo's
+//!   frame for a turned flight photo) and count coverage, without a new plugin run.
 //! - `modules::module_09::layer` — GeoJSON import tally and the plot map layer
 //!   (popup with area, perimeter and latest indicators).
 //! - `plot` — GeoJSON parser (`plot::parse_plots`) behind `import_plots_into_project`.
@@ -699,13 +702,16 @@
 //! | `publish_plots_layer` | Publish all plots of a project as one Map Explorer layer named `Plots — <project>` (popup includes latest indicators) |
 //! | `sync_plots_layer` | Keep that layer in step with the plots: republished after an analysis, rename, delete or import, removed once no plot is left |
 //! | `analyse_plots_from_ortho` | Analyse plots directly from an orthomosaic with georeferenced raster clipping and slicing |
+//! | `list_matching_plugin_results` / `analyse_plots_from_existing_result` | List stored plugin runs with a vegetation mask overlapping the selected plots, then measure each plot on that mask and save its indicators |
 //!
 //! **Status**: Implemented. The **Plots** tab in the Module 3 sidebar covers
 //! create-from-AOI, GeoJSON import, rename, delete, orthomosaic analysis,
 //! statistics (count/mean/min/max/std-dev), ranking with a sort direction and
 //! per-plugin indicators, plot summaries and the map layer, which follows
-//! every analysis, rename, delete and import automatically. Analysis from a
-//! single session image is disabled until plugins clip to the AOI (ISU-9.4).
+//! every analysis, rename, delete and import automatically. Plots can also be
+//! measured on the vegetation mask of a stored run (Existing Results); runs
+//! without that mask are not offered, since their whole-image metrics would
+//! give every plot the same value (ISU-9.4).
 //! The Plots tab is the only Module 9 UI: the former standalone "Area & Plot
 //! Analytics" page and its drawing map were removed (ISU-9.1).
 //!
@@ -1416,6 +1422,8 @@ pub fn run() {
             commands::plots::publish_plots_layer,
             commands::plots::sync_plots_layer,
             commands::plots::analyse_plots_from_ortho,
+            commands::plots::list_matching_plugin_results,
+            commands::plots::analyse_plots_from_existing_result,
             commands::dashboard::get_project_dashboard,
             commands::dashboard::list_dashboard_plugin_results,
             commands::dashboard::export_dashboard_plot_csv,
