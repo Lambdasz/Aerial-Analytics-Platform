@@ -19,8 +19,17 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+/// Seconds in one day, the unit of the retention setting.
+const SECONDS_PER_DAY: u64 = 86_400;
+
+/// Days an unreferenced run folder is kept by default. A compromise between
+/// the disk a run uses (about 10 MB for a full-size photo) and keeping recent
+/// runs around to inspect while debugging.
+const DEFAULT_RETENTION_DAYS: u64 = 7;
+
 /// How long an unreferenced run folder is kept before the sweep removes it.
-pub(crate) const JOB_RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+pub(crate) const JOB_RETENTION: Duration =
+    Duration::from_secs(DEFAULT_RETENTION_DAYS * SECONDS_PER_DAY);
 
 /// Environment variable that overrides [`JOB_RETENTION`], in whole days.
 pub(crate) const JOB_RETENTION_ENV: &str = "AAP_JOB_RETENTION_DAYS";
@@ -36,7 +45,7 @@ pub(crate) const JOB_RETENTION_ENV: &str = "AAP_JOB_RETENTION_DAYS";
 pub(crate) fn retention_from_setting(raw: Option<&str>) -> Duration {
     raw.and_then(|value| value.trim().parse::<u64>().ok())
         .filter(|days| *days >= 1)
-        .and_then(|days| days.checked_mul(24 * 60 * 60))
+        .and_then(|days| days.checked_mul(SECONDS_PER_DAY))
         .map_or(JOB_RETENTION, Duration::from_secs)
 }
 
