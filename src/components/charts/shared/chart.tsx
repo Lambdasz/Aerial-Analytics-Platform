@@ -7,7 +7,7 @@ import { ChartFrame, type ChartSize } from "./frame";
 import { Legend, type LegendItem } from "./legend";
 import { translate } from "../../../lib/i18n";
 
-export interface ChartProps {
+interface ChartProps {
   readonly empty?: boolean;
   readonly legend?: readonly LegendItem[];
   readonly children: (size: ChartSize) => ReactNode;

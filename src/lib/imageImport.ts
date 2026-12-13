@@ -6,7 +6,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
  *
  * Kept in sync with `commands::import::IMPORT_PROGRESS_EVENT`.
  */
-export const IMPORT_PROGRESS_EVENT = "import-progress";
+const IMPORT_PROGRESS_EVENT = "import-progress";
 
 /** Progress for one approved candidate. */
 export type ImportProgress = {
