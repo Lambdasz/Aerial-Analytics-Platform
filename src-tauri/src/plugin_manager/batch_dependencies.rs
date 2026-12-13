@@ -6,7 +6,6 @@
 //! deterministic (`zero I/O`, `zero locking`). [`load_verified_stored_artifacts`]
 //! reads SQLite `plugin_image_result` and verifies file presence on disk through an
 //! injected `path_exists` predicate for testability.
-#![allow(dead_code)]
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};

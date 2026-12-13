@@ -62,7 +62,7 @@
 //! are async (Tokio) and the Tauri main thread is never blocked.
 pub mod assets;
 pub mod batch;
-pub(crate) mod batch_dependencies;
+pub mod batch_dependencies;
 pub mod error;
 pub mod executor;
 pub mod lifecycle;

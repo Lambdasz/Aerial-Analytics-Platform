@@ -2721,3 +2721,674 @@ async fn e2e_plugin_batch_all_failing_reports_failed_and_rejects_duplicate_paire
 
     tasks.finish(&live.snapshot.id, TaskState::Done, None);
 }
+
+fn with_consumes(
+    mut bundle: crate::plugin_manager::models::PluginBundle,
+    consumes: Vec<crate::plugin_manager::models::PluginArtifactConsumption>,
+) -> crate::plugin_manager::models::PluginBundle {
+    bundle.manifest.consumes = consumes;
+    bundle
+}
+
+fn m4_consume_rule(producer_id: &str) -> crate::plugin_manager::models::PluginArtifactConsumption {
+    let mut set_params = std::collections::BTreeMap::new();
+    set_params.insert("mask_source".to_string(), serde_json::json!("file"));
+    crate::plugin_manager::models::PluginArtifactConsumption {
+        from_plugin: producer_id.to_string(),
+        artifact: "vegetation_mask".to_string(),
+        path_param: "mask_path".to_string(),
+        set_params,
+        format_prefix: Some("image/".to_string()),
+    }
+}
+
+#[tokio::test]
+async fn e2e_batch_chains_upstream_artifact_overriding_saved_auto_config() {
+    use crate::commands::publish::MapPersistTarget;
+    use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
+    use crate::plugin_manager::batch::{
+        run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
+    };
+    use crate::plugin_manager::result_store;
+
+    let env = test_env();
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::migrate_result_schema(&conn).expect("result schema");
+    }
+
+    let session_id = env_session(&env);
+    write_jpeg(env.source_dir.path(), "CHAIN_01.JPG", 15);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[env.source_dir.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import");
+
+    let image_id = {
+        let conn = env.state.db.lock().expect("db lock");
+        flight_session::get_images_by_session(&conn, session_id).expect("imgs")[0].id
+    };
+
+    let plugins_root = tempfile::tempdir().expect("plugins root");
+    let m4_script = r#"
+import base64, pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+exec_id = re.search(r"^execution_id:\s*(\S+)", in_path.read_text(), re.MULTILINE).group(1)
+mask_path = out_path.parent / "m4_vegetation_mask.png"
+mask_path.write_bytes(base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+))
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 5\n"
+    "metrics:\n"
+    "  vegetation_percentage: 55.0\n"
+    "artifacts:\n"
+    "  vegetation_mask:\n"
+    f"    file_path: \"{mask_path.as_posix()}\"\n"
+    "    format: \"image/png\"\n"
+    "    bounds: [106.8, -6.2, 106.81, -6.19]\n"
+    "error: null\n"
+)
+"#;
+
+    let m5_script = r#"
+import pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+text = in_path.read_text()
+exec_id = re.search(r"^execution_id:\s*(\S+)", text, re.MULTILINE).group(1)
+src_m = re.search(r"^\s*mask_source:\s*['\"]?([^'\"\r\n]+)['\"]?", text, re.MULTILINE)
+path_m = re.search(r"^\s*mask_path:\s*['\"]?([^'\"\r\n]+)['\"]?", text, re.MULTILINE)
+assert src_m and src_m.group(1).strip() == "file", f"expected mask_source=file in:\n{text}"
+assert path_m, f"expected mask_path in:\n{text}"
+mask_file = pathlib.Path(path_m.group(1).strip())
+assert mask_file.is_file(), f"chained mask_path missing on disk: {mask_file}"
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  coverage_percentage: 61.2\n"
+    "artifacts: {}\n"
+    "error: null\n"
+)
+"#;
+
+    let m5_params = serde_json::json!([
+        { "name": "mask_source", "type": "select", "options": ["auto", "file"], "default": "auto" },
+        { "name": "mask_path", "type": "string", "default": "" }
+    ]);
+
+    {
+        let mut reg = env.state.plugins.write().await;
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "m4-stub",
+            "M4 Stub",
+            true,
+            m4_script,
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+        // Simulate user having saved `mask_source: "auto"` in PluginConfigModal.
+        reg.register(with_consumes(
+            make_e2e_python_plugin(
+                plugins_root.path(),
+                "m5-stub",
+                "M5 Stub",
+                true,
+                m5_script,
+                m5_params,
+                serde_json::json!({ "mask_source": "auto" }),
+            ),
+            vec![m4_consume_rule("m4-stub")],
+        ));
+    }
+
+    let map_dir = tempfile::tempdir().expect("map storage");
+    let map_target = MapPersistTarget::Custom {
+        storage_dir: map_dir.path().to_path_buf(),
+        orm_db: Arc::new(Mutex::new(open_in_memory_orm_db())),
+    };
+    let tasks = BackgroundTasks::default();
+
+    let snapshot = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target,
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Session { session_id },
+            plugin_ids: Some(vec!["m4-stub".to_string(), "m5-stub".to_string()]),
+        },
+        |_| {},
+    )
+    .await
+    .expect("chained batch run");
+
+    assert_eq!(snapshot.state, TaskState::Done);
+    assert_eq!(snapshot.done, 2);
+    assert_eq!(snapshot.unscorable, 0);
+
+    let conn = env.state.db.lock().expect("db lock");
+    let stored = result_store::latest_for_image(&conn, &image_id.to_string()).expect("results");
+    assert_eq!(stored.len(), 2);
+    let m5_row = stored
+        .iter()
+        .find(|row| row.plugin_id == "m5-stub")
+        .expect("m5 result");
+    assert_eq!(m5_row.metrics["coverage_percentage"], 61.2);
+}
+
+#[tokio::test]
+async fn e2e_batch_chains_artifact_on_non_geotagged_image_no_map_output() {
+    use crate::commands::publish::MapPersistTarget;
+    use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
+    use crate::plugin_manager::batch::{
+        run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
+    };
+    use crate::plugin_manager::result_store;
+
+    let env = test_env();
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::migrate_result_schema(&conn).expect("result schema");
+    }
+
+    let session_id = env_session(&env);
+    write_jpeg(env.source_dir.path(), "NOGPS_01.JPG", 22);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[env.source_dir.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import");
+
+    let plugins_root = tempfile::tempdir().expect("plugins root");
+    // No bounds => publish_batch_item returns NO_MAP_OUTPUT, must still retain artifact for downstream.
+    let m4_no_gps_script = r#"
+import base64, pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+exec_id = re.search(r"^execution_id:\s*(\S+)", in_path.read_text(), re.MULTILINE).group(1)
+mask_path = out_path.parent / "mask_nogps.png"
+mask_path.write_bytes(base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+))
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  vegetation_percentage: 42.0\n"
+    "artifacts:\n"
+    "  vegetation_mask:\n"
+    f"    file_path: \"{mask_path.as_posix()}\"\n"
+    "    format: \"image/png\"\n"
+    "error: null\n"
+)
+"#;
+    let m5_script = r#"
+import pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+text = in_path.read_text()
+exec_id = re.search(r"^execution_id:\s*(\S+)", text, re.MULTILINE).group(1)
+path_m = re.search(r"^\s*mask_path:\s*['\"]?([^'\"\r\n]+)['\"]?", text, re.MULTILINE)
+assert path_m and pathlib.Path(path_m.group(1).strip()).is_file()
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  coverage_percentage: 42.0\n"
+    "artifacts: {}\n"
+    "error: null\n"
+)
+"#;
+
+    let m5_params = serde_json::json!([
+        { "name": "mask_source", "type": "select", "options": ["auto", "file"], "default": "auto" },
+        { "name": "mask_path", "type": "string", "default": "" }
+    ]);
+
+    {
+        let mut reg = env.state.plugins.write().await;
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "m4-stub",
+            "M4 Stub",
+            true,
+            m4_no_gps_script,
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+        reg.register(with_consumes(
+            make_e2e_python_plugin(
+                plugins_root.path(),
+                "m5-stub",
+                "M5 Stub",
+                true,
+                m5_script,
+                m5_params,
+                serde_json::json!({}),
+            ),
+            vec![m4_consume_rule("m4-stub")],
+        ));
+    }
+
+    let map_dir = tempfile::tempdir().expect("map storage");
+    let map_target = MapPersistTarget::Custom {
+        storage_dir: map_dir.path().to_path_buf(),
+        orm_db: Arc::new(Mutex::new(open_in_memory_orm_db())),
+    };
+    let tasks = BackgroundTasks::default();
+
+    let snapshot = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target,
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Session { session_id },
+            plugin_ids: Some(vec!["m4-stub".to_string(), "m5-stub".to_string()]),
+        },
+        |_| {},
+    )
+    .await
+    .expect("batch succeeds despite NO_MAP_OUTPUT");
+
+    assert_eq!(snapshot.state, TaskState::Done);
+    assert_eq!(snapshot.done, 2);
+}
+
+#[tokio::test]
+async fn e2e_batch_consumer_alone_uses_stored_artifact_and_rejects_deleted_mask() {
+    use super::plugin_batch::inspect_plugin_batch_impl;
+    use crate::commands::publish::MapPersistTarget;
+    use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
+    use crate::plugin_manager::batch::{
+        run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
+    };
+    use crate::plugin_manager::batch_dependencies::BatchDependencyIssueKind;
+    use crate::plugin_manager::result_store;
+
+    let env = test_env();
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::migrate_result_schema(&conn).expect("result schema");
+    }
+
+    let session_id = env_session(&env);
+    write_jpeg(env.source_dir.path(), "STORED_01.JPG", 31);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[env.source_dir.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import");
+
+    let image_id = {
+        let conn = env.state.db.lock().expect("db lock");
+        flight_session::get_images_by_session(&conn, session_id).expect("imgs")[0].id
+    };
+
+    let plugins_root = tempfile::tempdir().expect("plugins root");
+    let m4_script = r#"
+import base64, pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+exec_id = re.search(r"^execution_id:\s*(\S+)", in_path.read_text(), re.MULTILINE).group(1)
+mask_path = out_path.parent / "stored_mask.png"
+mask_path.write_bytes(base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+))
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  vegetation_percentage: 50.0\n"
+    "artifacts:\n"
+    "  vegetation_mask:\n"
+    f"    file_path: \"{mask_path.as_posix()}\"\n"
+    "    format: \"image/png\"\n"
+    "error: null\n"
+)
+"#;
+    let m5_script = r#"
+import pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+text = in_path.read_text()
+exec_id = re.search(r"^execution_id:\s*(\S+)", text, re.MULTILINE).group(1)
+path_m = re.search(r"^\s*mask_path:\s*['\"]?([^'\"\r\n]+)['\"]?", text, re.MULTILINE)
+assert path_m and pathlib.Path(path_m.group(1).strip()).is_file()
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  coverage_percentage: 77.7\n"
+    "artifacts: {}\n"
+    "error: null\n"
+)
+"#;
+    let m5_params = serde_json::json!([
+        { "name": "mask_source", "type": "select", "options": ["auto", "file"], "default": "auto" },
+        { "name": "mask_path", "type": "string", "default": "" }
+    ]);
+
+    {
+        let mut reg = env.state.plugins.write().await;
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "m4-stub",
+            "M4 Stub",
+            true,
+            m4_script,
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+        reg.register(with_consumes(
+            make_e2e_python_plugin(
+                plugins_root.path(),
+                "m5-stub",
+                "M5 Stub",
+                true,
+                m5_script,
+                m5_params,
+                serde_json::json!({}),
+            ),
+            vec![m4_consume_rule("m4-stub")],
+        ));
+    }
+
+    let map_dir = tempfile::tempdir().expect("map storage");
+    let map_target = MapPersistTarget::Custom {
+        storage_dir: map_dir.path().to_path_buf(),
+        orm_db: Arc::new(Mutex::new(open_in_memory_orm_db())),
+    };
+    let tasks = BackgroundTasks::default();
+
+    // First run M4 alone to store its vegetation_mask in plugin_image_result.
+    run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target.clone(),
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Session { session_id },
+            plugin_ids: Some(vec!["m4-stub".to_string()]),
+        },
+        |_| {},
+    )
+    .await
+    .expect("m4 run");
+
+    let m5_req = StartPluginBatchRequest {
+        scope: BatchTargetScope::Session { session_id },
+        plugin_ids: Some(vec!["m5-stub".to_string()]),
+    };
+
+    let report_ok = inspect_plugin_batch_impl(&env.state, m5_req.clone())
+        .await
+        .expect("preflight");
+    assert!(report_ok.ready);
+    assert_eq!(report_ok.stored_ready.len(), 1);
+    assert_eq!(report_ok.stored_ready[0].ready_image_count, 1);
+
+    let m5_snap = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target.clone(),
+        m5_req.clone(),
+        |_| {},
+    )
+    .await
+    .expect("m5 standalone using stored mask");
+    assert_eq!(m5_snap.state, TaskState::Done);
+
+    // Delete the mask PNG on disk -> preflight & batch run must detect missing file and block.
+    let mask_file = {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::latest_artifact_for_plugin(
+            &conn,
+            &image_id.to_string(),
+            "m4-stub",
+            "vegetation_mask",
+            Some("image/"),
+        )
+        .expect("lookup")
+        .expect("stored mask path")
+    };
+    std::fs::remove_file(&mask_file).expect("delete stored mask");
+
+    let report_missing = inspect_plugin_batch_impl(&env.state, m5_req.clone())
+        .await
+        .expect("preflight missing");
+    assert!(!report_missing.ready);
+    assert_eq!(
+        report_missing.issues[0].kind,
+        BatchDependencyIssueKind::MissingUpstreamArtifact
+    );
+
+    let err = run_plugin_batch_impl(None, &env.state, &tasks, map_target, m5_req, |_| {})
+        .await
+        .expect_err("deleted stored mask must fail preflight");
+    assert_eq!(err.code, "MISSING_UPSTREAM_ARTIFACT");
+}
+
+#[tokio::test]
+async fn e2e_batch_rejects_wrong_order_and_blocks_downstream_on_upstream_failure() {
+    use crate::commands::publish::MapPersistTarget;
+    use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
+    use crate::plugin_manager::batch::{
+        run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
+    };
+    use crate::plugin_manager::result_store;
+
+    let env = test_env();
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::migrate_result_schema(&conn).expect("result schema");
+    }
+
+    let session_id = env_session(&env);
+    let img1_src = write_jpeg(env.source_dir.path(), "FAIL_IMG1.JPG", 41);
+    let _ = img1_src;
+    write_jpeg(env.source_dir.path(), "PASS_IMG2.JPG", 42);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[env.source_dir.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import");
+
+    let (img1_id, _img2_id) = {
+        let conn = env.state.db.lock().expect("db lock");
+        let imgs = flight_session::get_images_by_session(&conn, session_id).expect("imgs");
+        let i1 = imgs
+            .iter()
+            .find(|img| img.file_path.contains("FAIL_IMG1"))
+            .expect("img1")
+            .id;
+        let i2 = imgs
+            .iter()
+            .find(|img| img.file_path.contains("PASS_IMG2"))
+            .expect("img2")
+            .id;
+        (i1, i2)
+    };
+
+    // Plant an older stored M4 mask on img1 on disk; when M4 fails mid-batch on img1, M5 must
+    // still be blocked rather than silently falling back to this stale mask.
+    let stale_dir = tempfile::tempdir().expect("stale mask dir");
+    let stale_mask = stale_dir.path().join("stale_mask.png");
+    std::fs::write(&stale_mask, b"not_actually_used").expect("write stale mask");
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::upsert_result(
+            &conn,
+            &img1_id.to_string(),
+            Some(&session_id.to_string()),
+            "m4-stub",
+            Some("exec-old"),
+            &serde_json::json!({}),
+            &serde_json::json!({
+                "vegetation_mask": {
+                    "file_path": stale_mask.display().to_string(),
+                    "format": "image/png"
+                }
+            }),
+        )
+        .expect("seed stale result");
+    }
+
+    let spawn_log = tempfile::tempdir().expect("spawn log");
+    let m5_spawn_file = spawn_log.path().join("m5_images.txt");
+
+    let plugins_root = tempfile::tempdir().expect("plugins root");
+    let m4_conditional_script = r#"
+import base64, pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+text = in_path.read_text()
+exec_id = re.search(r"^execution_id:\s*(\S+)", text, re.MULTILINE).group(1)
+if "FAIL_IMG1" in text:
+    sys.stderr.write("synthetic m4 failure\n")
+    sys.exit(1)
+mask_path = out_path.parent / "fresh_img2.png"
+mask_path.write_bytes(base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+))
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  vegetation_percentage: 60.0\n"
+    "artifacts:\n"
+    "  vegetation_mask:\n"
+    f"    file_path: \"{mask_path.as_posix()}\"\n"
+    "    format: \"image/png\"\n"
+    "error: null\n"
+)
+"#;
+    let m5_script = format!(
+        r#"
+import pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+text = in_path.read_text()
+exec_id = re.search(r"^execution_id:\s*(\S+)", text, re.MULTILINE).group(1)
+with open(r"{}", "a", encoding="utf-8") as logf:
+    logf.write(text + "\n---\n")
+out_path.write_text(
+    f"execution_id: {{exec_id}}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  coverage_percentage: 60.0\n"
+    "artifacts: {{}}\n"
+    "error: null\n"
+)
+"#,
+        m5_spawn_file.display()
+    );
+    let m5_params = serde_json::json!([
+        { "name": "mask_source", "type": "select", "options": ["auto", "file"], "default": "auto" },
+        { "name": "mask_path", "type": "string", "default": "" }
+    ]);
+
+    {
+        let mut reg = env.state.plugins.write().await;
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "m4-stub",
+            "M4 Stub",
+            true,
+            m4_conditional_script,
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+        reg.register(with_consumes(
+            make_e2e_python_plugin(
+                plugins_root.path(),
+                "m5-stub",
+                "M5 Stub",
+                true,
+                &m5_script,
+                m5_params,
+                serde_json::json!({}),
+            ),
+            vec![m4_consume_rule("m4-stub")],
+        ));
+    }
+
+    let map_dir = tempfile::tempdir().expect("map storage");
+    let map_target = MapPersistTarget::Custom {
+        storage_dir: map_dir.path().to_path_buf(),
+        orm_db: Arc::new(Mutex::new(open_in_memory_orm_db())),
+    };
+    let tasks = BackgroundTasks::default();
+
+    // 1. Reversed order [m5, m4] must be rejected up front with DEPENDENCY_ORDER_INVALID.
+    let order_err = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target.clone(),
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Session { session_id },
+            plugin_ids: Some(vec!["m5-stub".to_string(), "m4-stub".to_string()]),
+        },
+        |_| {},
+    )
+    .await
+    .expect_err("wrong dependency order must be rejected");
+    assert_eq!(order_err.code, "DEPENDENCY_ORDER_INVALID");
+
+    // 2. Proper order [m4, m5]: img1 fails m4 -> m5 blocked on img1; img2 succeeds both.
+    let snapshot = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target,
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Session { session_id },
+            plugin_ids: Some(vec!["m4-stub".to_string(), "m5-stub".to_string()]),
+        },
+        |_| {},
+    )
+    .await
+    .expect("batch finishes with partial failure");
+
+    assert_eq!(snapshot.state, TaskState::Warn);
+    assert_eq!(snapshot.done, 4);
+    assert_eq!(snapshot.unscorable, 2);
+
+    let spawned_text = std::fs::read_to_string(&m5_spawn_file).expect("m5 log exists");
+    assert!(
+        !spawned_text.contains("FAIL_IMG1"),
+        "m5-stub must not be spawned on FAIL_IMG1 when m4-stub failed:\n{spawned_text}"
+    );
+    assert!(
+        spawned_text.contains("PASS_IMG2"),
+        "m5-stub must run on PASS_IMG2:\n{spawned_text}"
+    );
+}

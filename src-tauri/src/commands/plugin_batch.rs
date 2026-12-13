@@ -9,8 +9,10 @@ use tauri::{AppHandle, Emitter, State};
 use crate::commands::publish::MapPersistTarget;
 use crate::models::background_task::{TaskKind, TaskSnapshot, BACKGROUND_TASK_EVENT};
 use crate::plugin_manager::batch::{
-    prepare_plugin_batch, run_planned_batch, StartPluginBatchRequest,
+    inspect_plugin_batch_preflight, prepare_plugin_batch, run_planned_batch,
+    StartPluginBatchRequest,
 };
+use crate::plugin_manager::batch_dependencies::BatchPreflightReport;
 use crate::plugin_manager::error::CommandError;
 use crate::plugin_manager::lifecycle;
 use crate::plugin_manager::models::PluginSummaryDto;
@@ -37,6 +39,23 @@ pub async fn set_plugins_status(
     enabled: bool,
 ) -> Result<Vec<PluginSummaryDto>, CommandError> {
     set_plugins_status_impl(&state, &plugin_ids, enabled).await
+}
+
+/// Testable core behind [`inspect_plugin_batch`].
+pub(crate) async fn inspect_plugin_batch_impl(
+    state: &AppState,
+    request: StartPluginBatchRequest,
+) -> Result<BatchPreflightReport, CommandError> {
+    inspect_plugin_batch_preflight(state, &request).await
+}
+
+/// Inspects dependency order and stored upstream artifact readiness for a batch run.
+#[tauri::command]
+pub async fn inspect_plugin_batch(
+    state: State<'_, AppState>,
+    request: StartPluginBatchRequest,
+) -> Result<BatchPreflightReport, CommandError> {
+    inspect_plugin_batch_impl(&state, request).await
 }
 
 /// Validates a batch execution request synchronously, registers a watchable
