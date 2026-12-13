@@ -8,7 +8,8 @@
 //! (`EPSG:4326`), `[longitude, latitude]` order, first ring = outer boundary,
 //! any further rings = holes.
 //!
-//! The storage layer lives in [`plots`] and [`indicators`]; the orthomosaic
+//! The storage layer lives in [`plots`] and [`indicators`], whose queries use
+//! Diesel ([`orm_schema`], [`orm_struct`], connection in [`db_io`]); the orthomosaic
 //! analysis pipeline in [`ortho_analysis`]; reuse of stored plugin runs
 //! (vegetation masks clipped per plot) in [`existing_results`]; GeoJSON import
 //! tallying and the Map Explorer plot layer in [`layer`]. Tauri commands that expose them live
@@ -20,9 +21,12 @@
 //! combinators, no mutable bindings, no imperative loops over collections, and
 //! collections built with iterators. Section 7.4 of that file has the check.
 
+pub mod db_io;
 pub mod existing_results;
 pub mod indicators;
 pub mod layer;
+pub mod orm_schema;
+pub mod orm_struct;
 pub mod ortho_analysis;
 pub mod plots;
 

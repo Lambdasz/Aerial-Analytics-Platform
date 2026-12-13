@@ -851,8 +851,9 @@ mod tests {
         aap_geo::geometry_polygons(geometry).unwrap_or_default()
     }
 
-    fn setup_db() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
+    /// A temporary database file (Module 9 storage needs a file; see `db_io`).
+    fn setup_db() -> crate::modules::module_09::db_io::TestDb {
+        let conn = crate::modules::module_09::db_io::test_db();
         init_schema(&conn).unwrap();
         migrate_plot_schema(&conn).unwrap();
         migrate_indicator_schema(&conn).unwrap();
@@ -1011,6 +1012,7 @@ mod tests {
             .unwrap()
             .is_empty());
 
+        let (conn, _dir) = conn.into_parts();
         let db = Mutex::new(conn);
         let outcome = analyse_plots_from_existing_result_impl(&db, &plot_ids, &stored.id).unwrap();
         assert_eq!(outcome.successful_plots, 1);
@@ -1095,6 +1097,7 @@ mod tests {
         assert_eq!(matches[0].source_kind, SourceKind::Image);
         assert_eq!(matches[0].source_name, "DJI_0001.JPG");
 
+        let (conn, _dir) = conn.into_parts();
         let db = Mutex::new(conn);
         let outcome = analyse_plots_from_existing_result_impl(&db, &plot_ids, &stored.id).unwrap();
         assert_eq!(outcome.successful_plots, 2);
@@ -1117,6 +1120,7 @@ mod tests {
             &json!({}),
         )
         .unwrap();
+        let (conn, _dir) = conn.into_parts();
         let db = Mutex::new(conn);
         let error = analyse_plots_from_existing_result_impl(
             &db,
