@@ -388,7 +388,7 @@ fn resolve_publish_project_id(
 #[tauri::command]
 pub fn publish_plugin_run(
     app: tauri::AppHandle,
-    state: tauri::State<'_, crate::AppState>,
+    result_store: tauri::State<'_, crate::plugin_manager::result_store::ResultStore>,
     map_store: tauri::State<'_, crate::modules::module_03::MapStore>,
     result: Value,
     layer_name: Option<String>,
@@ -403,7 +403,7 @@ pub fn publish_plugin_run(
     crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
     publish_plugin_run_with_target(
         Some(&app),
-        &state,
+        &result_store,
         &MapPersistTarget::Store(map_store.inner().clone()),
         &result,
         layer_name,
@@ -422,12 +422,12 @@ pub fn publish_plugin_run(
 /// GeoJSON / georeferenced raster artifacts into `target`.
 ///
 /// # Purity
-/// Imperative shell: writes to SQLite (`state.db` + Module 3 Diesel DB), copies
+/// Imperative shell: writes to SQLite (`ResultStore` + Module 3 Diesel DB), copies
 /// raster overlays atomically into `storage_dir/overlays`, and emits IPC events.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn publish_plugin_run_with_target(
     app: Option<&tauri::AppHandle>,
-    state: &crate::AppState,
+    result_store: &crate::plugin_manager::result_store::ResultStore,
     target: &MapPersistTarget,
     result: &Value,
     layer_name: Option<String>,
@@ -465,23 +465,19 @@ pub(crate) fn publish_plugin_run_with_target(
             image_id.map(str::trim).filter(|s| !s.is_empty()),
             plugin_id.map(str::trim).filter(|s| !s.is_empty()),
         ) {
-            let conn = state.db.lock().map_err(|_| CommandError {
-                code: "STATE_ERROR".to_string(),
-                message: "Database lock poisoned while storing the plugin result".to_string(),
-            })?;
-            crate::plugin_manager::result_store::upsert_result(
-                &conn,
-                img_id,
-                session_id,
-                plug_id,
-                Some(&execution_id),
-                &result["metrics"],
-                &result["artifacts"],
-            )
-            .map_err(|err| CommandError {
-                code: "DB_ERROR".to_string(),
-                message: format!("Failed to store plugin result metrics: {err}"),
-            })?;
+            result_store
+                .upsert_result(
+                    img_id,
+                    session_id,
+                    plug_id,
+                    Some(&execution_id),
+                    &result["metrics"],
+                    &result["artifacts"],
+                )
+                .map_err(|err| CommandError {
+                    code: "DB_ERROR".to_string(),
+                    message: format!("Failed to store plugin result metrics: {err}"),
+                })?;
         }
     }
 

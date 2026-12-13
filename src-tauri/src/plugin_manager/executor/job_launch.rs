@@ -22,6 +22,7 @@ use super::types_and_gating::{
 };
 use super::{ActiveJobTracker, JobRecord};
 use crate::plugin_manager::error::CommandError;
+use crate::plugin_manager::result_store::ResultStore;
 
 /// Builds a [`CommandError`] from a stable code and a message.
 ///
@@ -63,10 +64,11 @@ pub(crate) async fn start_plugin_job_internal(
     request: StartJobRequestDto,
     app: Option<tauri::AppHandle>,
     state: &crate::AppState,
+    result_store: &ResultStore,
 ) -> Result<JobHandleDto, CommandError> {
     let (target, contract, effective_parameters) =
         resolve_plugin_target_and_params(&request.plugin_id, &request.parameters, state).await?;
-    let request = prepare_request(request, &contract, &effective_parameters, state).await?;
+    let request = prepare_request(request, &contract, &effective_parameters, result_store).await?;
 
     let job_id = generate_job_id();
     let (output_dir, payload_path, result_path) =
@@ -146,7 +148,7 @@ async fn prepare_request(
     request: StartJobRequestDto,
     contract: &RequestContract,
     effective_parameters: &std::collections::HashMap<String, serde_json::Value>,
-    state: &crate::AppState,
+    result_store: &ResultStore,
 ) -> Result<StartJobRequestDto, CommandError> {
     validate_mime_type(&contract.supported_mime_types, &request.mime_type)?;
     validate_aoi(request.aoi.as_ref())?;
@@ -156,7 +158,7 @@ async fn prepare_request(
             parameters,
             ..request
         },
-        state,
+        result_store,
     )
     .await
 }
@@ -173,41 +175,24 @@ async fn ensure_target_image_exists(path: &str) -> Result<(), CommandError> {
     ))
 }
 
-/// Reads the image's stored EXIF/image metadata under the shared SQLite lock.
-///
-/// # Purity
-/// Impure: takes the database mutex and runs a synchronous query.
-fn autofill_metadata_from_db(
-    db: &std::sync::Mutex<rusqlite::Connection>,
-    image_path: &str,
-) -> Result<Option<serde_json::Value>, CommandError> {
-    let conn = db.lock().map_err(|_| {
-        cmd_err(
-            "STATE_ERROR",
-            "Database lock poisoned while resolving image metadata",
-        )
-    })?;
-    Ok(autofill_image_metadata(&conn, image_path))
-}
-
-/// Runs [`autofill_metadata_from_db`] on a blocking thread.
+/// Runs [`autofill_image_metadata`] via Diesel [`ResultStore`] on a blocking thread.
 async fn lookup_image_metadata(
     image_path: &str,
-    state: &crate::AppState,
+    result_store: &ResultStore,
 ) -> Result<Option<serde_json::Value>, CommandError> {
-    let db = state.db.clone();
+    let store = result_store.clone();
     let path = image_path.to_string();
     run_blocking("STATE_ERROR", "Image metadata lookup", move || {
-        autofill_metadata_from_db(&db, &path)
+        Ok(autofill_image_metadata(&store, &path))
     })
     .await
 }
 
 /// Validates target image existence on disk and backfills missing EXIF/image
-/// metadata from SQLite when the caller omitted `request.metadata`.
+/// metadata via Diesel when the caller omitted `request.metadata`.
 async fn validate_and_autofill_request(
     request: StartJobRequestDto,
-    state: &crate::AppState,
+    result_store: &ResultStore,
 ) -> Result<StartJobRequestDto, CommandError> {
     ensure_target_image_exists(&request.target_image_path).await?;
 
@@ -216,7 +201,7 @@ async fn validate_and_autofill_request(
     if request.metadata.is_some() {
         return Ok(request);
     }
-    let metadata = lookup_image_metadata(&request.target_image_path, state).await?;
+    let metadata = lookup_image_metadata(&request.target_image_path, result_store).await?;
     Ok(StartJobRequestDto {
         metadata,
         ..request

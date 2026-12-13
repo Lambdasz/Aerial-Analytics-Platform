@@ -1150,7 +1150,7 @@ pub fn run() {
             // Stale, unreferenced plugin run folders (including those written
             // to the OS temp folder before runs moved to app data) are removed
             // off the startup path.
-            let runs_db = Arc::clone(&db);
+            let sweep_results = result_store.clone();
             let run_roots = vec![app_data.join("plugin_runs"), std::env::temp_dir()];
             let retention = plugin_manager::executor::retention_from_setting(
                 std::env::var(plugin_manager::executor::JOB_RETENTION_ENV)
@@ -1158,8 +1158,11 @@ pub fn run() {
                     .as_deref(),
             );
             std::thread::spawn(move || {
-                let removed =
-                    plugin_manager::executor::sweep_stale_job_dirs(&runs_db, &run_roots, retention);
+                let removed = plugin_manager::executor::sweep_stale_job_dirs(
+                    &sweep_results,
+                    &run_roots,
+                    retention,
+                );
                 if removed > 0 {
                     eprintln!("info: removed {removed} stale plugin run folder(s)");
                 }

@@ -7,6 +7,7 @@ use crate::plugin_manager::executor::{
 };
 use crate::plugin_manager::models::StandardJobResultDto;
 use crate::plugin_manager::registry::PluginRegistry;
+use crate::plugin_manager::result_store::ResultStore;
 
 #[tokio::test]
 async fn test_abort_plugin_job_internal_missing_finished_and_running_cleanup() {
@@ -29,6 +30,7 @@ async fn test_abort_plugin_job_internal_missing_finished_and_running_cleanup() {
     ));
 
     let state = test_app_state(registry, rusqlite::Connection::open_in_memory().unwrap());
+    let store = ResultStore::in_memory();
 
     let missing_err = abort_plugin_job_internal("nonexistent-job", &state)
         .await
@@ -77,6 +79,7 @@ async fn test_abort_plugin_job_internal_missing_finished_and_running_cleanup() {
         },
         None,
         &state,
+        &store,
     )
     .await
     .unwrap();
@@ -136,6 +139,7 @@ async fn test_start_plugin_job_missing_entrypoint_and_fast_exit_no_race() {
     ));
 
     let state = test_app_state(registry, rusqlite::Connection::open_in_memory().unwrap());
+    let store = ResultStore::in_memory();
 
     let missing_err = start_plugin_job_internal(
         StartJobRequestDto {
@@ -149,6 +153,7 @@ async fn test_start_plugin_job_missing_entrypoint_and_fast_exit_no_race() {
         },
         None,
         &state,
+        &store,
     )
     .await
     .unwrap_err();
@@ -167,6 +172,7 @@ async fn test_start_plugin_job_missing_entrypoint_and_fast_exit_no_race() {
         },
         None,
         &state,
+        &store,
     )
     .await
     .unwrap();

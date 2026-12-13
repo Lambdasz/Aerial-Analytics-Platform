@@ -23,7 +23,6 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -31,7 +30,6 @@ use crate::commands::publish::{publish_plugin_run_with_target, MapPersistTarget}
 use crate::models::background_task::{TaskKind, TaskSnapshot, TaskState};
 use crate::models::photo_frame::PhotoFrame;
 use crate::models::Image;
-use crate::modules::module_01::flight_session;
 use crate::plugin_manager::batch_dependencies::{
     evaluate_batch_dependencies, load_verified_stored_artifacts, resolve_chained_parameters,
     sort_plugins_by_dependencies, BatchDependencyIssueKind, BatchPreflightReport, ChainResolution,
@@ -41,6 +39,7 @@ use crate::plugin_manager::error::{CommandError, PluginError};
 use crate::plugin_manager::executor::{self, StartJobRequestDto};
 use crate::plugin_manager::models::{PluginArtifactConsumption, VerifiedArtifactDto};
 use crate::plugin_manager::registry::PluginRegistry;
+use crate::plugin_manager::result_store::ResultStore;
 use crate::services::background_tasks::BackgroundTasks;
 
 // ---------------------------------------------------------------------------
@@ -450,7 +449,22 @@ pub(crate) fn resolve_batch_final_state(
 // Imperative Shell: SQLite Resolution & Async Sequential Runner
 // ---------------------------------------------------------------------------
 
-/// Loads the sessions and stored images for `scope` from SQLite.
+/// Runs blocking batch DB/publish work on Tokio's blocking pool and flattens
+/// the join error into `STATE_ERROR`.
+async fn run_blocking<T, F>(what: &'static str, work: F) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, CommandError> + Send + 'static,
+{
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|err| CommandError {
+            code: "STATE_ERROR".to_string(),
+            message: format!("{what} failed: {err}"),
+        })?
+}
+
+/// Loads the sessions and stored images for `scope` via Diesel [`ResultStore`].
 ///
 /// For `BatchTargetScope::Image`, a paired DNG transparently resolves to its
 /// linked JPEG sibling (consistent with Module 1's `analysis_input`), while a
@@ -458,69 +472,66 @@ pub(crate) fn resolve_batch_final_state(
 /// reports `NO_ANALYSABLE_IMAGES`.
 ///
 /// # Purity
-/// Impure — reads project, session, and image rows from SQLite.
+/// Impure — reads project, session, and image rows from SQLite via Diesel.
 fn load_scope_sessions(
-    conn: &Connection,
+    store: &ResultStore,
     scope: &BatchTargetScope,
 ) -> Result<(String, String, Vec<PlannedSessionImages>), CommandError> {
     match scope {
         BatchTargetScope::Project { project_id } => {
-            let project = flight_session::get_project(conn, *project_id)?;
-            let sessions = flight_session::get_sessions_by_project(conn, *project_id)?;
+            let project_name = store.get_project_name(*project_id)?;
+            let sessions = store.list_project_sessions(*project_id)?;
             let planned = sessions
                 .into_iter()
-                .map(|session| {
-                    let images = flight_session::get_images_by_session(conn, session.id)?;
+                .map(|(session_id, session_name)| {
+                    let images = store.get_images_by_session(session_id)?;
                     Ok(PlannedSessionImages {
-                        session_id: session.id,
-                        session_name: session.name,
+                        session_id,
+                        session_name,
                         images,
                     })
                 })
                 .collect::<Result<Vec<_>, crate::modules::module_01::error::SessionError>>()?;
             Ok((
                 format!("project:{project_id}"),
-                format!("Project: {}", project.name),
+                format!("Project: {project_name}"),
                 planned,
             ))
         }
         BatchTargetScope::Session { session_id } => {
-            let session = flight_session::get_session(conn, *session_id)?;
-            let images = flight_session::get_images_by_session(conn, *session_id)?;
+            let (sid, session_name) = store.get_session_name(*session_id)?;
+            let images = store.get_images_by_session(sid)?;
             Ok((
                 format!("session:{session_id}"),
-                session.name.clone(),
+                session_name.clone(),
                 vec![PlannedSessionImages {
-                    session_id: session.id,
-                    session_name: session.name,
+                    session_id: sid,
+                    session_name,
                     images,
                 }],
             ))
         }
         BatchTargetScope::Image { image_id } => {
-            let image = flight_session::get_image(conn, *image_id)?;
-            let session = flight_session::get_session(conn, image.session_id)?;
+            let image = store.get_image(*image_id)?;
+            let (session_id, session_name) = store.get_session_name(image.session_id)?;
             let resolved = if is_dng_image(&image) {
                 match image.raw_sibling_id {
-                    Some(sibling_id) => {
-                        flight_session::get_image(conn, sibling_id).unwrap_or(image)
-                    }
+                    Some(sibling_id) => store.get_image(sibling_id).unwrap_or(image),
                     None => image,
                 }
             } else {
                 image
             };
             let label = format!(
-                "{} · {}",
-                session.name,
+                "{session_name} · {}",
                 file_name_for_path(&resolved.file_path)
             );
             Ok((
                 format!("image:{}", resolved.id),
                 label,
                 vec![PlannedSessionImages {
-                    session_id: session.id,
-                    session_name: session.name,
+                    session_id,
+                    session_name,
                     images: vec![resolved],
                 }],
             ))
@@ -611,6 +622,7 @@ fn dependency_preflight_error(report: &BatchPreflightReport) -> CommandError {
 /// Imperative shell: reads `state.plugins` lock, queries SQLite, and checks disk files.
 pub(crate) async fn inspect_plugin_batch_preflight(
     state: &crate::AppState,
+    result_store: &ResultStore,
     request: &StartPluginBatchRequest,
 ) -> Result<BatchPreflightReport, CommandError> {
     let (plugins, installed, enabled_ids) = {
@@ -620,27 +632,20 @@ pub(crate) async fn inspect_plugin_batch_preflight(
         (selected, inst, en)
     };
 
-    let db = Arc::clone(&state.db);
+    let store = result_store.clone();
     let scope = request.scope.clone();
     let plugins_for_db = plugins.clone();
     let (analysable_image_ids, skipped_dngs, verified_stored) =
-        tokio::task::spawn_blocking(move || {
-            let conn = db.lock().map_err(|_| CommandError {
-                code: "STATE_ERROR".to_string(),
-                message: "Database lock poisoned while inspecting plugin batch".to_string(),
-            })?;
-            let (_, _, sessions) = load_scope_sessions(&conn, &scope)?;
+        run_blocking("Batch inspection", move || {
+            let (_, _, sessions) = load_scope_sessions(&store, &scope)?;
             let (image_ids, skipped) = analysable_image_ids_from_sessions(&sessions);
-            let stored = load_verified_stored_artifacts(&conn, &image_ids, &plugins_for_db, |p| {
-                p.is_file()
-            })?;
-            Ok::<_, CommandError>((image_ids, skipped, stored))
+            let stored =
+                load_verified_stored_artifacts(&store, &image_ids, &plugins_for_db, |p| {
+                    p.is_file()
+                })?;
+            Ok((image_ids, skipped, stored))
         })
-        .await
-        .map_err(|err| CommandError {
-            code: "STATE_ERROR".to_string(),
-            message: format!("Batch inspection task failed: {err}"),
-        })??;
+        .await?;
 
     Ok(evaluate_batch_dependencies(
         &plugins,
@@ -652,14 +657,15 @@ pub(crate) async fn inspect_plugin_batch_preflight(
     ))
 }
 
-/// Synchronously validates `request` against the plugin registry and SQLite and
+/// Synchronously validates `request` against the plugin registry and Diesel ORM and
 /// produces a [`BatchPlan`] ready for background execution.
 ///
 /// # Purity
 /// Imperative shell: reads `state.plugins` under a short async read lock and
-/// queries `state.db` on `tokio::task::spawn_blocking`.
+/// queries Diesel [`ResultStore`] on `tokio::task::spawn_blocking`.
 pub(crate) async fn prepare_plugin_batch(
     state: &crate::AppState,
+    result_store: &ResultStore,
     request: &StartPluginBatchRequest,
 ) -> Result<BatchPlan, CommandError> {
     let (plugins, installed, enabled_ids) = {
@@ -669,27 +675,20 @@ pub(crate) async fn prepare_plugin_batch(
         (selected, inst, en)
     };
 
-    let db = Arc::clone(&state.db);
+    let store = result_store.clone();
     let scope = request.scope.clone();
     let plugins_for_db = plugins.clone();
     let (scope_key, scope_label, sessions, stored_artifacts) =
-        tokio::task::spawn_blocking(move || {
-            let conn = db.lock().map_err(|_| CommandError {
-                code: "STATE_ERROR".to_string(),
-                message: "Database lock poisoned while planning plugin batch".to_string(),
-            })?;
-            let (key, label, sessions) = load_scope_sessions(&conn, &scope)?;
+        run_blocking("Batch planning", move || {
+            let (key, label, sessions) = load_scope_sessions(&store, &scope)?;
             let (image_ids, _) = analysable_image_ids_from_sessions(&sessions);
-            let stored = load_verified_stored_artifacts(&conn, &image_ids, &plugins_for_db, |p| {
-                p.is_file()
-            })?;
-            Ok::<_, CommandError>((key, label, sessions, stored))
+            let stored =
+                load_verified_stored_artifacts(&store, &image_ids, &plugins_for_db, |p| {
+                    p.is_file()
+                })?;
+            Ok((key, label, sessions, stored))
         })
-        .await
-        .map_err(|err| CommandError {
-            code: "STATE_ERROR".to_string(),
-            message: format!("Batch planning task failed: {err}"),
-        })??;
+        .await?;
 
     let mut plan = plan_batch_work(scope_key, scope_label, &sessions, &plugins)?;
     let (analysable_image_ids, _) = analysable_image_ids_from_sessions(&sessions);
@@ -720,6 +719,7 @@ pub(crate) async fn prepare_plugin_batch(
 pub(crate) async fn run_planned_batch(
     app: Option<tauri::AppHandle>,
     state: &crate::AppState,
+    result_store: &ResultStore,
     tasks: &BackgroundTasks,
     map_target: MapPersistTarget,
     plan: BatchPlan,
@@ -785,6 +785,7 @@ pub(crate) async fn run_planned_batch(
                 let (item_outcome, produced) = execute_and_publish_item(
                     app.clone(),
                     state,
+                    result_store,
                     &map_target,
                     &item,
                     &cancel,
@@ -862,6 +863,7 @@ pub(crate) async fn run_planned_batch(
 async fn execute_and_publish_item(
     app: Option<tauri::AppHandle>,
     state: &crate::AppState,
+    result_store: &ResultStore,
     map_target: &MapPersistTarget,
     item: &BatchWorkItem,
     cancel: &AtomicBool,
@@ -880,7 +882,7 @@ async fn execute_and_publish_item(
         metadata: None,
     };
 
-    match executor::run_job_and_wait(job_request, app.clone(), state, cancel).await {
+    match executor::run_job_and_wait(job_request, app.clone(), state, result_store, cancel).await {
         Err(err) if err.code == "CANCELLED" && cancel.load(Ordering::Relaxed) => {
             (BatchItemOutcome::Cancelled, None)
         }
@@ -904,8 +906,14 @@ async fn execute_and_publish_item(
             )
         }
         Ok(job_result) => {
-            let publish_outcome =
-                publish_batch_item(app, state.clone(), map_target.clone(), item, &job_result).await;
+            let publish_outcome = publish_batch_item(
+                app,
+                result_store.clone(),
+                map_target.clone(),
+                item,
+                &job_result,
+            )
+            .await;
 
             match publish_outcome {
                 // Metrics are stored in `plugin_image_result`; `NO_MAP_OUTPUT` (e.g. non-geotagged
@@ -929,7 +937,7 @@ async fn execute_and_publish_item(
 /// Publishes one completed batch item's metrics & artifacts on Tokio's blocking pool.
 async fn publish_batch_item(
     app: Option<tauri::AppHandle>,
-    state: crate::AppState,
+    result_store: ResultStore,
     map_target: MapPersistTarget,
     item: &BatchWorkItem,
     job_result: &crate::plugin_manager::models::StandardJobResultDto,
@@ -944,10 +952,10 @@ async fn publish_batch_item(
     let plugin_id = item.plugin_id.clone();
     let photo_frame = item.photo_frame;
 
-    tokio::task::spawn_blocking(move || {
+    run_blocking("Publish", move || {
         publish_plugin_run_with_target(
             app.as_ref(),
-            &state,
+            &result_store,
             &map_target,
             &result_json,
             Some(layer_name),
@@ -962,26 +970,24 @@ async fn publish_batch_item(
         .map(|_| ())
     })
     .await
-    .map_err(|err| CommandError {
-        code: "STATE_ERROR".to_string(),
-        message: format!("Publish task failed: {err}"),
-    })?
 }
 
 /// Validates, registers, and runs a complete plugin batch to completion.
 ///
 /// Used directly by headless e2e tests (`commands/e2e_tests.rs`) without a Tauri
 /// runtime, using an isolated `map_target`.
+#[allow(clippy::too_many_arguments)]
 #[cfg(test)]
 pub(crate) async fn run_plugin_batch_impl(
     app: Option<tauri::AppHandle>,
     state: &crate::AppState,
+    result_store: &ResultStore,
     tasks: &BackgroundTasks,
     map_target: MapPersistTarget,
     request: StartPluginBatchRequest,
     emit: impl Fn(&TaskSnapshot) + Send + Sync,
 ) -> Result<TaskSnapshot, CommandError> {
-    let plan = prepare_plugin_batch(state, &request).await?;
+    let plan = prepare_plugin_batch(state, result_store, &request).await?;
     let started = tasks
         .try_start(
             TaskKind::PluginBatch,
@@ -1000,6 +1006,7 @@ pub(crate) async fn run_plugin_batch_impl(
     Ok(run_planned_batch(
         app,
         state,
+        result_store,
         tasks,
         map_target,
         plan,

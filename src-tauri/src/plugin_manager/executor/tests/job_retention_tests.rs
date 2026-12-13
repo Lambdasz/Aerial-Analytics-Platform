@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::time::Duration;
 
 use serde_json::json;
@@ -79,23 +78,21 @@ fn sweep_removes_only_unreferenced_old_run_folders() {
         std::fs::write(dir.join("a.png"), b"x").unwrap();
     }
 
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    crate::plugin_manager::result_store::migrate_result_schema(&conn).unwrap();
-    crate::plugin_manager::result_store::upsert_result(
-        &conn,
-        "img-1",
-        None,
-        "plugin-a",
-        Some("exec_20261101_kept"),
-        &json!({}),
-        &json!({"mask": {"file_path": referenced.join("a.png").display().to_string(),
-                         "format": "image/png"}}),
-    )
-    .unwrap();
-    let db = Mutex::new(conn);
+    let store = crate::plugin_manager::result_store::ResultStore::in_memory();
+    store
+        .upsert_result(
+            "img-1",
+            None,
+            "plugin-a",
+            Some("exec_20261101_kept"),
+            &json!({}),
+            &json!({"mask": {"file_path": referenced.join("a.png").display().to_string(),
+                             "format": "image/png"}}),
+        )
+        .unwrap();
 
     // Zero retention: everything unreferenced counts as stale.
-    let removed = sweep_stale_job_dirs(&db, &[root.path().to_path_buf()], Duration::ZERO);
+    let removed = sweep_stale_job_dirs(&store, &[root.path().to_path_buf()], Duration::ZERO);
     assert_eq!(removed, 1);
     assert!(!unreferenced.exists());
     assert!(referenced.exists());
@@ -105,7 +102,7 @@ fn sweep_removes_only_unreferenced_old_run_folders() {
     let fresh = root.path().join("exec_20261204_fresh_1");
     std::fs::create_dir_all(&fresh).unwrap();
     assert_eq!(
-        sweep_stale_job_dirs(&db, &[root.path().to_path_buf()], JOB_RETENTION),
+        sweep_stale_job_dirs(&store, &[root.path().to_path_buf()], JOB_RETENTION),
         0
     );
     assert!(fresh.exists());
