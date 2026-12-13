@@ -1,17 +1,19 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type L from "leaflet";
-import { ImageOverlay, Pane, Popup, useMap } from "react-leaflet";
+import * as L from "leaflet";
+import { ImageOverlay, Popup, useMap } from "react-leaflet";
 import type { LayerState } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
 import { estimatePhotoBounds, photoRotationDeg } from "../lib/photoFootprint";
 import { setOverlayRotation } from "../lib/leaflet/rotatedImageOverlay";
+import { ensureLayerPane } from "../lib/layerOrder";
+import { flightSessionLayerId, groupMarkersBySession } from "../lib/sessionLayers";
 import { loadImageThumbnail } from "../../../lib/imagePreview";
-import { FLIGHT_PHOTOS_LAYER_ID, MIN_FLIGHT_PHOTO_ZOOM } from "../config/mapConfig";
+import { MIN_FLIGHT_PHOTO_ZOOM } from "../config/mapConfig";
 import { useImageSync } from "../store/ImageSyncContext";
 import { ImagePopupCard } from "./ImagePopupCard";
 import { DroneImageMarker } from "./DroneImageMarker";
 
-/** Concurrent thumbnail fetches — 817 frames must not stampede the backend. */
+/** Concurrent thumbnail fetches — large multi-session flights must not stampede the backend. */
 const THUMB_WORKERS = 6;
 
 /** 1×1 transparent GIF — footprint clickable before its thumbnail exists. */
@@ -30,19 +32,21 @@ interface PhotoOverlayProps {
   bounds: [[number, number], [number, number]];
   url: string;
   opacity: number;
+  pane: string;
   onSelect: (imageId: string) => void;
 }
 
 /**
  * One flight photo: the unrotated footprint box, turned by the camera heading
- * about its centre. Memoised so a thumbnail arriving for one photo does not
- * reset every other overlay.
+ * about its centre, rendered inside its session's own Leaflet pane so stacking
+ * order, opacity, and click hit-testing follow Layer List order.
  */
 const PhotoOverlay = memo(function PhotoOverlay({
   image,
   bounds,
   url,
   opacity,
+  pane,
   onSelect,
 }: PhotoOverlayProps) {
   const overlayRef = useRef<L.ImageOverlay | null>(null);
@@ -56,9 +60,13 @@ const PhotoOverlay = memo(function PhotoOverlay({
       url={url}
       bounds={bounds}
       opacity={opacity}
+      pane={pane}
       interactive
       eventHandlers={{
-        click: () => onSelect(image.image_id),
+        click: (ev: L.LeafletMouseEvent) => {
+          L.DomEvent.stopPropagation(ev.originalEvent);
+          onSelect(image.image_id);
+        },
       }}
     >
       <Popup pane="popupPane">
@@ -68,16 +76,30 @@ const PhotoOverlay = memo(function PhotoOverlay({
   );
 });
 
+interface VisibleSessionGroup {
+  sessionId: string;
+  layerId: string;
+  paneName: string;
+  opacity: number;
+  zIndex: number;
+  photos: ReadonlyArray<DroneImageMetadata>;
+}
+
+interface PartitionedPhotoItems {
+  overlayImages: Array<{
+    image: DroneImageMetadata;
+    bounds: [[number, number], [number, number]];
+    url: string;
+    opacity: number;
+    pane: string;
+  }>;
+  fallbackMarkers: Array<{ image: DroneImageMetadata; opacity: number }>;
+}
+
 /**
- * Renders session flight photos as estimated-footprint image overlays
- * (one frame per photo, turned by its camera heading) when a footprint can be
- * estimated, and falls
- * back to `<DroneImageMarker />` point markers when altitude is missing or
- * thumbnail loading fails — so geotagged Module 1 photos never disappear
- * silently on the map.
- *
- * Visibility/opacity follow the synthetic `flight_photos` entry the Layer
- * Manager publishes; before that state arrives the layer defaults to on.
+ * Renders active session flight photos as per-session estimated-footprint image overlays
+ * (one Leaflet pane per session, turned by each photo's camera heading), falling back
+ * to `<DroneImageMarker />` when altitude/footprint is missing or thumbnail loading fails.
  */
 export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
   markers,
@@ -94,7 +116,7 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
   const [currentZoom, setCurrentZoom] = useState<number>(() => map.getZoom());
 
-  // Pantau perubahan zoom peta agar foto otomatis disembunyikan & tidak dimuat pada zoom < 16 (15z ke bawah)
+  // Pantau perubahan zoom peta agar foto otomatis disembunyikan & tidak dimuat pada zoom < 16
   useEffect(() => {
     const syncZoom = () => setCurrentZoom(map.getZoom());
     syncZoom();
@@ -104,7 +126,7 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
     };
   }, [map]);
 
-  // Biarkan klik menembus foto & ortho saat Geoman aktif menggambar AOI / Anotasi
+  // Biarkan klik menembus layer saat Geoman aktif menggambar AOI / Anotasi
   useEffect(() => {
     const container = map.getContainer();
     const enablePassThrough = () => container.classList.add("map-drawing-passthrough");
@@ -119,29 +141,49 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
     };
   }, [map]);
 
-  const layerState = layers.find((l) => l.layer_id === FLIGHT_PHOTOS_LAYER_ID);
-  const visible = layerState ? layerState.is_visible : true;
-  const opacity = layerState?.opacity ?? 0.5;
-  const paneZIndex = layerState?.z_index ?? 260;
+  const zoomAllowsRender = currentZoom >= MIN_FLIGHT_PHOTO_ZOOM;
 
-  // Stack the photos by their position in the layer list (react-leaflet's <Pane>
-  // applies its style only once, so the z-index is kept in sync here).
+  const visibleSessionGroups = useMemo<VisibleSessionGroup[]>(() => {
+    const grouped = groupMarkersBySession(markers);
+    const layerById = new Map(layers.map((layer) => [layer.layer_id, layer]));
+
+    return Array.from(grouped.entries()).flatMap(([sessionId, photos]) => {
+      const layerId = flightSessionLayerId(sessionId);
+      const layerState = layerById.get(layerId);
+      const isVisible = layerState ? layerState.is_visible : true;
+      if (!isVisible) return [];
+
+      const opacity = layerState?.opacity ?? 0.75;
+      const zIndex = layerState?.z_index ?? 260;
+      const paneName = ensureLayerPane(map, layerId, zIndex);
+      return [{ sessionId, layerId, paneName, opacity, zIndex, photos }];
+    });
+  }, [markers, layers, map]);
+
+  // Keep each session's Leaflet pane z-index synchronized when layers are reordered
   useEffect(() => {
-    const pane = map.getPane("flightPhotoPane");
-    if (pane) pane.style.zIndex = String(paneZIndex);
-  });
-  const shouldRender = visible && currentZoom >= MIN_FLIGHT_PHOTO_ZOOM;
+    visibleSessionGroups.forEach((group) => {
+      ensureLayerPane(map, group.layerId, group.zIndex);
+    });
+  }, [map, visibleSessionGroups]);
 
-  const overlayCandidates = useMemo(
-    () =>
-      markers.filter(
-        (m) => m.file_path && !hiddenPhotoIds?.has(m.image_id) && estimatePhotoBounds(m) !== null,
+  const overlayCandidates = useMemo(() => {
+    if (!zoomAllowsRender) return [];
+    return visibleSessionGroups.flatMap((group) =>
+      group.photos.filter(
+        (m) =>
+          Boolean(m.file_path) &&
+          !hiddenPhotoIds?.has(m.image_id) &&
+          estimatePhotoBounds(m) !== null,
       ),
-    [markers, hiddenPhotoIds],
-  );
+    );
+  }, [zoomAllowsRender, visibleSessionGroups, hiddenPhotoIds]);
 
   useEffect(() => {
-    if (!shouldRender || overlayCandidates.length === 0) return;
+    if (!zoomAllowsRender || overlayCandidates.length === 0) return;
+    // Alasan teknis `let` mutable: callback cleanup React useEffect harus membatalkan worker
+    // async thumbnail saat daftar kandidat berubah, dan `next` adalah shared queue cursor
+    // untuk 6 worker paralel agar tiap foto hanya diproses sekali.
     let cancelled = false;
     let next = 0;
 
@@ -166,52 +208,49 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [shouldRender, overlayCandidates]);
+  }, [zoomAllowsRender, overlayCandidates]);
 
-  if (!shouldRender) return null;
+  if (!zoomAllowsRender || visibleSessionGroups.length === 0) return null;
 
-  const fallbackMarkers: DroneImageMetadata[] = [];
-  const overlayImages: Array<{
-    image: DroneImageMetadata;
-    bounds: [[number, number], [number, number]];
-    url: string;
-  }> = [];
-
-  for (const image of markers) {
-    if (hiddenPhotoIds?.has(image.image_id)) continue;
-    const bounds = estimatePhotoBounds(image);
-    const thumbFailed = Boolean(failedThumbs[image.image_id]);
-    if (!bounds || thumbFailed || !image.file_path) {
-      fallbackMarkers.push(image);
-    } else {
-      overlayImages.push({
-        image,
-        bounds,
-        url: thumbs[image.image_id] ?? PLACEHOLDER_URL,
-      });
-    }
-  }
+  const { overlayImages, fallbackMarkers } = visibleSessionGroups.reduce<PartitionedPhotoItems>(
+    (acc, group) => {
+      group.photos
+        .filter((image) => !hiddenPhotoIds?.has(image.image_id))
+        .forEach((image) => {
+          const bounds = estimatePhotoBounds(image);
+          const thumbFailed = Boolean(failedThumbs[image.image_id]);
+          if (!bounds || thumbFailed || !image.file_path) {
+            acc.fallbackMarkers.push({ image, opacity: group.opacity });
+          } else {
+            acc.overlayImages.push({
+              image,
+              bounds,
+              url: thumbs[image.image_id] ?? PLACEHOLDER_URL,
+              opacity: group.opacity,
+              pane: group.paneName,
+            });
+          }
+        });
+      return acc;
+    },
+    { overlayImages: [], fallbackMarkers: [] },
+  );
 
   return (
     <>
-      <Pane
-        name="flightPhotoPane"
-        style={{ zIndex: paneZIndex }}
-        className="aap-raster-click-layer"
-      >
-        {overlayImages.map(({ image, bounds, url }) => (
-          <PhotoOverlay
-            key={image.image_id}
-            image={image}
-            bounds={bounds}
-            url={url}
-            opacity={opacity}
-            onSelect={selectFromMap}
-          />
-        ))}
-      </Pane>
+      {overlayImages.map(({ image, bounds, url, opacity, pane }) => (
+        <PhotoOverlay
+          key={image.image_id}
+          image={image}
+          bounds={bounds}
+          url={url}
+          opacity={opacity}
+          pane={pane}
+          onSelect={selectFromMap}
+        />
+      ))}
 
-      {fallbackMarkers.map((image) => (
+      {fallbackMarkers.map(({ image, opacity }) => (
         <DroneImageMarker key={image.image_id} image={image} opacity={opacity} />
       ))}
     </>

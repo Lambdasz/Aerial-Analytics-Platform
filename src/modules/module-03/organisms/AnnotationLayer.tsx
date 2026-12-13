@@ -1,95 +1,91 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useMemo } from "react";
 import { useMap } from "react-leaflet";
-import * as L from "leaflet";
 import { AnnotationMarkers } from "../molecules/AnnotationMarkers";
 import { useMapZoom } from "../hooks/useMapZoom";
 import { MIN_POINT_FEATURE_ZOOM, MIN_POLYGON_FEATURE_ZOOM } from "../config/mapConfig";
-import { buildAnnotationPopupHtml } from "../lib/popupHtml";
-import { isPointInPolygon } from "../lib/geoJson";
-import type { AnnotationFeature } from "../types/layer";
+import { ensureLayerPane } from "../lib/layerOrder";
+import { groupAnnotationsByLayerId } from "../lib/sessionOverlays";
+import type { AnnotationFeature, LayerState } from "../types/layer";
 
 export interface AnnotationLayerProps {
   annotations: AnnotationFeature[];
+  /** Anotasi individual yang disembunyikan dari sub-daftar panel Layers. */
+  hiddenAnnotationIds?: ReadonlySet<string>;
+  /** Daftar layer aktif dari Layer Manager (mengatur z-index pane, ON/OFF, dan opacity per grup Anotasi). */
+  layers?: LayerState[];
   minPointZoom?: number;
   minPolygonZoom?: number;
 }
 
+const DEFAULT_ANNOTATION_Z_INDEX = 420;
+
 /**
- * Organism pembungkus AnnotationMarkers yang mengatur visibilitas anotasi
- * berdasarkan level zoom peta Leaflet (LOD threshold):
- * - Poligon / square muncul pada zoom 15 ke atas (minPolygonZoom).
- * - Titik / dot / penanda kecil muncul pada zoom 17 ke atas (minPointZoom).
- *
- * Mengimplementasikan delegasi klik peta untuk poligon anotasi agar area fill di luar
- * batas ortomosaik tetap dapat diklik untuk membuka popup, sedangkan area di atas
- * ortomosaik dapat ditembus langsung oleh klik mouse.
+ * Organism pembungkus AnnotationMarkers yang merender anotasi per sesi
+ * (`annotation_session:<sid>`) maupun project-level (`spatial_annotations`) pada
+ * unified pane masing-masing sehingga urutan tampilan, ON/OFF, opacity, dan klik
+ * mengikuti urutan drag-and-drop di Layer List serta LOD zoom threshold.
  */
 export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
   annotations,
+  hiddenAnnotationIds,
+  layers = [],
   minPointZoom = MIN_POINT_FEATURE_ZOOM,
   minPolygonZoom = MIN_POLYGON_FEATURE_ZOOM,
 }) => {
   const map = useMap();
   const currentZoom = useMapZoom();
 
-  const visibleAnnotations = annotations.filter((annotation) => {
-    const isPoint = annotation.geometry.type === "Point";
-    const threshold = isPoint ? minPointZoom : minPolygonZoom;
-    return currentZoom >= threshold;
-  });
+  const layerStateById = useMemo(
+    () => new Map(layers.map((layer) => [layer.layer_id, layer])),
+    [layers],
+  );
 
-  // Delegasi handler klik peta untuk area fill poligon anotasi di luar batas ortomosaik
+  const groupedEntries = useMemo(() => {
+    const grouped = groupAnnotationsByLayerId(annotations);
+    return Array.from(grouped.entries()).map(([groupId, items]) => {
+      const state = layerStateById.get(groupId);
+      const isVisible = state ? state.is_visible : true;
+      const opacity = state ? state.opacity : 1.0;
+      const zIndex = state ? state.z_index : DEFAULT_ANNOTATION_Z_INDEX;
+      const paneName = ensureLayerPane(map, groupId, zIndex);
+      const visibleItems = isVisible
+        ? items.filter((annotation) => {
+            const id = annotation.id || annotation.annotation_id || "";
+            if (id && hiddenAnnotationIds?.has(id)) return false;
+            const isPoint = annotation.geometry.type === "Point";
+            const threshold = isPoint ? minPointZoom : minPolygonZoom;
+            return currentZoom >= threshold;
+          })
+        : [];
+      return { groupId, paneName, opacity, zIndex, visibleItems };
+    });
+  }, [
+    annotations,
+    layerStateById,
+    map,
+    hiddenAnnotationIds,
+    minPointZoom,
+    minPolygonZoom,
+    currentZoom,
+  ]);
+
   useEffect(() => {
-    if (visibleAnnotations.length === 0) return;
-
-    const handleMapClick = (e: L.LeafletMouseEvent) => {
-      if (e.originalEvent.defaultPrevented) return;
-      if ((e.originalEvent as unknown as { _stopped?: boolean })._stopped) return;
-
-      // PENTING: Periksa apakah klik mengenai elemen citra ortomosaik atau popup aktif
-      if (typeof document !== "undefined") {
-        const elements = document.elementsFromPoint(
-          e.originalEvent.clientX,
-          e.originalEvent.clientY,
-        );
-        const hitOrthoOrPopup = elements.some(
-          (el) =>
-            el.classList.contains("ortho-image-overlay") ||
-            el.classList.contains("ortho-outline-rect") ||
-            el.closest(".leaflet-popup") !== null,
-        );
-        if (hitOrthoOrPopup) return;
-      }
-
-      const clickPoint: [number, number] = [e.latlng.lng, e.latlng.lat];
-
-      const polygonAnnotations = visibleAnnotations.filter((a) => a.geometry.type === "Polygon");
-
-      for (const annotation of polygonAnnotations) {
-        if (annotation.geometry.type === "Polygon") {
-          if (isPointInPolygon(clickPoint, annotation.geometry.coordinates)) {
-            // Tandai agar tidak diproses ganda oleh layer AOI di bawahnya
-            (
-              e.originalEvent as unknown as { _handledByAnnotation?: boolean }
-            )._handledByAnnotation = true;
-
-            L.popup({ maxWidth: 320, className: "aoi-custom-popup" })
-              .setLatLng(e.latlng)
-              .setContent(buildAnnotationPopupHtml(annotation))
-              .openOn(map);
-            break;
-          }
-        }
-      }
-    };
-
-    map.on("click", handleMapClick);
-    return () => {
-      map.off("click", handleMapClick);
-    };
-  }, [map, visibleAnnotations]);
+    groupedEntries.forEach((entry) => {
+      ensureLayerPane(map, entry.groupId, entry.zIndex);
+    });
+  }, [map, groupedEntries]);
 
   return (
-    <AnnotationMarkers annotations={visibleAnnotations} isVisible={visibleAnnotations.length > 0} />
+    <>
+      {groupedEntries.map((entry) => (
+        <AnnotationMarkers
+          key={entry.groupId}
+          annotations={entry.visibleItems}
+          isVisible={entry.visibleItems.length > 0}
+          pane={entry.paneName}
+          opacity={entry.opacity}
+        />
+      ))}
+    </>
   );
 };

@@ -21,11 +21,18 @@ export interface MapLayerCommand {
 
 export interface LayerPayload {
   layer_id: string;
+  project_id?: string | null;
+  session_id?: string | null;
   layer_name: string;
   display_preference: LayerDisplayMode;
   spatial_results: SpatialResult[];
   updated_at?: string;
   concurrency_token?: string;
+  /** Flattened fields dari `sp_result.extra` (dikirim langsung oleh backend Rust). */
+  metrics?: Record<string, unknown> | null;
+  plugin_execution_id?: string | null;
+  aoi_id?: string | null;
+  aoi_name?: string | null;
 }
 
 export type LayerDisplayMode =
@@ -119,23 +126,6 @@ export interface InspectionPathProperties {
   type: string;
   length_m: number;
   image_url?: string;
-}
-
-// Type guards untuk membedakan tipe properties
-export function isTreeProperties(p: SpatialProperties): p is TreeProperties {
-  return "tree_id" in p;
-}
-
-export function isVegetationProperties(p: SpatialProperties): p is VegetationProperties {
-  return "vegetation_index_type" in p;
-}
-
-export function isLandCoverProperties(p: SpatialProperties): p is LandCoverProperties {
-  return "land_cover_class" in p;
-}
-
-export function isInspectionPathProperties(p: SpatialProperties): p is InspectionPathProperties {
-  return "path_id" in p;
 }
 
 /** Mode alat ukur spasial interaktif di atas kanvas peta. */

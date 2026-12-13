@@ -1,7 +1,7 @@
 //! Berkas ini berisi definisi struct dan tipe data untuk status layer peta.
 //!
 //! Komponen dan tipe data yang didefinisikan dalam berkas ini:
-//! - `LayerState`: Struct representasi status satu layer peta (visibilitas, transparansi opacity, z-index, kategori).
+//! - `LayerState`: Struct representasi status satu layer peta (visibilitas, transparansi opacity, z-index, kategori, serta scope proyek/sesi opsional).
 
 use serde::{Deserialize, Serialize};
 
@@ -18,4 +18,8 @@ pub struct LayerState {
     pub source_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
 }

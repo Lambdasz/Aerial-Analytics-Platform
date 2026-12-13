@@ -23,7 +23,7 @@ use diesel::sqlite::SqliteConnection;
 use super::ortho_constants::MAX_JOB_HISTORY_RETENTION;
 use super::ortho_metadata_struct::JobRecord;
 use super::ortho_orm_struct::ImportJobRow;
-use crate::modules::module_03::db_io;
+use crate::modules::module_03::db_io::MapStore;
 use crate::modules::module_03::error::OrthoImportError;
 use crate::modules::module_03::orm_schema::import_job;
 use crate::modules::module_03::storage_utils::get_storage_root;
@@ -78,7 +78,7 @@ impl StagingGuard {
             .collect();
         if safe_id.is_empty() {
             return Err(OrthoImportError::InternalError(
-                "job_id tidak valid untuk pembuatan folder staging".to_string(),
+                "Invalid job_id for staging folder creation".to_string(),
             ));
         }
         let staging_dir = super::store::get_images_dir().join(format!(".staging_{}", safe_id));
@@ -117,7 +117,7 @@ impl Drop for StagingGuard {
                 let _ = fs::remove_dir_all(&self.staging_dir);
             } else {
                 eprintln!(
-                    "[WARN] StagingGuard menolak menghapus direktori di luar batasan aman: {:?}",
+                    "[WARN] StagingGuard refused to delete directory outside safe boundary: {:?}",
                     self.staging_dir
                 );
             }
@@ -161,8 +161,9 @@ fn get_registry() -> &'static Mutex<Option<ActiveJobEntry>> {
 
 /// Mencoba mendaftarkan job baru. Jika sudah ada job aktif, mengembalikan error `JobSedangBerjalan`.
 pub fn try_acquire_job(job_id: &str) -> Result<CancellationToken, OrthoImportError> {
+    // Alasan teknis `let mut reg`: `MutexGuard` membutuhkan akses mutable (`DerefMut`) untuk menulis slot registri job aktif.
     let mut reg = get_registry().lock().map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal mengunci registri job: {}", e))
+        OrthoImportError::InternalError(format!("Failed to lock job registry: {}", e))
     })?;
 
     if let Some(existing) = reg.as_ref() {
@@ -222,17 +223,16 @@ pub fn save_job_record_with_conn(
         ))
         .execute(conn)
         .map_err(|e| {
-            OrthoImportError::InternalError(format!("Gagal menyimpan status job ke SQLite: {e}"))
+            OrthoImportError::InternalError(format!("Failed to save job status to SQLite: {e}"))
         })?;
     Ok(())
 }
 
-/// Menyimpan atau memperbarui data status job ke tabel SQLite `import_job` (koneksi global).
-pub fn save_job_record(record: &JobRecord) -> Result<(), OrthoImportError> {
-    db_io::with_global_db_connection(|conn| {
-        save_job_record_with_conn(conn, record).map_err(Into::into)
-    })
-    .map_err(|e| OrthoImportError::InternalError(e.to_string()))
+/// Menyimpan atau memperbarui data status job ke tabel SQLite `import_job` via [`MapStore`].
+pub fn save_job_record(store: &MapStore, record: &JobRecord) -> Result<(), OrthoImportError> {
+    store
+        .with_connection(|conn| save_job_record_with_conn(conn, record).map_err(Into::into))
+        .map_err(|e| OrthoImportError::InternalError(e.to_string()))
 }
 
 /// Membaca satu catatan job dari tabel SQLite `import_job` berdasarkan `job_id`.
@@ -246,17 +246,19 @@ pub fn load_job_record_with_conn(
         .first(conn)
         .optional()
         .map_err(|e| {
-            OrthoImportError::InternalError(format!("Gagal membaca status job dari SQLite: {e}"))
+            OrthoImportError::InternalError(format!("Failed to read job status from SQLite: {e}"))
         })?;
     Ok(row.map(ImportJobRow::into_record))
 }
 
-/// Membaca satu catatan job dari tabel SQLite `import_job` (koneksi global).
-pub fn load_job_record(job_id: &str) -> Result<Option<JobRecord>, OrthoImportError> {
-    db_io::with_global_db_connection(|conn| {
-        load_job_record_with_conn(conn, job_id).map_err(Into::into)
-    })
-    .map_err(|e| OrthoImportError::InternalError(e.to_string()))
+/// Membaca satu catatan job dari tabel SQLite `import_job` via [`MapStore`].
+pub fn load_job_record(
+    store: &MapStore,
+    job_id: &str,
+) -> Result<Option<JobRecord>, OrthoImportError> {
+    store
+        .with_connection(|conn| load_job_record_with_conn(conn, job_id).map_err(Into::into))
+        .map_err(|e| OrthoImportError::InternalError(e.to_string()))
 }
 
 /// Pembersihan startup dengan injeksi dependensi eksplisit (koneksi SQLite & path direktori):
@@ -275,7 +277,7 @@ pub fn cleanup_stale_import_jobs_with_conn(
         diesel::update(import_job::table.filter(import_job::status.eq("running")))
             .set((
                 import_job::status.eq("interrupted"),
-                import_job::message.eq("Proses impor terputus akibat penutupan/crash aplikasi"),
+                import_job::message.eq("Import interrupted due to application shutdown or crash"),
                 import_job::updated_at.eq(&now),
             ))
             .execute(tx)?;
@@ -294,7 +296,7 @@ pub fn cleanup_stale_import_jobs_with_conn(
         Ok(())
     })
     .map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal membersihkan riwayat job di SQLite: {e}"))
+        OrthoImportError::InternalError(format!("Failed to clean up job history in SQLite: {e}"))
     })?;
 
     if images_dir.is_dir() {
@@ -323,11 +325,13 @@ pub fn cleanup_stale_import_jobs_with_conn(
 }
 
 /// Pembersihan startup untuk tabel SQLite `import_job`, folder `.staging_*`, dan sisa `.jobs/` legacy.
-pub fn cleanup_stale_import_jobs() -> Result<(), OrthoImportError> {
+pub fn cleanup_stale_import_jobs(store: &MapStore) -> Result<(), OrthoImportError> {
     let images_dir = super::store::get_images_dir();
     let legacy_jobs_dir = get_storage_root().join(".jobs");
-    db_io::with_global_db_connection(|conn| {
-        cleanup_stale_import_jobs_with_conn(conn, &images_dir, &legacy_jobs_dir).map_err(Into::into)
-    })
-    .map_err(|e| OrthoImportError::InternalError(e.to_string()))
+    store
+        .with_connection(|conn| {
+            cleanup_stale_import_jobs_with_conn(conn, &images_dir, &legacy_jobs_dir)
+                .map_err(Into::into)
+        })
+        .map_err(|e| OrthoImportError::InternalError(e.to_string()))
 }

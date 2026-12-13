@@ -1,18 +1,17 @@
 //! Utilitas terpusat untuk eksekusi Tauri IPC command, serialisasi, dan deserialisasi Modul 03.
 //!
-//! Fungsi handler higher-order membungkus validasi instance primer, koneksi Diesel ORM terpusat,
-//! pemetaan error domain ke `CommandError`, serta emisi event Tauri tanpa mutabilitas lokal
-//! yang tidak diperlukan.
+//! Fungsi handler higher-order membungkus validasi instance primer, koneksi Diesel ORM via
+//! managed state [`MapStore`], pemetaan error domain ke [`CommandError`], serta emisi event Tauri
+//! tanpa ketergantungan pada `AppState` maupun mutabilitas lokal yang tidak diperlukan.
 
 use diesel::sqlite::SqliteConnection;
 use serde::{de::DeserializeOwned, Serialize};
 use tauri::Emitter;
 
-use crate::modules::module_03::db_io;
+use crate::modules::module_03::db_io::MapStore;
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::ortho_source::instance_lock;
 use crate::plugin_manager::error::CommandError;
-use crate::AppState;
 
 /// Menjalankan Tauri IPC command baca-saja/murni dan memetakan error domain ke `CommandError`.
 pub fn handle_command<T, E, F>(action: F) -> Result<T, CommandError>
@@ -33,29 +32,29 @@ where
     action().map_err(Into::into)
 }
 
-/// Menjalankan Tauri IPC command baca-saja menggunakan koneksi Diesel ORM Modul 03.
-pub fn handle_db_command<T, E, F>(state: &AppState, action: F) -> Result<T, CommandError>
+/// Menjalankan Tauri IPC command baca-saja menggunakan managed state Diesel ORM [`MapStore`].
+pub fn handle_db_command<T, E, F>(store: &MapStore, action: F) -> Result<T, CommandError>
 where
     E: Into<CommandError>,
     F: FnOnce(&mut SqliteConnection) -> Result<T, E>,
 {
-    db_io::with_db_connection(state, action)
+    store.with_db(action)
 }
 
 /// Menjalankan Tauri IPC command tulis ke SQLite setelah memastikan proses berstatus instance primer.
-pub fn handle_db_write_command<T, E, F>(state: &AppState, action: F) -> Result<T, CommandError>
+pub fn handle_db_write_command<T, E, F>(store: &MapStore, action: F) -> Result<T, CommandError>
 where
     E: Into<CommandError>,
     F: FnOnce(&mut SqliteConnection) -> Result<T, E>,
 {
     instance_lock::require_primary_instance()?;
-    db_io::with_db_connection(state, action)
+    store.with_db(action)
 }
 
 /// Menjalankan Tauri IPC command tulis ke SQLite lalu memancarkan event ke frontend.
 pub fn handle_db_write_and_emit<T, P, E, F, M>(
     app: &tauri::AppHandle,
-    state: &AppState,
+    store: &MapStore,
     event_name: &str,
     action: F,
     event_payload: M,
@@ -67,7 +66,7 @@ where
     M: FnOnce(&T) -> P,
 {
     instance_lock::require_primary_instance()?;
-    let result = db_io::with_db_connection(state, action)?;
+    let result = store.with_db(action)?;
     let payload = event_payload(&result);
     let _ = app.emit(event_name, payload);
     Ok(result)

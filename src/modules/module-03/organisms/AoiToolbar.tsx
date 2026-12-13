@@ -1,16 +1,23 @@
 import React from "react";
 import * as L from "leaflet";
 import { Button } from "@blueprintjs/core";
-import { useSavedAois } from "../hooks/useSavedAois";
 import { useAoiModalWorkflow } from "../hooks/useAoiModalWorkflow";
 import { AoiInteractiveBanner } from "../molecules/aoi/AoiInteractiveBanner";
 import { AoiListSection } from "./AoiListSection";
 import { AoiModal } from "./dialogs/AoiModal";
 import type { AoiFeature } from "../types/aoi";
+import type { EntityCreateScope } from "../lib/sessionOverlays";
 import { useI18n } from "../../../lib/i18n";
 
 export interface AoiToolbarProps {
   map: L.Map | null;
+  /** Daftar AOI aktif ter-scope dari Single Source of Truth (`MapExplorer`). */
+  savedAois: AoiFeature[];
+  isLoadingAois?: boolean;
+  /** Scope target `(projectId, sessionId)` untuk AOI baru yang digambar. */
+  createScope?: EntityCreateScope;
+  /** Label konteks sesi target untuk ditampilkan di header tab AOI. */
+  createScopeLabel?: string | null;
   onAnalyzeAoi?: (aoi: AoiFeature, anchorRect?: DOMRect) => void;
 }
 
@@ -19,9 +26,15 @@ export interface AoiToolbarProps {
  * Mendelegasikan logika form modal ke useAoiModalWorkflow, banner interaktif ke
  * AoiInteractiveBanner, dan rendering daftar kartu ke AoiListSection.
  */
-export const AoiToolbar: React.FC<AoiToolbarProps> = ({ map, onAnalyzeAoi }) => {
+export const AoiToolbar: React.FC<AoiToolbarProps> = ({
+  map,
+  savedAois,
+  isLoadingAois = false,
+  createScope,
+  createScopeLabel,
+  onAnalyzeAoi,
+}) => {
   const { t } = useI18n();
-  const { savedAois, isLoadingAois } = useSavedAois();
   const {
     isDrawing,
     isModifyingPolygon,
@@ -35,7 +48,7 @@ export const AoiToolbar: React.FC<AoiToolbarProps> = ({ map, onAnalyzeAoi }) => 
     handleCancelModifyPolygon,
     handleFinishModifyPolygon,
     modalProps,
-  } = useAoiModalWorkflow({ map });
+  } = useAoiModalWorkflow({ map, createScope });
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
@@ -45,14 +58,22 @@ export const AoiToolbar: React.FC<AoiToolbarProps> = ({ map, onAnalyzeAoi }) => 
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
+          gap: "8px",
           paddingBottom: "8px",
           borderBottom: "1px solid rgba(16, 22, 26, 0.08)",
         }}
       >
-        <span style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
-          {t("m03.aoi.title")}
-        </span>
-        <span style={{ fontSize: "11px", color: "#64748b", fontWeight: 500 }}>
+        <div>
+          <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+            {t("m03.aoi.title")}
+          </div>
+          {createScopeLabel && (
+            <div style={{ fontSize: "10.5px", color: "#64748b", marginTop: "2px" }}>
+              {createScopeLabel}
+            </div>
+          )}
+        </div>
+        <span style={{ fontSize: "11px", color: "#64748b", fontWeight: 500, flexShrink: 0 }}>
           {t("m03.aoi.savedCount", { count: savedAois.length })}
         </span>
       </div>
@@ -102,5 +123,3 @@ export const AoiToolbar: React.FC<AoiToolbarProps> = ({ map, onAnalyzeAoi }) => 
     </div>
   );
 };
-
-export const AoiDemoToolbar = AoiToolbar;

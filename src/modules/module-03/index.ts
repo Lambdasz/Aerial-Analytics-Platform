@@ -12,7 +12,11 @@ export { AoiToolbar } from "./organisms/AoiToolbar";
 export { SavedAoiLayer } from "./organisms/SavedAoiLayer";
 export { AnnotationLayer } from "./organisms/AnnotationLayer";
 export { useAnnotations } from "./hooks/useAnnotations";
-export { buildPopupHtml, buildAoiPopupHtml, buildAnnotationPopupHtml } from "./lib/popupHtml";
+export {
+  buildSpatialResultMiniPopupHtml,
+  buildAoiPopupHtml,
+  buildAnnotationPopupHtml,
+} from "./lib/popupHtml";
 
 // Konfigurasi Zoom Threshold
 export {

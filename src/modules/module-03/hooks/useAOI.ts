@@ -45,7 +45,12 @@ export interface UseAOIReturn {
   /** Load an existing AOI polygon into Geoman editing mode on the map. */
   loadAoiForEditing: (targetAoi: AoiFeature, map: LeafletMap) => void;
   /** Validate, compute metrics, and persist the draft polygon as an AOI. */
-  saveAoi: (aoiId: string, name: string, aoiType?: string) => Promise<AoiFeature>;
+  saveAoi: (
+    aoiId: string,
+    name: string,
+    aoiType?: string,
+    scope?: { projectId?: string | null; sessionId?: string | null },
+  ) => Promise<AoiFeature>;
 }
 
 /**
@@ -180,7 +185,12 @@ export function useAOI(): UseAOIReturn {
   }, []);
 
   const saveAoi = useCallback(
-    async (aoiId: string, name: string, aoiType?: string): Promise<AoiFeature> => {
+    async (
+      aoiId: string,
+      name: string,
+      aoiType?: string,
+      scope?: { projectId?: string | null; sessionId?: string | null },
+    ): Promise<AoiFeature> => {
       // Prioritaskan koordinat riil langsung dari layer polygon aktif di peta
       const currentPolygon =
         drawnLayerRef.current &&
@@ -196,6 +206,8 @@ export function useAOI(): UseAOIReturn {
       try {
         const feature = await saveNewAoi({
           aoiId,
+          projectId: scope?.projectId ?? null,
+          sessionId: scope?.sessionId ?? null,
           name,
           aoiType,
           polygon: currentPolygon,

@@ -33,7 +33,8 @@ use super::ortho_metadata_struct::{
     UpdateOrthoImagePayload,
 };
 use super::ortho_orm_struct::{apply_ortho_image_update, OrthoImageRow};
-use crate::modules::module_03::db_io;
+use super::ortho_scope_logic::{normalize_project_scope, resolve_ortho_project_id};
+use crate::modules::module_03::db_io::MapStore;
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::layers::store as layer_store;
 use crate::modules::module_03::orm_schema::ortho_image;
@@ -56,14 +57,14 @@ pub fn validate_ortho_id(id: &str) -> Result<(), MapControllerError> {
 
     if !is_valid_pattern {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "ID citra '{}' tidak valid. Format harus memenuhi regex ^ortho_[0-9]+$",
+            "Invalid image ID '{}'. Format must match ^ortho_[0-9]+$",
             id
         )));
     }
 
     if id.contains('/') || id.contains('\\') || id.contains("..") {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "ID citra '{}' mengandung karakter path traversal terlarang",
+            "Image ID '{}' contains forbidden path traversal characters",
             id
         )));
     }
@@ -96,7 +97,7 @@ fn inspect_binary_assets(images_dir: &Path, image_id: &str) -> (bool, Option<u64
 }
 
 /// Menyimpan atau memperbarui metadata citra ke tabel SQLite `ortho_image` via Diesel ORM.
-pub fn save_ortho_image_with_conn(
+fn save_ortho_image_with_conn(
     conn: &mut SqliteConnection,
     meta: &StoredImageMetadata,
     technical_meta: Option<&TechnicalMetadata>,
@@ -113,17 +114,21 @@ pub fn save_ortho_image_with_conn(
         .optional()?;
 
     let (prev_project, prev_session, prev_tech) = existing.unwrap_or((None, None, None));
-    let mut row =
-        OrthoImageRow::from_metadata(meta, technical_meta, prev_project, prev_session, &now)?;
-    if row.technical_metadata.is_none() {
-        row.technical_metadata = prev_tech;
-    }
+    let resolved_project =
+        resolve_ortho_project_id(meta.project_id.as_deref(), prev_project.as_deref());
+    let base_row =
+        OrthoImageRow::from_metadata(meta, technical_meta, resolved_project, prev_session, &now)?;
+    let row = OrthoImageRow {
+        technical_metadata: base_row.technical_metadata.or(prev_tech),
+        ..base_row
+    };
 
     diesel::insert_into(ortho_image::table)
         .values(&row)
         .on_conflict(ortho_image::id)
         .do_update()
         .set((
+            ortho_image::project_id.eq(&row.project_id),
             ortho_image::filename.eq(&row.filename),
             ortho_image::category.eq(&row.category),
             ortho_image::extension.eq(&row.extension),
@@ -160,7 +165,8 @@ pub fn commit_imported_ortho_with_conn(
 ) -> Result<(), MapControllerError> {
     conn.transaction::<_, MapControllerError, _>(|tx| {
         save_ortho_image_with_conn(tx, meta, technical_meta)?;
-        let _ = register_ortho_layer_with_conn(tx, &meta.id, layer_name)?;
+        let _ =
+            register_ortho_layer_with_conn(tx, &meta.id, layer_name, meta.project_id.as_deref())?;
         if let Some(record) = job_record {
             save_job_record_with_conn(tx, record)?;
         }
@@ -168,14 +174,15 @@ pub fn commit_imported_ortho_with_conn(
     })
 }
 
-/// Menjalankan transaksi commit hasil impor citra menggunakan koneksi SQLite global.
+/// Menjalankan transaksi commit hasil impor citra menggunakan managed state [`MapStore`].
 pub fn commit_imported_ortho(
+    store: &MapStore,
     meta: &StoredImageMetadata,
     technical_meta: Option<&TechnicalMetadata>,
     layer_name: &str,
     job_record: Option<&JobRecord>,
 ) -> Result<(), MapControllerError> {
-    db_io::with_global_db_connection(|conn| {
+    store.with_connection(|conn| {
         commit_imported_ortho_with_conn(conn, meta, technical_meta, layer_name, job_record)
     })
 }
@@ -227,6 +234,7 @@ fn scan_result_images(images_dir: &Path) -> Vec<StoredImageMetadata> {
             Some(StoredImageMetadata {
                 schema_version: 1,
                 id: layer_id.to_string(),
+                project_id: None,
                 filename: filename.clone(),
                 category: ImageCategory::Raster,
                 extension: ext,
@@ -247,17 +255,27 @@ fn scan_result_images(images_dir: &Path) -> Vec<StoredImageMetadata> {
         .collect()
 }
 
-/// Mengambil daftar seluruh citra dari tabel SQLite `ortho_image` ditambah foto hasil analisis,
+/// Mengambil daftar citra dari tabel SQLite `ortho_image` untuk proyek aktif (ditambah foto hasil analisis),
 /// terurut descending (terbaru di atas).
+///
+/// Jika `project_id` bernilai `Some(pid)`, hanya orthomosaic dengan `ortho_image.project_id == pid`
+/// yang dikembalikan sehingga proyek baru tidak pernah memuat orthomosaic proyek lama.
+/// Jika `project_id` bernilai `None`, tidak ada baris `ortho_image` yang dimuat.
 pub fn list_ortho_images_with_conn(
     conn: &mut SqliteConnection,
     images_dir: &Path,
+    project_id: Option<&str>,
 ) -> Result<Vec<StoredImageMetadata>, MapControllerError> {
-    let rows: Vec<OrthoImageRow> = ortho_image::table
-        .order(ortho_image::imported_at.desc())
-        .select(OrthoImageRow::as_select())
-        .load(conn)?;
+    let rows: Vec<OrthoImageRow> = match normalize_project_scope(project_id) {
+        Some(pid) => ortho_image::table
+            .filter(ortho_image::project_id.eq(pid))
+            .order(ortho_image::imported_at.desc())
+            .select(OrthoImageRow::as_select())
+            .load(conn)?,
+        None => Vec::new(),
+    };
 
+    // Alasan teknis `let mut images`: `Vec::sort_by` Rust melakukan pengurutan in-place tanpa alokasi ekstra.
     let mut images: Vec<StoredImageMetadata> = rows
         .into_iter()
         .map(|row| {
@@ -276,10 +294,13 @@ pub fn list_ortho_images_with_conn(
     Ok(images)
 }
 
-/// Mengambil daftar seluruh citra orthomosaic terurut descending menggunakan koneksi global.
-pub fn list_ortho_images() -> Result<Vec<StoredImageMetadata>, MapControllerError> {
+/// Mengambil daftar citra orthomosaic untuk proyek aktif terurut descending via [`MapStore`].
+pub fn list_ortho_images(
+    store: &MapStore,
+    project_id: Option<&str>,
+) -> Result<Vec<StoredImageMetadata>, MapControllerError> {
     let images_dir = get_images_dir();
-    db_io::with_global_db_connection(|conn| list_ortho_images_with_conn(conn, &images_dir))
+    store.with_connection(|conn| list_ortho_images_with_conn(conn, &images_dir, project_id))
 }
 
 /// Mengambil satu metadata citra berdasarkan ID dari tabel SQLite `ortho_image`.
@@ -295,18 +316,19 @@ pub fn get_ortho_image_with_conn(
         .select(OrthoImageRow::as_select())
         .first(conn)
         .optional()?
-        .ok_or_else(|| {
-            MapControllerError::NotFound(format!("Citra dengan ID '{}' tidak ditemukan", id))
-        })?;
+        .ok_or_else(|| MapControllerError::NotFound(format!("Image '{}' not found", id)))?;
 
     let (is_corrupted, fallback_size) = inspect_binary_assets(images_dir, &row.id);
     Ok(row.into_metadata(is_corrupted, fallback_size))
 }
 
-/// Mengambil satu metadata citra berdasarkan ID menggunakan koneksi global.
-pub fn get_ortho_image(id: &str) -> Result<StoredImageMetadata, MapControllerError> {
+/// Mengambil satu metadata citra berdasarkan ID via [`MapStore`].
+pub fn get_ortho_image(
+    store: &MapStore,
+    id: &str,
+) -> Result<StoredImageMetadata, MapControllerError> {
     let images_dir = get_images_dir();
-    db_io::with_global_db_connection(|conn| get_ortho_image_with_conn(conn, &images_dir, id))
+    store.with_connection(|conn| get_ortho_image_with_conn(conn, &images_dir, id))
 }
 
 /// Memperbarui nama dan koordinat bounds citra orthomosaic secara transaksional di SQLite
@@ -351,21 +373,23 @@ pub fn update_ortho_image_with_conn(
     })
 }
 
-/// Memperbarui nama dan koordinat bounds citra orthomosaic menggunakan koneksi global.
+/// Memperbarui nama dan koordinat bounds citra orthomosaic via [`MapStore`].
 pub fn update_ortho_image(
+    store: &MapStore,
     payload: UpdateOrthoImagePayload,
 ) -> Result<StoredImageMetadata, MapControllerError> {
     let images_dir = get_images_dir();
-    db_io::with_global_db_connection(|conn| {
-        update_ortho_image_with_conn(conn, &images_dir, payload)
-    })
+    store.with_connection(|conn| update_ortho_image_with_conn(conn, &images_dir, payload))
 }
 
 /// Menghapus satu citra orthomosaic secara tuntas dengan mekanisme 2 fase:
 /// 1. Karantina folder biner citra via rename atomik (`.trash_{id}_{timestamp}`) jika ada.
 /// 2. Hapus `ortho_image`, `layer`, dan `annotation` terikat dalam satu transaksi Diesel ORM.
 /// 3. Hapus permanen folder karantina (atau rollback rename jika transaksi SQLite gagal).
-pub fn delete_ortho_image_single(id: &str) -> Result<DeleteOrthoSummary, MapControllerError> {
+pub fn delete_ortho_image_single(
+    store: &MapStore,
+    id: &str,
+) -> Result<DeleteOrthoSummary, MapControllerError> {
     validate_ortho_id(id)?;
 
     let images_dir = get_images_dir();
@@ -380,15 +404,15 @@ pub fn delete_ortho_image_single(id: &str) -> Result<DeleteOrthoSummary, MapCont
 
     if has_folder {
         fs::rename(&image_dir, &trash_dir).map_err(|e| {
-            MapControllerError::StorageError(format!("Gagal memindahkan folder ke karantina: {e}"))
+            MapControllerError::StorageError(format!("Failed to move folder to quarantine: {e}"))
         })?;
     }
 
-    match delete_ortho_db_dependents(id) {
-        Ok((ortho_deleted, layer_deleted, anno_count)) => {
+    match delete_ortho_db_dependents(store, id) {
+        Ok((ortho_deleted, layer_deleted)) => {
             if !has_folder && !ortho_deleted {
                 return Err(MapControllerError::NotFound(format!(
-                    "Citra dengan ID '{}' tidak ditemukan",
+                    "Image '{}' not found",
                     id
                 )));
             }
@@ -400,7 +424,6 @@ pub fn delete_ortho_image_single(id: &str) -> Result<DeleteOrthoSummary, MapCont
                 id: id.to_string(),
                 image_deleted: has_folder || ortho_deleted,
                 layer_deleted,
-                annotations_deleted_count: anno_count,
             })
         }
         Err(err) => {
@@ -408,7 +431,7 @@ pub fn delete_ortho_image_single(id: &str) -> Result<DeleteOrthoSummary, MapCont
                 let _ = fs::rename(&trash_dir, &image_dir);
             }
             Err(MapControllerError::StorageError(format!(
-                "Penghapusan gagal di tengah proses dan berhasil di-rollback: {err}"
+                "Deletion failed mid-process and was rolled back: {err}"
             )))
         }
     }

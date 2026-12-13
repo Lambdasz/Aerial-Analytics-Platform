@@ -38,17 +38,17 @@ use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 pub fn validate_coordinate(longitude: f64, latitude: f64) -> Result<(), MapControllerError> {
     if !longitude.is_finite() || !latitude.is_finite() {
         return Err(MapControllerError::InvalidGeometry(
-            "Koordinat mengandung NaN atau infinity".to_string(),
+            "Coordinates contain NaN or infinity".to_string(),
         ));
     }
     if !(-180.0..=180.0).contains(&longitude) {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "Longitude {longitude} di luar rentang -180..=180"
+            "Longitude {longitude} is out of range -180..=180"
         )));
     }
     if !(-90.0..=90.0).contains(&latitude) {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "Latitude {latitude} di luar rentang -90..=90"
+            "Latitude {latitude} is out of range -90..=90"
         )));
     }
     Ok(())
@@ -61,50 +61,50 @@ fn validate_point_coords(lon: f64, lat: f64, context: &str) -> Result<(), MapCon
 }
 
 /// Memvalidasi ring poligon koordinat tetap `&[[f64; 2]]`.
-pub fn validate_fixed_ring(ring_idx: usize, ring: &[[f64; 2]]) -> Result<(), MapControllerError> {
+fn validate_fixed_ring(ring_idx: usize, ring: &[[f64; 2]]) -> Result<(), MapControllerError> {
     if ring.len() < 4 {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "Ring {ring_idx} minimal butuh 4 titik (termasuk penutup)"
+            "Ring {ring_idx} requires at least 4 points (including closing vertex)"
         )));
     }
     if ring.first() != ring.last() {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "Ring {ring_idx} tidak tertutup"
+            "Ring {ring_idx} is not closed"
         )));
     }
-    for (point_idx, &[lon, lat]) in ring.iter().enumerate() {
-        validate_point_coords(lon, lat, &format!("Ring {ring_idx}, titik {point_idx}"))?;
-    }
-    Ok(())
+    ring.iter()
+        .enumerate()
+        .try_for_each(|(point_idx, &[lon, lat])| {
+            validate_point_coords(lon, lat, &format!("Ring {ring_idx}, point {point_idx}"))
+        })
 }
 
 /// Memvalidasi ring poligon koordinat dinamis `&[Vec<f64>]`.
-pub fn validate_dynamic_ring(ring_idx: usize, ring: &[Vec<f64>]) -> Result<(), MapControllerError> {
+fn validate_dynamic_ring(ring_idx: usize, ring: &[Vec<f64>]) -> Result<(), MapControllerError> {
     if ring.len() < 4 {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "Ring {ring_idx} minimal butuh 4 titik (termasuk penutup)"
+            "Ring {ring_idx} requires at least 4 points (including closing vertex)"
         )));
     }
     let first = ring.first().unwrap();
     let last = ring.last().unwrap();
     if first != last {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "Ring {ring_idx} tidak tertutup"
+            "Ring {ring_idx} is not closed"
         )));
     }
-    for (point_idx, point) in ring.iter().enumerate() {
+    ring.iter().enumerate().try_for_each(|(point_idx, point)| {
         if point.len() != 2 {
             return Err(MapControllerError::InvalidGeometry(format!(
-                "Titik ke-{point_idx} pada ring {ring_idx} membutuhkan tepat 2 koordinat [lon, lat]"
+                "Point {point_idx} in ring {ring_idx} requires exactly 2 coordinates [lon, lat]"
             )));
         }
         validate_point_coords(
             point[0],
             point[1],
-            &format!("Ring {ring_idx}, titik {point_idx}"),
-        )?;
-    }
-    Ok(())
+            &format!("Ring {ring_idx}, point {point_idx}"),
+        )
+    })
 }
 
 /// Memvalidasi geometri poligon AOI (ring tertutup, minimal 4 titik, koordinat valid).
@@ -126,13 +126,13 @@ pub fn validate_dynamic_ring(ring_idx: usize, ring: &[Vec<f64>]) -> Result<(), M
 pub fn validate_polygon(polygon: &Polygon) -> Result<(), MapControllerError> {
     if polygon.is_empty() {
         return Err(MapControllerError::InvalidGeometry(
-            "Polygon tidak memiliki ring".to_string(),
+            "Polygon has no rings".to_string(),
         ));
     }
-    for (ring_idx, ring) in polygon.iter().enumerate() {
-        validate_fixed_ring(ring_idx, ring)?;
-    }
-    Ok(())
+    polygon
+        .iter()
+        .enumerate()
+        .try_for_each(|(ring_idx, ring)| validate_fixed_ring(ring_idx, ring))
 }
 
 impl SpatialGeometry {
@@ -142,41 +142,45 @@ impl SpatialGeometry {
             SpatialGeometry::Point { coordinates } => {
                 if coordinates.len() != 2 {
                     return Err(MapControllerError::InvalidGeometry(format!(
-                        "Geometri Point membutuhkan tepat 2 koordinat [lon, lat], tapi mendapat {}",
+                        "Point geometry requires exactly 2 coordinates [lon, lat], got {}",
                         coordinates.len()
                     )));
                 }
-                validate_point_coords(coordinates[0], coordinates[1], "Geometri Point")?;
+                validate_point_coords(coordinates[0], coordinates[1], "Point geometry")?;
             }
             SpatialGeometry::Polygon { coordinates } => {
                 if coordinates.is_empty() {
                     return Err(MapControllerError::InvalidGeometry(
-                        "Polygon tidak memiliki ring".to_string(),
+                        "Polygon has no rings".to_string(),
                     ));
                 }
-                for (ring_idx, ring) in coordinates.iter().enumerate() {
-                    validate_dynamic_ring(ring_idx, ring)?;
-                }
+                coordinates
+                    .iter()
+                    .enumerate()
+                    .try_for_each(|(ring_idx, ring)| validate_dynamic_ring(ring_idx, ring))?;
             }
             SpatialGeometry::LineString { coordinates } => {
                 if coordinates.len() < 2 {
                     return Err(MapControllerError::InvalidGeometry(format!(
-                        "Geometri LineString membutuhkan setidaknya 2 titik, mendapat {}",
+                        "LineString geometry requires at least 2 points, got {}",
                         coordinates.len()
                     )));
                 }
-                for (point_idx, point) in coordinates.iter().enumerate() {
-                    if point.len() != 2 {
-                        return Err(MapControllerError::InvalidGeometry(format!(
-                            "Titik ke-{point_idx} pada LineString membutuhkan tepat 2 koordinat [lon, lat]"
-                        )));
-                    }
-                    validate_point_coords(
-                        point[0],
-                        point[1],
-                        &format!("LineString titik ke-{point_idx}"),
-                    )?;
-                }
+                coordinates
+                    .iter()
+                    .enumerate()
+                    .try_for_each(|(point_idx, point)| {
+                        if point.len() != 2 {
+                            return Err(MapControllerError::InvalidGeometry(format!(
+                                "Point {point_idx} in LineString requires exactly 2 coordinates [lon, lat]"
+                            )));
+                        }
+                        validate_point_coords(
+                            point[0],
+                            point[1],
+                            &format!("LineString point {point_idx}"),
+                        )
+                    })?;
             }
         }
         Ok(())

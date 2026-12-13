@@ -1,12 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AnnotationFeature, SpatialGeometry } from "../types/layer";
+import type { SessionSelection } from "../types/session";
 import {
   createAnnotation,
   deleteAnnotation,
   getSavedAnnotations,
   updateAnnotation,
 } from "../services/api";
+import {
+  buildScopedQueryParams,
+  matchesActiveEntityScope,
+  type EntityCreateScope,
+} from "../lib/sessionOverlays";
 import { localizeError } from "../../../lib/i18n/errors";
+
+export interface UseAnnotationsOptions {
+  /** ID proyek aktif dari Modul 1 — mengisolasi anotasi per proyek. */
+  activeProjectId?: string | null;
+  /** Pilihan sesi aktif dari FlightSessionSelector. */
+  selection?: SessionSelection;
+  /** Scope target `(projectId, sessionId)` yang dilekatkan saat membuat anotasi baru. */
+  createScope?: EntityCreateScope;
+}
 
 export interface UseAnnotationsResult {
   annotations: AnnotationFeature[];
@@ -17,25 +32,50 @@ export interface UseAnnotationsResult {
     text: string;
     geometry: SpatialGeometry;
     id?: string;
+    projectId?: string | null;
+    sessionId?: string | null;
   }) => Promise<AnnotationFeature>;
   editAnnotation: (annotation: AnnotationFeature) => Promise<AnnotationFeature>;
   removeAnnotation: (id: string) => Promise<boolean>;
 }
 
+const DEFAULT_SELECTION: SessionSelection = { type: "all" };
+
 /**
- * Hook kustom untuk pengelolaan catatan anotasi inspeksi spasial (CRUD).
- * Terhubung langsung ke penyimpanan disk atomik backend via Tauri IPC.
+ * Hook kustom untuk pengelolaan catatan anotasi inspeksi spasial (CRUD) ter-scope
+ * per proyek dan per sesi. Terhubung ke penyimpanan SQLite backend via Tauri IPC.
  */
-export function useAnnotations(): UseAnnotationsResult {
+export function useAnnotations({
+  activeProjectId = null,
+  selection = DEFAULT_SELECTION,
+  createScope,
+}: UseAnnotationsOptions = {}): UseAnnotationsResult {
   const [annotations, setAnnotations] = useState<AnnotationFeature[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
+  const selectionType = selection.type;
+  const selectionSessionId = selection.type === "session" ? selection.sessionId : null;
+
   const fetchAnnotations = useCallback(async () => {
+    if (!activeProjectId) {
+      setAnnotations([]);
+      setIsLoading(false);
+      return;
+    }
+    const effectiveSelection: SessionSelection =
+      selectionType === "session" && selectionSessionId
+        ? { type: "session", sessionId: selectionSessionId }
+        : selectionType === "none"
+          ? { type: "none" }
+          : { type: "all" };
+
     setIsLoading(true);
     setError(null);
     try {
-      const data = await getSavedAnnotations();
+      const data = await getSavedAnnotations(
+        buildScopedQueryParams(activeProjectId, effectiveSelection),
+      );
       setAnnotations(data || []);
     } catch (err) {
       const msg = localizeError(err);
@@ -43,28 +83,60 @@ export function useAnnotations(): UseAnnotationsResult {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [activeProjectId, selectionType, selectionSessionId]);
 
   const addAnnotation = useCallback(
     async (args: {
       text: string;
       geometry: SpatialGeometry;
       id?: string;
+      projectId?: string | null;
+      sessionId?: string | null;
     }): Promise<AnnotationFeature> => {
       const id = args.id || crypto.randomUUID();
       const createdAt = new Date().toISOString();
+      const targetProjectId =
+        args.projectId !== undefined ? args.projectId : (createScope?.projectId ?? activeProjectId);
+      const targetSessionId =
+        args.sessionId !== undefined ? args.sessionId : (createScope?.sessionId ?? null);
+
       const created = await createAnnotation({
         id,
         annotationId: id,
+        projectId: targetProjectId,
+        sessionId: targetSessionId,
         text: args.text,
         geometry: args.geometry,
         createdAt,
       });
 
-      setAnnotations((prev) => [created, ...prev]);
+      const effectiveSelection: SessionSelection =
+        selectionType === "session" && selectionSessionId
+          ? { type: "session", sessionId: selectionSessionId }
+          : selectionType === "none"
+            ? { type: "none" }
+            : { type: "all" };
+
+      if (
+        !activeProjectId ||
+        matchesActiveEntityScope(
+          created.project_id,
+          created.session_id,
+          activeProjectId,
+          effectiveSelection,
+        )
+      ) {
+        setAnnotations((prev) => [created, ...prev]);
+      }
       return created;
     },
-    [],
+    [
+      activeProjectId,
+      createScope?.projectId,
+      createScope?.sessionId,
+      selectionType,
+      selectionSessionId,
+    ],
   );
 
   const editAnnotation = useCallback(
@@ -91,9 +163,34 @@ export function useAnnotations(): UseAnnotationsResult {
   }, []);
 
   useEffect(() => {
+    // Alasan teknis `let` mutable: callback cleanup React useEffect harus membatalkan update
+    // state dari Promise Tauri invoke() saat scope berubah atau komponen unmount.
     let cancelled = false;
 
-    getSavedAnnotations()
+    if (!activeProjectId) {
+      queueMicrotask(() => {
+        if (!cancelled) {
+          setAnnotations([]);
+          setIsLoading(false);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const effectiveSelection: SessionSelection =
+      selectionType === "session" && selectionSessionId
+        ? { type: "session", sessionId: selectionSessionId }
+        : selectionType === "none"
+          ? { type: "none" }
+          : { type: "all" };
+
+    queueMicrotask(() => {
+      if (!cancelled) setIsLoading(true);
+    });
+
+    getSavedAnnotations(buildScopedQueryParams(activeProjectId, effectiveSelection))
       .then((data) => {
         if (!cancelled) {
           setAnnotations(data || []);
@@ -110,7 +207,7 @@ export function useAnnotations(): UseAnnotationsResult {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [activeProjectId, selectionType, selectionSessionId]);
 
   return {
     annotations,

@@ -7,7 +7,7 @@ import type {
   FieldDef,
   FeatureEdit,
 } from "../types/spatialResult";
-import type { LayerPayload, SpatialResult } from "../types/map";
+import type { LayerPayload } from "../types/map";
 import { resolveDisplayFields } from "../lib/fieldResolution";
 import { isValidHexColor, validateFieldLabel } from "../lib/fieldValidation";
 import { translate } from "../../../lib/i18n";
@@ -28,9 +28,7 @@ export function useSpResultFormController({
   onLoadDetail,
   isSubmitting = false,
 }: UseSpResultFormControllerOptions) {
-  const [selectedTab, setSelectedTab] = useState<"general" | "fields" | "values" | "preview">(
-    "general",
-  );
+  const [selectedTab, setSelectedTab] = useState<"general" | "fields" | "values">("general");
   const [isLoadingDetail, setIsLoadingDetail] = useState<boolean>(Boolean(onLoadDetail));
   const [layerDetail, setLayerDetail] = useState<LayerPayload | null>(null);
 
@@ -54,6 +52,8 @@ export function useSpResultFormController({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    // Alasan teknis `let` mutable: callback cleanup React useEffect harus membatalkan update
+    // state dari Promise Tauri invoke() saat modal ditutup sebelum fetch detail selesai.
     let isMounted = true;
     if (onLoadDetail) {
       onLoadDetail(item.id)
@@ -241,13 +241,18 @@ export function useSpResultFormController({
       return;
     }
 
-    for (const f of draftFields) {
-      const labelErr = validateFieldLabel(f.label);
-      if (labelErr) {
-        setErrorMessage(translate("m03.sp.err.field", { key: f.key, error: labelErr }));
-        setSelectedTab("fields");
-        return;
-      }
+    const invalidField = draftFields
+      .map((field) => ({ field, error: validateFieldLabel(field.label) }))
+      .find((entry) => Boolean(entry.error));
+    if (invalidField && invalidField.error) {
+      setErrorMessage(
+        translate("m03.sp.err.field", {
+          key: invalidField.field.key,
+          error: invalidField.error,
+        }),
+      );
+      setSelectedTab("fields");
+      return;
     }
 
     const featureEdits: FeatureEdit[] = [];
@@ -289,9 +294,6 @@ export function useSpResultFormController({
       });
   };
 
-  const selectedFeature: SpatialResult | null =
-    layerDetail?.spatial_results[selectedFeatureIndex] || null;
-
   return {
     selectedTab,
     setSelectedTab,
@@ -321,7 +323,6 @@ export function useSpResultFormController({
     setSelectedFeatureIndex,
     draftSets,
     handleUpdatePropertyValue,
-    selectedFeature,
     // Form & Modal State
     isDirty,
     errorMessage,

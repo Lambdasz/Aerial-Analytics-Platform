@@ -8,7 +8,6 @@
 //! - `SpatialResultSummary`: Struct ringkasan metadata spatial result tanpa memuat geometri GeoJSON penuh.
 //! - `UpdateSpatialResultPayload`: Payload pembaruan atribut spatial result.
 //! - `DeleteSpatialResultSummary`: Ringkasan konfirmasi penghapusan hasil spasial.
-//! - `ManualEditsCheckResult`: Hasil audit keberadaan edit manual pengguna.
 
 use serde::{Deserialize, Serialize};
 
@@ -50,6 +49,10 @@ pub struct FieldDef {
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct LayerPayload {
     pub layer_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
     pub layer_name: String,
     pub display_preference: LayerDisplayMode,
     pub spatial_results: Vec<SpatialResult>,
@@ -67,14 +70,14 @@ impl LayerPayload {
         if let LayerDisplayMode::ImageOverlay { opacity, .. } = &self.display_preference {
             if *opacity < 0.0 || *opacity > 1.0 {
                 return Err(MapControllerError::InvalidGeometry(
-                    "Opacity ImageOverlay harus di antara 0.0 hingga 1.0".to_string(),
+                    "ImageOverlay opacity must be between 0.0 and 1.0".to_string(),
                 ));
             }
         }
 
-        for result in &self.spatial_results {
-            result.validate()?;
-        }
+        self.spatial_results
+            .iter()
+            .try_for_each(SpatialResult::validate)?;
         Ok(())
     }
 }
@@ -215,19 +218,32 @@ pub enum SpatialProperties {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SpatialResultSummary {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
     pub layer_name: String,
     pub feature_count: usize,
-    pub geom_type: String, // "Point" | "Polygon" | "Line" | "Overlay" | "Mixed"
+    pub geom_type: String, // "Point" | "Polygon" | "Line" | "ImageOverlay" | "Mixed"
     pub display_color: String,
     pub icon: Option<String>,
     pub thumbnail_url: Option<String>,
-    pub format_type: String, // "flat" | "decomposed"
+    pub format_type: String, // "sqlite"
     pub is_corrupted: bool,
     pub updated_at: Option<String>,
     #[serde(default)]
     pub has_manual_edits: bool,
     #[serde(default)]
     pub concurrency_token: String,
+    /// Nama AOI asal analisis (diekstrak dari `sp_result.extra.aoi_name`, bila ada).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aoi_name: Option<String>,
+    /// Jumlah metrik skalar plugin non-null di `sp_result.extra.metrics`.
+    #[serde(default)]
+    pub metrics_count: usize,
+    /// ID eksekusi plugin asal (`sp_result.extra.plugin_execution_id`, bila ada).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_execution_id: Option<String>,
 }
 
 /// Edit parsial untuk satu fitur spesifik berdasarkan indeks array fitur.
@@ -273,14 +289,4 @@ pub struct DeleteSpatialResultSummary {
     pub feature_count: usize,
     #[serde(default)]
     pub photos_count: usize,
-}
-
-/// Hasil pemeriksaan keberadaan edit manual pada layer spasial.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct ManualEditsCheckResult {
-    pub layer_id: String,
-    pub exists: bool,
-    pub has_manual_edits: bool,
-    pub edited_features_count: usize,
-    pub custom_fields_count: usize,
 }

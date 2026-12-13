@@ -482,13 +482,13 @@
 //! | Command | Description |
 //! |---------|-------------|
 //! | `measure_distance` / `measure_area` / `measure_perimeter` | Geometry & spatial measurement |
-//! | `save_new_aoi_cmd` / `save_aoi` / `get_saved_aois` / `delete_saved_aoi` | AOI lifecycle |
-//! | `get_saved_layers` | Layer management |
+//! | `save_aoi` / `get_saved_aois` / `delete_saved_aoi` | AOI lifecycle |
+//! | `get_saved_layers` / `upsert_layer_state` / `save_layers_order` | Layer management & SQLite view state |
 //! | `create_annotation_cmd` / `get_saved_annotations` / `update_annotation_cmd` / `delete_annotation_cmd` | Annotation CRUD |
-//! | `save_spatial_result` / `get_saved_spatial_results` / `delete_saved_spatial_result` | Spatial result integration |
+//! | `get_saved_spatial_results` / `get_saved_spatial_results_summary` / `get_saved_spatial_result` / `update_saved_spatial_result` / `delete_saved_spatial_result` | Spatial result integration |
 //! | `list_ortho_images` / `start_import_ortho_job` / `delete_ortho_image` | Ortho image management |
 //! | `prepare_aoi_ortho_clip` | AOI-scoped orthomosaic single-image clipping for plugin execution |
-//! | `get_photos` | Geotagged photo markers |
+//! | `get_project_photo_sessions` / `get_photos` | Active session summary & geotagged photo markers |
 //! | `get_storage_root_path` | Storage root resolution |
 //!
 //! **Status**: Fully implemented. AOI, annotations, geometry, layers, ortho
@@ -1251,35 +1251,21 @@ pub fn run() {
             {
                 eprintln!("warning: could not initialize the plugin result schema: {err}");
             }
-            match modules::module_03::db_io::init_orm_db(&db_path) {
-                Ok(orm_db) => {
-                    let migrate_result = orm_db
-                        .lock()
-                        .map_err(|e| format!("failed to lock module 03 orm db: {e}"))
-                        .and_then(|mut orm_conn| {
-                            modules::module_03::migrate_map_schema(&mut orm_conn)
-                                .map_err(|e| e.to_string())
-                        });
-                    if let Err(err) = migrate_result {
-                        eprintln!("warning: could not initialize the map schema: {err}");
-                    } else {
-                        eprintln!("info: module 03 map schema initialized successfully (Diesel ORM)");
-                    }
-                }
-                Err(err) => {
-                    eprintln!("warning: could not initialize module 03 ORM database: {err}");
-                }
-            }
+            let map_store = modules::module_03::MapStore::new(db_path.clone());
             let library_root = match std::env::var_os("AAP_LIBRARY_ROOT") {
                 Some(value) => absolute_path(PathBuf::from(value))?,
                 None => app_data.join("library"),
             };
             let db = Arc::new(Mutex::new(db_conn));
             if is_primary_instance {
-                if let Err(e) = map_controller::ortho_source::job_manager::cleanup_stale_import_jobs() {
+                if let Err(e) =
+                    map_controller::ortho_source::job_manager::cleanup_stale_import_jobs(&map_store)
+                {
                     eprintln!("[WARN] cleanup_stale_import_jobs error: {}", e);
                 }
-                if let Err(e) = map_controller::ortho_source::store::reconcile_storage_layers() {
+                if let Err(e) =
+                    map_controller::ortho_source::store::reconcile_storage_layers(&map_store)
+                {
                     eprintln!("[WARN] reconcile_storage_layers error: {}", e);
                 }
             }
@@ -1325,6 +1311,7 @@ pub fn run() {
 
             app.manage(services::background_tasks::BackgroundTasks::default());
             app.manage(modules::module_01::orm::SessionStore::new(db_path));
+            app.manage(map_store);
             app.manage(AppState {
                 plugins: Arc::new(RwLock::new(registry)),
                 jobs: Arc::new(RwLock::new(ActiveJobTracker::new())),
@@ -1389,20 +1376,19 @@ pub fn run() {
             map_controller::geometry::commands::measure_area,
             map_controller::geometry::commands::measure_perimeter,
             // Module 3 — AOI
-            map_controller::aoi::commands::save_new_aoi_cmd,
             map_controller::aoi::commands::save_aoi,
             map_controller::aoi::commands::get_saved_aois,
             map_controller::aoi::commands::delete_saved_aoi,
             // Module 3 — Layer Management
             map_controller::layers::commands::get_saved_layers,
+            map_controller::layers::commands::upsert_layer_state,
+            map_controller::layers::commands::save_layers_order,
             // Module 3 — Annotation
             map_controller::annotations::commands::create_annotation_cmd,
             map_controller::annotations::commands::get_saved_annotations,
-            map_controller::annotations::commands::get_annotation_by_id,
             map_controller::annotations::commands::update_annotation_cmd,
             map_controller::annotations::commands::delete_annotation_cmd,
             // Module 3 — Spatial Results
-            map_controller::sp_result::commands::save_spatial_result,
             commands::aoi_analysis::prepare_aoi_ortho_clip,
             commands::publish::publish_plugin_run,
             commands::plots::create_plot,
@@ -1428,7 +1414,6 @@ pub fn run() {
             map_controller::sp_result::commands::update_saved_spatial_result,
             map_controller::sp_result::commands::count_spatial_result_dependents,
             map_controller::sp_result::commands::delete_saved_spatial_result,
-            map_controller::sp_result::commands::check_spatial_result_manual_edits,
             // Module 3 — Ortho & Raster Images
             map_controller::ortho_source::commands::list_ortho_images,
             map_controller::ortho_source::commands::get_ortho_image,
@@ -1441,6 +1426,7 @@ pub fn run() {
             map_controller::ortho_source::commands::get_instance_status,
             map_controller::ortho_source::commands::inspect_geotiff_header,
             // Module 3 — Photos
+            map_controller::photos::commands::get_project_photo_sessions,
             map_controller::photos::commands::get_photos,
             // Module 3 — Storage Root
             map_controller::ortho_source::commands::get_storage_root_path,

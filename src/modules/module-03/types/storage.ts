@@ -15,6 +15,7 @@ export interface ImportImageParams {
 export interface StoredImageMetadata {
   schema_version?: number;
   id?: string;
+  project_id?: string | null;
   filename: string;
   category: ImageCategory;
   extension?: string;
@@ -48,7 +49,6 @@ export interface DeleteOrthoSummary {
   id: string;
   image_deleted: boolean;
   layer_deleted: boolean;
-  annotations_deleted_count: number;
 }
 
 export interface ImportDualModeParams {
@@ -62,6 +62,7 @@ export interface ImportDualModeParams {
     north: number;
   };
   customFilename?: string;
+  projectId?: string | null;
 }
 
 export interface JobRecord {

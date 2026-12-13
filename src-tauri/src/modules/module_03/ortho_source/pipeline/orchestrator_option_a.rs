@@ -15,6 +15,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::modules::module_03::db_io::MapStore;
 use crate::modules::module_03::error::OrthoImportError;
 use crate::modules::module_03::ortho_source::constants::{
     DISPLAY_TARGET_DIMENSION_PX, MAX_IMAGE_DIMENSION_PX, MAX_IMAGE_FILE_SIZE_BYTES,
@@ -40,6 +41,7 @@ use crate::modules::module_03::ortho_source::{exif_reader, sidecar_reader, world
 
 /// Orkestrasi eksekusi impor Opsi A secara asinkron.
 pub fn execute_import_option_a(
+    store: &MapStore,
     job_id: &str,
     payload: ImportDualModePayload,
     cancel_token: CancellationToken,
@@ -59,7 +61,7 @@ pub fn execute_import_option_a(
             error: None,
             result_image_id: None,
         };
-        let _ = save_job_record(&record);
+        let _ = save_job_record(store, &record);
     };
 
     // 1. TAHAP VALIDASI
@@ -70,7 +72,7 @@ pub fn execute_import_option_a(
 
     if !source_path.is_file() {
         return Err(OrthoImportError::FileKorup(format!(
-            "Berkas citra tidak ditemukan di disk: {}",
+            "Image file not found on disk: {}",
             source_path.display()
         )));
     }
@@ -85,7 +87,7 @@ pub fn execute_import_option_a(
             height: 0,
             max_dimension: 0,
             message: format!(
-                "Ukuran berkas ({:.1} MB) melebihi batas maksimal 50 MB.",
+                "File size ({:.1} MB) exceeds the 50 MB maximum limit.",
                 source_size_bytes as f64 / (1024.0 * 1024.0)
             ),
         });
@@ -104,7 +106,7 @@ pub fn execute_import_option_a(
                 height: h,
                 max_dimension: 6324,
                 message: format!(
-                    "JPEG progressive dengan resolusi {}x{} melebihi batas aman 40 MP.",
+                    "Progressive JPEG at {}x{} exceeds the 40 MP safety limit.",
                     w, h
                 ),
             });
@@ -117,7 +119,10 @@ pub fn execute_import_option_a(
                 width: w,
                 height: h,
                 max_dimension: MAX_IMAGE_DIMENSION_PX,
-                message: format!("Dimensi JPEG {}x{} melebihi batas aman 144 MP.", w, h),
+                message: format!(
+                    "JPEG dimensions {}x{} exceed the 144 MP safety limit.",
+                    w, h
+                ),
             });
         }
         (w, h)
@@ -133,18 +138,14 @@ pub fn execute_import_option_a(
                 width: w,
                 height: h,
                 max_dimension: MAX_IMAGE_DIMENSION_PX,
-                message: format!("Dimensi PNG {}x{} melebihi batas aman 144 MP.", w, h),
+                message: format!("PNG dimensions {}x{} exceed the 144 MP safety limit.", w, h),
             });
         }
         (w, h)
     };
 
     // Tentukan Bounding Box (Hierarki: World File -> Sidecar JSON -> Manual)
-    let mut bounds_source = "manual".to_string();
-    let mut detected_crs_code = 4326u32;
-    let mut pipeline_warnings = Vec::new();
-
-    let bounds = if let Some(world_file) =
+    let (bounds, bounds_source, detected_crs_code, bounds_warning) = if let Some(world_file) =
         world_file_reader::find_candidate_world_file(&source_path)
     {
         let prj = world_file_reader::find_candidate_prj_file(&source_path);
@@ -154,20 +155,28 @@ pub fn execute_import_option_a(
             orig_width,
             orig_height,
         ) {
-            Ok(wf_res) => {
-                bounds_source = "world_file".to_string();
-                detected_crs_code = wf_res.detected_crs;
-                wf_res.bounds
-            }
+            Ok(wf_res) => (
+                wf_res.bounds,
+                "world_file".to_string(),
+                wf_res.detected_crs,
+                None,
+            ),
             Err(e) => {
                 if let Some(ref manual) = payload.manual_bounds {
-                    pipeline_warnings.push(format!(
-                        "Gagal membaca World File: {}. Menggunakan batas koordinat manual sebagai fallback.",
-                        e.user_friendly_message()
-                    ));
-                    bounds_source = "manual_fallback".to_string();
-                    validate_wgs84_bounds(manual.west, manual.south, manual.east, manual.north)
-                        .map_err(|err| OrthoImportError::KoordinatTidakValid(err.to_string()))?
+                    let b =
+                        validate_wgs84_bounds(manual.west, manual.south, manual.east, manual.north)
+                            .map_err(|err| {
+                                OrthoImportError::KoordinatTidakValid(err.to_string())
+                            })?;
+                    (
+                        b,
+                        "manual_fallback".to_string(),
+                        4326u32,
+                        Some(format!(
+                            "Failed to read World File: {}. Falling back to manual coordinate bounds.",
+                            e.user_friendly_message()
+                        )),
+                    )
                 } else {
                     return Err(e);
                 }
@@ -175,45 +184,53 @@ pub fn execute_import_option_a(
         }
     } else if let Some(sidecar_file) = sidecar_reader::find_candidate_sidecar_file(&source_path) {
         match sidecar_reader::read_sidecar_envelope(&sidecar_file) {
-            Ok(s_bounds) => {
-                bounds_source = "sidecar_json".to_string();
-                s_bounds
-            }
+            Ok(s_bounds) => (s_bounds, "sidecar_json".to_string(), 4326u32, None),
             Err(e) => {
                 if let Some(ref manual) = payload.manual_bounds {
-                    pipeline_warnings.push(format!(
-                        "Gagal membaca Sidecar JSON: {}. Menggunakan batas koordinat manual sebagai fallback.",
-                        e.user_friendly_message()
-                    ));
-                    bounds_source = "manual_fallback".to_string();
-                    validate_wgs84_bounds(manual.west, manual.south, manual.east, manual.north)
-                        .map_err(|err| OrthoImportError::KoordinatTidakValid(err.to_string()))?
+                    let b =
+                        validate_wgs84_bounds(manual.west, manual.south, manual.east, manual.north)
+                            .map_err(|err| {
+                                OrthoImportError::KoordinatTidakValid(err.to_string())
+                            })?;
+                    (
+                        b,
+                        "manual_fallback".to_string(),
+                        4326u32,
+                        Some(format!(
+                            "Failed to read Sidecar JSON: {}. Falling back to manual coordinate bounds.",
+                            e.user_friendly_message()
+                        )),
+                    )
                 } else {
                     return Err(e);
                 }
             }
         }
     } else if let Some(ref manual) = payload.manual_bounds {
-        validate_wgs84_bounds(manual.west, manual.south, manual.east, manual.north)
-            .map_err(|e| OrthoImportError::KoordinatTidakValid(e.to_string()))?
+        let b = validate_wgs84_bounds(manual.west, manual.south, manual.east, manual.north)
+            .map_err(|e| OrthoImportError::KoordinatTidakValid(e.to_string()))?;
+        (b, "manual".to_string(), 4326u32, None)
     } else {
         return Err(OrthoImportError::KoordinatTidakValid(
-            "Tidak ditemukan informasi koordinat georeferensi (World File / Sidecar JSON) dan koordinat manual tidak disediakan."
+            "No georeference coordinate information found (World File / Sidecar JSON) and no manual coordinates were provided."
                 .to_string(),
         ));
     };
 
     // Ekstrak EXIF (hanya titik kamera drone)
     let exif_meta = exif_reader::read_exif_metadata(&source_path).unwrap_or(None);
-    if let Some(orient_warn) = exif_reader::check_exif_orientation_warning(&source_path) {
-        pipeline_warnings.push(orient_warn);
-    }
+    let orient_warning = exif_reader::check_exif_orientation_warning(&source_path);
+    let pipeline_warnings: Vec<String> = [bounds_warning, orient_warning]
+        .into_iter()
+        .flatten()
+        .collect();
 
     // Siapkan Guard Staging RAII yang aman
+    // Alasan teknis `let mut staging_guard`: `StagingGuard::commit(&mut self)` melucuti auto-cleanup saat rename sukses.
     let mut staging_guard = StagingGuard::for_job(job_id)?;
     let staging_dir = staging_guard.staging_dir().to_path_buf();
     fs::create_dir_all(&staging_dir).map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal membuat folder staging: {}", e))
+        OrthoImportError::InternalError(format!("Failed to create staging folder: {}", e))
     })?;
 
     // Preflight cek ruang hard disk
@@ -358,6 +375,10 @@ pub fn execute_import_option_a(
     let stored_meta = StoredImageMetadata {
         schema_version: 1,
         id: image_id.clone(),
+        project_id:
+            crate::modules::module_03::ortho_source::ortho_scope_logic::normalize_project_scope(
+                payload.project_id.as_deref(),
+            ),
         filename: layer_name.clone(),
         category: ImageCategory::Ortho,
         extension: final_ext,
@@ -378,7 +399,7 @@ pub fn execute_import_option_a(
     // POINT OF NO RETURN: Rename folder staging biner ke tujuan akhir
     fs::rename(&staging_dir, &final_image_dir).map_err(|e| {
         OrthoImportError::InternalError(format!(
-            "Gagal memindahkan folder staging ke tujuan akhir: {}",
+            "Failed to move staging folder to final destination: {}",
             e
         ))
     })?;
@@ -398,6 +419,7 @@ pub fn execute_import_option_a(
     };
 
     if let Err(err) = commit_imported_ortho(
+        store,
         &stored_meta,
         Some(&tech_meta),
         &layer_name,
@@ -405,7 +427,7 @@ pub fn execute_import_option_a(
     ) {
         let _ = fs::remove_dir_all(&final_image_dir);
         return Err(OrthoImportError::InternalError(format!(
-            "Gagal menyimpan metadata citra ke SQLite (folder telah di-rollback): {err}"
+            "Failed to save image metadata to SQLite (folder rolled back): {err}"
         )));
     }
 

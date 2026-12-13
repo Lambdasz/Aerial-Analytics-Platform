@@ -15,13 +15,14 @@ use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::geometry::{
     calculate_area, calculate_distance, calculate_perimeter, validate_coordinate, validate_polygon,
 };
+use crate::modules::module_03::photos::photo_query_logic::normalize_optional_id;
 use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 
 /// Mengonversi slice `[lon, lat]` menjadi `Coordinate` dan memvalidasi rentang WGS84.
 fn vec_to_coordinate(coords: &[f64]) -> Result<Coordinate, MapControllerError> {
     if coords.len() < 2 {
         return Err(MapControllerError::InvalidGeometry(
-            "Koordinat harus memiliki minimal [longitude, latitude]".to_string(),
+            "Coordinate must contain at least [longitude, latitude]".to_string(),
         ));
     }
     let pt = [coords[0], coords[1]];
@@ -55,7 +56,7 @@ pub fn compute_annotation_metrics(
         SpatialGeometry::LineString { coordinates } => {
             if coordinates.len() < 2 {
                 return Err(MapControllerError::InvalidGeometry(
-                    "LineString minimal memiliki 2 titik koordinat".to_string(),
+                    "LineString must have at least 2 coordinate points".to_string(),
                 ));
             }
             let points: Vec<Coordinate> = coordinates
@@ -83,15 +84,18 @@ pub fn create_annotation(
     text: String,
     geometry: SpatialGeometry,
     created_at: String,
+    project_id: Option<String>,
+    session_id: Option<String>,
 ) -> Result<AnnotationFeature, MapControllerError> {
     let (calculated_area_sq_m, calculated_length_m) = compute_annotation_metrics(&geometry)?;
     Ok(AnnotationFeature {
         id,
+        project_id: normalize_optional_id(project_id.as_deref()),
+        session_id: normalize_optional_id(session_id.as_deref()),
         schema_version: 1,
         text,
         geometry,
         created_at,
-        image_id: None,
         calculated_area_sq_m,
         calculated_length_m,
     })

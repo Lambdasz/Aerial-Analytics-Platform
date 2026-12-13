@@ -16,13 +16,15 @@ fn default_schema_version() -> u32 {
 pub struct AnnotationFeature {
     #[serde(alias = "annotation_id")]
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
     pub text: String,
     pub geometry: SpatialGeometry,
     pub created_at: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub image_id: Option<String>,
     /// Luas geodesik hasil perhitungan otoritatif backend (m²), terisi untuk geometri Polygon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calculated_area_sq_m: Option<f64>,

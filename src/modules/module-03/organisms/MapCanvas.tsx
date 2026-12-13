@@ -13,6 +13,7 @@ import { AutoCenterOnImages } from "./AutoCenterOnImages";
 import { SpatialMeasurementLayer } from "./SpatialMeasurementLayer";
 import { PopupLocaleRefresher } from "./PopupLocaleRefresher";
 import type { LayerPayload, MeasurementMode } from "../types/map";
+import type { AoiFeature } from "../types/aoi";
 import type { LayerState, AnnotationFeature } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
 import type { StoredImageMetadata } from "../types/storage";
@@ -20,10 +21,18 @@ import type { StoredImageMetadata } from "../types/storage";
 export interface MapCanvasProps {
   /** Basemap aktif yang sedang digunakan */
   activeBasemap?: BasemapKey;
+  /** ID proyek aktif dari Modul 1 (mengisolasi render hasil spasial per proyek) */
+  activeProjectId?: string | null;
   /** Daftar layer aktif dari Layer Manager */
   layers?: LayerState[];
-  /** Daftar fitur anotasi spasial titik */
+  /** Daftar AOI aktif ter-scope dari Single Source of Truth */
+  aois?: ReadonlyArray<AoiFeature>;
+  /** AOI individual yang disembunyikan dari panel Layers */
+  hiddenAoiIds?: ReadonlySet<string>;
+  /** Daftar fitur anotasi spasial ter-scope */
   annotations?: AnnotationFeature[];
+  /** Anotasi individual yang disembunyikan dari panel Layers */
+  hiddenAnnotationIds?: ReadonlySet<string>;
   /** Marker foto drone dari sesi terbaru (session imagery) */
   markers?: ReadonlyArray<DroneImageMetadata>;
   /** Daftar citra orthomosaic tersimpan (dibagikan ke SavedOrthoImageLayer & SavedAoiLayer) */
@@ -32,6 +41,8 @@ export interface MapCanvasProps {
   markerScopeKey?: string | null;
   /** image_id yang disembunyikan per-foto dari panel Layers */
   hiddenPhotoIds?: ReadonlySet<string>;
+  /** Gabungan hiddenPhotoIds + foto dari sesi yang kartu layer-nya OFF (untuk AOI matching) */
+  effectiveHiddenPhotoIds?: ReadonlySet<string>;
   /** Callback ref saat instance Leaflet map siap */
   onMapReady?: (map: L.Map | null) => void;
   /** Callback saat daftar layer hasil spasial diperbarui */
@@ -47,12 +58,17 @@ export interface MapCanvasProps {
  */
 export const MapCanvas: React.FC<MapCanvasProps> = ({
   activeBasemap = "osm",
+  activeProjectId = null,
   layers = [],
+  aois = [],
+  hiddenAoiIds,
   annotations = [],
+  hiddenAnnotationIds,
   markers = [],
   orthoImages = [],
   markerScopeKey,
   hiddenPhotoIds,
+  effectiveHiddenPhotoIds,
   onMapReady,
   onActiveLayersChange,
   onAoiContextMenu,
@@ -99,11 +115,14 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       <FlightPhotoLayer markers={markers} layers={layers} hiddenPhotoIds={hiddenPhotoIds} />
 
       {/* =========================
-          AREA OF INTEREST (AOI PANE Z-INDEX 350)
+          AREA OF INTEREST (UNIFIED MULTI-PANE PER SESI 240–440)
           ========================= */}
       <SavedAoiLayer
+        aois={aois}
+        hiddenAoiIds={hiddenAoiIds}
+        layers={layers}
         markers={markers}
-        hiddenPhotoIds={hiddenPhotoIds}
+        hiddenPhotoIds={effectiveHiddenPhotoIds ?? hiddenPhotoIds}
         orthoImages={orthoImages}
         isInteractionBlocked={measureMode !== "off"}
         onAoiContextMenu={onAoiContextMenu}
@@ -111,14 +130,22 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       />
 
       {/* =========================
-          SPATIAL RESULTS (OVERLAY PANE Z-INDEX 400 & MARKER PANE 600)
+          SPATIAL RESULTS (UNIFIED LAYER PANE 240–440, SCOPED PER PROJECT)
           ========================= */}
-      <SpatialResultLayer layers={layers} onLayersChange={onActiveLayersChange} />
+      <SpatialResultLayer
+        activeProjectId={activeProjectId}
+        layers={layers}
+        onLayersChange={onActiveLayersChange}
+      />
 
       {/* =========================
-          SPATIAL ANNOTATIONS (OVERLAY PANE Z-INDEX 400 & MARKER PANE 600)
+          SPATIAL ANNOTATIONS (UNIFIED MULTI-PANE PER SESI 240–440)
           ========================= */}
-      <AnnotationLayer annotations={annotations} />
+      <AnnotationLayer
+        annotations={annotations}
+        hiddenAnnotationIds={hiddenAnnotationIds}
+        layers={layers}
+      />
 
       {/* =========================
           AUTO-CENTER (ONCE PER PROJECT/SESSION SCOPE)

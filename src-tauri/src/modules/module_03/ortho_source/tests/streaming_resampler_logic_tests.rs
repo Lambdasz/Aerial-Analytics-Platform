@@ -16,56 +16,74 @@ fn naive_box_filter(
 ) -> Vec<u8> {
     let scale_x = src_w as f64 / dst_w as f64;
     let scale_y = src_h as f64 / dst_h as f64;
-    let mut out = vec![0u8; dst_w as usize * dst_h as usize * channels];
+    let dst_stride = dst_w as usize * channels;
+    // Alasan teknis `let mut out`: buffer referensi diisi per baris via `chunks_exact_mut`.
+    let mut out = vec![0u8; dst_stride * dst_h as usize];
 
-    for y_out in 0..dst_h {
-        let top_in = y_out as f64 * scale_y;
-        let bot_in = (y_out + 1) as f64 * scale_y;
-
-        for x_out in 0..dst_w {
-            let left_in = x_out as f64 * scale_x;
-            let right_in = (x_out + 1) as f64 * scale_x;
-
-            let mut sums = vec![0.0f64; channels];
-            let mut total_w = 0.0f64;
-
+    out.chunks_exact_mut(dst_stride)
+        .enumerate()
+        .for_each(|(y_out, out_row)| {
+            let top_in = y_out as f64 * scale_y;
+            let bot_in = (y_out + 1) as f64 * scale_y;
             let y_start = top_in.floor() as usize;
             let y_end = (bot_in.ceil() as usize).min(src_h as usize);
-            let x_start = left_in.floor() as usize;
-            let x_end = (right_in.ceil() as usize).min(src_w as usize);
 
-            for in_y in y_start..y_end {
-                let wy = (in_y as f64 + 1.0).min(bot_in) - (in_y as f64).max(top_in);
-                if wy <= 0.0 {
-                    continue;
-                }
-                for in_x in x_start..x_end {
-                    let wx = (in_x as f64 + 1.0).min(right_in) - (in_x as f64).max(left_in);
-                    if wx <= 0.0 {
-                        continue;
-                    }
-                    let w = wx * wy;
-                    total_w += w;
-                    let src_idx = (in_y * src_w as usize + in_x) * channels;
-                    for c in 0..channels {
-                        sums[c] += src[src_idx + c] as f64 * w;
-                    }
-                }
-            }
+            out_row
+                .chunks_exact_mut(channels)
+                .enumerate()
+                .for_each(|(x_out, out_px)| {
+                    let left_in = x_out as f64 * scale_x;
+                    let right_in = (x_out + 1) as f64 * scale_x;
+                    let x_start = left_in.floor() as usize;
+                    let x_end = (right_in.ceil() as usize).min(src_w as usize);
 
-            let out_idx = (y_out as usize * dst_w as usize + x_out as usize) * channels;
-            for c in 0..channels {
-                let v = if total_w > 0.0 {
-                    (sums[c] / total_w).round().clamp(0.0, 255.0) as u8
-                } else {
-                    0
-                };
-                out[out_idx + c] = v;
-            }
-        }
-    }
+                    let (sums, total_w) = (y_start..y_end)
+                        .filter_map(|in_y| {
+                            let wy = (in_y as f64 + 1.0).min(bot_in) - (in_y as f64).max(top_in);
+                            (wy > 0.0).then_some((in_y, wy))
+                        })
+                        .fold((vec![0.0f64; channels], 0.0f64), |acc, (in_y, wy)| {
+                            (x_start..x_end)
+                                .filter_map(|in_x| {
+                                    let wx = (in_x as f64 + 1.0).min(right_in)
+                                        - (in_x as f64).max(left_in);
+                                    (wx > 0.0).then_some((in_x, wx * wy))
+                                })
+                                // Alasan teknis `mut sums`: akumulator per channel pada `Iterator::fold`.
+                                .fold(acc, |(mut sums, total_w), (in_x, w)| {
+                                    let src_idx = (in_y * src_w as usize + in_x) * channels;
+                                    sums.iter_mut()
+                                        .zip(&src[src_idx..src_idx + channels])
+                                        .for_each(|(sum, &v)| *sum += v as f64 * w);
+                                    (sums, total_w + w)
+                                })
+                        });
+
+                    out_px.iter_mut().zip(sums.iter()).for_each(|(dst, &sum)| {
+                        *dst = if total_w > 0.0 {
+                            (sum / total_w).round().clamp(0.0, 255.0) as u8
+                        } else {
+                            0
+                        };
+                    });
+                });
+        });
 
     out
+}
+
+fn synthetic_gradient_rgb(src_w: u32, src_h: u32) -> Vec<u8> {
+    (0..src_h)
+        .flat_map(|y| {
+            (0..src_w).flat_map(move |x| {
+                [
+                    ((x * 255) / src_w) as u8,
+                    ((y * 255) / src_h) as u8,
+                    if (x + y) % 2 == 0 { 255 } else { 0 },
+                ]
+            })
+        })
+        .collect()
 }
 
 #[test]
@@ -75,18 +93,9 @@ fn test_fidelity_against_naive_reference_synthetic_gradient_and_edges() {
     let src_h = 77u32;
     let dst_w = 31u32;
     let channels = 3usize;
+    let src_data = synthetic_gradient_rgb(src_w, src_h);
 
-    let mut src_data = vec![0u8; src_w as usize * src_h as usize * channels];
-    for y in 0..src_h {
-        for x in 0..src_w {
-            let idx = (y as usize * src_w as usize + x as usize) * channels;
-            // Buat pola gradien + tepi tajam (checkerboard di pinggir)
-            src_data[idx] = ((x * 255) / src_w) as u8;
-            src_data[idx + 1] = ((y * 255) / src_h) as u8;
-            src_data[idx + 2] = if (x + y) % 2 == 0 { 255 } else { 0 };
-        }
-    }
-
+    // Alasan teknis `let mut resampler`: API streaming `push_row_u8` memerlukan `&mut self`.
     let mut resampler = StreamingResampler::new(
         src_w,
         src_h,
@@ -95,13 +104,12 @@ fn test_fidelity_against_naive_reference_synthetic_gradient_and_edges() {
     )
     .unwrap();
 
-    for y in 0..src_h {
-        let row_start = y as usize * src_w as usize * channels;
-        let row_end = row_start + src_w as usize * channels;
-        resampler
-            .push_row_u8(y, &src_data[row_start..row_end], None)
-            .unwrap();
-    }
+    src_data
+        .chunks_exact(src_w as usize * channels)
+        .enumerate()
+        .for_each(|(y, row)| {
+            resampler.push_row_u8(y as u32, row, None).unwrap();
+        });
 
     let resampled = resampler.finish().unwrap();
     let naive = naive_box_filter(
@@ -116,13 +124,13 @@ fn test_fidelity_against_naive_reference_synthetic_gradient_and_edges() {
     assert_eq!(resampled.data.len(), naive.len());
 
     // Verifikasi deviasi maksimal <= 1 LSB akibat pembulatan floating point
-    let mut max_diff = 0i32;
-    for (&act, &exp) in resampled.data.iter().zip(naive.iter()) {
-        let diff = (act as i32 - exp as i32).abs();
-        if diff > max_diff {
-            max_diff = diff;
-        }
-    }
+    let max_diff = resampled
+        .data
+        .iter()
+        .zip(naive.iter())
+        .map(|(&act, &exp)| (act as i32 - exp as i32).abs())
+        .max()
+        .unwrap_or(0);
     assert!(
         max_diff <= 1,
         "Deviasi streaming resampler terhadap naive reference melebihi 1 LSB! max_diff = {}",
@@ -174,11 +182,11 @@ fn test_u16_input_and_percentile_range_mapping() {
     let row_data = vec![
         1000u16, 1000, 3000, 3000, 5000, 5000, 1000, 3000, 5000, 5000,
     ];
-    for y in 0..src_h {
+    (0..src_h).for_each(|y| {
         resampler
             .push_row_u16(y, &row_data, 1000.0, 5000.0, None)
             .unwrap();
-    }
+    });
 
     let res = resampler.finish().unwrap();
     assert_eq!(res.width, 5);
@@ -234,15 +242,7 @@ fn test_parallel_buffer_resample_matches_naive_and_alpha() {
     let src_h = 77u32;
     let dst_w = 31u32;
     let channels = 3usize;
-    let mut src_data = vec![0u8; src_w as usize * src_h as usize * channels];
-    for y in 0..src_h {
-        for x in 0..src_w {
-            let idx = (y as usize * src_w as usize + x as usize) * channels;
-            src_data[idx] = ((x * 255) / src_w) as u8;
-            src_data[idx + 1] = ((y * 255) / src_h) as u8;
-            src_data[idx + 2] = if (x + y) % 2 == 0 { 255 } else { 0 };
-        }
-    }
+    let src_data = synthetic_gradient_rgb(src_w, src_h);
 
     let resampled =
         resample_buffer_parallel(&src_data, src_w, src_h, dst_w, ChannelCount::Rgb).unwrap();

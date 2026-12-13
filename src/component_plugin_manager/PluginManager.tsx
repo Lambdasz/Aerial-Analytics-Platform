@@ -407,6 +407,7 @@ export function PluginManager() {
         result,
         layerName: `${pluginName} · ${formatTime(new Date(), { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`,
         imageId: execTarget?.imageId ?? null,
+        projectId: selProject || null,
         sessionId: execTarget?.sessionId ?? null,
         pluginId: execPluginId,
         photoFrame: photoFrameArgs(execTarget?.photoFrame),

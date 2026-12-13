@@ -9,6 +9,7 @@
 
 use std::fs::File;
 use std::io::{BufWriter, Read, Write};
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use super::super::constants::MAX_IMAGE_DIMENSION_PX;
@@ -18,6 +19,7 @@ use crate::modules::module_03::error::{MapControllerError, OrthoImportError};
 /// Memvalidasi format berkas dengan memeriksa signature/magic bytes (bukan hanya ekstensi).
 /// Mengembalikan ekstensi normal ("jpg" atau "png").
 pub fn validate_magic_bytes(path: &Path) -> Result<String, MapControllerError> {
+    // Alasan teknis `let mut file` & `let mut header`: `std::io::Read::read` membutuhkan `&mut self` & `&mut [u8]`.
     let mut file = File::open(path)?;
     let mut header = [0u8; 8];
     let bytes_read = file.read(&mut header)?;
@@ -35,32 +37,31 @@ pub fn validate_magic_bytes(path: &Path) -> Result<String, MapControllerError> {
         && (header[0..4] == [0x49, 0x49, 0x2A, 0x00] || header[0..4] == [0x4D, 0x4D, 0x00, 0x2A])
     {
         return Err(MapControllerError::InvalidGeometry(
-            "Berkas adalah GeoTIFF/TIFF. Harap gunakan Opsi B untuk mengimpor berkas TIFF."
-                .to_string(),
+            "File is a GeoTIFF/TIFF. Please use Option B to import TIFF files.".to_string(),
         ));
     }
 
     Err(MapControllerError::InvalidGeometry(
-        "Format berkas tidak valid. Hanya berkas JPG dan PNG asli yang diperbolehkan.".to_string(),
+        "Invalid file format. Only authentic JPG and PNG files are allowed.".to_string(),
     ))
 }
 
 /// Mengekstrak dimensi gambar dari header berkas secara instan tanpa mendecode seluruh piksel ke RAM.
 pub fn validate_image_dimensions(path: &Path) -> Result<(u32, u32), MapControllerError> {
     let (width, height) = image::image_dimensions(path).map_err(|e| {
-        MapControllerError::InvalidGeometry(format!("Gagal membaca header dimensi citra: {}", e))
+        MapControllerError::InvalidGeometry(format!("Failed to read image dimension header: {}", e))
     })?;
 
     if width > MAX_IMAGE_DIMENSION_PX || height > MAX_IMAGE_DIMENSION_PX {
         return Err(MapControllerError::InvalidGeometry(format!(
-            "Dimensi citra {}x{} piksel melebihi batas maksimal 16.384 piksel per sisi.",
+            "Image dimensions {}x{} pixels exceed the 16,384-pixel per-side limit.",
             width, height
         )));
     }
 
     if width == 0 || height == 0 {
         return Err(MapControllerError::InvalidGeometry(
-            "Dimensi citra tidak valid (0 piksel).".to_string(),
+            "Invalid image dimensions (0 pixels).".to_string(),
         ));
     }
 
@@ -77,33 +78,31 @@ pub fn validate_wgs84_bounds(
 ) -> Result<[[f64; 2]; 2], MapControllerError> {
     if west.is_nan() || south.is_nan() || east.is_nan() || north.is_nan() {
         return Err(MapControllerError::InvalidGeometry(
-            "Nilai koordinat tidak boleh kosong atau NaN.".to_string(),
+            "Coordinate values must not be empty or NaN.".to_string(),
         ));
     }
 
     if !(-90.0..=90.0).contains(&south) || !(-90.0..=90.0).contains(&north) {
         return Err(MapControllerError::InvalidGeometry(
-            "Nilai lintang (latitude) harus berada dalam rentang -90 hingga 90 derajat."
-                .to_string(),
+            "Latitude values must be within -90 to 90 degrees.".to_string(),
         ));
     }
 
     if !(-180.0..=180.0).contains(&west) || !(-180.0..=180.0).contains(&east) {
         return Err(MapControllerError::InvalidGeometry(
-            "Nilai bujur (longitude) harus berada dalam rentang -180 hingga 180 derajat."
-                .to_string(),
+            "Longitude values must be within -180 to 180 degrees.".to_string(),
         ));
     }
 
     if south >= north {
         return Err(MapControllerError::InvalidGeometry(
-            "Lintang selatan (South) harus lebih kecil dari lintang utara (North).".to_string(),
+            "South latitude must be less than North latitude.".to_string(),
         ));
     }
 
     if west >= east {
         return Err(MapControllerError::InvalidGeometry(
-            "Bujur barat (West) harus lebih kecil dari bujur timur (East).".to_string(),
+            "West longitude must be less than East longitude.".to_string(),
         ));
     }
 
@@ -130,6 +129,7 @@ pub fn check_disk_space_preflight(
             .encode_wide()
             .chain(std::iter::once(0))
             .collect();
+        // Alasan teknis `let mut`: FFI Windows `GetDiskFreeSpaceExW` mewajibkan 3 out-pointer `*mut u64`.
         let mut free_bytes_available: u64 = 0;
         let mut total_number_of_bytes: u64 = 0;
         let mut total_number_of_free_bytes: u64 = 0;
@@ -153,7 +153,7 @@ pub fn check_disk_space_preflight(
             let req_mb = required_bytes as f64 / (1024.0 * 1024.0);
             let free_mb = free_bytes_available as f64 / (1024.0 * 1024.0);
             return Err(OrthoImportError::DiskPenuh(format!(
-                "{:.1} MB (tersedia: {:.1} MB)",
+                "{:.1} MB (available: {:.1} MB)",
                 req_mb, free_mb
             )));
         }
@@ -166,7 +166,7 @@ pub fn check_disk_space_preflight(
                 let req_mb = required_bytes as f64 / (1024.0 * 1024.0);
                 let free_mb = free_bytes as f64 / (1024.0 * 1024.0);
                 return Err(OrthoImportError::DiskPenuh(format!(
-                    "{:.1} MB (tersedia: {:.1} MB)",
+                    "{:.1} MB (available: {:.1} MB)",
                     req_mb, free_mb
                 )));
             }
@@ -186,48 +186,63 @@ pub fn stream_copy_with_cancellation<F>(
 where
     F: FnMut(f64),
 {
+    // Alasan teknis `let mut src`: `std::io::Read::read` membutuhkan `&mut self` untuk memajukan cursor file.
     let mut src = File::open(source_path)
-        .map_err(|e| OrthoImportError::FileKorup(format!("Gagal membuka berkas sumber: {}", e)))?;
+        .map_err(|e| OrthoImportError::FileKorup(format!("Failed to open source file: {}", e)))?;
     let total_bytes = src
         .metadata()
         .map(|m| m.len())
-        .map_err(|e| OrthoImportError::FileKorup(format!("Gagal membaca metadata file: {}", e)))?;
+        .map_err(|e| OrthoImportError::FileKorup(format!("Failed to read file metadata: {}", e)))?;
 
     let dst = File::create(target_path).map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal membuat berkas tujuan: {}", e))
+        OrthoImportError::InternalError(format!("Failed to create destination file: {}", e))
     })?;
+    // Alasan teknis `let mut writer` & `buffer`: `std::io::Write` + reuse buffer 64 KB O(1) RAM.
     let mut writer = BufWriter::new(dst);
-
     let mut buffer = [0u8; 65536]; // 64 KB buffer
-    let mut bytes_copied: u64 = 0;
 
-    loop {
-        if cancel_token.is_cancelled() {
-            return Err(OrthoImportError::Dibatalkan);
-        }
+    let copy_res = std::iter::repeat(()).try_fold(
+        0u64,
+        |bytes_copied, ()| -> ControlFlow<Result<u64, OrthoImportError>, u64> {
+            if cancel_token.is_cancelled() {
+                return ControlFlow::Break(Err(OrthoImportError::Dibatalkan));
+            }
 
-        let bytes_read = src.read(&mut buffer).map_err(|e| {
-            OrthoImportError::InternalError(format!("Gagal membaca buffer streaming: {}", e))
-        })?;
+            let bytes_read = match src.read(&mut buffer) {
+                Ok(0) => return ControlFlow::Break(Ok(bytes_copied)),
+                Ok(n) => n,
+                Err(e) => {
+                    return ControlFlow::Break(Err(OrthoImportError::InternalError(format!(
+                        "Failed to read streaming buffer: {}",
+                        e
+                    ))));
+                }
+            };
 
-        if bytes_read == 0 {
-            break;
-        }
+            if let Err(e) = writer.write_all(&buffer[..bytes_read]) {
+                return ControlFlow::Break(Err(OrthoImportError::InternalError(format!(
+                    "Failed to write streaming buffer: {}",
+                    e
+                ))));
+            }
 
-        writer.write_all(&buffer[..bytes_read]).map_err(|e| {
-            OrthoImportError::InternalError(format!("Gagal menulis buffer streaming: {}", e))
-        })?;
+            let next_copied = bytes_copied + bytes_read as u64;
+            if total_bytes > 0 {
+                let pct = (next_copied as f64 / total_bytes as f64) * 100.0;
+                on_progress(pct);
+            }
 
-        bytes_copied += bytes_read as u64;
+            ControlFlow::Continue(next_copied)
+        },
+    );
 
-        if total_bytes > 0 {
-            let pct = (bytes_copied as f64 / total_bytes as f64) * 100.0;
-            on_progress(pct);
-        }
-    }
+    let bytes_copied = match copy_res {
+        ControlFlow::Break(res) => res?,
+        ControlFlow::Continue(total) => total,
+    };
 
     writer.flush().map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal flush buffer streaming: {}", e))
+        OrthoImportError::InternalError(format!("Failed to flush streaming buffer: {}", e))
     })?;
 
     Ok(bytes_copied)

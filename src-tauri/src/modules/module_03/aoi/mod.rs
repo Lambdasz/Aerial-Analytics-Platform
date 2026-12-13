@@ -12,7 +12,7 @@ pub mod aoi_builder_logic;
 pub mod aoi_entity_struct;
 pub mod aoi_ipc_cmd;
 pub mod aoi_ipc_struct;
-pub mod aoi_orm_struct;
+mod aoi_orm_struct;
 pub mod aoi_storage_io;
 
 #[cfg(test)]
@@ -20,9 +20,6 @@ mod tests;
 
 pub use aoi_builder_logic::create_aoi;
 pub use aoi_entity_struct::*;
-pub use aoi_ipc_cmd::{delete_saved_aoi, get_saved_aois, save_aoi, save_new_aoi_cmd};
-pub use aoi_ipc_struct::*;
 
 // Alias kompatibilitas mundur internal
-pub use aoi_entity_struct as types;
 pub use aoi_ipc_cmd as commands;

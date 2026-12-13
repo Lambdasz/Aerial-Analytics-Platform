@@ -15,8 +15,6 @@ pub mod geospatial_projection_logic;
 pub mod haversine_distance_logic;
 pub mod spherical_excess_logic;
 
-pub use geometry_ipc_cmd::*;
-pub use geometry_ipc_struct::*;
 pub use geometry_validation_logic::*;
 pub use geospatial_projection_logic::*;
 pub use haversine_distance_logic::*;

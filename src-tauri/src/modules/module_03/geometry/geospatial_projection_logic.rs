@@ -29,7 +29,7 @@ pub const WGS84_INV_F: f64 = 298.257223563;
 pub fn epsg3857_to_wgs84(x: f64, y: f64) -> Result<(f64, f64), OrthoImportError> {
     if x.is_nan() || y.is_nan() || x.is_infinite() || y.is_infinite() {
         return Err(OrthoImportError::KoordinatTidakValid(
-            "Nilai koordinat EPSG:3857 tidak valid (NaN atau tak hingga)".to_string(),
+            "Invalid EPSG:3857 coordinates (NaN or infinite)".to_string(),
         ));
     }
 
@@ -39,7 +39,7 @@ pub fn epsg3857_to_wgs84(x: f64, y: f64) -> Result<(f64, f64), OrthoImportError>
 
     if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "Hasil konversi EPSG:3857 di luar jangkauan WGS84: lat={}, lon={}",
+            "EPSG:3857 conversion result is out of WGS84 range: lat={}, lon={}",
             lat, lon
         )));
     }
@@ -68,14 +68,14 @@ pub fn utm_to_wgs84(
 ) -> Result<(f64, f64), OrthoImportError> {
     if !(1..=60).contains(&zone) {
         return Err(OrthoImportError::CrsTidakDidukung(format!(
-            "Zona UTM '{}' tidak valid. Zona harus bernilai 1 sampai 60",
+            "Invalid UTM zone '{}'. Zone must be between 1 and 60",
             zone
         )));
     }
 
     if easting.is_nan() || northing.is_nan() || easting.is_infinite() || northing.is_infinite() {
         return Err(OrthoImportError::KoordinatTidakValid(
-            "Nilai koordinat UTM tidak valid (NaN atau tak hingga)".to_string(),
+            "Invalid UTM coordinates (NaN or infinite)".to_string(),
         ));
     }
 
@@ -142,7 +142,7 @@ pub fn utm_to_wgs84(
 
     if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "Hasil konversi UTM Zona {}{} di luar jangkauan WGS84: lat={}, lon={}",
+            "UTM Zone {}{} conversion result is out of WGS84 range: lat={}, lon={}",
             zone,
             if is_south { 'S' } else { 'N' },
             lat,
@@ -160,7 +160,7 @@ pub fn project_to_wgs84(x: f64, y: f64, epsg_code: u32) -> Result<(f64, f64), Or
             // Sudah WGS84: perhatikan konvensi x=lon, y=lat
             if !(-90.0..=90.0).contains(&y) || !(-180.0..=180.0).contains(&x) {
                 return Err(OrthoImportError::KoordinatTidakValid(format!(
-                    "Koordinat WGS84 di luar batas: lat={}, lon={}",
+                    "WGS84 coordinates out of bounds: lat={}, lon={}",
                     y, x
                 )));
             }
@@ -194,7 +194,7 @@ pub fn compute_wgs84_envelope_from_corners(
 ) -> Result<[[f64; 2]; 2], OrthoImportError> {
     if corners.is_empty() {
         return Err(OrthoImportError::KoordinatTidakValid(
-            "Daftar titik sudut citra kosong".to_string(),
+            "Image corner list is empty".to_string(),
         ));
     }
 
@@ -218,7 +218,7 @@ pub fn compute_wgs84_envelope_from_corners(
 
     if min_lat >= max_lat || min_lon >= max_lon {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "Envelope bounds tidak valid: south={}, north={}, west={}, east={}",
+            "Invalid envelope bounds: south={}, north={}, west={}, east={}",
             min_lat, max_lat, min_lon, max_lon
         )));
     }

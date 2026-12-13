@@ -11,6 +11,7 @@ fn sample_meta() -> StoredImageMetadata {
     StoredImageMetadata {
         schema_version: 1,
         id: "ortho_1000".to_string(),
+        project_id: None,
         filename: "Kebun Sawit.tif".to_string(),
         category: ImageCategory::Ortho,
         extension: "png".to_string(),

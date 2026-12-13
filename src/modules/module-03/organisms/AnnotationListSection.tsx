@@ -8,6 +8,8 @@ import { useI18n } from "../../../lib/i18n";
 
 export interface AnnotationListSectionProps {
   annotations: AnnotationFeature[];
+  /** Label konteks sesi target saat membuat anotasi baru. */
+  createScopeLabel?: string | null;
   isPickingAnnotation: boolean;
   pickingGeomType: AnnotationGeomType;
   isAnnotationModalOpen: boolean;
@@ -21,6 +23,7 @@ export interface AnnotationListSectionProps {
 
 export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
   annotations,
+  createScopeLabel,
   isPickingAnnotation,
   pickingGeomType,
   isAnnotationModalOpen,
@@ -65,6 +68,25 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
             {t("m03.ann.count", { count: annotations.length })}
           </div>
         </div>
+        {createScopeLabel && (
+          <span
+            style={{
+              fontSize: "10.5px",
+              fontWeight: 600,
+              color: "#475569",
+              background: "rgba(15, 23, 42, 0.06)",
+              padding: "3px 8px",
+              borderRadius: "999px",
+              maxWidth: "160px",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+            title={createScopeLabel}
+          >
+            {createScopeLabel}
+          </span>
+        )}
       </div>
 
       {/* Tombol Utama Catat Anotasi Spasial */}

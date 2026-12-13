@@ -3,6 +3,7 @@ import * as L from "leaflet";
 import { useAOI } from "./useAOI";
 import { deleteSavedAoi, saveAoi as saveAoiToStorage } from "../services/api";
 import type { AoiFeature, Polygon } from "../types/aoi";
+import type { EntityCreateScope } from "../lib/sessionOverlays";
 import { translate } from "../../../lib/i18n";
 import { localizeError } from "../../../lib/i18n/errors";
 
@@ -12,6 +13,8 @@ function generateAoiId(): string {
 
 export interface UseAoiModalWorkflowOptions {
   map: L.Map | null;
+  /** Scope target `(projectId, sessionId)` untuk pembuatan AOI baru. */
+  createScope?: EntityCreateScope;
 }
 
 export interface UseAoiModalWorkflowReturn {
@@ -53,6 +56,7 @@ export interface UseAoiModalWorkflowReturn {
  */
 export function useAoiModalWorkflow({
   map,
+  createScope,
 }: UseAoiModalWorkflowOptions): UseAoiModalWorkflowReturn {
   const {
     draftPolygon,
@@ -169,7 +173,10 @@ export function useAoiModalWorkflow({
     try {
       if (editingAoi) {
         if (isModifyingPolygon && draftPolygon) {
-          await saveAoi(editingAoi.properties.aoi_id, aoiName.trim(), aoiType.trim());
+          await saveAoi(editingAoi.properties.aoi_id, aoiName.trim(), aoiType.trim(), {
+            projectId: editingAoi.properties.project_id ?? createScope?.projectId ?? null,
+            sessionId: editingAoi.properties.session_id ?? null,
+          });
         } else {
           const updated: AoiFeature = {
             ...editingAoi,
@@ -179,8 +186,8 @@ export function useAoiModalWorkflow({
               aoi_type: aoiType.trim() || undefined,
             },
           };
-          await saveAoiToStorage(updated);
-          window.dispatchEvent(new CustomEvent("aoi:saved", { detail: updated }));
+          const persisted = await saveAoiToStorage(updated);
+          window.dispatchEvent(new CustomEvent("aoi:saved", { detail: persisted }));
         }
         setIsModalOpen(false);
         setEditingAoi(null);
@@ -189,7 +196,10 @@ export function useAoiModalWorkflow({
         setAoiName(translate("m03.aoi.defaultName"));
         setAoiType(translate("m03.aoi.defaultType"));
       } else {
-        await saveAoi(aoiId.trim(), aoiName.trim(), aoiType.trim());
+        await saveAoi(aoiId.trim(), aoiName.trim(), aoiType.trim(), {
+          projectId: createScope?.projectId ?? null,
+          sessionId: createScope?.sessionId ?? null,
+        });
         setIsModalOpen(false);
         setAoiId(generateAoiId());
         setAoiName(translate("m03.aoi.defaultName"));

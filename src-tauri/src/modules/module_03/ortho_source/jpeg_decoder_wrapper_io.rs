@@ -23,17 +23,18 @@ pub fn decode_jpeg_with_idct_scale(
     max_target_dim: u32,
 ) -> Result<JpegIdctDecoded, OrthoImportError> {
     let file = File::open(source_path)
-        .map_err(|e| OrthoImportError::FileKorup(format!("Gagal membuka berkas JPEG: {}", e)))?;
+        .map_err(|e| OrthoImportError::FileKorup(format!("Failed to open JPEG file: {}", e)))?;
     let buf_reader = BufReader::new(file);
 
+    // Alasan teknis `let mut decoder`: `jpeg_decoder::Decoder` memerlukan `&mut self` untuk read_info/scale/decode.
     let mut decoder = jpeg_decoder::Decoder::new(buf_reader);
     decoder.read_info().map_err(|e| {
-        OrthoImportError::FileKorup(format!("Gagal membaca info header JPEG: {}", e))
+        OrthoImportError::FileKorup(format!("Failed to read JPEG header info: {}", e))
     })?;
 
-    let info = decoder
-        .info()
-        .ok_or_else(|| OrthoImportError::FileKorup("Header JPEG tidak memuat info".to_string()))?;
+    let info = decoder.info().ok_or_else(|| {
+        OrthoImportError::FileKorup("JPEG header does not contain image info".to_string())
+    })?;
     let (orig_w, orig_h) = (info.width as u32, info.height as u32);
 
     let is_progressive = info.coding_process == jpeg_decoder::CodingProcess::DctProgressive;
@@ -48,24 +49,22 @@ pub fn decode_jpeg_with_idct_scale(
             let tw = ((orig_w as f32 * scale).round() as u16).max(1);
             let th = ((orig_h as f32 * scale).round() as u16).max(1);
             decoder.scale(tw, th).map_err(|e| {
-                OrthoImportError::InternalError(format!("Gagal mengatur IDCT scale: {}", e))
+                OrthoImportError::InternalError(format!("Failed to set IDCT scale: {}", e))
             })?
         } else {
             (orig_w as u16, orig_h as u16)
         };
 
-    let mut pixels = decoder
+    let decoded_pixels = decoder
         .decode()
-        .map_err(|e| OrthoImportError::FileKorup(format!("Gagal mendecode JPEG: {}", e)))?;
+        .map_err(|e| OrthoImportError::FileKorup(format!("Failed to decode JPEG: {}", e)))?;
 
     // Normalisasi format piksel: jika Grayscale (L8), ekspansi ke RGB 8-bit (3 byte per piksel)
-    if info.pixel_format == jpeg_decoder::PixelFormat::L8 {
-        let mut rgb = Vec::with_capacity(pixels.len() * 3);
-        for p in pixels {
-            rgb.extend_from_slice(&[p, p, p]);
-        }
-        pixels = rgb;
-    }
+    let pixels = if info.pixel_format == jpeg_decoder::PixelFormat::L8 {
+        decoded_pixels.into_iter().flat_map(|p| [p, p, p]).collect()
+    } else {
+        decoded_pixels
+    };
 
     Ok(JpegIdctDecoded {
         width: actual_w as u32,

@@ -22,6 +22,7 @@ export interface AoiPluginExecutionSession {
 
 export interface UseAoiPluginWorkflowParams {
   map: L.Map | null;
+  activeProjectId?: string | null;
   markers: ReadonlyArray<DroneImageMetadata>;
   hiddenPhotoIds?: ReadonlySet<string>;
   orthoImages: ReadonlyArray<StoredImageMetadata>;
@@ -33,6 +34,7 @@ export interface UseAoiPluginWorkflowParams {
  */
 export function useAoiPluginWorkflow({
   map,
+  activeProjectId = null,
   markers,
   hiddenPhotoIds,
   orthoImages,
@@ -188,6 +190,7 @@ export function useAoiPluginWorkflow({
           result,
           layerName: `${plugin.name} · ${aoiLabel}`,
           imageId: target.imageId ?? null,
+          projectId: activeProjectId ?? aoi.properties.project_id ?? null,
           sessionId: target.sessionId ?? null,
           pluginId: plugin.id,
           aoiId: aoi.properties.aoi_id,
@@ -213,7 +216,7 @@ export function useAoiPluginWorkflow({
         );
       }
     },
-    [executionSession],
+    [activeProjectId, executionSession],
   );
 
   const handleFocusAoi = useCallback(

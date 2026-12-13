@@ -12,6 +12,7 @@ import {
   resolveMultiPolygonArea,
 } from "../lib/leaflet/spatialLayerBuilder";
 import { ensureLayerPane, LAYER_PANE_Z_MAX } from "../lib/layerOrder";
+import { filterSpatialResultsForProject, matchesActiveProject } from "../lib/spResultScope";
 import { MIN_POLYGON_FEATURE_ZOOM, MIN_POINT_FEATURE_ZOOM } from "../config/mapConfig";
 
 interface SpatialLayerEntry {
@@ -86,6 +87,7 @@ export function useSpatialResultLayers(
   minPolygonZoom = MIN_POLYGON_FEATURE_ZOOM,
   minPointZoom = MIN_POINT_FEATURE_ZOOM,
   layers: LayerState[] = [],
+  activeProjectId: string | null = null,
 ) {
   const map = useMap();
   const layersRef = useRef<Map<string, SpatialLayerEntry>>(new Map());
@@ -96,8 +98,8 @@ export function useSpatialResultLayers(
     layersPropRef.current = layers;
   }, [layers]);
 
-  /** Pane for an image-overlay result, stacked by its position in the layer list. */
-  const rasterPaneFor = React.useCallback(
+  /** Unified Leaflet pane for any spatial result layer (raster or vector), stacked by Layer List order. */
+  const layerPaneFor = React.useCallback(
     (layerId: string): string => {
       const match = layersPropRef.current.find(
         (l) => l.layer_id === layerId || l.source_id === layerId,
@@ -158,9 +160,14 @@ export function useSpatialResultLayers(
   useEffect(() => {
     // 1. Terapkan opacity ke seluruh layer yang ada, dan urutan tumpuk (pane z-index)
     layers.forEach((layer) => {
-      const entry = layersRef.current.get(layer.layer_id);
+      const entry =
+        layersRef.current.get(layer.layer_id) ??
+        (layer.source_id ? layersRef.current.get(layer.source_id) : undefined);
       if (entry) {
         ensureLayerPane(map, layer.layer_id, layer.z_index);
+        if (layer.source_id && layer.source_id !== layer.layer_id) {
+          ensureLayerPane(map, layer.source_id, layer.z_index);
+        }
         applyOpacityToLayer(entry.polygonGroup, layer.opacity);
         applyOpacityToLayer(entry.pointGroup, layer.opacity);
       }
@@ -311,7 +318,7 @@ export function useSpatialResultLayers(
         const { group, polygonGroup, pointGroup, pointLayers } = buildLayerGroupWithPoints(
           payload,
           true,
-          rasterPaneFor(payload.layer_id),
+          layerPaneFor(payload.layer_id),
         );
 
         const matching = layersPropRef.current.find(
@@ -340,30 +347,36 @@ export function useSpatialResultLayers(
       enforceZOrderHierarchy();
     };
 
-    // Muat data hasil spasial dari storage `/storage/spatial_results/`
-    getSavedSpatialResults()
-      .then((savedPayloads) => {
-        if (cancelled) return;
-        const payloads = Array.isArray(savedPayloads)
-          ? savedPayloads
-          : ((savedPayloads as unknown as { results?: LayerPayload[] })?.results ?? []);
-        if (payloads.length > 0) {
-          const cmds: MapLayerCommand[] = payloads.map((payload) => ({
-            action: "load_spatial_result",
-            payload,
-          }));
-          renderCommands(cmds);
-        }
-      })
-      .catch((err) => {
-        console.warn("Gagal memuat saved spatial layers:", err);
-      });
+    // Muat data hasil spasial berbasis proyek dari SQLite (`sp_result` table)
+    if (activeProjectId) {
+      getSavedSpatialResults(activeProjectId)
+        .then((savedPayloads) => {
+          if (cancelled) return;
+          const rawPayloads = Array.isArray(savedPayloads)
+            ? savedPayloads
+            : ((savedPayloads as unknown as { results?: LayerPayload[] })?.results ?? []);
+          const payloads = filterSpatialResultsForProject(rawPayloads, activeProjectId);
+          if (payloads.length > 0) {
+            const cmds: MapLayerCommand[] = payloads.map((payload) => ({
+              action: "load_spatial_result",
+              payload,
+            }));
+            renderCommands(cmds);
+          }
+        })
+        .catch((err) => {
+          console.warn("Gagal memuat saved spatial layers:", err);
+        });
+    }
 
-    // Event listener jika ada spatial result baru yang disimpan
+    // Event listener jika ada spatial result baru yang disimpan (hanya untuk proyek aktif)
     const handleSpatialResultSaved = (event: Event) => {
       const customEvent = event as CustomEvent<LayerPayload>;
       if (customEvent.detail) {
         const payload = customEvent.detail;
+        if (!matchesActiveProject(payload.project_id, activeProjectId)) {
+          return;
+        }
         const existing = layersRef.current.get(payload.layer_id);
         if (existing) {
           if (map.hasLayer(existing.polygonGroup)) {
@@ -383,7 +396,7 @@ export function useSpatialResultLayers(
         const { group, polygonGroup, pointGroup, pointLayers } = buildLayerGroupWithPoints(
           payload,
           true,
-          rasterPaneFor(payload.layer_id),
+          layerPaneFor(payload.layer_id),
         );
 
         const matching = layersPropRef.current.find(
@@ -491,7 +504,37 @@ export function useSpatialResultLayers(
       currentLayers.clear();
       setActiveLayers([]);
     };
-  }, [enforceZOrderHierarchy, map, minPolygonZoom, minPointZoom, rasterPaneFor]);
+  }, [activeProjectId, enforceZOrderHierarchy, layerPaneFor, map, minPolygonZoom, minPointZoom]);
+
+  // Tangani klik tombol Detail di dalam mini-popup Leaflet untuk membuka SpResultDetailModal
+  useEffect(() => {
+    const handleMiniPopupClick = (ev: MouseEvent) => {
+      const target = ev.target as HTMLElement | null;
+      const btn = target?.closest<HTMLButtonElement>("[data-action='open-sp-result-detail']");
+      if (!btn) return;
+
+      ev.preventDefault();
+      ev.stopPropagation();
+
+      const layerId = btn.getAttribute("data-layer-id");
+      if (!layerId) return;
+
+      const rawIdx = Number.parseInt(btn.getAttribute("data-feature-index") ?? "0", 10);
+      const featureIndex = Number.isFinite(rawIdx) && rawIdx >= 0 ? rawIdx : 0;
+
+      map.closePopup();
+      window.dispatchEvent(
+        new CustomEvent("open-sp-result-detail", {
+          detail: { layerId, featureIndex },
+        }),
+      );
+    };
+
+    document.addEventListener("click", handleMiniPopupClick, true);
+    return () => {
+      document.removeEventListener("click", handleMiniPopupClick, true);
+    };
+  }, [map]);
 
   return { activeLayers };
 }

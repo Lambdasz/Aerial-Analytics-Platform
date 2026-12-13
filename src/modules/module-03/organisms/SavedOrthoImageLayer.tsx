@@ -41,15 +41,8 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
   const activeOutlinesRef = useRef<Map<string, L.Rectangle>>(new Map());
   const [storageRoot, setStorageRoot] = useState<string | null>(() => getCachedStorageRoot());
 
-  // State mode tampilan per citra: true = ON (tampil gambar), false = OFF (mode outline hemat memori)
-  const [displayModes, setDisplayModes] = useState<Record<string, boolean>>(() => {
-    try {
-      const saved = localStorage.getItem("aap_ortho_display_modes");
-      return saved ? (JSON.parse(saved) as Record<string, boolean>) : {};
-    } catch {
-      return {};
-    }
-  });
+  // State fallback in-memory bila prop `layers` belum tersedia (persistensi utama ada di SQLite via LayerManager)
+  const [displayModes, setDisplayModes] = useState<Record<string, boolean>>({});
 
   // Muat daftar citra dari storage (hanya jika tidak dipasok lewat prop `orthoImages`)
   useEffect(() => {
@@ -372,27 +365,13 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
         }),
       );
 
-      // 2. Simpan juga ke displayModes & localStorage tanpa menimpa data layer lain
+      // 2. Sinkronkan state fallback lokal untuk render seketika (persistensi SQLite ditangani useManagedLayers)
       setDisplayModes((prev) => {
-        let currentStored: Record<string, boolean> = {};
-        try {
-          const raw = localStorage.getItem("aap_ortho_display_modes");
-          if (raw) {
-            currentStored = JSON.parse(raw) as Record<string, boolean>;
-          }
-        } catch {
-          // ignore
-        }
-        const nextMap = { ...currentStored, ...prev, [targetId]: nextVal };
+        const nextMap: Record<string, boolean> = { ...prev, [targetId]: nextVal };
         if (matchingLayer) {
           if (matchingLayer.layer_id) nextMap[matchingLayer.layer_id] = nextVal;
           if (matchingLayer.source_id) nextMap[matchingLayer.source_id] = nextVal;
           if (matchingLayer.layer_name) nextMap[matchingLayer.layer_name] = nextVal;
-        }
-        try {
-          localStorage.setItem("aap_ortho_display_modes", JSON.stringify(nextMap));
-        } catch (err) {
-          console.warn("Gagal menyimpan preferensi display mode:", err);
         }
         return nextMap;
       });

@@ -1,5 +1,5 @@
 import React, { useState, useSyncExternalStore } from "react";
-import { Icon } from "@blueprintjs/core";
+import { Icon, type IconName } from "@blueprintjs/core";
 import {
   getCachedStorageRoot,
   resolveImageSrc,
@@ -27,6 +27,9 @@ export interface ResultPhotoProps {
   size?: "small" | "medium" | "large";
   alt?: string;
   onClick?: () => void;
+  /** Fallback ikon geometri bersih saat gambar gagal dimuat (tanpa teks "No Image"). */
+  fallbackIcon?: IconName;
+  fallbackColor?: string;
 }
 
 export const ResultPhoto: React.FC<ResultPhotoProps> = ({
@@ -35,6 +38,8 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
   size = "medium",
   alt: altProp,
   onClick,
+  fallbackIcon,
+  fallbackColor,
 }) => {
   const { t } = useI18n();
   const alt = altProp ?? t("m03.pop.resultPhoto");
@@ -60,8 +65,37 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
     }
   };
 
-  // 1. Kondisi: Tidak ada gambar atau gambar gagal dimuat -> Placeholder "No Image"
+  // 1. Kondisi: Tidak ada gambar atau gambar gagal dimuat
   if (!safeResolvedSrc || hasFailed) {
+    if (fallbackIcon) {
+      const accent = fallbackColor || "#22c55e";
+      return (
+        <div
+          className="result-photo-geom-badge"
+          onClick={onClick}
+          onKeyDown={onClick ? handleKeyDown : undefined}
+          role={onClick ? "button" : undefined}
+          tabIndex={onClick ? 0 : undefined}
+          style={{
+            width: dimensions.width,
+            height: dimensions.height,
+            borderRadius: 10,
+            background: `${accent}18`,
+            border: `1px solid ${accent}40`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: accent,
+            flexShrink: 0,
+            cursor: onClick ? "pointer" : "default",
+            userSelect: "none",
+          }}
+        >
+          <Icon icon={fallbackIcon} size={dimensions.iconSize} color={accent} />
+        </div>
+      );
+    }
+
     return (
       <div
         className="result-photo-placeholder no-image"

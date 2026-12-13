@@ -1,7 +1,7 @@
 //! Sinkronisasi database SQLite berbasis Diesel ORM untuk citra ortomosaik (`ortho_source`).
 //!
-//! Menangani ringkasan cascade delete, penghapusan transaksional dependensi (`ortho_image`,
-//! `layer`, dan `annotation`), migrasi satu-kali berkas JSON legacy di disk ke SQLite,
+//! Menangani ringkasan cascade delete, penghapusan transaksional dependensi (`ortho_image`
+//! dan `layer`), migrasi satu-kali berkas JSON legacy di disk ke SQLite,
 //! rekonsiliasi folder `map_storage/images/` terhadap tabel SQLite, serta registrasi layer ortho.
 
 use std::collections::HashSet;
@@ -15,8 +15,7 @@ use diesel::sqlite::SqliteConnection;
 use super::ortho_metadata_struct::{DeleteOrthoSummary, StoredImageMetadata, TechnicalMetadata};
 use super::ortho_orm_struct::OrthoImageRow;
 use super::ortho_storage_io::{get_images_dir, validate_ortho_id};
-use crate::modules::module_03::annotations::store as anno_store;
-use crate::modules::module_03::db_io;
+use crate::modules::module_03::db_io::MapStore;
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::layers::store as layer_store;
 use crate::modules::module_03::layers::types::LayerState;
@@ -32,7 +31,7 @@ pub fn ortho_image_exists(
     Ok(found)
 }
 
-/// Menghitung ringkasan dependensi cascade (layer & anotasi SQLite) menggunakan koneksi Diesel ORM.
+/// Menghitung ringkasan dependensi cascade (layer SQLite) menggunakan koneksi Diesel ORM.
 pub fn get_ortho_cascade_summary_with_conn(
     conn: &mut SqliteConnection,
     id: &str,
@@ -40,41 +39,44 @@ pub fn get_ortho_cascade_summary_with_conn(
     validate_ortho_id(id)?;
 
     let layer_exists = layer_store::layer_exists(conn, id)?;
-    let anno_count = anno_store::count_annotations_by_image_id(conn, id)?;
 
     Ok(DeleteOrthoSummary {
         id: id.to_string(),
         image_deleted: false,
         layer_deleted: layer_exists,
-        annotations_deleted_count: anno_count,
     })
 }
 
-/// Menghitung data cascade (layer dan anotasi terikat pada SQLite) sebelum penghapusan citra.
-pub fn get_ortho_cascade_summary(id: &str) -> Result<DeleteOrthoSummary, MapControllerError> {
+/// Menghitung data cascade (layer terikat pada SQLite) sebelum penghapusan citra.
+pub fn get_ortho_cascade_summary(
+    store: &MapStore,
+    id: &str,
+) -> Result<DeleteOrthoSummary, MapControllerError> {
     validate_ortho_id(id)?;
-    db_io::with_global_db_connection(|conn| get_ortho_cascade_summary_with_conn(conn, id))
+    store.with_connection(|conn| get_ortho_cascade_summary_with_conn(conn, id))
 }
 
-/// Menghapus entri `ortho_image` beserta seluruh dependensi SQLite (`layer` dan `annotation`)
-/// dalam satu transaksi Diesel ORM. Mengembalikan `(ortho_deleted, layer_deleted, anno_count)`.
+/// Menghapus entri `ortho_image` beserta dependensi SQLite (`layer`)
+/// dalam satu transaksi Diesel ORM. Mengembalikan `(ortho_deleted, layer_deleted)`.
 pub fn delete_ortho_db_records_with_conn(
     conn: &mut SqliteConnection,
     id: &str,
-) -> Result<(bool, bool, usize), MapControllerError> {
+) -> Result<(bool, bool), MapControllerError> {
     conn.transaction::<_, MapControllerError, _>(|tx| {
         let ortho_changes =
             diesel::delete(ortho_image::table.filter(ortho_image::id.eq(id))).execute(tx)?;
         let layer_deleted = layer_store::delete_saved_layer(tx, id)?;
-        let anno_count = anno_store::delete_annotations_by_image_id(tx, id)?;
-        Ok((ortho_changes > 0, layer_deleted, anno_count))
+        Ok((ortho_changes > 0, layer_deleted))
     })
 }
 
-/// Menghapus dependensi SQLite (`ortho_image`, `layer`, dan `annotation` terikat)
-/// dalam satu transaksi Diesel ORM menggunakan koneksi global.
-pub fn delete_ortho_db_dependents(id: &str) -> Result<(bool, bool, usize), MapControllerError> {
-    db_io::with_global_db_connection(|conn| delete_ortho_db_records_with_conn(conn, id))
+/// Menghapus dependensi SQLite (`ortho_image` dan `layer` terikat)
+/// dalam satu transaksi Diesel ORM via [`MapStore`].
+pub fn delete_ortho_db_dependents(
+    store: &MapStore,
+    id: &str,
+) -> Result<(bool, bool), MapControllerError> {
+    store.with_connection(|conn| delete_ortho_db_records_with_conn(conn, id))
 }
 
 /// Fungsi murni: mengekstrak `image_id` dari nama folder karantina `.trash_{id}_{timestamp}`.
@@ -112,63 +114,63 @@ pub fn migrate_legacy_ortho_json_in_dir(
     };
 
     let now = chrono::Utc::now().to_rfc3339();
-    let mut migrated = 0usize;
 
-    let legacy_dirs = entries.flatten().filter_map(|entry| {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
-        (path.is_dir() && is_managed_image_folder(&name)).then_some((name, path))
-    });
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            (path.is_dir() && is_managed_image_folder(&name)).then_some((name, path))
+        })
+        .try_fold(0usize, |migrated, (folder_name, path)| {
+            let meta_file = path.join("meta.json");
+            let tech_file = path.join("metadata.json");
+            if !meta_file.is_file() {
+                if tech_file.is_file() {
+                    let _ = fs::remove_file(&tech_file);
+                }
+                return Ok(migrated);
+            }
 
-    for (folder_name, path) in legacy_dirs {
-        let meta_file = path.join("meta.json");
-        let tech_file = path.join("metadata.json");
-        if !meta_file.is_file() {
+            let parsed_meta = fs::read_to_string(&meta_file)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<StoredImageMetadata>(&raw).ok())
+                .map(|meta| {
+                    if meta.id.is_empty() {
+                        StoredImageMetadata {
+                            id: folder_name.clone(),
+                            ..meta
+                        }
+                    } else {
+                        meta
+                    }
+                });
+
+            let Some(meta) = parsed_meta else {
+                return Ok(migrated);
+            };
+
+            let parsed_tech = tech_file
+                .is_file()
+                .then(|| fs::read_to_string(&tech_file).ok())
+                .flatten()
+                .and_then(|raw| serde_json::from_str::<TechnicalMetadata>(&raw).ok());
+
+            let row = OrthoImageRow::from_metadata(&meta, parsed_tech.as_ref(), None, None, &now)?;
+            let inserted = diesel::insert_into(ortho_image::table)
+                .values(&row)
+                .on_conflict(ortho_image::id)
+                .do_nothing()
+                .execute(conn)?;
+
+            // Bersihkan berkas JSON legacy setelah data aman tersimpan di SQLite
+            let _ = fs::remove_file(&meta_file);
             if tech_file.is_file() {
                 let _ = fs::remove_file(&tech_file);
             }
-            continue;
-        }
 
-        let parsed_meta = fs::read_to_string(&meta_file)
-            .ok()
-            .and_then(|raw| serde_json::from_str::<StoredImageMetadata>(&raw).ok())
-            .map(|mut meta| {
-                if meta.id.is_empty() {
-                    meta.id = folder_name.clone();
-                }
-                meta
-            });
-
-        let Some(meta) = parsed_meta else {
-            continue;
-        };
-
-        let parsed_tech = tech_file
-            .is_file()
-            .then(|| fs::read_to_string(&tech_file).ok())
-            .flatten()
-            .and_then(|raw| serde_json::from_str::<TechnicalMetadata>(&raw).ok());
-
-        let row = OrthoImageRow::from_metadata(&meta, parsed_tech.as_ref(), None, None, &now)?;
-        let inserted = diesel::insert_into(ortho_image::table)
-            .values(&row)
-            .on_conflict(ortho_image::id)
-            .do_nothing()
-            .execute(conn)?;
-
-        if inserted > 0 {
-            migrated += 1;
-        }
-
-        // Bersihkan berkas JSON legacy setelah data aman tersimpan di SQLite
-        let _ = fs::remove_file(&meta_file);
-        if tech_file.is_file() {
-            let _ = fs::remove_file(&tech_file);
-        }
-    }
-
-    Ok(migrated)
+            Ok(migrated + usize::from(inserted > 0))
+        })
 }
 
 /// Menangani sisa folder karantina `.trash_*` terhadap keberadaan baris `ortho_image`/`layer` di SQLite.
@@ -208,26 +210,34 @@ fn reconcile_quarantined_folders(conn: &mut SqliteConnection, images_dir: &Path)
 /// Auto-heal: mendaftarkan ulang layer raster yang hilang di tabel `layer`
 /// berdasarkan baris yang ada di tabel SQLite `ortho_image`.
 fn auto_heal_missing_layers(conn: &mut SqliteConnection) -> Result<(), MapControllerError> {
-    let ortho_rows: Vec<(String, String)> = ortho_image::table
-        .select((ortho_image::id, ortho_image::filename))
+    let ortho_rows: Vec<(String, String, Option<String>)> = ortho_image::table
+        .select((
+            ortho_image::id,
+            ortho_image::filename,
+            ortho_image::project_id,
+        ))
         .load(conn)?;
 
-    for (id, filename) in ortho_rows {
-        if layer_store::layer_exists(conn, &id).unwrap_or(false) {
-            continue;
-        }
-        let layer_state = LayerState {
-            layer_id: id.clone(),
-            layer_name: filename,
-            category: "raster".to_string(),
-            is_visible: true,
-            opacity: 1.0,
-            z_index: 10,
-            source_type: Some("raster".to_string()),
-            source_id: Some(id),
-        };
-        let _ = layer_store::save_layer(conn, &layer_state);
-    }
+    ortho_rows
+        .into_iter()
+        .for_each(|(id, filename, project_id)| {
+            if layer_store::layer_exists(conn, &id).unwrap_or(false) {
+                return;
+            }
+            let layer_state = LayerState {
+                layer_id: id.clone(),
+                layer_name: filename,
+                category: "raster".to_string(),
+                is_visible: true,
+                opacity: 1.0,
+                z_index: 10,
+                source_type: Some("raster".to_string()),
+                source_id: Some(id),
+                project_id,
+                session_id: None,
+            };
+            let _ = layer_store::save_layer(conn, &layer_state);
+        });
 
     Ok(())
 }
@@ -271,9 +281,9 @@ fn remove_orphan_raster_layers(
         .map(|layer_state| layer_state.layer_id)
         .collect();
 
-    for orphan_id in orphan_ids {
-        let _ = layer_store::delete_saved_layer(conn, &orphan_id);
-    }
+    orphan_ids.iter().for_each(|orphan_id| {
+        let _ = layer_store::delete_saved_layer(conn, orphan_id);
+    });
 
     Ok(())
 }
@@ -297,9 +307,9 @@ pub fn reconcile_storage_layers_with_conn(
     reconcile_storage_layers_in_dir(conn, &images_dir)
 }
 
-/// Merekonsiliasi `map_storage/images` terhadap SQLite menggunakan koneksi DB global.
-pub fn reconcile_storage_layers() -> Result<(), MapControllerError> {
-    db_io::with_global_db_connection(reconcile_storage_layers_with_conn)
+/// Merekonsiliasi `map_storage/images` terhadap SQLite via [`MapStore`].
+pub fn reconcile_storage_layers(store: &MapStore) -> Result<(), MapControllerError> {
+    store.with_connection(reconcile_storage_layers_with_conn)
 }
 
 /// Mendaftarkan konfigurasi layer orthomosaic baru ke tabel SQLite `layer` menggunakan koneksi eksplisit.
@@ -307,6 +317,7 @@ pub fn register_ortho_layer_with_conn(
     conn: &mut SqliteConnection,
     image_id: &str,
     layer_name: &str,
+    project_id: Option<&str>,
 ) -> Result<LayerState, MapControllerError> {
     validate_ortho_id(image_id)?;
 
@@ -319,6 +330,8 @@ pub fn register_ortho_layer_with_conn(
         z_index: 10,
         source_type: Some("raster".to_string()),
         source_id: Some(image_id.to_string()),
+        project_id: super::ortho_scope_logic::normalize_project_scope(project_id),
+        session_id: None,
     };
 
     layer_store::save_layer(conn, &layer_state)?;

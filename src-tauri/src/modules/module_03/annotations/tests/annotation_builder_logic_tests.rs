@@ -12,8 +12,12 @@ fn test_create_annotation_point() {
             coordinates: vec![116.833, -1.270],
         },
         "2026-11-29T00:00:00Z".into(),
+        Some("proj_1".into()),
+        Some("ses_1".into()),
     )
     .expect("valid point");
+    assert_eq!(anno.project_id.as_deref(), Some("proj_1"));
+    assert_eq!(anno.session_id.as_deref(), Some("ses_1"));
     assert_eq!(anno.calculated_area_sq_m, None);
     assert_eq!(anno.calculated_length_m, None);
 }
@@ -27,6 +31,8 @@ fn test_create_annotation_linestring_calculates_length() {
             coordinates: vec![vec![116.833, -1.270], vec![116.835, -1.270]],
         },
         "2026-11-29T00:00:00Z".into(),
+        None,
+        None,
     )
     .expect("valid linestring");
     assert_eq!(anno.calculated_area_sq_m, None);
@@ -49,8 +55,12 @@ fn test_create_annotation_polygon_calculates_area_and_perimeter() {
             ]],
         },
         "2026-11-29T00:00:00Z".into(),
+        Some("  proj_x ".into()),
+        Some("   ".into()),
     )
     .expect("valid polygon");
+    assert_eq!(anno.project_id.as_deref(), Some("proj_x"));
+    assert_eq!(anno.session_id, None);
     assert!(anno.calculated_area_sq_m.expect("area") > 0.0);
     assert!(anno.calculated_length_m.expect("perimeter") > 0.0);
 }

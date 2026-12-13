@@ -1,15 +1,8 @@
 //! Helper database SQLite in-memory bersama untuk unit tests Modul 03.
 
-use std::path::Path;
-use std::sync::Once;
-
 use diesel::connection::SimpleConnection;
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
-
-use crate::modules::module_03::db_io::init_orm_db;
-
-static TEST_GLOBAL_DB_INIT: Once = Once::new();
 
 fn init_test_schema(conn: &mut SqliteConnection) {
     conn.batch_execute(
@@ -57,20 +50,13 @@ fn init_test_schema(conn: &mut SqliteConnection) {
          );",
     )
     .expect("init module 01 tables for orm test");
-    crate::modules::module_03::schema::migrate_map_schema(conn).expect("migrate module 03 schema");
+    crate::modules::module_03::orm::migration_io::migrate_map_schema(conn)
+        .expect("migrate module 03 schema");
 }
 
 pub(crate) fn open_in_memory_orm_db() -> SqliteConnection {
+    // Alasan teknis `let mut`: inisialisasi skema & migrasi Diesel memerlukan `&mut SqliteConnection`.
     let mut conn = SqliteConnection::establish(":memory:").expect("in-memory diesel sqlite");
     init_test_schema(&mut conn);
     conn
-}
-
-pub(crate) fn ensure_test_global_orm_db() {
-    TEST_GLOBAL_DB_INIT.call_once(|| {
-        let shared =
-            init_orm_db(Path::new(":memory:")).expect("init global in-memory diesel sqlite");
-        let mut conn = shared.lock().expect("lock global test orm db");
-        init_test_schema(&mut conn);
-    });
 }

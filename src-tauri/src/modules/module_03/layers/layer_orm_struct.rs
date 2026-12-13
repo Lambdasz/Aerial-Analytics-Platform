@@ -36,6 +36,8 @@ impl LayerRow {
             z_index: self.z_index.max(0) as usize,
             source_type: self.source_type,
             source_id: self.source_id,
+            project_id: self.project_id,
+            session_id: self.session_id,
         }
     }
 }

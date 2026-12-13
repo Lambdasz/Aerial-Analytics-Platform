@@ -160,46 +160,47 @@ export function AnalysePlotsDialog({
   const abortRef = useRef(false);
   const activeJobRef = useRef<string | null>(null);
 
-  // Load plugins, projects, and orthomosaics when the dialog opens.
+  // Load plugins and projects when the dialog opens.
   useEffect(() => {
     const controller = new AbortController();
     const live = () => !controller.signal.aborted;
-    const request = isOpen
-      ? Promise.all([getInstalledPlugins(), listProjects(), listOrthoImages()])
-      : null;
-    const apply = ([installed, projectList, orthoList]: [
-      PluginSummary[],
-      Project[],
-      StoredImageMetadata[] | null | undefined,
-    ]) => {
+    const request = isOpen ? Promise.all([getInstalledPlugins(), listProjects()]) : null;
+    const apply = ([installed, projectList]: [PluginSummary[], Project[]]) => {
       const enabled = installed.filter((plugin) => plugin.enabled);
-      const validOrthos = (orthoList ?? []).filter(
-        (ortho) => ortho.bounds && !ortho.is_corrupted && ortho.id,
-      );
       setPlugins(enabled);
       setPluginId((previous) => previous || enabled[0]?.id || "");
       setProjects(projectList);
       setProjectId((previous) => previous || projectList[0]?.id || "");
-      setOrthos(validOrthos);
-      setOrthoId((previous) => previous || validOrthos[0]?.id || "");
       setIsLoading(false);
     };
     request?.then((loaded) => live() && apply(loaded)).catch(() => live() && setIsLoading(false));
     return () => controller.abort();
   }, [isOpen]);
 
-  // Load sessions whenever the selected project changes.
+  // Load sessions and project-scoped orthomosaics whenever the selected project changes.
   useEffect(() => {
     const controller = new AbortController();
     const live = () => !controller.signal.aborted;
-    const apply = (loaded: Session[]) => {
-      setSessions(loaded);
-      setSessionId(loaded[0]?.id ?? "");
+    const apply = ([loadedSessions, orthoList]: [
+      Session[],
+      StoredImageMetadata[] | null | undefined,
+    ]) => {
+      const validOrthos = (orthoList ?? []).filter(
+        (ortho) => ortho.bounds && !ortho.is_corrupted && ortho.id,
+      );
+      setSessions(loadedSessions);
+      setSessionId(loadedSessions[0]?.id ?? "");
       setImages([]);
       setImageId("");
+      setOrthos(validOrthos);
+      setOrthoId((previous) =>
+        validOrthos.some((ortho) => ortho.id === previous) ? previous : (validOrthos[0]?.id ?? ""),
+      );
     };
-    const request = projectId ? getSessionsByProject(projectId) : null;
-    request?.then((loaded) => live() && apply(loaded)).catch(() => live() && apply([]));
+    const request = projectId
+      ? Promise.all([getSessionsByProject(projectId), listOrthoImages(projectId)])
+      : null;
+    request?.then((loaded) => live() && apply(loaded)).catch(() => live() && apply([[], []]));
     return () => controller.abort();
   }, [projectId]);
 

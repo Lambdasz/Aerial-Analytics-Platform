@@ -37,7 +37,7 @@ impl<'a, W: Write> Write for CancellableWriter<'a, W> {
         if let Some(t) = self.token {
             if t.is_cancelled() {
                 return Err(std::io::Error::other(
-                    "Operasi dibatalkan saat proses kompresi display",
+                    "Operation cancelled during display compression",
                 ));
             }
         }
@@ -49,7 +49,7 @@ impl<'a, W: Write> Write for CancellableWriter<'a, W> {
         if let Some(t) = self.token {
             if t.is_cancelled() {
                 return Err(std::io::Error::other(
-                    "Operasi dibatalkan saat proses kompresi display",
+                    "Operation cancelled during display compression",
                 ));
             }
         }

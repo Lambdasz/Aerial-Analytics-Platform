@@ -21,7 +21,7 @@ use crate::modules::module_03::storage_utils::get_storage_root;
 /// Guard penguncian eksklusif file instance aplikasi.
 /// Saat struct ini di-drop, OS otomatis melepaskan lock file.
 #[derive(Debug)]
-pub struct AppInstanceLock {
+struct AppInstanceLock {
     _file: File,
 }
 
@@ -30,7 +30,7 @@ impl AppInstanceLock {
     ///
     /// Pada Windows, menggunakan `share_mode(0)` (dwShareMode = 0) sehingga proses kedua
     /// yang mencoba membuka file ini akan langsung ditolak oleh kernel dengan `ERROR_SHARING_VIOLATION`.
-    pub fn try_acquire(lock_path: PathBuf) -> Result<Self, OrthoImportError> {
+    fn try_acquire(lock_path: PathBuf) -> Result<Self, OrthoImportError> {
         if let Some(parent) = lock_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -38,6 +38,7 @@ impl AppInstanceLock {
         #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
+            // Alasan teknis `let mut file`: `std::io::Write::write_all` pada file lock memerlukan `&mut self`.
             let mut file = OpenOptions::new()
                 .read(true)
                 .write(true)
@@ -49,19 +50,19 @@ impl AppInstanceLock {
                     if e.raw_os_error() == Some(32) {
                         // ERROR_SHARING_VIOLATION (OS error 32): proses lain sedang membuka berkas lock
                         OrthoImportError::AplikasiSudahBerjalan(format!(
-                            "Instansi aplikasi lain sedang berjalan (kunci eksklusif '{}' aktif): {}",
+                            "Another application instance is already running (exclusive lock '{}' active): {}",
                             lock_path.display(),
                             e
                         ))
                     } else {
                         // Error I/O lain (PermissionDenied, ReadOnly, dsb)
                         eprintln!(
-                            "[INSTANCE LOCK] Kegagalan I/O saat membuka berkas lock '{}' (bukan sharing violation): {}",
+                            "[INSTANCE LOCK] I/O failure opening lock file '{}' (not a sharing violation): {}",
                             lock_path.display(),
                             e
                         );
                         OrthoImportError::InternalError(format!(
-                            "Gagal mengakses berkas lock instance '{}': {}",
+                            "Failed to access instance lock file '{}': {}",
                             lock_path.display(),
                             e
                         ))
@@ -77,6 +78,7 @@ impl AppInstanceLock {
 
         #[cfg(not(windows))]
         {
+            // Alasan teknis `let mut file`: `std::io::Write::write_all` pada file lock memerlukan `&mut self`.
             let mut file = OpenOptions::new()
                 .read(true)
                 .write(true)
@@ -85,12 +87,12 @@ impl AppInstanceLock {
                 .open(&lock_path)
                 .map_err(|e| {
                     eprintln!(
-                        "[INSTANCE LOCK] Kegagalan I/O saat membuka berkas lock '{}': {}",
+                        "[INSTANCE LOCK] I/O failure opening lock file '{}': {}",
                         lock_path.display(),
                         e
                     );
                     OrthoImportError::InternalError(format!(
-                        "Gagal membuka berkas lock instance '{}': {}",
+                        "Failed to open instance lock file '{}': {}",
                         lock_path.display(),
                         e
                     ))
@@ -99,18 +101,18 @@ impl AppInstanceLock {
             file.try_lock().map_err(|e| match e {
                 std::fs::TryLockError::WouldBlock => {
                     OrthoImportError::AplikasiSudahBerjalan(format!(
-                        "Instansi aplikasi lain sedang berjalan (advisory flock '{}' aktif)",
+                        "Another application instance is already running (advisory flock '{}' active)",
                         lock_path.display()
                     ))
                 }
                 std::fs::TryLockError::Error(io_err) => {
                     eprintln!(
-                        "[INSTANCE LOCK] Kegagalan I/O saat mengunci flock '{}': {}",
+                        "[INSTANCE LOCK] I/O failure acquiring flock '{}': {}",
                         lock_path.display(),
                         io_err
                     );
                     OrthoImportError::InternalError(format!(
-                        "Gagal mengunci berkas lock instance '{}': {}",
+                        "Failed to lock instance lock file '{}': {}",
                         lock_path.display(),
                         io_err
                     ))
@@ -135,7 +137,7 @@ pub fn is_primary_instance() -> bool {
 }
 
 /// Mengatur status instansi primer (berguna untuk pengujian atau override).
-pub fn set_is_primary_instance(val: bool) {
+fn set_is_primary_instance(val: bool) {
     IS_PRIMARY_INSTANCE.store(val, std::sync::atomic::Ordering::SeqCst);
 }
 
@@ -143,7 +145,7 @@ pub fn set_is_primary_instance(val: bool) {
 pub fn require_primary_instance() -> Result<(), OrthoImportError> {
     if !is_primary_instance() {
         return Err(OrthoImportError::AplikasiSudahBerjalan(
-            "Operasi modifikasi storage ditolak: aplikasi dibuka dalam instansi sekunder (mode hanya-baca aktif).".to_string(),
+            "Storage modification rejected: application is running as a secondary instance (read-only mode active).".to_string(),
         ));
     }
     Ok(())
@@ -155,14 +157,15 @@ fn get_lock_holder() -> &'static Mutex<Option<AppInstanceLock>> {
 }
 
 /// Mendapatkan path file kunci instance `map_storage/.app.lock`.
-pub fn get_app_lock_path() -> PathBuf {
+fn get_app_lock_path() -> PathBuf {
     get_storage_root().join(".app.lock")
 }
 
 /// Mencoba mengunci instance aplikasi tunggal global.
 pub fn acquire_global_instance_lock() -> Result<(), OrthoImportError> {
+    // Alasan teknis `let mut holder`: `MutexGuard` memerlukan akses mutable (`DerefMut`) untuk menyimpan lock instance.
     let mut holder = get_lock_holder().lock().map_err(|e| {
-        OrthoImportError::InternalError(format!("Gagal mengunci mutex app lock: {}", e))
+        OrthoImportError::InternalError(format!("Failed to lock app instance mutex: {}", e))
     })?;
 
     if holder.is_some() {

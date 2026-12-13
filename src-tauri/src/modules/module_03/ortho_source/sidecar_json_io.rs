@@ -52,11 +52,11 @@ pub fn find_candidate_sidecar_file(image_path: &Path) -> Option<PathBuf> {
 /// Membaca bounding box WGS84 dari berkas Sidecar JSON.
 pub fn read_sidecar_envelope(sidecar_path: &Path) -> Result<[[f64; 2]; 2], OrthoImportError> {
     let content = fs::read_to_string(sidecar_path).map_err(|e| {
-        OrthoImportError::FileKorup(format!("Gagal membaca berkas Sidecar JSON: {}", e))
+        OrthoImportError::FileKorup(format!("Failed to read Sidecar JSON file: {}", e))
     })?;
 
     let meta: GenericSidecarMeta = serde_json::from_str(&content).map_err(|e| {
-        OrthoImportError::FileKorup(format!("Format berkas Sidecar JSON tidak valid: {}", e))
+        OrthoImportError::FileKorup(format!("Invalid Sidecar JSON file format: {}", e))
     })?;
 
     // Format 1: field eksplisit west, south, east, north
@@ -97,7 +97,7 @@ pub fn read_sidecar_envelope(sidecar_path: &Path) -> Result<[[f64; 2]; 2], Ortho
     }
 
     Err(OrthoImportError::KoordinatTidakValid(
-        "Sidecar JSON tidak memuat format bounding box WGS84 yang dapat dikenali".to_string(),
+        "Sidecar JSON does not contain a recognizable WGS84 bounding box format".to_string(),
     ))
 }
 
@@ -105,30 +105,30 @@ pub fn read_sidecar_envelope(sidecar_path: &Path) -> Result<[[f64; 2]; 2], Ortho
 fn validate_envelope(s: f64, w: f64, n: f64, e: f64) -> Result<[[f64; 2]; 2], OrthoImportError> {
     if s.is_nan() || w.is_nan() || n.is_nan() || e.is_nan() {
         return Err(OrthoImportError::KoordinatTidakValid(
-            "Nilai koordinat pada Sidecar JSON memuat NaN".to_string(),
+            "Sidecar JSON coordinate values contain NaN".to_string(),
         ));
     }
     if !(-90.0..=90.0).contains(&s) || !(-90.0..=90.0).contains(&n) {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "Nilai latitude di luar rentang [-90, 90]: south={}, north={}",
+            "Latitude out of range [-90, 90]: south={}, north={}",
             s, n
         )));
     }
     if !(-180.0..=180.0).contains(&w) || !(-180.0..=180.0).contains(&e) {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "Nilai longitude di luar rentang [-180, 180]: west={}, east={}",
+            "Longitude out of range [-180, 180]: west={}, east={}",
             w, e
         )));
     }
     if s >= n {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "South ({}) harus lebih kecil dari North ({})",
+            "South ({}) must be less than North ({})",
             s, n
         )));
     }
     if w >= e {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "West ({}) harus lebih kecil dari East ({})",
+            "West ({}) must be less than East ({})",
             w, e
         )));
     }

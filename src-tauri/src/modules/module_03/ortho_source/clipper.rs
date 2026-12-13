@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 pub use super::clipper_struct::{AoiOrthoClipResult, ClipperError, PixelBBox, SliceWindow};
 use super::store::get_images_dir;
 use super::types::StoredImageMetadata;
+use crate::modules::module_03::db_io::MapStore;
 
 // ============================================================================
 // 1. FUNCTIONAL CORE (Pure Functions, Zero I/O)
@@ -35,12 +36,12 @@ pub fn polygon_to_pixel_bbox(
 ) -> Result<PixelBBox, ClipperError> {
     if polygon_coords.len() < 3 {
         return Err(ClipperError::InvalidGeometry(
-            "Poligon membutuhkan minimal 3 koordinat posisi".to_string(),
+            "Polygon requires at least 3 coordinate positions".to_string(),
         ));
     }
     if img_w == 0 || img_h == 0 {
         return Err(ClipperError::InvalidGeometry(
-            "Dimensi citra tidak valid (0 piksel)".to_string(),
+            "Invalid image dimensions (0 pixels)".to_string(),
         ));
     }
 
@@ -51,31 +52,26 @@ pub fn polygon_to_pixel_bbox(
 
     if south >= north || west >= east {
         return Err(ClipperError::InvalidGeometry(
-            "Batas koordinat raster tidak valid (south >= north atau west >= east)".to_string(),
+            "Invalid raster coordinate bounds (south >= north or west >= east)".to_string(),
         ));
     }
 
-    let mut poly_min_lon = f64::INFINITY;
-    let mut poly_max_lon = f64::NEG_INFINITY;
-    let mut poly_min_lat = f64::INFINITY;
-    let mut poly_max_lat = f64::NEG_INFINITY;
-
-    for point in polygon_coords {
-        let lon = point[0];
-        let lat = point[1];
-        if lon < poly_min_lon {
-            poly_min_lon = lon;
-        }
-        if lon > poly_max_lon {
-            poly_max_lon = lon;
-        }
-        if lat < poly_min_lat {
-            poly_min_lat = lat;
-        }
-        if lat > poly_max_lat {
-            poly_max_lat = lat;
-        }
-    }
+    let (poly_min_lon, poly_max_lon, poly_min_lat, poly_max_lat) = polygon_coords.iter().fold(
+        (
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ),
+        |(min_lon, max_lon, min_lat, max_lat), &[lon, lat]| {
+            (
+                min_lon.min(lon),
+                max_lon.max(lon),
+                min_lat.min(lat),
+                max_lat.max(lat),
+            )
+        },
+    );
 
     // Fast-fail: cek irisan spasial (interseksi AABB)
     if poly_max_lon < west || poly_min_lon > east || poly_max_lat < south || poly_min_lat > north {
@@ -211,44 +207,37 @@ pub fn calculate_slices(bbox: &PixelBBox, chunk_size: u32, overlap: u32) -> Vec<
         chunk
     };
 
-    let mut windows = Vec::new();
-    let mut row = bbox.min_row;
+    let axis_slices = |start: u32, end: u32| -> Vec<(u32, u32)> {
+        std::iter::successors(Some(start), move |&pos| {
+            let len = chunk.min(end - pos);
+            (pos + len < end).then_some(pos + step)
+        })
+        .take_while(move |&pos| pos < end)
+        .map(move |pos| (pos, chunk.min(end - pos)))
+        .collect()
+    };
 
-    while row < bbox.max_row {
-        let slice_h = chunk.min(bbox.max_row - row);
-        let mut col = bbox.min_col;
+    let rows = axis_slices(bbox.min_row, bbox.max_row);
+    let cols = axis_slices(bbox.min_col, bbox.max_col);
+    let total = rows.len() * cols.len();
 
-        while col < bbox.max_col {
-            let slice_w = chunk.min(bbox.max_col - col);
-
-            windows.push(SliceWindow {
-                slice_index: 0, // diisi nanti
-                total_slices: 0,
-                col_offset: col,
-                row_offset: row,
-                width: slice_w,
-                height: slice_h,
-            });
-
-            if col + slice_w >= bbox.max_col {
-                break;
-            }
-            col += step;
-        }
-
-        if row + slice_h >= bbox.max_row {
-            break;
-        }
-        row += step;
-    }
-
-    let total = windows.len();
-    for (i, win) in windows.iter_mut().enumerate() {
-        win.slice_index = i;
-        win.total_slices = total;
-    }
-
-    windows
+    rows.into_iter()
+        .flat_map(|(row_offset, height)| {
+            cols.iter()
+                .map(move |&(col_offset, width)| (row_offset, height, col_offset, width))
+        })
+        .enumerate()
+        .map(
+            |(slice_index, (row_offset, height, col_offset, width))| SliceWindow {
+                slice_index,
+                total_slices: total,
+                col_offset,
+                row_offset,
+                width,
+                height,
+            },
+        )
+        .collect()
 }
 
 // ============================================================================
@@ -262,7 +251,7 @@ pub fn crop_raster_region(
     output_path: &Path,
 ) -> Result<(), ClipperError> {
     let img = image::open(source_img_path)
-        .map_err(|e| ClipperError::ImageError(format!("Gagal membuka citra sumber: {}", e)))?;
+        .map_err(|e| ClipperError::ImageError(format!("Failed to open source image: {}", e)))?;
 
     let cropped = img.crop_imm(
         window.col_offset,
@@ -273,7 +262,7 @@ pub fn crop_raster_region(
 
     cropped
         .save(output_path)
-        .map_err(|e| ClipperError::ImageError(format!("Gagal menyimpan potongan citra: {}", e)))?;
+        .map_err(|e| ClipperError::ImageError(format!("Failed to save clipped image: {}", e)))?;
 
     Ok(())
 }
@@ -286,12 +275,13 @@ pub fn crop_raster_region(
 /// - Metadata koordinat & dimensi dibaca dari tabel SQLite `ortho_image`.
 /// - Memprioritaskan `original.tif` jika tersimpan di disk, lalu fallback ke `display.png` atau `display.jpg`.
 pub fn clip_orthomosaic_for_plot(
+    store: &MapStore,
     ortho_id: &str,
     polygon_coords: &[[f64; 2]],
     staging_dir: &Path,
     plot_id: &str,
 ) -> Result<Vec<PathBuf>, ClipperError> {
-    let source = resolve_ortho_source_image(ortho_id)?;
+    let source = resolve_ortho_source_image(store, ortho_id)?;
     let bbox = polygon_to_pixel_bbox(
         polygon_coords,
         source.bounds,
@@ -345,8 +335,7 @@ pub(super) fn resolve_ortho_source_from_meta(
         .find(|(path, _)| path.is_file())
         .ok_or_else(|| {
             ClipperError::ImageError(
-                "Tidak ditemukan berkas citra orthomosaic (original.tif atau display.png)"
-                    .to_string(),
+                "No orthomosaic image file found (original.tif or display.png)".to_string(),
             )
         })?;
 
@@ -365,17 +354,47 @@ pub(super) fn resolve_ortho_source_from_meta(
     })
 }
 
-/// Memuat berkas sumber dan dimensi raster terbaik dari SQLite (`ortho_image`) & direktori biner.
-fn resolve_ortho_source_image(ortho_id: &str) -> Result<ResolvedOrthoSource, ClipperError> {
-    let target_dir = get_images_dir().join(ortho_id);
+/// Memuat berkas sumber dan dimensi raster terbaik dari koneksi SQLite & direktori biner eksplisit.
+fn resolve_ortho_source_with_conn(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    images_dir: &Path,
+    ortho_id: &str,
+) -> Result<ResolvedOrthoSource, ClipperError> {
+    let target_dir = images_dir.join(ortho_id);
     if !target_dir.is_dir() {
         return Err(ClipperError::OrthoNotFound(ortho_id.to_string()));
     }
-
-    let meta = super::ortho_storage_io::get_ortho_image(ortho_id)
+    let meta = super::ortho_storage_io::get_ortho_image_with_conn(conn, images_dir, ortho_id)
         .map_err(|_| ClipperError::MissingBounds)?;
-
     resolve_ortho_source_from_meta(&target_dir, &meta)
+}
+
+/// Memuat berkas sumber dan dimensi raster terbaik dari SQLite (`ortho_image`) via [`MapStore`].
+fn resolve_ortho_source_image(
+    store: &MapStore,
+    ortho_id: &str,
+) -> Result<ResolvedOrthoSource, ClipperError> {
+    let images_dir = get_images_dir();
+    store
+        .with_connection(|conn| Ok(resolve_ortho_source_with_conn(conn, &images_dir, ortho_id)))
+        .map_err(|e| ClipperError::ImageError(e.to_string()))?
+}
+
+/// Memotong satu sub-citra PNG dari orthomosaic menggunakan koneksi SQLite & direktori biner eksplisit.
+///
+/// Khusus pengujian terisolasi end-to-end (SQLite in-memory + tempdir) tanpa menyentuh state global.
+#[cfg(test)]
+pub(crate) fn clip_orthomosaic_for_aoi_with_conn(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    images_dir: &Path,
+    ortho_id: &str,
+    polygon_coords: &[[f64; 2]],
+    staging_dir: &Path,
+    aoi_id: &str,
+    max_dimension: u32,
+) -> Result<AoiOrthoClipResult, ClipperError> {
+    let source = resolve_ortho_source_with_conn(conn, images_dir, ortho_id)?;
+    clip_resolved_source_for_aoi(&source, polygon_coords, staging_dir, aoi_id, max_dimension)
 }
 
 /// Memotong satu sub-citra PNG dari orthomosaic sesuai bounding box poligon AOI.
@@ -384,13 +403,24 @@ fn resolve_ortho_source_image(ortho_id: &str) -> Result<ResolvedOrthoSource, Cli
 /// diperkecil secara proporsional agar aman dieksekusi oleh plugin `single_image`
 /// tanpa memicu OOM, sambil tetap mengembalikan bounds WGS84 dan GSD yang presisi.
 pub fn clip_orthomosaic_for_aoi_single(
+    store: &MapStore,
     ortho_id: &str,
     polygon_coords: &[[f64; 2]],
     staging_dir: &Path,
     aoi_id: &str,
     max_dimension: u32,
 ) -> Result<AoiOrthoClipResult, ClipperError> {
-    let source = resolve_ortho_source_image(ortho_id)?;
+    let source = resolve_ortho_source_image(store, ortho_id)?;
+    clip_resolved_source_for_aoi(&source, polygon_coords, staging_dir, aoi_id, max_dimension)
+}
+
+fn clip_resolved_source_for_aoi(
+    source: &ResolvedOrthoSource,
+    polygon_coords: &[[f64; 2]],
+    staging_dir: &Path,
+    aoi_id: &str,
+    max_dimension: u32,
+) -> Result<AoiOrthoClipResult, ClipperError> {
     let bbox = polygon_to_pixel_bbox(
         polygon_coords,
         source.bounds,
@@ -402,7 +432,7 @@ pub fn clip_orthomosaic_for_aoi_single(
         pixel_bbox_to_wgs84_bounds(&bbox, source.bounds, source.width, source.height);
 
     let img = image::open(&source.path)
-        .map_err(|e| ClipperError::ImageError(format!("Gagal membuka citra sumber: {}", e)))?;
+        .map_err(|e| ClipperError::ImageError(format!("Failed to open source image: {}", e)))?;
     let cropped = img.crop_imm(bbox.min_col, bbox.min_row, bbox.width(), bbox.height());
 
     let (target_w, target_h, was_downscaled) =
@@ -419,7 +449,7 @@ pub fn clip_orthomosaic_for_aoi_single(
     let out_path = staging_dir.join(filename);
     final_img
         .save(&out_path)
-        .map_err(|e| ClipperError::ImageError(format!("Gagal menyimpan potongan AOI: {}", e)))?;
+        .map_err(|e| ClipperError::ImageError(format!("Failed to save AOI clip: {}", e)))?;
 
     let gsd_m = compute_clip_gsd_m(clipped_bounds, target_w, target_h);
     let center_lon = (clipped_bounds[0] + clipped_bounds[2]) / 2.0;

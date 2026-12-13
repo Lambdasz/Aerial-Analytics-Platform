@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useContext } from "react";
 import type * as L from "leaflet";
 import { startImportOrthoJob, getOrthoImage, inspectGeotiffHeader } from "../services/api";
 import type { StoredImageMetadata, GeotiffInspectionResult } from "../types/storage";
@@ -6,6 +6,8 @@ import type { FileSelectionResult } from "../molecules/import/ImportDropzone";
 import { showToast } from "../lib/toaster";
 import { translate, useI18n } from "../../../lib/i18n";
 import { localizeError } from "../../../lib/i18n/errors";
+import { CurrentProjectContext } from "../../../shell/currentProject";
+import { readSavedProjectId } from "./useSessionImageMarkers";
 
 export interface UseImportWorkflowOptions {
   map?: L.Map | null;
@@ -15,6 +17,8 @@ export interface UseImportWorkflowOptions {
 
 export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWorkflowOptions) {
   const { t } = useI18n();
+  const projectCtx = useContext(CurrentProjectContext);
+  const activeProjectId = projectCtx ? projectCtx.currentProjectId : readSavedProjectId();
   const [activeTab, setActiveTab] = useState<"A" | "B">("A");
 
   // ── State Tab A (Citra Ringan JPG / PNG) ──────────────────────────────────
@@ -397,6 +401,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
             ? { west: numWest, south: numSouth, east: numEast, north: numNorth }
             : undefined,
         customFilename: customName.trim() || undefined,
+        projectId: activeProjectId,
       });
 
       setActiveJobId(jobId);
@@ -428,6 +433,7 @@ export function useImportWorkflow({ map, onImportSuccess, onClose }: UseImportWo
           north: Number(numTiffNorth),
         },
         customFilename: customNameTiff.trim() || undefined,
+        projectId: activeProjectId,
       });
 
       setActiveJobId(jobId);

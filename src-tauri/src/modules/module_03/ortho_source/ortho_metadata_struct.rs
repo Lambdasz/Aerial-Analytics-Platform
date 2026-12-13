@@ -53,6 +53,9 @@ pub struct ImportDualModePayload {
     /// Nama kustom opsional dari pengguna
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_filename: Option<String>,
+    /// ID proyek Modul 1 pemilik citra orthomosaic ini
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
 }
 
 /// Status dan catatan pekerjaan impor yang disimpan pada tabel SQLite `import_job`.
@@ -153,6 +156,8 @@ pub struct StoredImageMetadata {
     pub schema_version: u32,
     #[serde(default)]
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
     pub filename: String,
     pub category: ImageCategory,
     pub extension: String,
@@ -202,7 +207,6 @@ pub struct DeleteOrthoSummary {
     pub id: String,
     pub image_deleted: bool,
     pub layer_deleted: bool,
-    pub annotations_deleted_count: usize,
 }
 
 /// Returns the default schema version (1) for stored orthomosaic metadata.

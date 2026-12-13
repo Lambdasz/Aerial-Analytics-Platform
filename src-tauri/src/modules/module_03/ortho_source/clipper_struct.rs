@@ -10,17 +10,17 @@ use serde::{Deserialize, Serialize};
 /// Kesalahan dalam operasi pemotongan raster orthomosaic.
 #[derive(Debug, thiserror::Error)]
 pub enum ClipperError {
-    #[error("Koordinat plot berada di luar jangkauan citra orthomosaic")]
+    #[error("Plot coordinates are outside the orthomosaic image extent")]
     OutOfBounds,
-    #[error("Geometri poligon tidak valid: {0}")]
+    #[error("Invalid polygon geometry: {0}")]
     InvalidGeometry(String),
-    #[error("Citra orthomosaic '{0}' tidak ditemukan di storage")]
+    #[error("Orthomosaic image '{0}' was not found in storage")]
     OrthoNotFound(String),
-    #[error("Metadata citra orthomosaic korup atau tidak memiliki bounds")]
+    #[error("Orthomosaic image metadata is corrupted or missing bounds")]
     MissingBounds,
-    #[error("Gagal membaca atau memproses citra: {0}")]
+    #[error("Failed to read or process image: {0}")]
     ImageError(String),
-    #[error("Kesalahan I/O: {0}")]
+    #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 }
 

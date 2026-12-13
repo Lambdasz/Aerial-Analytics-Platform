@@ -27,7 +27,7 @@ export const DeleteOrthoAlert: React.FC<DeleteOrthoAlertProps> = ({
   if (!image) return null;
 
   const isCorrupted = Boolean(image.is_corrupted);
-  const annoCount = summary ? summary.annotations_deleted_count : 0;
+  const showLayerCleanup = summary?.layer_deleted ?? true;
 
   return (
     <Dialog
@@ -90,8 +90,7 @@ export const DeleteOrthoAlert: React.FC<DeleteOrthoAlertProps> = ({
               ) : (
                 <li>{t("m03.ortho.cleanupFolder")}</li>
               )}
-              <li>{t("m03.ortho.cleanupLayer")}</li>
-              <li>{t("m03.ortho.cleanupAnnotations", { count: annoCount })}</li>
+              {showLayerCleanup && <li>{t("m03.ortho.cleanupLayer")}</li>}
             </ul>
           </div>
         )}

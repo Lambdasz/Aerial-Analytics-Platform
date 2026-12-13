@@ -30,19 +30,15 @@ pub fn find_candidate_world_file(image_path: &Path) -> Option<PathBuf> {
         _ => ["wld"].as_slice(),
     };
 
-    for candidate_ext in specific_ext {
-        let candidate = parent.join(format!("{}.{}", stem, candidate_ext));
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-        // Coba versi huruf besar
-        let candidate_upper = parent.join(format!("{}.{}", stem, candidate_ext.to_uppercase()));
-        if candidate_upper.is_file() {
-            return Some(candidate_upper);
-        }
-    }
-
-    None
+    specific_ext
+        .iter()
+        .flat_map(|candidate_ext| {
+            [
+                parent.join(format!("{}.{}", stem, candidate_ext)),
+                parent.join(format!("{}.{}", stem, candidate_ext.to_uppercase())),
+            ]
+        })
+        .find(|candidate| candidate.is_file())
 }
 
 /// Mencari file pendamping .prj untuk citra sumber.
@@ -75,13 +71,12 @@ pub fn read_world_file_envelope(
             width: width_px,
             height: height_px,
             max_dimension: 16384,
-            message: "Dimensi citra tidak valid (0 piksel)".to_string(),
+            message: "Invalid image dimensions (0 pixels)".to_string(),
         });
     }
 
-    let content = fs::read_to_string(world_file_path).map_err(|e| {
-        OrthoImportError::FileKorup(format!("Gagal membaca berkas world file: {}", e))
-    })?;
+    let content = fs::read_to_string(world_file_path)
+        .map_err(|e| OrthoImportError::FileKorup(format!("Failed to read world file: {}", e)))?;
 
     let prj_text = prj_file_path
         .filter(|p| p.is_file())

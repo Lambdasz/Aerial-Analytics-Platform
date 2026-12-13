@@ -58,10 +58,11 @@ export function subscribeStorageRoot(listener: () => void): () => void {
 }
 
 function isSafeImageUrl(url: string): boolean {
-  for (const character of url) {
+  const hasControlChar = Array.from(url).some((character) => {
     const code = character.charCodeAt(0);
-    if (code <= 0x1f || code === 0x7f) return false;
-  }
+    return code <= 0x1f || code === 0x7f;
+  });
+  if (hasControlChar) return false;
   if (SAFE_DATA_IMAGE_URL.test(url)) return true;
   if (url.startsWith("/") && !url.startsWith("//")) return true;
 
@@ -118,6 +119,34 @@ export const STANDARD_FIELD_DICTIONARY: Record<
   affected_area_sqm: { labelKey: "m03.field.affected_area_sqm", unit: "m²", kind: "number" },
   inspected: { labelKey: "m03.field.inspected", unit: null, kind: "boolean" },
   catatan: { labelKey: "m03.field.catatan", unit: null, kind: "text" },
+  green_coverage: { labelKey: "m03.field.green_coverage", unit: "%", kind: "number" },
+  mean_green: { labelKey: "m03.field.mean_green", unit: null, kind: "number" },
+  coverage_percentage: { labelKey: "m03.field.coverage_percentage", unit: "%", kind: "number" },
+  vegetation_area_sqm: { labelKey: "m03.field.vegetation_area_sqm", unit: "m²", kind: "number" },
+  total_area_sqm: { labelKey: "m03.field.total_area_sqm", unit: "m²", kind: "number" },
+  vegetation_coverage_pct: {
+    labelKey: "m03.field.vegetation_coverage_pct",
+    unit: "%",
+    kind: "number",
+  },
+  mean_vari: { labelKey: "m03.field.mean_vari", unit: null, kind: "number" },
+  vigorous_pct: { labelKey: "m03.field.vigorous_pct", unit: "%", kind: "number" },
+  moderate_stress_pct: { labelKey: "m03.field.moderate_stress_pct", unit: "%", kind: "number" },
+  severe_stress_pct: { labelKey: "m03.field.severe_stress_pct", unit: "%", kind: "number" },
+  dominant_condition: { labelKey: "m03.field.dominant_condition", unit: null, kind: "text" },
+  yellowing_pct: { labelKey: "m03.field.yellowing_pct", unit: "%", kind: "number" },
+  browning_pct: { labelKey: "m03.field.browning_pct", unit: "%", kind: "number" },
+  tree_count: { labelKey: "m03.field.tree_count", unit: null, kind: "number" },
+  avg_confidence: { labelKey: "m03.field.avg_confidence", unit: null, kind: "number" },
+  analysis_area_m2: { labelKey: "m03.field.analysis_area_m2", unit: "m²", kind: "number" },
+  tree_density: { labelKey: "m03.field.tree_density", unit: null, kind: "number" },
+  vegetation_pct: { labelKey: "m03.field.vegetation_pct", unit: "%", kind: "number" },
+  bare_soil_pct: { labelKey: "m03.field.bare_soil_pct", unit: "%", kind: "number" },
+  water_pct: { labelKey: "m03.field.water_pct", unit: "%", kind: "number" },
+  built_up_pct: { labelKey: "m03.field.built_up_pct", unit: "%", kind: "number" },
+  gsd_m: { labelKey: "m03.field.gsd_m", unit: "m/px", kind: "number" },
+  gsd_m_per_px: { labelKey: "m03.field.gsd_m_per_px", unit: "m/px", kind: "number" },
+  method_used: { labelKey: "m03.field.method_used", unit: null, kind: "text" },
 };
 
 /**
@@ -140,7 +169,46 @@ export function inferFieldKind(value: unknown): FieldKind {
 }
 
 /**
- * Menyelesaikan daftar definisi field yang aktif.
+ * Menurunkan satuan tampilan dari penamaan key metrik/atribut plugin
+ * ketika key tersebut belum tercatat di `STANDARD_FIELD_DICTIONARY`.
+ */
+export function inferMetricUnit(key: string): string | null {
+  const lower = key.toLowerCase();
+  if (lower.endsWith("_pct") || lower.endsWith("_percentage") || lower.endsWith("_percent")) {
+    return "%";
+  }
+  if (lower.endsWith("_sqm") || lower.endsWith("_m2") || lower.endsWith("_sq_m")) {
+    return "m²";
+  }
+  if (lower.endsWith("_m_per_px") || lower === "gsd_m") {
+    return "m/px";
+  }
+  if (lower.endsWith("_deg") || lower.endsWith("_degrees")) {
+    return "°";
+  }
+  if (lower.endsWith("_pixels") || lower === "total_pixels") {
+    return "px";
+  }
+  if (lower.endsWith("_m") && !lower.endsWith("_sqm") && !lower.endsWith("_sq_m")) {
+    return "m";
+  }
+  return null;
+}
+
+function buildDefaultFieldDef(key: string, inferredKind: FieldKind): FieldDef {
+  const dict = STANDARD_FIELD_DICTIONARY[key.toLowerCase()];
+  return {
+    key,
+    label: dict ? translate(dict.labelKey) : humanizeKey(key),
+    unit: dict ? dict.unit : inferMetricUnit(key),
+    visible: true,
+    custom: false,
+    kind: dict ? dict.kind : inferredKind,
+  };
+}
+
+/**
+ * Menyelesaikan daftar definisi field yang aktif secara fungsional (tanpa loop `for`).
  *
  * Jika `fieldsDef` sudah tersimpan:
  * 1. Gunakan field yang ada.
@@ -148,87 +216,72 @@ export function inferFieldKind(value: unknown): FieldKind {
  *
  * Jika `fieldsDef` belum ada:
  * 1. Telusuri seluruh properties dari semua fitur secara urut kemunculan pertama.
- * 2. Cocokkan dengan kamus standar atau buat fallback otomatis.
+ * 2. Cocokkan dengan kamus standar atau fallback otomatis + `inferMetricUnit`.
  */
 export function resolveDisplayFields(
   savedFields: FieldDef[] | null | undefined,
   featuresProperties: Record<string, unknown>[] = [],
 ): FieldDef[] {
-  // Kumpulkan seluruh key dari data aktual (abaikan reserved keys)
-  const encounteredKeys: string[] = [];
-  const keyTypeMap = new Map<string, FieldKind>();
-
-  for (const props of featuresProperties) {
-    if (!props || typeof props !== "object") continue;
-    for (const [k, v] of Object.entries(props)) {
-      if (isReservedKey(k)) continue;
-      if (!encounteredKeys.includes(k)) {
-        encounteredKeys.push(k);
-        keyTypeMap.set(k, inferFieldKind(v));
-      }
-    }
-  }
+  const discovered = featuresProperties
+    .filter((props): props is Record<string, unknown> =>
+      Boolean(props && typeof props === "object"),
+    )
+    .flatMap((props) => Object.entries(props))
+    .filter(([key]) => !isReservedKey(key))
+    .reduce<{ keys: string[]; kinds: Map<string, FieldKind> }>(
+      (acc, [key, value]) => {
+        if (!acc.kinds.has(key)) {
+          acc.keys.push(key);
+          acc.kinds.set(key, inferFieldKind(value));
+        }
+        return acc;
+      },
+      { keys: [], kinds: new Map<string, FieldKind>() },
+    );
 
   if (savedFields && savedFields.length > 0) {
-    const result: FieldDef[] = [...savedFields];
-    const existingKeySet = new Set(result.map((f) => f.key.toLowerCase()));
+    const existingKeys = new Set(savedFields.map((f) => f.key.toLowerCase()));
+    const appended = discovered.keys
+      .filter((key) => {
+        const lower = key.toLowerCase();
+        if (existingKeys.has(lower)) return false;
+        existingKeys.add(lower);
+        return true;
+      })
+      .map((key) => buildDefaultFieldDef(key, discovered.kinds.get(key) ?? "text"));
 
-    // Tambahkan key baru yang belum terdaftar di posisi akhir
-    for (const key of encounteredKeys) {
-      if (!existingKeySet.has(key.toLowerCase())) {
-        const dict = STANDARD_FIELD_DICTIONARY[key.toLowerCase()];
-        result.push({
-          key,
-          label: dict ? translate(dict.labelKey) : humanizeKey(key),
-          unit: dict ? dict.unit : null,
-          visible: true,
-          custom: false,
-          kind: dict ? dict.kind : keyTypeMap.get(key) || "text",
-        });
-        existingKeySet.add(key.toLowerCase());
-      }
-    }
-    return result;
+    return [...savedFields, ...appended];
   }
 
-  // Jika belum ada fields tersimpan, bentuk dari seluruh kemunculan key
-  return encounteredKeys.map((key) => {
-    const dict = STANDARD_FIELD_DICTIONARY[key.toLowerCase()];
-    return {
-      key,
-      label: dict ? translate(dict.labelKey) : humanizeKey(key),
-      unit: dict ? dict.unit : null,
-      visible: true,
-      custom: false,
-      kind: dict ? dict.kind : keyTypeMap.get(key) || "text",
-    };
-  });
+  return discovered.keys.map((key) =>
+    buildDefaultFieldDef(key, discovered.kinds.get(key) ?? "text"),
+  );
+}
+
+function formatRawFieldValue(val: unknown, kind?: FieldKind): string {
+  if (typeof val === "boolean" || kind === "boolean") {
+    return val ? translate("common.yes") : translate("common.no");
+  }
+  if (typeof val === "number" || kind === "number") {
+    const num = Number(val);
+    if (Number.isFinite(num)) {
+      return formatNumber(getLocale(), num, { maximumFractionDigits: 4 });
+    }
+    return typeof val === "number" ? val.toString() : "";
+  }
+  if (typeof val === "string") {
+    return val.trim();
+  }
+  return "";
 }
 
 /**
- * Format nilai properti untuk tampilan popup atau tabel dengan unit dan locale ID.
+ * Format nilai properti untuk tampilan detail atau tabel dengan unit dan locale aktif.
  */
 export function formatFieldValue(val: unknown, unit?: string | null, kind?: FieldKind): string {
   if (val === null || val === undefined) return "-";
 
-  let formatted = "";
-  if (typeof val === "boolean" || kind === "boolean") {
-    formatted = val ? translate("common.yes") : translate("common.no");
-  } else if (typeof val === "number" || kind === "number") {
-    const num = Number(val);
-    if (Number.isFinite(num)) {
-      formatted = formatNumber(getLocale(), num, { maximumFractionDigits: 4 });
-    } else if (typeof val === "number") {
-      formatted = val.toString();
-    } else {
-      formatted = "";
-    }
-  } else if (typeof val === "string") {
-    formatted = val.trim();
-  } else {
-    formatted = "";
-  }
-
+  const formatted = formatRawFieldValue(val, kind);
   if (unit && unit.trim()) {
     return `${formatted} ${unit.trim()}`;
   }
@@ -236,7 +289,7 @@ export function formatFieldValue(val: unknown, unit?: string | null, kind?: Fiel
 }
 
 /**
- * Menghasilkan nama representasi fitur untuk pemilih dropdown berdasarkan prioritas field.
+ * Menghasilkan nama representasi fitur untuk mini-popup dan inspector berdasarkan prioritas field.
  */
 export function getFeatureDisplayName(
   feat: { properties?: Record<string, unknown> },
@@ -244,6 +297,9 @@ export function getFeatureDisplayName(
   drafts?: Record<string, unknown>,
 ): string {
   const props = { ...(feat.properties || {}), ...(drafts || {}) };
+  if (props.cell && typeof props.cell === "string") {
+    return translate("m03.feature.cell", { id: props.cell });
+  }
   if (props.tree_id && typeof props.tree_id === "string") {
     return translate("m03.feature.tree", { id: props.tree_id });
   }
@@ -287,6 +343,11 @@ export function resolveImageSrc(
     return null;
   }
 
+  // Reject unsafe URI schemes (javascript:, vbscript:, file:, etc.) while allowing Windows drive letters (C:/...)
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !/^[a-z]:\//i.test(trimmed)) {
+    return null;
+  }
+
   // 2. Tolak keras path traversal ("..")
   if (trimmed.includes("..")) {
     console.warn("Peringatan Keamanan: Path traversal terdeteksi pada image URL:", trimmed);
@@ -318,30 +379,10 @@ export function resolveImageSrc(
 }
 
 /**
- * Resolusi thumbnail untuk kartu sidebar:
- * Prioritas 1: Foto layer (display_preference.image_url)
- * Prioritas 2: Foto fitur pertama (spatial_results[0].image_url atau properties.image_url)
- * Prioritas 3: null (Placeholder No Image)
- */
-export function resolveCardThumbnail(
-  layerImageUrl: string | null | undefined,
-  firstFeatureImageUrl: string | null | undefined,
-  storageRoot?: string | null,
-): string | null {
-  if (layerImageUrl && layerImageUrl.trim()) {
-    return resolveImageSrc(layerImageUrl, storageRoot);
-  }
-  if (firstFeatureImageUrl && firstFeatureImageUrl.trim()) {
-    return resolveImageSrc(firstFeatureImageUrl, storageRoot);
-  }
-  return null;
-}
-
-/**
- * Resolusi foto untuk popup fitur peta:
+ * Resolusi foto untuk detail fitur/layer:
  * Prioritas 1: Foto spesifik fitur tersebut (feature.image_url atau properties.image_url)
  * Prioritas 2: Foto layer (display_preference.image_url)
- * Prioritas 3: null (Placeholder No Image)
+ * Prioritas 3: null (tidak ada foto)
  */
 export function resolveFeaturePhoto(
   featureImageUrl: string | null | undefined,

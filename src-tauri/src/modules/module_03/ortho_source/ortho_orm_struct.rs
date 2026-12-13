@@ -61,7 +61,7 @@ pub struct ImportJobRow {
 }
 
 /// Fungsi murni: memetakan `ImageCategory` ke representasi teks kanonikal SQLite.
-pub fn category_to_str(category: &ImageCategory) -> &'static str {
+fn category_to_str(category: &ImageCategory) -> &'static str {
     match category {
         ImageCategory::Ortho => "ortho",
         ImageCategory::Raster => "raster",
@@ -70,7 +70,7 @@ pub fn category_to_str(category: &ImageCategory) -> &'static str {
 }
 
 /// Fungsi murni: memetakan teks kategori SQLite ke `ImageCategory`.
-pub fn category_from_str(value: &str) -> ImageCategory {
+fn category_from_str(value: &str) -> ImageCategory {
     match value {
         "raster" => ImageCategory::Raster,
         "tiff" => ImageCategory::Tiff,
@@ -186,6 +186,7 @@ impl OrthoImageRow {
         StoredImageMetadata {
             schema_version: self.schema_version.max(1) as u32,
             id: self.id,
+            project_id: self.project_id,
             filename: self.filename,
             category: category_from_str(&self.category),
             extension: self.extension,
@@ -254,7 +255,7 @@ pub fn apply_ortho_image_update(
             let trimmed = raw.trim();
             if trimmed.is_empty() {
                 return Err(MapControllerError::InvalidGeometry(
-                    "Nama citra tidak boleh kosong".to_string(),
+                    "Image name must not be empty".to_string(),
                 ));
             }
             trimmed.to_string()

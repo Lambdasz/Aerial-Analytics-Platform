@@ -68,11 +68,22 @@ export const MIN_POINT_FEATURE_ZOOM = 17;
 export const MIN_FEATURE_ZOOM = MIN_POLYGON_FEATURE_ZOOM;
 
 /**
- * Synthetic LayerManager entry for session flight photos draped as image
- * overlays (see FlightPhotoLayer). Not persisted server-side — visibility and
- * opacity ride on the existing localStorage-backed layer state.
+ * Prefix ID layer untuk setiap sesi foto penerbangan Modul 1 yang aktif di Map Explorer.
+ * Format kanonikal: `flight_session:<session_id>`.
  */
-export const FLIGHT_PHOTOS_LAYER_ID = "flight_photos";
+export const FLIGHT_SESSION_LAYER_PREFIX = "flight_session:";
+
+/**
+ * Prefix ID layer untuk grup Area of Interest (AOI) per sesi penerbangan Modul 1.
+ * Format kanonikal: `aoi_session:<session_id>`.
+ */
+export const AOI_SESSION_LAYER_PREFIX = "aoi_session:";
+
+/**
+ * Prefix ID layer untuk grup Anotasi Spasial per sesi penerbangan Modul 1.
+ * Format kanonikal: `annotation_session:<session_id>`.
+ */
+export const ANNOTATION_SESSION_LAYER_PREFIX = "annotation_session:";
 
 export const BASEMAPS = {
   osm: {

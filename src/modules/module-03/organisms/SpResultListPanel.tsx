@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import * as L from "leaflet";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
 import { Button, Icon, Spinner, NonIdealState } from "@blueprintjs/core";
+import type { LayerPayload, SpatialResult } from "../types/map";
 import type {
   DeleteSpatialResultSummary,
   SpatialResultSummary,
@@ -15,18 +16,25 @@ import {
   getSavedSpatialResultsSummary,
   updateSavedSpatialResult,
 } from "../services/api";
+import { computeFeatureFocusTarget, computeLayerSpatialBounds } from "../lib/spResultDetail";
+import { filterSpatialResultsForProject, matchesActiveProject } from "../lib/spResultScope";
 import { SpResultCardItem } from "../molecules/SpResultCardItem";
 import { EditSpResultModal } from "./dialogs/EditSpResultModal";
 import { DeleteSpResultAlert } from "./dialogs/DeleteSpResultAlert";
+import { SpResultDetailModal } from "./dialogs/SpResultDetailModal";
 import { showToast } from "../lib/toaster";
 import { translate, useI18n } from "../../../lib/i18n";
 import { localizeError } from "../../../lib/i18n/errors";
 
 export interface SpResultListPanelProps {
   map?: L.Map | null;
+  activeProjectId?: string | null;
 }
 
-export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => {
+export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({
+  map,
+  activeProjectId = null,
+}) => {
   const { t } = useI18n();
   const [items, setItems] = useState<SpatialResultSummary[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -35,8 +43,15 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // Modal states
+  const [detailItem, setDetailItem] = useState<SpatialResultSummary | null>(null);
+  const [detailInitialFeatureIndex, setDetailInitialFeatureIndex] = useState<number>(0);
   const [editingItem, setEditingItem] = useState<SpatialResultSummary | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState<boolean>(false);
+  const itemsRef = useRef<SpatialResultSummary[]>([]);
+
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   const [deletingItem, setDeletingItem] = useState<SpatialResultSummary | null>(null);
   const [deleteDependents, setDeleteDependents] = useState<DeleteSpatialResultSummary | null>(null);
@@ -46,9 +61,15 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
 
   const fetchItems = useCallback(() => {
-    getSavedSpatialResultsSummary()
+    if (!activeProjectId) {
+      setItems([]);
+      setIsLoading(false);
+      return;
+    }
+    setIsLoading(true);
+    getSavedSpatialResultsSummary(activeProjectId)
       .then((data) => {
-        setItems(data || []);
+        setItems(filterSpatialResultsForProject(data || [], activeProjectId));
         setIsLoading(false);
       })
       .catch((err: unknown) => {
@@ -56,14 +77,81 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
         void showToast(translate("m03.sp.loadFailed"), "danger");
         setIsLoading(false);
       });
-  }, []);
+  }, [activeProjectId]);
+
+  const focusMapOnDetail = useCallback(
+    (detail: LayerPayload) => {
+      if (!map) return;
+      const resolved = computeLayerSpatialBounds(detail);
+      if (!resolved) return;
+
+      if (resolved.minLat === resolved.maxLat && resolved.minLon === resolved.maxLon) {
+        map.flyTo(resolved.center, 18, { duration: 1.2 });
+        return;
+      }
+
+      const bounds = L.latLngBounds(resolved.leafletBounds);
+      if (bounds.isValid()) {
+        map.fitBounds(bounds, {
+          padding: [50, 50],
+          maxZoom: 18,
+          animate: true,
+          duration: 1.2,
+        });
+      }
+    },
+    [map],
+  );
+
+  const focusMapOnFeature = useCallback(
+    (feature: SpatialResult) => {
+      if (!map) return;
+      const target = computeFeatureFocusTarget(feature);
+      if (!target) return;
+
+      if (target.bounds) {
+        const bounds = L.latLngBounds(target.bounds);
+        if (bounds.isValid()) {
+          map.fitBounds(bounds, {
+            padding: [60, 60],
+            maxZoom: 19,
+            animate: true,
+            duration: 1.0,
+          });
+          return;
+        }
+      }
+      map.flyTo(target.center, 19, { duration: 1.0 });
+    },
+    [map],
+  );
 
   useEffect(() => {
+    // Alasan teknis `let` mutable: callback cleanup React useEffect harus membatalkan update
+    // state dari Promise Tauri invoke()/listen() saat activeProjectId berubah atau unmount.
     let cancelled = false;
-    fetchItems();
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setDetailItem(null);
+        setEditingItem(null);
+        setDeletingItem(null);
+        setSelectedId(null);
+        fetchItems();
+      }
+    });
 
-    const handleSaved = () => {
-      if (!cancelled) fetchItems();
+    const handleSaved = (event?: Event | { payload?: LayerPayload }) => {
+      if (cancelled) return;
+      const payload =
+        event && "detail" in event
+          ? (event as CustomEvent<LayerPayload>).detail
+          : event && "payload" in event
+            ? event.payload
+            : undefined;
+      if (payload && !matchesActiveProject(payload.project_id, activeProjectId)) {
+        return;
+      }
+      fetchItems();
     };
     const handleDeleted = () => {
       if (!cancelled) fetchItems();
@@ -80,40 +168,10 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
           }
         }, 150);
 
-        // Opsi A: Otomatis terbangkan peta ke poligon/fitur spasial terkait (tanpa memuat gambar raster di peta)
         if (map) {
           getSavedSpatialResult(targetId)
             .then((detail) => {
-              if (!detail.spatial_results || detail.spatial_results.length === 0) return;
-              const points: [number, number][] = [];
-              for (const feat of detail.spatial_results) {
-                const geom = feat.geometry;
-                if (geom.type === "Point") {
-                  points.push([geom.coordinates[1], geom.coordinates[0]]);
-                } else if (geom.type === "Polygon") {
-                  for (const ring of geom.coordinates) {
-                    for (const coord of ring) {
-                      points.push([coord[1], coord[0]]);
-                    }
-                  }
-                } else if (geom.type === "LineString") {
-                  for (const coord of geom.coordinates) {
-                    points.push([coord[1], coord[0]]);
-                  }
-                }
-              }
-
-              if (points.length === 1) {
-                map.flyTo(points[0], 18, { duration: 1.2 });
-              } else if (points.length > 1) {
-                const bounds = L.latLngBounds(points);
-                map.fitBounds(bounds, {
-                  padding: [60, 60],
-                  maxZoom: 18,
-                  animate: true,
-                  duration: 1.2,
-                });
-              }
+              focusMapOnDetail(detail);
             })
             .catch((err) => {
               console.warn("Gagal mengarahkan peta ke hasil spasial:", err);
@@ -122,16 +180,47 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
       }
     };
 
+    const handleOpenDetailFromMap = (e: Event) => {
+      const customEvent = e as CustomEvent<{ layerId?: string; featureIndex?: number }>;
+      const layerId = customEvent.detail?.layerId;
+      if (!layerId) return;
+
+      const featureIndex =
+        typeof customEvent.detail?.featureIndex === "number" && customEvent.detail.featureIndex >= 0
+          ? customEvent.detail.featureIndex
+          : 0;
+
+      const matched = itemsRef.current.find((entry) => entry.id === layerId);
+      const summary: SpatialResultSummary = matched ?? {
+        id: layerId,
+        layer_name: layerId,
+        feature_count: 1,
+        geom_type: "Polygon",
+        display_color: "#22c55e",
+        format_type: "sqlite",
+        is_corrupted: false,
+        has_manual_edits: false,
+        concurrency_token: "",
+      };
+
+      setSelectedId(layerId);
+      setDetailInitialFeatureIndex(featureIndex);
+      setDetailItem(summary);
+    };
+
     window.addEventListener("spatial_result:saved", handleSaved);
     window.addEventListener("spatial_result:deleted", handleDeleted);
     window.addEventListener("open-results-tab", handleSelectResult);
+    window.addEventListener("open-sp-result-detail", handleOpenDetailFromMap);
 
+    // Alasan teknis `let` mutable: handle unlisten dari Tauri listen() baru tersedia secara async
+    // namun harus dipanggil secara sinkron pada fungsi cleanup React useEffect.
     let unlistenSaved: (() => void) | undefined;
     let unlistenDeleted: (() => void) | undefined;
 
     if (isTauri()) {
-      void listen("spatial_result:saved", () => {
-        handleSaved();
+      void listen<LayerPayload>("spatial_result:saved", (event) => {
+        handleSaved(event);
       }).then((fn) => {
         if (cancelled) {
           fn();
@@ -156,17 +245,20 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
       window.removeEventListener("spatial_result:saved", handleSaved);
       window.removeEventListener("spatial_result:deleted", handleDeleted);
       window.removeEventListener("open-results-tab", handleSelectResult);
+      window.removeEventListener("open-sp-result-detail", handleOpenDetailFromMap);
       unlistenSaved?.();
       unlistenDeleted?.();
     };
-  }, [fetchItems, map]);
+  }, [activeProjectId, fetchItems, focusMapOnDetail, map]);
 
   const filteredItems = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
       const matchesSearch =
-        searchQuery.trim() === "" ||
-        item.layer_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.id.toLowerCase().includes(searchQuery.toLowerCase());
+        query === "" ||
+        item.layer_name.toLowerCase().includes(query) ||
+        item.id.toLowerCase().includes(query) ||
+        Boolean(item.aoi_name && item.aoi_name.toLowerCase().includes(query));
 
       const matchesType =
         typeFilter === "all" || item.geom_type.toLowerCase() === typeFilter.toLowerCase();
@@ -182,57 +274,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
     try {
       setIsProcessing(true);
       const detail = await getSavedSpatialResult(item.id);
-      // 1. Dukungan ImageOverlay dengan koordinat bounds WGS84
-      if (
-        detail.display_preference &&
-        detail.display_preference.type === "image_overlay" &&
-        detail.display_preference.bounds
-      ) {
-        const b = detail.display_preference.bounds;
-        const bounds = L.latLngBounds(b[0], b[1]);
-        if (bounds.isValid()) {
-          map.fitBounds(bounds, {
-            padding: [50, 50],
-            maxZoom: 18,
-            animate: true,
-            duration: 1.2,
-          });
-          return;
-        }
-      }
-
-      if (!detail.spatial_results || detail.spatial_results.length === 0) return;
-
-      // 2. Kumpulkan semua titik koordinat untuk menghitung Bounding Box WGS84
-      const points: [number, number][] = [];
-      for (const feat of detail.spatial_results) {
-        const geom = feat.geometry;
-        if (geom.type === "Point") {
-          points.push([geom.coordinates[1], geom.coordinates[0]]);
-        } else if (geom.type === "Polygon") {
-          for (const ring of geom.coordinates) {
-            for (const coord of ring) {
-              points.push([coord[1], coord[0]]);
-            }
-          }
-        } else if (geom.type === "LineString") {
-          for (const coord of geom.coordinates) {
-            points.push([coord[1], coord[0]]);
-          }
-        }
-      }
-
-      if (points.length > 0) {
-        const bounds = L.latLngBounds(points);
-        if (bounds.isValid()) {
-          map.fitBounds(bounds, {
-            padding: [50, 50],
-            maxZoom: 18,
-            animate: true,
-            duration: 1.2,
-          });
-        }
-      }
+      focusMapOnDetail(detail);
     } catch (err: unknown) {
       console.warn("Gagal mengambil geometri hasil untuk fokus:", err);
     } finally {
@@ -439,6 +481,11 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
               item={item}
               isSelected={selectedId === item.id}
               isProcessing={isProcessing}
+              onViewDetail={(target) => {
+                setSelectedId(target.id);
+                setDetailInitialFeatureIndex(0);
+                setDetailItem(target);
+              }}
               onFocus={(target) => {
                 void handleFocus(target);
               }}
@@ -450,6 +497,20 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({ map }) => 
       </div>
 
       {/* Modals & Alerts */}
+      <SpResultDetailModal
+        isOpen={Boolean(detailItem)}
+        item={detailItem}
+        initialFeatureIndex={detailInitialFeatureIndex}
+        onClose={() => setDetailItem(null)}
+        onLoadDetail={getSavedSpatialResult}
+        onFocusMap={map ? focusMapOnDetail : undefined}
+        onFocusFeature={map ? focusMapOnFeature : undefined}
+        onEdit={(target) => {
+          setDetailItem(null);
+          setEditingItem(target);
+        }}
+      />
+
       <EditSpResultModal
         isOpen={Boolean(editingItem)}
         item={editingItem}

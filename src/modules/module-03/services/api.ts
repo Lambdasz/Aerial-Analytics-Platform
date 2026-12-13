@@ -12,6 +12,7 @@ import { invokeMap } from "./error";
 import type { AoiFeature, Coordinate, Polygon } from "../types/aoi";
 import type { AnnotationFeature, LayerState } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
+import type { ProjectPhotoSessionsSummary } from "../types/session";
 import { photoFrameArgs, type PhotoFrame } from "../lib/photoFootprint";
 
 import type { LayerPayload } from "../types/map";
@@ -25,7 +26,6 @@ import type {
 } from "../types/storage";
 import type {
   DeleteSpatialResultSummary,
-  ManualEditsCheckResult,
   SpatialResultSummary,
   UpdateSpatialResultPayload,
 } from "../types/spatialResult";
@@ -77,19 +77,27 @@ export async function measurePerimeter(polygon: Polygon): Promise<number> {
   return res?.perimeterMeters ?? 0;
 }
 
+export interface ScopedEntityQueryOptions {
+  projectId?: string | null;
+  sessionId?: string | null;
+  projectLevelOnly?: boolean;
+  includeArchived?: boolean;
+}
+
 /**
  * Creates and persists an AOI GeoJSON Feature atomically in a single IPC call.
  */
 export async function saveNewAoi(args: {
   aoiId: string;
+  projectId?: string | null;
+  sessionId?: string | null;
   name: string;
   aoiType?: string;
   polygon: Polygon;
   createdAt?: string;
 }): Promise<AoiFeature> {
-  const res = await invokeMap<AoiFeature | { aoi: AoiFeature }>("save_new_aoi_cmd", {
+  const res = await invokeMap<AoiFeature | { aoi: AoiFeature }>("save_aoi", {
     request: args,
-    ...args,
   });
   return res && "aoi" in res ? res.aoi : res;
 }
@@ -114,11 +122,20 @@ export async function saveAoi(aoi: AoiFeature): Promise<AoiFeature> {
 }
 
 /**
- * Retrieves all saved AOIs from `/storage/aois/`.
+ * Retrieves saved AOIs from SQLite, optionally scoped by project, session, and archive status.
  */
-export async function getSavedAois(): Promise<AoiFeature[]> {
+export async function getSavedAois(options?: ScopedEntityQueryOptions): Promise<AoiFeature[]> {
+  const payload = options
+    ? {
+        projectId: options.projectId ?? null,
+        sessionId: options.sessionId ?? null,
+        projectLevelOnly: options.projectLevelOnly ?? false,
+        includeArchived: options.includeArchived ?? false,
+      }
+    : undefined;
   const res = await invokeMap<AoiFeature[] | { aois: AoiFeature[]; total: number }>(
     "get_saved_aois",
+    payload,
   );
   if (Array.isArray(res)) return res;
   return res?.aois ?? [];
@@ -138,18 +155,19 @@ export async function deleteSavedAoi(aoiId: string): Promise<boolean> {
 }
 
 /**
- * Persists a spatial result LayerPayload to `/storage/spatial_results/{layer_id}.json`.
+ * Retrieves saved spatial results from SQLite, scoped by active `projectId` (hiding archived sessions).
  */
-export function saveSpatialResult(payload: LayerPayload): Promise<LayerPayload> {
-  return invokeMap<LayerPayload>("save_spatial_result", { payload });
-}
-
-/**
- * Retrieves all saved spatial results from `/storage/spatial_results/`.
- */
-export async function getSavedSpatialResults(): Promise<LayerPayload[]> {
+export async function getSavedSpatialResults(
+  projectId?: string | null,
+  includeArchived = false,
+): Promise<LayerPayload[]> {
+  const payload =
+    projectId !== undefined
+      ? { projectId: projectId ?? null, includeArchived }
+      : { includeArchived };
   const res = await invokeMap<LayerPayload[] | { results: LayerPayload[]; total: number }>(
     "get_saved_spatial_results",
+    payload,
   );
   if (Array.isArray(res)) return res;
   return res?.results ?? [];
@@ -165,6 +183,8 @@ export function deleteSavedSpatialResult(layerId: string): Promise<boolean> {
 export async function createAnnotation(args: {
   annotationId?: string;
   id?: string;
+  projectId?: string | null;
+  sessionId?: string | null;
   text: string;
   geometry: AnnotationFeature["geometry"];
   createdAt: string;
@@ -173,6 +193,8 @@ export async function createAnnotation(args: {
   const payload = {
     annotationId: finalId,
     annotation_id: finalId,
+    projectId: args.projectId ?? null,
+    sessionId: args.sessionId ?? null,
     text: args.text,
     geometry: args.geometry,
     createdAt: args.createdAt,
@@ -183,6 +205,8 @@ export async function createAnnotation(args: {
     {
       request: {
         annotationId: finalId,
+        projectId: args.projectId ?? null,
+        sessionId: args.sessionId ?? null,
         text: args.text,
         geometry: args.geometry,
         createdAt: args.createdAt,
@@ -194,25 +218,24 @@ export async function createAnnotation(args: {
 }
 
 /**
- * Retrieves all saved annotations from `/map_storage/annotations/`.
+ * Retrieves saved annotations from SQLite, optionally scoped by project, session, and archive status.
  */
-export async function getSavedAnnotations(): Promise<AnnotationFeature[]> {
+export async function getSavedAnnotations(
+  options?: ScopedEntityQueryOptions,
+): Promise<AnnotationFeature[]> {
+  const payload = options
+    ? {
+        projectId: options.projectId ?? null,
+        sessionId: options.sessionId ?? null,
+        projectLevelOnly: options.projectLevelOnly ?? false,
+        includeArchived: options.includeArchived ?? false,
+      }
+    : undefined;
   const res = await invokeMap<
     AnnotationFeature[] | { annotations: AnnotationFeature[]; total: number }
-  >("get_saved_annotations");
+  >("get_saved_annotations", payload);
   if (Array.isArray(res)) return res;
   return (res as { annotations?: AnnotationFeature[] })?.annotations ?? [];
-}
-
-/**
- * Retrieves a single annotation by ID from `/map_storage/annotations/`.
- */
-export function getAnnotationById(annotationId: string): Promise<AnnotationFeature> {
-  return invokeMap<AnnotationFeature>("get_annotation_by_id", {
-    request: { annotationId },
-    annotationId,
-    annotation_id: annotationId,
-  });
 }
 
 /**
@@ -244,7 +267,9 @@ export async function deleteAnnotation(annotationId: string): Promise<boolean> {
 export interface GetProjectPhotosOptions {
   projectId?: string | null;
   sessionId?: string | null;
+  sessionIds?: string[];
   latestPopulatedSessionOnly?: boolean;
+  includeArchived?: boolean;
 }
 
 interface RawPhotoMetadata {
@@ -288,7 +313,26 @@ function normalizePhotoMetadata(row: RawPhotoMetadata): DroneImageMetadata {
 }
 
 /**
- * Mengambil marker foto drone dari SQLite (sumber `image` Modul 1 + tabel `photo` Modul 3)
+ * Mengambil ringkasan sesi penerbangan aktif (beserta jumlah foto geotagged & jumlah sesi archived)
+ * untuk proyek tertentu melalui command `get_project_photo_sessions`.
+ */
+export async function getProjectPhotoSessions(
+  projectId?: string | null,
+): Promise<ProjectPhotoSessionsSummary> {
+  const empty: ProjectPhotoSessionsSummary = {
+    project_id: projectId ?? null,
+    active_sessions: [],
+    archived_session_count: 0,
+    default_session_id: null,
+  };
+  if (!projectId) return empty;
+  return invokeMap<ProjectPhotoSessionsSummary>("get_project_photo_sessions", {
+    projectId,
+  }).catch(() => empty);
+}
+
+/**
+ * Mengambil marker foto drone dari SQLite (sumber `image` Modul 1)
  * melalui command terpusat `get_photos`.
  */
 export async function getProjectImageMarkers(
@@ -301,8 +345,14 @@ export async function getProjectImageMarkers(
   if (options?.sessionId) {
     args.sessionId = options.sessionId;
   }
+  if (options?.sessionIds && options.sessionIds.length > 0) {
+    args.sessionIds = options.sessionIds;
+  }
   if (options?.latestPopulatedSessionOnly !== undefined) {
     args.latestPopulatedSessionOnly = options.latestPopulatedSessionOnly;
+  }
+  if (options?.includeArchived !== undefined) {
+    args.includeArchived = options.includeArchived;
   }
 
   const res = await invokeMap<RawPhotoMetadata[] | { photos: RawPhotoMetadata[]; total: number }>(
@@ -329,23 +379,39 @@ export function getInstanceStatus(): Promise<InstanceStatus> {
 }
 
 /**
- * Mengambil daftar layer dari storage (delegasi ke get_saved_layers).
+ * Mengambil daftar layer dari storage (delegasi ke `get_saved_layers`),
+ * tersaring sesuai `projectId` aktif untuk layer orthomosaic/raster & sesi foto.
  */
-export async function getInitialMapLayers(): Promise<LayerState[]> {
+export async function getInitialMapLayers(projectId?: string | null): Promise<LayerState[]> {
   const res = await invokeMap<LayerState[] | { layers: LayerState[]; total: number }>(
     "get_saved_layers",
+    { projectId: projectId ?? null },
   ).catch(() => []);
   if (Array.isArray(res)) return res;
   return (res as { layers?: LayerState[] })?.layers ?? [];
 }
 
 /**
- * Mengambil daftar seluruh citra orthomosaic yang tersimpan di storage (termasuk yang rusak).
+ * Menyimpan/memperbarui status satu layer (`is_visible`, `opacity`, `z_index`) secara lazy ke SQLite.
  */
-export async function listOrthoImages(): Promise<StoredImageMetadata[]> {
+export function upsertLayerState(layer: LayerState): Promise<LayerState> {
+  return invokeMap<LayerState>("upsert_layer_state", { layer });
+}
+
+/**
+ * Menyimpan urutan tumpuk (`z_index`) seluruh layer ke SQLite dalam satu transaksi ACID.
+ */
+export function saveLayersOrder(layers: LayerState[]): Promise<void> {
+  return invokeMap<void>("save_layers_order", { layers });
+}
+
+/**
+ * Mengambil daftar citra orthomosaic yang tersimpan di storage untuk proyek aktif.
+ */
+export async function listOrthoImages(projectId?: string | null): Promise<StoredImageMetadata[]> {
   const res = await invokeMap<
     StoredImageMetadata[] | { images: StoredImageMetadata[]; total: number }
-  >("list_ortho_images");
+  >("list_ortho_images", { projectId: projectId ?? null });
   if (Array.isArray(res)) return res;
   return res?.images ?? [];
 }
@@ -427,6 +493,7 @@ export async function startImportOrthoJob(params: ImportDualModeParams): Promise
     save_original: params.saveOriginal,
     manual_bounds: params.manualBounds,
     custom_filename: params.customFilename,
+    project_id: params.projectId ?? null,
   };
   const res = await invokeMap<string | { jobId: string }>("start_import_ortho_job", {
     request: { payload },
@@ -473,12 +540,19 @@ export function inspectGeotiffHeader(filePath: string): Promise<GeotiffInspectio
 // ── Spatial Results (Hasil Analisis) ────────────────────────────────────────
 
 /**
- * Mengambil ringkasan seluruh hasil analitik spasial dari `/map_storage/spatial_results/`.
+ * Mengambil ringkasan hasil analitik spasial berbasis proyek dari SQLite.
  */
-export async function getSavedSpatialResultsSummary(): Promise<SpatialResultSummary[]> {
+export async function getSavedSpatialResultsSummary(
+  projectId?: string | null,
+  includeArchived = false,
+): Promise<SpatialResultSummary[]> {
+  const payload =
+    projectId !== undefined
+      ? { projectId: projectId ?? null, includeArchived }
+      : { includeArchived };
   const res = await invokeMap<
     SpatialResultSummary[] | { summaries: SpatialResultSummary[]; total: number }
-  >("get_saved_spatial_results_summary");
+  >("get_saved_spatial_results_summary", payload);
   if (Array.isArray(res)) return res;
   return res?.summaries ?? [];
 }
@@ -504,13 +578,6 @@ export function updateSavedSpatialResult(
  */
 export function countSpatialResultDependents(id: string): Promise<DeleteSpatialResultSummary> {
   return invokeMap<DeleteSpatialResultSummary>("count_spatial_result_dependents", { id });
-}
-
-/**
- * Memeriksa apakah layer hasil analisis memiliki edit manual (custom fields atau properti yang diedit).
- */
-export function checkSpatialResultManualEdits(layerId: string): Promise<ManualEditsCheckResult> {
-  return invokeMap<ManualEditsCheckResult>("check_spatial_result_manual_edits", { layerId });
 }
 
 /**
@@ -552,6 +619,7 @@ export interface PublishPluginRunParams {
   result: unknown;
   layerName?: string | null;
   imageId?: string | null;
+  projectId?: string | null;
   sessionId?: string | null;
   pluginId?: string | null;
   aoiId?: string | null;
@@ -569,6 +637,7 @@ export function publishPluginRun(params: PublishPluginRunParams): Promise<LayerP
     result: params.result,
     layerName: params.layerName ?? null,
     imageId: params.imageId ?? null,
+    projectId: params.projectId ?? null,
     sessionId: params.sessionId ?? null,
     pluginId: params.pluginId ?? null,
     aoiId: params.aoiId ?? null,

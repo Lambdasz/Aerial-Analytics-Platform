@@ -12,7 +12,7 @@ use crate::modules::module_03::error::OrthoImportError;
 use crate::modules::module_03::geometry::geospatial_projection_logic::compute_wgs84_envelope_from_corners;
 
 /// Mengurai isi teks world file 6 baris.
-pub fn parse_world_file_content(content: &str) -> Result<WorldFileParameters, OrthoImportError> {
+fn parse_world_file_content(content: &str) -> Result<WorldFileParameters, OrthoImportError> {
     let lines: Vec<&str> = content
         .lines()
         .map(|l| l.trim())
@@ -21,35 +21,35 @@ pub fn parse_world_file_content(content: &str) -> Result<WorldFileParameters, Or
 
     if lines.len() < 6 {
         return Err(OrthoImportError::FileKorup(format!(
-            "World file tidak valid: membutuhkan 6 baris numerik, hanya ditemukan {}",
+            "Invalid world file: requires 6 numeric lines, found {}",
             lines.len()
         )));
     }
 
     let a = lines[0].parse::<f64>().map_err(|e| {
-        OrthoImportError::FileKorup(format!("Gagal membaca baris 1 (A) world file: {}", e))
+        OrthoImportError::FileKorup(format!("Failed to parse world file line 1 (A): {}", e))
     })?;
     let d = lines[1].parse::<f64>().map_err(|e| {
-        OrthoImportError::FileKorup(format!("Gagal membaca baris 2 (D) world file: {}", e))
+        OrthoImportError::FileKorup(format!("Failed to parse world file line 2 (D): {}", e))
     })?;
     let b = lines[2].parse::<f64>().map_err(|e| {
-        OrthoImportError::FileKorup(format!("Gagal membaca baris 3 (B) world file: {}", e))
+        OrthoImportError::FileKorup(format!("Failed to parse world file line 3 (B): {}", e))
     })?;
     let e = lines[3].parse::<f64>().map_err(|e| {
-        OrthoImportError::FileKorup(format!("Gagal membaca baris 4 (E) world file: {}", e))
+        OrthoImportError::FileKorup(format!("Failed to parse world file line 4 (E): {}", e))
     })?;
     let c = lines[4].parse::<f64>().map_err(|e| {
-        OrthoImportError::FileKorup(format!("Gagal membaca baris 5 (C) world file: {}", e))
+        OrthoImportError::FileKorup(format!("Failed to parse world file line 5 (C): {}", e))
     })?;
     let f = lines[5].parse::<f64>().map_err(|e| {
-        OrthoImportError::FileKorup(format!("Gagal membaca baris 6 (F) world file: {}", e))
+        OrthoImportError::FileKorup(format!("Failed to parse world file line 6 (F): {}", e))
     })?;
 
     Ok(WorldFileParameters { a, d, b, e, c, f })
 }
 
 /// Mengurai kode EPSG dari teks .prj (WKT CRS).
-pub fn parse_prj_crs(prj_content: &str) -> Result<u32, OrthoImportError> {
+fn parse_prj_crs(prj_content: &str) -> Result<u32, OrthoImportError> {
     let upper = prj_content.to_uppercase();
 
     // Deteksi UTM 50S (Balikpapan / IKN)
@@ -98,7 +98,7 @@ pub fn parse_prj_crs(prj_content: &str) -> Result<u32, OrthoImportError> {
     }
 
     Err(OrthoImportError::CrsTidakDidukung(format!(
-        "Sistem koordinat pada file .prj belum didukung otomatis: {}",
+        "Coordinate reference system in .prj file is not automatically supported: {}",
         &prj_content[..prj_content.len().min(80)]
     )))
 }
@@ -122,7 +122,7 @@ pub fn compute_world_file_envelope(
             width: width_px,
             height: height_px,
             max_dimension: 16384,
-            message: "Dimensi citra tidak valid (0 piksel)".to_string(),
+            message: "Invalid image dimensions (0 pixels)".to_string(),
         });
     }
 
@@ -179,7 +179,7 @@ fn fallback_crs_detection(
         Ok(4326)
     } else {
         Err(OrthoImportError::CrsTidakDidukung(
-            "World file menggunakan koordinat terproyeksi tanpa berkas pendamping .prj. Silakan masukkan koordinat WGS84 secara manual."
+            "World file uses projected coordinates without a companion .prj file. Please enter WGS84 coordinates manually."
                 .to_string(),
         ))
     }
