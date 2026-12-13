@@ -37,6 +37,48 @@ pub(super) fn with_status_update(
     )
 }
 
+/// Borrowed metadata for one plugin in [`with_bulk_status_update`].
+#[derive(Debug, Clone)]
+pub(super) struct BulkStatusItem<'a> {
+    pub plugin_id: &'a str,
+    pub version: &'a str,
+    pub source: PluginSource,
+}
+
+/// Returns a new [`PluginStateStore`] with `enabled` updated for every plugin in `items`.
+///
+/// Inserts a default [`PluginStateRecord`] for any absent plugin and updates
+/// `enabled` on existing records while preserving `installed_at`, `version`,
+/// `source`, `last_healthcheck`, `custom_parameters`, and `stats`.
+///
+/// # Purity
+/// Pure immutable state transition; clones `&PluginStateStore` without mutating the
+/// caller's value, performs no I/O, and reads no system clock (`now_iso` is explicit).
+///
+/// # Complexity
+/// Time and Space: `O(s + k)` where `s` is existing stored records and `k` is `items.len()`.
+pub(super) fn with_bulk_status_update(
+    store: &PluginStateStore,
+    items: &[BulkStatusItem<'_>],
+    enabled: bool,
+    now_iso: &str,
+) -> PluginStateStore {
+    let initial = PluginStateStore {
+        updated_at: now_iso.to_string(),
+        ..store.clone()
+    };
+    items.iter().fold(initial, |mut acc, item| {
+        let record = acc
+            .plugins
+            .entry(item.plugin_id.to_string())
+            .or_insert_with(|| {
+                PluginStateRecord::new_default(item.version, item.source.clone(), enabled, now_iso)
+            });
+        record.enabled = enabled;
+        acc
+    })
+}
+
 /// Returns a new [`PluginStateStore`] recording a user plugin installation or reinstall.
 ///
 /// Inserts a new [`PluginStateRecord`] when `plugin_id` is absent, or updates
