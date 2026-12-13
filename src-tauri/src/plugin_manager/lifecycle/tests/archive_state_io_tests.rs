@@ -6,7 +6,7 @@ use zip::write::SimpleFileOptions;
 use crate::plugin_manager::error::PluginError;
 use crate::plugin_manager::lifecycle::archive_io::verify_and_extract_entry;
 use crate::plugin_manager::lifecycle::state_io::{load_plugin_state, save_plugin_state};
-use crate::plugin_manager::models::{PluginSource, PluginStateRecord, PluginStateStore};
+use crate::plugin_manager::models::{PluginStateRecord, PluginStateStore};
 
 #[test]
 fn test_verify_and_extract_entry_safe() {
@@ -70,7 +70,6 @@ fn test_save_plugin_state_atomic_and_load_roundtrip() {
         "rgb-exg".to_string(),
         PluginStateRecord {
             version: "1.0.0".to_string(),
-            source: PluginSource::Builtin,
             enabled: true,
             installed_at: "2026-09-15T14:32:00Z".to_string(),
             last_healthcheck: None,
@@ -132,7 +131,6 @@ fn test_load_plugin_state_ignores_legacy_json_and_roundtrips_yaml() {
         "yaml-plugin".to_string(),
         PluginStateRecord {
             version: "2.1.0".to_string(),
-            source: PluginSource::User,
             enabled: false,
             installed_at: "2026-11-01T12:00:00Z".to_string(),
             last_healthcheck: None,
@@ -148,9 +146,50 @@ fn test_load_plugin_state_ignores_legacy_json_and_roundtrips_yaml() {
     let roundtripped = load_plugin_state(&yaml_path).expect("load YAML state");
     let rec = roundtripped.plugins.get("yaml-plugin").unwrap();
     assert_eq!(rec.version, "2.1.0");
-    assert_eq!(rec.source, PluginSource::User);
     assert!(!rec.enabled);
     assert_eq!(rec.custom_parameters["mode"], "ACCURATE");
+
+    // Legacy plugin_state.yaml entries containing `source: builtin` / `source: user` still load cleanly.
+    std::fs::write(
+        &yaml_path,
+        r#"schema_version: 1
+updated_at: "2026-11-02T00:00:00Z"
+plugins:
+  legacy-builtin:
+    version: "1.0.0"
+    source: builtin
+    enabled: false
+    installed_at: "2026-10-01T00:00:00Z"
+    last_healthcheck:
+      status: healthy
+      checked_at: "2026-10-01T01:00:00Z"
+      message: null
+    custom_parameters:
+      threshold: 0.25
+    stats:
+      execution_count: 3
+      last_executed_at: null
+  legacy-user:
+    version: "1.1.0"
+    source: user
+    enabled: true
+    installed_at: "2026-10-02T00:00:00Z"
+"#,
+    )
+    .unwrap();
+    let legacy_loaded = load_plugin_state(&yaml_path).expect("legacy source YAML must load");
+    let legacy_b = legacy_loaded.plugins.get("legacy-builtin").unwrap();
+    assert!(!legacy_b.enabled);
+    assert_eq!(legacy_b.custom_parameters["threshold"], 0.25);
+    assert_eq!(legacy_b.stats.execution_count, 3);
+    assert_eq!(
+        legacy_b
+            .last_healthcheck
+            .as_ref()
+            .map(|h| h.status.as_str()),
+        Some("healthy")
+    );
+    assert!(legacy_loaded.plugins.get("legacy-user").unwrap().enabled);
 }
 
 #[test]

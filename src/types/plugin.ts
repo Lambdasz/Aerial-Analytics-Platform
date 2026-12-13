@@ -27,7 +27,6 @@ export interface PluginSummary {
   tags: string[];
   runtime_type: "python" | "binary" | "wasm";
   enabled: boolean;
-  source: string;
   health_status: "healthy" | "unhealthy" | "unknown";
 }
 
@@ -136,6 +135,16 @@ export interface StandardJobResult {
   metrics: Record<string, unknown>;
   artifacts: Record<string, VerifiedArtifact>;
   error?: string | null;
+}
+
+export type BatchTargetScope =
+  | { kind: "project"; project_id: string }
+  | { kind: "session"; session_id: string }
+  | { kind: "image"; image_id: string };
+
+export interface StartPluginBatchRequest {
+  scope: BatchTargetScope;
+  pluginIds?: string[];
 }
 
 export type ValidationResult<T> =

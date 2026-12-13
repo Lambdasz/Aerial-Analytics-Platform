@@ -14,6 +14,7 @@ use super::install_validator::{
 };
 use super::state_io::{
     load_plugin_state, plugins_dir_from_state_path, resolve_state_path, save_plugin_state,
+    with_state_file_lock,
 };
 use super::state_planner::with_install_update;
 
@@ -39,7 +40,7 @@ pub(super) fn stage_plugin_archive(
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|e| PluginError::ArchiveError(format!("Invalid zip archive: {}", e)))?;
 
-    let state_path = resolve_state_path(configured_state_path);
+    let state_path = resolve_state_path(configured_state_path)?;
     let plugins_dir = plugins_dir_from_state_path(&state_path);
     std::fs::create_dir_all(&plugins_dir)
         .map_err(|e| PluginError::Io(format!("Cannot create plugins directory: {}", e)))?;
@@ -99,21 +100,12 @@ pub(super) fn stage_plugin_archive(
 pub(super) fn commit_staged_plugin(
     staged: StagedPluginArchive,
     is_job_active: bool,
-    existing_reg_source: Option<&str>,
     now_iso: &str,
 ) -> Result<PluginBundle, PluginError> {
     let plugin_id = staged.contract.manifest.metadata.id.clone();
     let plugin_version = staged.contract.manifest.metadata.version.clone();
 
-    let store = load_plugin_state(&staged.state_path).unwrap_or_default();
-    let existing_state_source = store.plugins.get(&plugin_id).map(|r| r.source.clone());
-
-    validate_installation_preconditions(
-        &plugin_id,
-        is_job_active,
-        existing_reg_source,
-        existing_state_source.as_ref(),
-    )?;
+    validate_installation_preconditions(&plugin_id, is_job_active)?;
 
     let target_dir = staged.plugins_dir.join(&plugin_id);
     if target_dir.exists() {
@@ -142,8 +134,12 @@ pub(super) fn commit_staged_plugin(
         staged.contract.outputs_raw,
     );
 
-    let next_store = with_install_update(&store, &plugin_id, &plugin_version, now_iso);
-    if let Err(err) = save_plugin_state(&staged.state_path, &next_store) {
+    let persist_result = with_state_file_lock(|| {
+        let latest_store = load_plugin_state(&staged.state_path).unwrap_or_default();
+        let next_store = with_install_update(&latest_store, &plugin_id, &plugin_version, now_iso);
+        save_plugin_state(&staged.state_path, &next_store)
+    });
+    if let Err(err) = persist_result {
         // Rollback filesystem commit on persistence failure; registry was not mutated yet
         let _ = std::fs::remove_dir_all(&target_dir);
         return Err(err);

@@ -1,7 +1,7 @@
 //! Imperative shell for plugin pre-flight healthcheck execution and state persistence.
 
 use super::super::error::PluginError;
-use super::super::models::{HealthStatusDto, PluginBundle, PluginSource};
+use super::super::models::{HealthStatusDto, PluginBundle};
 use super::discovery_core::{
     parse_healthcheck_value, with_healthcheck_state, HealthcheckStateInput,
 };
@@ -29,44 +29,45 @@ pub(crate) async fn check_plugin_health_internal(
 
     let result = execute_healthcheck(&bundle).await;
 
-    // Persist healthcheck status to plugin_state.yaml on blocking pool if state_path is configured or default exists
+    // Re-read current `enabled` flag after the healthcheck subprocess completes
+    // so a brand-new state record never writes a stale pre-toggle value.
+    let current_enabled = {
+        let registry = app_state.plugins.read().await;
+        registry
+            .plugins
+            .get(plugin_id)
+            .map(|b| b.enabled)
+            .unwrap_or(bundle.enabled)
+    };
+
+    // Persist healthcheck status to plugin_state.yaml on blocking pool when state_path is configured
     let configured_state_path = app_state.state_path.clone();
     let plugin_id_owned = plugin_id.to_string();
     let bundle_version = bundle.manifest.metadata.version.clone();
-    let bundle_source = bundle.source.clone();
-    let bundle_enabled = bundle.enabled;
     let result_status = result.status.clone();
     let result_error = result.error.clone();
     let now_iso = chrono::Utc::now().to_rfc3339();
 
     let _ = tokio::task::spawn_blocking(move || {
-        let state_path_opt = configured_state_path.or_else(|| {
-            let candidate = crate::plugin_manager::lifecycle::default_state_path();
-            if candidate.exists() {
-                Some(candidate)
-            } else {
-                None
+        crate::plugin_manager::lifecycle::with_state_file_lock(|| {
+            if let Some(state_path) = configured_state_path {
+                let store = crate::plugin_manager::lifecycle::load_plugin_state(&state_path)
+                    .unwrap_or_default();
+                let next_store = with_healthcheck_state(
+                    &store,
+                    &HealthcheckStateInput {
+                        plugin_id: &plugin_id_owned,
+                        bundle_version: &bundle_version,
+                        enabled: current_enabled,
+                        status: &result_status,
+                        error_msg: result_error.as_deref(),
+                        now_iso: &now_iso,
+                    },
+                );
+                let _ =
+                    crate::plugin_manager::lifecycle::save_plugin_state(&state_path, &next_store);
             }
         });
-
-        if let Some(state_path) = state_path_opt {
-            let store = crate::plugin_manager::lifecycle::load_plugin_state(&state_path)
-                .unwrap_or_default();
-            let source = PluginSource::from_label(&bundle_source);
-            let next_store = with_healthcheck_state(
-                &store,
-                &HealthcheckStateInput {
-                    plugin_id: &plugin_id_owned,
-                    bundle_version: &bundle_version,
-                    source,
-                    enabled: bundle_enabled,
-                    status: &result_status,
-                    error_msg: result_error.as_deref(),
-                    now_iso: &now_iso,
-                },
-            );
-            let _ = crate::plugin_manager::lifecycle::save_plugin_state(&state_path, &next_store);
-        }
     })
     .await;
 

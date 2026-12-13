@@ -1,6 +1,6 @@
 [package]
 name = "aerial-analytics-platform"
-version = "2.9.5"
+version = "2.9.6"
 description = "Platform to process and analyze RGB aerial imagery captured using standard drones"
 authors = ["you"]
 edition = "2021"
@@ -45,7 +45,8 @@ rayon = "1"
 
 # Module 9 Dependencies
 geojson = "1"
-tauri-plugin-dialog = "2"
+# File dialogs go through the XDG desktop portal on Linux, so the Flatpak needs no folder access to pick files.
+tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
 
 # Module 1.4 Dependencies
 rusqlite = { version = "0.32", features = ["bundled"] }

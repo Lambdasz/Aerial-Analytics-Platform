@@ -4,13 +4,34 @@
 //! default state path resolution, and active-job checks.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 use crate::plugin_manager::error::PluginError;
 use crate::plugin_manager::executor::JobStatusDto;
-use crate::plugin_manager::models::{PluginSource, PluginStateStore};
+use crate::plugin_manager::models::PluginStateStore;
 use crate::plugin_manager::registry::PluginRegistry;
 
 use super::state_planner::with_applied_state;
+
+/// Process-wide mutex serializing `plugin_state.yaml` read-modify-write cycles so
+/// concurrent writers (e.g. startup healthcheck sweep + bulk Enable/Disable All +
+/// config updates) never overwrite each other's updates with a stale snapshot.
+static STATE_FILE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+/// Executes `f` while holding the `plugin_state.yaml` read-modify-write lock.
+///
+/// Recovers from a poisoned mutex since the guard protects only file serialization
+/// order and holds no in-memory state. Never hold across `.await` or subprocess calls.
+///
+/// # Purity
+/// Imperative shell: synchronizes blocking filesystem read-modify-write operations.
+pub(crate) fn with_state_file_lock<T>(f: impl FnOnce() -> T) -> T {
+    let lock = STATE_FILE_LOCK.get_or_init(|| Mutex::new(()));
+    let _guard = lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    f()
+}
 
 /// Offloads synchronous filesystem/ZIP/persistence work onto Tokio's blocking pool.
 ///
@@ -42,10 +63,12 @@ where
     let configured_state_path = app_state.state_path.clone();
     let now_iso = chrono::Utc::now().to_rfc3339();
     run_blocking_io(label, move || {
-        let state_path = resolve_state_path(configured_state_path);
-        let store = load_plugin_state(&state_path).unwrap_or_default();
-        let next_store = update_fn(&store, &now_iso);
-        save_plugin_state(&state_path, &next_store)
+        with_state_file_lock(|| {
+            let state_path = resolve_state_path(configured_state_path)?;
+            let store = load_plugin_state(&state_path).unwrap_or_default();
+            let next_store = update_fn(&store, &now_iso);
+            save_plugin_state(&state_path, &next_store)
+        })
     })
     .await
 }
@@ -58,30 +81,15 @@ pub(crate) fn apply_state_to_registry(registry: &mut PluginRegistry, store: &Plu
     *registry = with_applied_state(registry, store);
 }
 
-/// Fallback default path for `plugin_state.yaml` if none is specified in `AppState`.
+/// Requires a configured `plugin_state.yaml` path so operations stay scoped to `<app-data-dir>/plugins`.
 ///
 /// # Purity
-/// Impure filesystem probe (`Path::is_dir`) over candidate plugin directories.
-pub(crate) fn default_state_path() -> PathBuf {
-    let candidate_dirs = [
-        PathBuf::from("plugins"),
-        PathBuf::from("../plugins"),
-        PathBuf::from("../../plugins"),
-    ];
-
-    candidate_dirs
-        .iter()
-        .find(|dir| dir.is_dir())
-        .map(|dir| dir.join("plugin_state.yaml"))
-        .unwrap_or_else(|| PathBuf::from("plugins").join("plugin_state.yaml"))
-}
-
-/// Resolves the configured `plugin_state.yaml` path or falls back to [`default_state_path`].
-///
-/// # Purity
-/// Impure when `configured_state_path` is `None` (delegates to [`default_state_path`]).
-pub(super) fn resolve_state_path(configured_state_path: Option<PathBuf>) -> PathBuf {
-    configured_state_path.unwrap_or_else(default_state_path)
+/// Pure validation over `Option<PathBuf>`.
+pub(super) fn resolve_state_path(
+    configured_state_path: Option<PathBuf>,
+) -> Result<PathBuf, PluginError> {
+    configured_state_path
+        .ok_or_else(|| PluginError::StateError("Plugin state path is not configured".to_string()))
 }
 
 /// Derives the plugins root directory from a `plugin_state.yaml` path.
@@ -93,14 +101,6 @@ pub(super) fn plugins_dir_from_state_path(state_path: &Path) -> PathBuf {
         Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
         _ => PathBuf::from("plugins"),
     }
-}
-
-/// Maps a bundle source label (`"user"` vs `"builtin"`) to [`PluginSource`].
-///
-/// # Purity
-/// Pure deterministic mapping over `&str`; delegates to [`PluginSource::from_label`].
-pub(super) fn plugin_source_from_label(source: &str) -> PluginSource {
-    PluginSource::from_label(source)
 }
 
 /// Checks whether `plugin_id` currently has a queued or running job in `app_state.jobs`.

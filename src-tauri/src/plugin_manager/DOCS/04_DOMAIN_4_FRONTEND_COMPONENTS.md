@@ -38,7 +38,7 @@ All frontend Module 2 source files live under `src/component_plugin_manager/`, `
 ## 3. TypeScript Domain Models (`src/types/plugin.ts`)
 
 - **`ParameterType` & `ParameterDefinition`**: `"number" | "boolean" | "select" | "string"` with `name`, `label`, `type`, `default`, optional `description`, `min`, `max`, `step`, and `options`.
-- **`PluginSummary`**: `id`, `name`, `version`, `author`, `category`, `description`, `tags`, `runtime_type`, `enabled`, `source`, `health_status`.
+- **`PluginSummary`**: `id`, `name`, `version`, `author`, `category`, `description`, `tags`, `runtime_type`, `enabled`, `health_status`.
 - **`PluginDetailsDto`**: `manifest` (`PluginManifest`), `parameters` (supports bare `ParameterDefinition[]` inline lists from `plugin.yaml` as well as legacy `{ parameters }` shapes), `inputs`, `outputs`, `install_path`, `enabled`, `custom_parameters`.
 - **`HealthStatusDto` & `TargetDescriptorDto`**: Match Rust DTOs (`status`, `plugin_id`, `version`, `details`, `error`; `granularity`, `mime_type`, `has_gps`, `has_altitude`, `has_aoi`).
 - **`StartJobRequestDto`, `JobHandleDto`, `JobProgress`, `JobStatusDto`**: Execution request, immediate job handle, `plugin://progress` event payload, and tagged status union (`Queued`, `Running`, `Completed`, `Failed`, `Aborted`).

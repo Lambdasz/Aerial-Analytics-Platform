@@ -126,9 +126,37 @@ export function metaText(task: TaskSnapshot, now: number, t: TFunction): string 
         return t("tasks.export.meta.failed", { error });
     }
   }
-  const scored = Math.max(0, task.done - task.unscorable);
   const skipped = skippedSuffix(task, t);
-  const vars = { done: task.done, total: task.total, took, clock, scored, error };
+  const succeeded = Math.max(0, task.done - task.unscorable);
+  if (task.kind === "plugin_batch") {
+    if (task.state === "done" && task.total === 0) {
+      return t("tasks.batch.meta.nothingToRun") + skipped;
+    }
+    const batchVars = {
+      done: task.done,
+      total: task.total,
+      took,
+      clock,
+      succeeded,
+      failed: task.unscorable,
+      error,
+    };
+    switch (task.state) {
+      case "queued":
+        return t("tasks.meta.waiting");
+      case "running":
+        return t("tasks.batch.meta.running", batchVars) + skipped;
+      case "done":
+        return t("tasks.batch.meta.done", batchVars) + skipped;
+      case "warn":
+        return t("tasks.batch.meta.warn", batchVars) + skipped;
+      case "cancelled":
+        return t("tasks.batch.meta.cancelled", batchVars) + skipped;
+      case "failed":
+        return t("tasks.batch.meta.failed", batchVars);
+    }
+  }
+  const vars = { done: task.done, total: task.total, took, clock, scored: succeeded, error };
   // A skip-only pass (standalone DNGs only, nothing queued to score) has no
   // scoring work at all, so it gets its own wording rather than "0 of 0".
   if (task.state === "done" && task.total === 0) {
@@ -206,10 +234,48 @@ export function currentWork(task: TaskSnapshot, t: TFunction): { title: string; 
         };
     }
   }
+
+  const idle = t("tasks.blur.work.idle");
+
+  if (task.kind === "plugin_batch") {
+    const batchSkippedNote =
+      task.skipped > 0 ? t("tasks.batch.work.skippedReason", { count: task.skipped }) : "";
+    const withBatchSkipped = (sub: string) =>
+      batchSkippedNote ? `${sub} ${batchSkippedNote}` : sub;
+    switch (task.state) {
+      case "queued":
+        return { title: t("tasks.blur.work.queued"), sub: t("tasks.blur.work.queuedSub") };
+      case "running":
+        return {
+          title: task.current ? task.current : t("tasks.batch.work.starting"),
+          sub: withBatchSkipped(
+            t("tasks.batch.work.progress", { done: task.done, total: task.total }),
+          ),
+        };
+      case "done":
+        if (task.total === 0) {
+          return { title: idle, sub: batchSkippedNote };
+        }
+        return { title: idle, sub: withBatchSkipped(t("tasks.batch.work.doneSub")) };
+      case "warn":
+        return {
+          title: idle,
+          sub: withBatchSkipped(
+            task.error
+              ? t("tasks.batch.work.warnWithError", { error: task.error })
+              : t("tasks.batch.work.warnSub"),
+          ),
+        };
+      case "cancelled":
+        return { title: idle, sub: withBatchSkipped(t("tasks.batch.work.cancelledSub")) };
+      case "failed":
+        return { title: idle, sub: task.error ?? t("tasks.batch.work.failedSub") };
+    }
+  }
+
   const skippedNote =
     task.skipped > 0 ? t("tasks.blur.work.skippedReason", { count: task.skipped }) : "";
   const withSkipped = (sub: string) => (skippedNote ? `${sub} ${skippedNote}` : sub);
-  const idle = t("tasks.blur.work.idle");
   switch (task.state) {
     case "queued":
       return { title: t("tasks.blur.work.queued"), sub: t("tasks.blur.work.queuedSub") };
@@ -254,7 +320,9 @@ export function summarize(tasks: TaskSnapshot[], t: TFunction): BarSummary {
     text: primary
       ? primary.kind === "blur_scoring"
         ? t("tasks.bar.scoring", { done: primary.done, total: primary.total })
-        : taskTitle(primary, t)
+        : primary.kind === "plugin_batch"
+          ? t("tasks.bar.batch", { done: primary.done, total: primary.total })
+          : taskTitle(primary, t)
       : tasks.length === 0
         ? t("tasks.empty.title")
         : t("tasks.bar.allDone"),

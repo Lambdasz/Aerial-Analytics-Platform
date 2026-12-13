@@ -1,12 +1,10 @@
 use std::path::PathBuf;
 
 use crate::plugin_manager::lifecycle::state_planner::{
-    with_applied_state, with_config_update, with_install_update, with_removed_plugin,
-    with_status_update, ConfigUpdateInput,
+    with_applied_state, with_bulk_status_update, with_config_update, with_install_update,
+    with_removed_plugin, with_status_update, BulkStatusItem, ConfigUpdateInput,
 };
-use crate::plugin_manager::models::{
-    CachedHealthcheck, PluginSource, PluginStateRecord, PluginStats,
-};
+use crate::plugin_manager::models::{CachedHealthcheck, PluginStateRecord, PluginStats};
 use crate::plugin_manager::registry::PluginRegistry;
 
 use super::fixtures::{empty_store, make_bundle};
@@ -24,7 +22,6 @@ fn test_with_install_update_pure() {
     assert_eq!(next.updated_at, now_iso);
     let record = next.plugins.get("my-plugin").expect("record must exist");
     assert_eq!(record.version, "1.2.3");
-    assert_eq!(record.source, PluginSource::User);
     assert!(record.enabled);
     assert_eq!(record.installed_at, now_iso);
 
@@ -53,20 +50,12 @@ fn test_with_status_update_insert_new_record_pure() {
     let original = empty_store();
     let now_iso = "2026-11-03T01:00:00Z";
 
-    let next = with_status_update(
-        &original,
-        "new-plugin",
-        false,
-        "2.0.0",
-        PluginSource::Builtin,
-        now_iso,
-    );
+    let next = with_status_update(&original, "new-plugin", false, "2.0.0", now_iso);
 
     assert!(original.plugins.is_empty());
     assert_eq!(next.updated_at, now_iso);
     let record = next.plugins.get("new-plugin").expect("record must exist");
     assert_eq!(record.version, "2.0.0");
-    assert_eq!(record.source, PluginSource::Builtin);
     assert!(!record.enabled);
     assert_eq!(record.installed_at, now_iso);
 }
@@ -78,14 +67,7 @@ fn test_with_status_update_update_existing_record_pure() {
     assert!(installed.plugins.get("toggle-plugin").unwrap().enabled);
 
     let update_iso = "2026-11-03T01:30:00Z";
-    let toggled = with_status_update(
-        &installed,
-        "toggle-plugin",
-        false,
-        "1.0.0",
-        PluginSource::User,
-        update_iso,
-    );
+    let toggled = with_status_update(&installed, "toggle-plugin", false, "1.0.0", update_iso);
 
     // Original remains enabled
     assert!(installed.plugins.get("toggle-plugin").unwrap().enabled);
@@ -96,7 +78,6 @@ fn test_with_status_update_update_existing_record_pure() {
         .get("toggle-plugin")
         .expect("record must exist");
     assert_eq!(record.version, "1.0.0");
-    assert_eq!(record.source, PluginSource::User);
     assert!(!record.enabled);
     assert_eq!(record.installed_at, initial_iso);
 }
@@ -112,7 +93,6 @@ fn test_with_config_update_inserts_updates_and_preserves_original() {
         &ConfigUpdateInput {
             plugin_id: "cfg-plugin",
             version: "1.0.0",
-            source: PluginSource::User,
             enabled: true,
             custom_params: &params_v1,
         },
@@ -124,7 +104,6 @@ fn test_with_config_update_inserts_updates_and_preserves_original() {
     let rec1 = created.plugins.get("cfg-plugin").unwrap();
     assert_eq!(rec1.custom_parameters, params_v1);
     assert_eq!(rec1.installed_at, t1);
-    assert_eq!(rec1.source, PluginSource::User);
 
     let params_v2 = serde_json::json!({ "threshold": 0.9 });
     let t2 = "2026-11-04T11:00:00Z";
@@ -133,7 +112,6 @@ fn test_with_config_update_inserts_updates_and_preserves_original() {
         &ConfigUpdateInput {
             plugin_id: "cfg-plugin",
             version: "2.0.0",
-            source: PluginSource::Builtin,
             enabled: false,
             custom_params: &params_v2,
         },
@@ -174,19 +152,14 @@ fn test_with_removed_plugin_pure() {
 #[test]
 fn test_with_applied_state_pure() {
     let mut registry = PluginRegistry::new();
-    registry.register(make_bundle(
-        "alpha",
-        "builtin",
-        PathBuf::from("/plugins/alpha"),
-    ));
-    registry.register(make_bundle("beta", "user", PathBuf::from("/plugins/beta")));
+    registry.register(make_bundle("alpha", PathBuf::from("/plugins/alpha")));
+    registry.register(make_bundle("beta", PathBuf::from("/plugins/beta")));
 
     let mut store = empty_store();
     store.plugins.insert(
         "alpha".to_string(),
         PluginStateRecord {
             version: "1.0.0".to_string(),
-            source: PluginSource::User,
             enabled: false,
             installed_at: "2026-11-01T00:00:00Z".to_string(),
             last_healthcheck: Some(CachedHealthcheck {
@@ -202,7 +175,6 @@ fn test_with_applied_state_pure() {
         "orphan".to_string(),
         PluginStateRecord {
             version: "1.0.0".to_string(),
-            source: PluginSource::User,
             enabled: true,
             installed_at: "2026-11-01T00:00:00Z".to_string(),
             last_healthcheck: None,
@@ -216,13 +188,11 @@ fn test_with_applied_state_pure() {
     // Original registry is unmutated
     let orig_alpha = registry.plugins.get("alpha").unwrap();
     assert!(orig_alpha.enabled);
-    assert_eq!(orig_alpha.source, "builtin");
     assert_eq!(orig_alpha.health_status, "unknown");
 
     // Applied registry reflects persisted record
     let next_alpha = applied.plugins.get("alpha").unwrap();
     assert!(!next_alpha.enabled);
-    assert_eq!(next_alpha.source, "user");
     assert_eq!(next_alpha.health_status, "healthy");
     assert_eq!(next_alpha.custom_parameters["threshold"], 0.33);
 
@@ -230,4 +200,52 @@ fn test_with_applied_state_pure() {
     let next_beta = applied.plugins.get("beta").unwrap();
     assert!(next_beta.enabled);
     assert!(!applied.plugins.contains_key("orphan"));
+}
+
+#[test]
+fn test_with_bulk_status_update_pure_preserves_existing_and_inserts_new() {
+    let t0 = "2026-11-01T00:00:00Z";
+    let base = with_config_update(
+        &empty_store(),
+        &ConfigUpdateInput {
+            plugin_id: "existing-plugin",
+            version: "1.0.0",
+            enabled: true,
+            custom_params: &serde_json::json!({ "threshold": 0.42 }),
+        },
+        t0,
+    );
+
+    let t1 = "2026-11-08T10:00:00Z";
+    let items = vec![
+        BulkStatusItem {
+            plugin_id: "existing-plugin",
+            version: "2.0.0",
+        },
+        BulkStatusItem {
+            plugin_id: "brand-new-plugin",
+            version: "0.5.0",
+        },
+    ];
+
+    let next = with_bulk_status_update(&base, &items, false, t1);
+
+    // Caller's store stays immutable
+    assert!(base.plugins["existing-plugin"].enabled);
+    assert!(!base.plugins.contains_key("brand-new-plugin"));
+    assert_eq!(base.updated_at, t0);
+
+    // Existing record updated in-place while preserving prior fields
+    assert_eq!(next.updated_at, t1);
+    let existing = &next.plugins["existing-plugin"];
+    assert!(!existing.enabled);
+    assert_eq!(existing.version, "1.0.0");
+    assert_eq!(existing.installed_at, t0);
+    assert_eq!(existing.custom_parameters["threshold"], 0.42);
+
+    // Absent record inserted with default values
+    let inserted = &next.plugins["brand-new-plugin"];
+    assert!(!inserted.enabled);
+    assert_eq!(inserted.version, "0.5.0");
+    assert_eq!(inserted.installed_at, t1);
 }

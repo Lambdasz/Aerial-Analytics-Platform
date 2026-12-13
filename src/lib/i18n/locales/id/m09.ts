@@ -83,4 +83,16 @@ export const m09: Translation<typeof en> = {
   "m09.analyse.runAgain": "Jalankan lagi",
   "m09.analyse.run": "Jalankan analisis",
   "m09.analyse.orthoCount": "Orthomosaic ({count} tersedia)",
+  "m09.analyse.existingResults": "Hasil Tersimpan",
+  "m09.analyse.noteExisting":
+    "Memakai ulang masker vegetasi yang tersimpan tanpa menjalankan plugin lagi: masker dipotong mengikuti setiap plot dan tutupan dihitung di dalamnya.",
+  "m09.analyse.existingCount": "Hasil tersimpan ({count} cocok)",
+  "m09.analyse.noExisting":
+    "Tidak ada hasil tersimpan dengan masker vegetasi yang beririsan dengan plot terpilih. Jalankan plugin vegetasi pada foto atau orthomosaic dan tempatkan hasilnya di peta terlebih dahulu.",
+  "m09.analyse.existingSource": "Sumber: {name} ({kind})",
+  "m09.analyse.kindImage": "foto penerbangan",
+  "m09.analyse.kindOrthomosaic": "orthomosaic",
+  "m09.analyse.existingPlots_other": "{count} plot terpilih beririsan dengan hasil ini",
+  "m09.analyse.existingMetrics": "Metrik seluruh run (tidak disimpan per plot): {metrics}",
+  "m09.analyse.measuring": "Mengukur plot pada masker vegetasi tersimpan...",
 };

@@ -4,6 +4,9 @@ import { useI18n, type MessageKey, type TFunction } from "../lib/i18n";
 import type { StandardJobResult, VerifiedArtifact } from "../types/plugin";
 import { formatRawYaml } from "./yamlFormat";
 
+const MONO_FONT_FAMILY =
+  'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
+
 export interface PluginResultCardProps {
   result: StandardJobResult;
   onClear?: () => void;
@@ -251,6 +254,8 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
+          gap: 8,
+          flexWrap: "wrap",
           marginBottom: 12,
         }}
       >
@@ -266,7 +271,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
           </Tag>
           <span
             style={{
-              fontFamily: '"DM Mono", monospace',
+              fontFamily: MONO_FONT_FAMILY,
               fontSize: 11,
               color: "var(--color-slate, #707070)",
             }}
@@ -309,7 +314,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
               gap: 6,
               marginBottom: 8,
               fontSize: 10,
-              fontFamily: '"DM Mono", monospace',
+              fontFamily: MONO_FONT_FAMILY,
               color: "var(--color-slate, #707070)",
               letterSpacing: "0.08em",
               textTransform: "uppercase",
@@ -362,7 +367,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
                   </span>
                   <div
                     style={{
-                      fontFamily: '"DM Mono", monospace',
+                      fontFamily: MONO_FONT_FAMILY,
                       fontSize: 12,
                       fontWeight: 600,
                       color: "var(--color-ink, #1d1d1f)",
@@ -374,7 +379,9 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
                       gap: 3,
                     }}
                   >
-                    <span>{display}</span>
+                    <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {display}
+                    </span>
                     {unit && (
                       <span
                         style={{
@@ -404,7 +411,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
               gap: 6,
               marginBottom: 8,
               fontSize: 10,
-              fontFamily: '"DM Mono", monospace',
+              fontFamily: MONO_FONT_FAMILY,
               color: "var(--color-slate, #707070)",
               letterSpacing: "0.08em",
               textTransform: "uppercase",
@@ -445,6 +452,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
                       alignItems: "center",
                       gap: 6,
                       minWidth: 0,
+                      flex: 1,
                     }}
                   >
                     <Icon
@@ -468,7 +476,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
                         style={{
                           fontSize: 10,
                           color: "var(--color-slate, #707070)",
-                          fontFamily: '"DM Mono", monospace',
+                          fontFamily: MONO_FONT_FAMILY,
                           whiteSpace: "nowrap",
                           overflow: "hidden",
                           textOverflow: "ellipsis",
@@ -545,7 +553,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
               margin: "8px 0 0",
               padding: "8px 10px",
               fontSize: "0.74em",
-              fontFamily: '"DM Mono", monospace',
+              fontFamily: MONO_FONT_FAMILY,
               background: "var(--color-studio-mist, #f5f5f7)",
               borderRadius: 6,
               maxHeight: 180,

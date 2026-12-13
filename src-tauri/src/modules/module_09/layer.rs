@@ -99,70 +99,104 @@ fn indicator_value(row: &IndicatorRecord) -> Option<Value> {
         .or_else(|| row.text_value.as_ref().map(|text| json!(text)))
 }
 
-/// Plugin Modul 5 yang menyimpan kelas tutupan vegetasi (`classification`) per plot.
-pub const COVERAGE_PLUGIN_ID: &str = "vegetation-coverage-analytics";
+/// Indicator a plugin stores to colour its plot on the map. Module 5 (vegetation
+/// coverage analytics) owns the coverage-to-colour rule; Module 9 copies the
+/// colour it was given and never maps a percentage to a colour.
+pub const FILL_COLOR_KEY: &str = "fill_color";
 
-/// Warna GeoJSON satu kelas tutupan: warna isi, transparansi, warna garis tepi.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CoverageStyle {
-    pub fill: &'static str,
-    pub fill_opacity: f64,
-    pub stroke: &'static str,
+/// Module 5's coverage class indicator (`low` / `medium` / `high`).
+pub const CLASSIFICATION_KEY: &str = "classification";
+
+/// Neutral style of a plot no plugin coloured (the layer's default polygon
+/// style in Map Explorer).
+pub const DEFAULT_PLOT_COLOR: &str = "#0066cc";
+const DEFAULT_PLOT_OPACITY: f64 = 0.25;
+
+// TODO(module-05): remove once vegetation-coverage-analytics emits fill_color in metrics
+/// Module 5's plugin id, read only by the temporary class fallback.
+const COVERAGE_PLUGIN_ID: &str = "vegetation-coverage-analytics";
+
+/// Whether `text` is a `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` colour, the
+/// forms Map Explorer accepts for a feature's `fill`. Pure.
+pub fn is_hex_color(text: &str) -> bool {
+    text.strip_prefix('#').is_some_and(|digits| {
+        matches!(digits.len(), 3 | 4 | 6 | 8) && digits.chars().all(|c| c.is_ascii_hexdigit())
+    })
 }
 
-/// Pattern matching `match` (Week 10): kelas tutupan Modul 5 → warna, sama persis
-/// dengan `classification_style` di plugin Modul 5; kelas lain abu-abu. Pure.
-pub fn coverage_style(classification: &str) -> CoverageStyle {
-    match classification {
-        "low" => CoverageStyle {
-            fill: "#ef4444",
-            fill_opacity: 0.4,
-            stroke: "#dc2626",
-        },
-        "medium" => CoverageStyle {
-            fill: "#f59e0b",
-            fill_opacity: 0.4,
-            stroke: "#d97706",
-        },
-        "high" => CoverageStyle {
-            fill: "#10b981",
-            fill_opacity: 0.4,
-            stroke: "#059669",
-        },
-        _ => CoverageStyle {
-            fill: "#9ca3af",
-            fill_opacity: 0.4,
-            stroke: "#6b7280",
-        },
+/// Whether `row` came from its plugin's latest save for its plot. One save
+/// stamps every indicator with the same time, so an older row is a value the
+/// latest run did not write: a colour left over from a direct run must not
+/// paint a plot that was measured again on an existing mask. Pure.
+fn from_latest_save(row: &IndicatorRecord, indicators: &[IndicatorRecord]) -> bool {
+    indicators
+        .iter()
+        .filter(|other| other.plot_id == row.plot_id && other.plugin_id == row.plugin_id)
+        .all(|other| other.created_at <= row.created_at)
+}
+
+/// Fill colour of a plot: the valid `fill_color` a plugin stored with its
+/// latest run for that plot, the newest one when several plugins stored one.
+/// `None` (no run, another plugin, or a run that gave no colour) leaves the
+/// plot in the layer's single default style. Pure.
+pub fn plot_fill_color<'a>(plot_id: &str, indicators: &'a [IndicatorRecord]) -> Option<&'a str> {
+    indicators
+        .iter()
+        .filter(|row| row.plot_id == plot_id && row.indicator == FILL_COLOR_KEY)
+        .filter(|row| from_latest_save(row, indicators))
+        .filter_map(|row| {
+            row.text_value
+                .as_deref()
+                .map(str::trim)
+                .filter(|color| is_hex_color(color))
+                .map(|color| (row.created_at.as_str(), color))
+        })
+        .max_by(|left, right| left.0.cmp(right.0))
+        .map(|(_, color)| color)
+}
+
+// TODO(module-05): remove once vegetation-coverage-analytics emits fill_color in metrics
+/// Temporary fill of a Module 5 coverage class. Module 5 v1.2.2 returns only
+/// `classification` in its metrics and puts its colours in its GeoJSON
+/// artifacts, which are not stored per plot; these are the `fill` values of
+/// its `classification_style`. Any other class has no colour. Pure.
+fn class_fill_color(class: &str) -> Option<&'static str> {
+    match class.trim() {
+        "low" => Some("#ef4444"),
+        "medium" => Some("#f59e0b"),
+        "high" => Some("#10b981"),
+        _ => None,
     }
 }
 
-/// Option + iterator (Week 3/10): warna plot dari kelas yang sudah dihitung Modul 5,
-/// tanpa menghitung ulang; `None` bila plot belum dianalisis (tetap biru). Pure.
-pub fn plot_coverage_style(plot_id: &str, indicators: &[IndicatorRecord]) -> Option<CoverageStyle> {
+// TODO(module-05): remove once vegetation-coverage-analytics emits fill_color in metrics
+/// Temporary fill of a plot from the coverage class Module 5 stored with its
+/// latest run for that plot. Another plugin's `classification`, or a class left
+/// over from an earlier run, gives none. Pure.
+fn plot_class_color(plot_id: &str, indicators: &[IndicatorRecord]) -> Option<&'static str> {
     indicators
         .iter()
-        .find(|row| {
+        .filter(|row| {
             row.plot_id == plot_id
                 && row.plugin_id == COVERAGE_PLUGIN_ID
-                && row.indicator == "classification"
+                && row.indicator == CLASSIFICATION_KEY
         })
-        .and_then(|row| row.text_value.as_deref())
-        .map(coverage_style)
+        .filter(|row| from_latest_save(row, indicators))
+        .find_map(|row| row.text_value.as_deref().and_then(class_fill_color))
 }
 
-/// Immutability (Week 1): ubah warna menjadi properti GeoJSON `fill`, `fill_opacity`, `stroke`. Pure.
-fn style_properties(style: CoverageStyle) -> [(String, Value); 3] {
-    [
-        ("fill".to_string(), json!(style.fill)),
-        ("fill_opacity".to_string(), json!(style.fill_opacity)),
-        ("stroke".to_string(), json!(style.stroke)),
-    ]
+/// Map colour of a plot (FR-9.8.7): the plugin's `fill_color` first, then the
+/// temporary Module 5 class fallback. `None` keeps the neutral default style
+/// ([`DEFAULT_PLOT_COLOR`]): an unanalysed plot, a plugin that gives no
+/// colour (Modules 4, 6, 7, 8), or a plot measured on an existing result. Pure.
+pub fn plot_color<'a>(plot_id: &str, indicators: &'a [IndicatorRecord]) -> Option<&'a str> {
+    plot_fill_color(plot_id, indicators).or_else(|| plot_class_color(plot_id, indicators))
 }
 
 /// Popup properties of one plot: name, area, perimeter and its latest
-/// indicators (FR-9.8.2, FR-9.8.3), plus the Module 5 coverage colours when
-/// the plot has a coverage class. Pure.
+/// indicators (FR-9.8.2, FR-9.8.3), plus `fill` when the plot has a colour
+/// ([`plot_color`], FR-9.8.7); without one the layer's default style applies.
+/// Pure.
 pub fn plot_properties(
     plot: &PlotRecord,
     indicators: &[IndicatorRecord],
@@ -185,9 +219,7 @@ pub fn plot_properties(
                 )
             })
         });
-    let styled = plot_coverage_style(&plot.id, indicators)
-        .into_iter()
-        .flat_map(style_properties);
+    let styled = plot_color(&plot.id, indicators).map(|color| ("fill".to_string(), json!(color)));
     base.into_iter().chain(measured).chain(styled).collect()
 }
 
@@ -314,8 +346,8 @@ pub fn plot_layer_payload(
         session_id: None,
         layer_name: layer_name.unwrap_or_else(|| "Plots".to_string()),
         display_preference: LayerDisplayMode::Polygon {
-            color: "#0066cc".to_string(),
-            opacity: 0.25,
+            color: DEFAULT_PLOT_COLOR.to_string(),
+            opacity: DEFAULT_PLOT_OPACITY,
             image_url: None,
             fields: Some(plot_layer_fields(&own_indicators)),
         },
@@ -398,51 +430,133 @@ mod tests {
         assert_eq!(props["ind_plugin_y_coverage_percentage"], 55.0);
     }
 
-    fn classification(plot_id: &str, plugin_id: &str, class: &str) -> IndicatorRecord {
+    const MODULE_5: &str = "vegetation-coverage-analytics";
+
+    fn text(plot_id: &str, plugin_id: &str, name: &str, text: &str) -> IndicatorRecord {
         IndicatorRecord {
             unit: None,
             value: None,
-            text_value: Some(class.to_string()),
-            ..indicator(plot_id, plugin_id, "classification", 0.0)
+            text_value: Some(text.to_string()),
+            ..indicator(plot_id, plugin_id, name, 0.0)
+        }
+    }
+
+    fn saved_at(row: IndicatorRecord, created_at: &str) -> IndicatorRecord {
+        IndicatorRecord {
+            created_at: created_at.to_string(),
+            ..row
         }
     }
 
     #[test]
-    fn coverage_style_matches_module_5_table() {
-        assert_eq!(coverage_style("low").fill, "#ef4444");
-        assert_eq!(coverage_style("low").stroke, "#dc2626");
-        assert_eq!(coverage_style("medium").fill, "#f59e0b");
-        assert_eq!(coverage_style("medium").stroke, "#d97706");
-        assert_eq!(coverage_style("high").fill, "#10b981");
-        assert_eq!(coverage_style("high").stroke, "#059669");
-        assert_eq!(coverage_style("unknown").fill, "#9ca3af");
-        assert_eq!(coverage_style("high").fill_opacity, 0.4);
+    fn hex_colours_are_validated() {
+        ["#abc", "#abcd", "#10b981", "#10B981cc"]
+            .iter()
+            .for_each(|color| assert!(is_hex_color(color), "{color}"));
+        ["10b981", "#10b98", "#xyzxyz", "green", "", "#"]
+            .iter()
+            .for_each(|color| assert!(!is_hex_color(color), "{color}"));
     }
 
     #[test]
-    fn plot_is_coloured_by_its_module_5_class() {
+    fn fill_color_comes_first() {
         let rows = [
-            indicator("a", COVERAGE_PLUGIN_ID, "coverage_percentage", 70.0),
-            classification("a", COVERAGE_PLUGIN_ID, "high"),
-            classification("b", COVERAGE_PLUGIN_ID, "low"),
+            indicator("a", MODULE_5, "coverage_percentage", 70.0),
+            text("a", MODULE_5, CLASSIFICATION_KEY, "low"),
+            text("a", MODULE_5, FILL_COLOR_KEY, " #10b981 "),
+            text("b", "plugin-x", FILL_COLOR_KEY, "#123456"),
         ];
         let props = plot_properties(&plot("a"), &rows);
+        // The plugin's colour wins over the class fallback.
         assert_eq!(props["fill"], "#10b981");
-        assert_eq!(props["fill_opacity"], 0.4);
-        assert_eq!(props["stroke"], "#059669");
+        // Module 9 adds no style of its own: opacity and stroke come from the
+        // layer default in Map Explorer.
+        assert!(!props.contains_key("fill_opacity"));
+        assert!(!props.contains_key("stroke"));
+        // Any plugin's colour is used, not only Module 5's.
+        assert_eq!(plot_color("b", &rows), Some("#123456"));
     }
 
     #[test]
-    fn plot_without_module_5_class_has_no_colour() {
-        // Belum dianalisis, atau `classification` dari plugin lain: tetap biru.
+    fn module_5_class_colours_the_plot_until_it_emits_fill_color() {
+        [
+            ("low", "#ef4444"),
+            ("medium", "#f59e0b"),
+            ("high", "#10b981"),
+        ]
+        .iter()
+        .for_each(|(class, color)| {
+            let rows = [
+                indicator("a", MODULE_5, "coverage_percentage", 50.0),
+                text("a", MODULE_5, CLASSIFICATION_KEY, class),
+            ];
+            assert_eq!(plot_properties(&plot("a"), &rows)["fill"], *color);
+        });
+        // An invalid `fill_color` falls through to the class.
         let rows = [
-            indicator("a", "veg-cov", "coverage_percentage", 40.0),
-            classification("a", "other-plugin", "high"),
+            text("a", MODULE_5, FILL_COLOR_KEY, "green"),
+            text("a", MODULE_5, CLASSIFICATION_KEY, "high"),
         ];
-        let props = plot_properties(&plot("a"), &rows);
-        assert!(!props.contains_key("fill"));
-        assert!(!props.contains_key("stroke"));
-        assert_eq!(plot_coverage_style("a", &rows), None);
+        assert_eq!(plot_color("a", &rows), Some("#10b981"));
+    }
+
+    #[test]
+    fn plot_without_a_colour_keeps_the_neutral_default_style() {
+        // Not analysed, another plugin (Modules 4, 6, 7, 8: no colour and no
+        // Module 5 class), another plugin's `classification`, an unknown
+        // class, or an invalid colour: no `fill`, so the default applies.
+        let unstyled = [
+            Vec::new(),
+            vec![indicator(
+                "a",
+                "rgb-vegetation-detection",
+                "green_coverage",
+                40.0,
+            )],
+            vec![text("a", "plugin-x", CLASSIFICATION_KEY, "high")],
+            vec![text("a", MODULE_5, CLASSIFICATION_KEY, "dense")],
+            vec![text("a", MODULE_5, FILL_COLOR_KEY, "green")],
+        ];
+        unstyled.iter().for_each(|rows| {
+            assert_eq!(plot_color("a", rows), None);
+            assert!(!plot_properties(&plot("a"), rows).contains_key("fill"));
+        });
+        let payload = plot_layer_payload(None, None, &[plot("a")], &[], "now".into());
+        match payload.display_preference {
+            LayerDisplayMode::Polygon { color, opacity, .. } => {
+                assert_eq!(color, DEFAULT_PLOT_COLOR);
+                assert_eq!(opacity, 0.25);
+            }
+            other => panic!("unexpected display mode {other:?}"),
+        }
+    }
+
+    #[test]
+    fn colour_or_class_left_over_from_an_older_run_is_ignored() {
+        // A direct Module 5 run stored a colour and a class; the plot was then
+        // measured again on an existing result, which rewrote the coverage
+        // but stores neither. Both no longer match the coverage.
+        let direct = "2026-12-01T00:00:00.000Z";
+        let existing = "2026-12-02T00:00:00.000Z";
+        let rows = [
+            saved_at(text("a", MODULE_5, FILL_COLOR_KEY, "#10b981"), direct),
+            saved_at(text("a", MODULE_5, CLASSIFICATION_KEY, "high"), direct),
+            saved_at(
+                indicator("a", MODULE_5, "coverage_percentage", 12.0),
+                existing,
+            ),
+        ];
+        assert_eq!(plot_color("a", &rows), None);
+        assert!(!plot_properties(&plot("a"), &rows).contains_key("fill"));
+        // A later run of another plugin does not hide Module 5's latest run.
+        let other_plugin = [
+            saved_at(text("a", MODULE_5, CLASSIFICATION_KEY, "high"), direct),
+            saved_at(
+                indicator("a", "plugin-x", "coverage_percentage", 12.0),
+                existing,
+            ),
+        ];
+        assert_eq!(plot_color("a", &other_plugin), Some("#10b981"));
     }
 
     #[test]

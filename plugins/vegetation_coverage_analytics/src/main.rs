@@ -24,16 +24,17 @@ fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
         .map(String::as_str)
 }
 
-fn main() -> ExitCode {
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
     if args.iter().any(|a| a == "--healthcheck") {
-        println!("{}", healthcheck_info());
+        println!("{}", healthcheck_info().await);
         return ExitCode::SUCCESS;
     }
 
     match (flag_value(&args, "--input"), flag_value(&args, "--output")) {
-        (Some(input), Some(output)) => ExitCode::from(run_analysis(input, output) as u8),
+        (Some(input), Some(output)) => ExitCode::from(run_analysis(input, output).await as u8),
         _ => {
             println!("{HELP}");
             ExitCode::FAILURE

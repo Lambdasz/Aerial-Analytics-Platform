@@ -52,6 +52,11 @@
     <binary>aerial-analytics-platform</binary>
   </provides>
   <releases>
+    <release version="2.9.6" date="2026-12-13">
+      <description>
+        <p>Move to Portal to avoid unnecessary permission</p>
+      </description>
+    </release>
     <release version="2.9.5" date="2026-12-13">
       <description>
         <p>First release on flatpak</p>

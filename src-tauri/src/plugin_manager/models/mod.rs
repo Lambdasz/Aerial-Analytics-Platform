@@ -21,10 +21,8 @@ pub use registry_dto::{
     TargetDescriptorDto,
 };
 
-pub(crate) use state_store::is_valid_plugin_id;
-pub use state_store::{
-    CachedHealthcheck, PluginSource, PluginStateRecord, PluginStateStore, PluginStats,
-};
+pub(crate) use state_store::{is_valid_plugin_id, STATE_FILE};
+pub use state_store::{CachedHealthcheck, PluginStateRecord, PluginStateStore, PluginStats};
 
 impl Default for PluginStateStore {
     fn default() -> Self {

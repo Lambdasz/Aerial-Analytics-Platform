@@ -97,7 +97,12 @@
   flex-direction: column;
   margin-top: auto;
   border-top: 1px solid var(--bt-line-strong);
-  font-family: "DM Sans", sans-serif;
+  font-family:
+    "Plus Jakarta Sans",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   color: var(--bt-ink);
 }
 
@@ -138,7 +143,12 @@
   border-radius: 999px;
   background: transparent;
   color: var(--bt-muted);
-  font-family: "Poppins", sans-serif;
+  font-family:
+    "Plus Jakarta Sans",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   font-size: 9px;
   font-weight: 600;
   line-height: 1;
@@ -517,7 +527,12 @@
   align-items: flex-end;
   gap: 2px;
   height: 32px;
-  font-family: "Poppins", sans-serif;
+  font-family:
+    "Plus Jakarta Sans",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   font-weight: 600;
   line-height: 1;
   color: var(--bt-muted);
