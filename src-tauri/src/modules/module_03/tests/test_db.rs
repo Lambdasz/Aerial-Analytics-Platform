@@ -60,3 +60,26 @@ pub(crate) fn open_in_memory_orm_db() -> SqliteConnection {
     init_test_schema(&mut conn);
     conn
 }
+
+/// Seeds the project and session rows that Module 03's foreign keys point at.
+///
+/// Tests that publish map layers into an isolated in-memory database must copy the
+/// owning rows first, or the layer insert fails with `FOREIGN KEY constraint failed`.
+pub(crate) fn seed_project_and_sessions(
+    conn: &mut SqliteConnection,
+    project_id: &str,
+    sessions: &[(&str, &str)],
+) {
+    conn.batch_execute(&format!(
+        "INSERT INTO project (id, name, created_at, updated_at) \
+         VALUES ('{project_id}', 'E2E project', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');"
+    ))
+    .expect("seed project");
+    for (session_id, name) in sessions {
+        conn.batch_execute(&format!(
+            "INSERT INTO session (id, project_id, name, created_at, updated_at) \
+             VALUES ('{session_id}', '{project_id}', '{name}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');"
+        ))
+        .expect("seed session");
+    }
+}

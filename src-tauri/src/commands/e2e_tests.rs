@@ -2052,6 +2052,18 @@ out_path.write_text(
 
     let map_dir = tempfile::tempdir().expect("map storage");
     let orm_db = Arc::new(Mutex::new(open_in_memory_orm_db()));
+    {
+        use crate::modules::module_03::tests::test_db::seed_project_and_sessions;
+        let mut orm_conn = orm_db.lock().expect("orm lock");
+        seed_project_and_sessions(
+            &mut orm_conn,
+            &project.id.to_string(),
+            &[
+                (&s1.id.to_string(), "Sesi Pagi"),
+                (&s2.id.to_string(), "Sesi Sore"),
+            ],
+        );
+    }
     let map_target = MapPersistTarget::Custom {
         storage_dir: map_dir.path().to_path_buf(),
         orm_db: Arc::clone(&orm_db),
@@ -2412,8 +2424,15 @@ fn e2e_deterministic_vector_layer_overwrite_prunes_stale_features() {
     };
     let artifact_dir = tempfile::tempdir().expect("artifact dir");
     let image_id = Uuid::new_v4().to_string();
+    let project_id = Uuid::new_v4().to_string();
     let session_id = Uuid::new_v4().to_string();
     let plugin_id = "tree-detection-counting";
+
+    {
+        use crate::modules::module_03::tests::test_db::seed_project_and_sessions;
+        let mut orm_conn = orm_db.lock().expect("orm lock");
+        seed_project_and_sessions(&mut orm_conn, &project_id, &[(&session_id, "E2E session")]);
+    }
 
     let geojson_run1 = artifact_dir.path().join("run1.geojson");
     std::fs::write(
