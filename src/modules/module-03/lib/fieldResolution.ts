@@ -57,7 +57,7 @@ export function subscribeStorageRoot(listener: () => void): () => void {
   };
 }
 
-function isSafeImageUrl(url: string): boolean {
+export function isSafeImageUrl(url: string): boolean {
   for (const character of url) {
     const code = character.charCodeAt(0);
     if (code <= 0x1f || code === 0x7f) return false;
