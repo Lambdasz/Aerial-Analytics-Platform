@@ -2,7 +2,7 @@ import React from "react";
 import { Icon } from "@blueprintjs/core";
 import type { SpatialResult } from "../types/map";
 import type { FieldDef } from "../types/spatialResult";
-import { formatFieldValue, resolveFeaturePhoto } from "../lib/fieldResolution";
+import { formatFieldValue, isSafeImageUrl, resolveFeaturePhoto } from "../lib/fieldResolution";
 import { useI18n } from "../../../lib/i18n";
 
 export interface PopupPreviewCardProps {
@@ -34,6 +34,8 @@ export const PopupPreviewCard: React.FC<PopupPreviewCardProps> = ({
     layerImageUrl;
 
   const resolvedPhoto = resolveFeaturePhoto(rawImg, layerImageUrl);
+  // Guard the sink itself: only an allowlisted image URL may reach the <img> source.
+  const safePhoto = resolvedPhoto && isSafeImageUrl(resolvedPhoto) ? resolvedPhoto : null;
   const visibleFields = fields.filter((f) => f.visible !== false);
 
   return (
@@ -84,7 +86,7 @@ export const PopupPreviewCard: React.FC<PopupPreviewCardProps> = ({
       </div>
 
       {/* Foto Pratinjau */}
-      {resolvedPhoto ? (
+      {safePhoto ? (
         <div
           style={{
             position: "relative",
@@ -97,7 +99,7 @@ export const PopupPreviewCard: React.FC<PopupPreviewCardProps> = ({
           }}
         >
           <img
-            src={resolvedPhoto}
+            src={safePhoto}
             alt={t("m03.pop.preview")}
             style={{
               width: "100%",

@@ -40,6 +40,25 @@ export function escapeHtml(unsafe: string | null | undefined): string {
 }
 
 /**
+ * Menormalkan nama berkas yang berasal dari input pengguna (file input atau dialog Tauri).
+ * Membuang pemisah path, karakter kontrol, dan meta-karakter HTML, lalu membatasi panjangnya.
+ */
+export function sanitizeFileName(name: string | null | undefined): string | null {
+  if (!name) return null;
+  const base = name.split(/[/\\]/).pop() ?? "";
+  const cleaned = Array.from(base.normalize("NFKC"))
+    .filter((character) => {
+      const code = character.charCodeAt(0);
+      return code > 0x1f && code !== 0x7f && !'<>:"|?*'.includes(character);
+    })
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  return cleaned || null;
+}
+
+/**
  * Validasi kode warna HEX (tepat 3, 4, 6, atau 8 digit HEX: #RGB, #RGBA, #RRGGBB, #RRGGBBAA).
  */
 export function isValidHexColor(color: string): boolean {
