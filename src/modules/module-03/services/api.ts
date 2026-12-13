@@ -7,17 +7,18 @@
  * @module
  */
 
+import { lonLatBounds } from "../../../lib/geo";
 import { invokeMap } from "./error";
 import type { AoiFeature, Coordinate, Polygon } from "../types/aoi";
 import type { AnnotationFeature, LayerState } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
+import { photoFrameArgs, type PhotoFrame } from "../lib/photoFootprint";
 
 import type { LayerPayload } from "../types/map";
 import type {
   DeleteOrthoSummary,
   GeotiffInspectionResult,
   ImportDualModeParams,
-  ImportImageParams,
   JobRecord,
   StoredImageMetadata,
   UpdateOrthoImageParams,
@@ -87,26 +88,6 @@ export async function saveNewAoi(args: {
   createdAt?: string;
 }): Promise<AoiFeature> {
   const res = await invokeMap<AoiFeature | { aoi: AoiFeature }>("save_new_aoi_cmd", {
-    request: args,
-    ...args,
-  });
-  return res && "aoi" in res ? res.aoi : res;
-}
-
-/**
- * Creates a validated AOI GeoJSON Feature.
- *
- * The backend validates the polygon, computes area & perimeter, and
- * assembles the complete {@link AoiFeature}.
- */
-export async function createAoi(args: {
-  aoiId: string;
-  name: string;
-  aoiType?: string;
-  polygon: Polygon;
-  createdAt: string;
-}): Promise<AoiFeature> {
-  const res = await invokeMap<AoiFeature | { aoi: AoiFeature }>("create_aoi_cmd", {
     request: args,
     ...args,
   });
@@ -281,6 +262,8 @@ interface RawPhotoMetadata {
   file_size?: number | null;
   width?: number | null;
   height?: number | null;
+  gsd_m?: number | null;
+  footprint_bounds?: number[] | null;
 }
 
 function normalizePhotoMetadata(row: RawPhotoMetadata): DroneImageMetadata {
@@ -293,12 +276,14 @@ function normalizePhotoMetadata(row: RawPhotoMetadata): DroneImageMetadata {
     latitude: row.latitude,
     longitude: row.longitude,
     altitude_agl: typeof row.altitude_agl === "number" ? row.altitude_agl : 0,
-    heading_deg: typeof row.heading_deg === "number" ? row.heading_deg : 0,
+    heading_deg: typeof row.heading_deg === "number" ? row.heading_deg : null,
     thumbnail_url: row.thumbnail_url ?? "",
     file_path: resolvedPath,
     file_size: row.file_size ?? null,
     width: row.width ?? null,
     height: row.height ?? null,
+    gsd_m: typeof row.gsd_m === "number" && row.gsd_m > 0 ? row.gsd_m : null,
+    footprint_bounds: lonLatBounds(row.footprint_bounds),
   };
 }
 
@@ -328,14 +313,6 @@ export async function getProjectImageMarkers(
   return rows.map(normalizePhotoMetadata);
 }
 
-/**
- * Mengimpor foto drone dari path lokal, mengekstrak EXIF GPS, dan menyimpannya ke SQLite.
- */
-export async function importPhoto(sourcePath: string): Promise<DroneImageMetadata> {
-  const raw = await invokeMap<RawPhotoMetadata>("import_photo", { sourcePath });
-  return normalizePhotoMetadata(raw);
-}
-
 export interface InstanceStatus {
   is_primary: boolean;
   is_read_only: boolean;
@@ -360,30 +337,6 @@ export async function getInitialMapLayers(): Promise<LayerState[]> {
   ).catch(() => []);
   if (Array.isArray(res)) return res;
   return (res as { layers?: LayerState[] })?.layers ?? [];
-}
-
-export function saveImageFromPath(sourcePath: string): Promise<StoredImageMetadata> {
-  return invokeMap<StoredImageMetadata>("save_image_from_path", { sourcePath });
-}
-
-export function getSavedImages(): Promise<StoredImageMetadata[]> {
-  return invokeMap<StoredImageMetadata[]>("get_saved_images");
-}
-
-export function deleteSavedImage(category: string, filename: string): Promise<boolean> {
-  return invokeMap<boolean>("delete_saved_image", { category, filename });
-}
-
-export function importOrthoImage(params: ImportImageParams): Promise<StoredImageMetadata> {
-  return invokeMap<StoredImageMetadata>("import_ortho_image", {
-    payload: {
-      file_path: params.filePath,
-      west: params.west,
-      south: params.south,
-      east: params.east,
-      north: params.north,
-    },
-  });
 }
 
 /**
@@ -603,6 +556,8 @@ export interface PublishPluginRunParams {
   pluginId?: string | null;
   aoiId?: string | null;
   aoiName?: string | null;
+  /** Frame of the flight photo the run used; turns its output onto the map. */
+  photoFrame?: PhotoFrame | null;
 }
 
 /**
@@ -618,5 +573,6 @@ export function publishPluginRun(params: PublishPluginRunParams): Promise<LayerP
     pluginId: params.pluginId ?? null,
     aoiId: params.aoiId ?? null,
     aoiName: params.aoiName ?? null,
+    photoFrame: photoFrameArgs(params.photoFrame),
   });
 }

@@ -1,10 +1,16 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import type { LayerState } from "../types/layer";
 import type { LayerPayload } from "../types/map";
 import { getInitialMapLayers, getSavedSpatialResults } from "../services/api";
 import { FLIGHT_PHOTOS_LAYER_ID } from "../config/mapConfig";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import {
+  applyLayerOrder,
+  moveLayerWithinView,
+  readSavedLayerOrder,
+  saveLayerOrder,
+} from "../lib/layerOrder";
 
 /** Reads the persisted visibility map (shared with ortho toggles). */
 export const readSavedModes = (): Record<string, boolean> => {
@@ -55,8 +61,14 @@ export interface UseManagedLayersOptions {
 export function useManagedLayers({ onLayersChange }: UseManagedLayersOptions = {}) {
   const [layers, setLayers] = useState<LayerState[]>(() => [buildFlightPhotosLayer()]);
   const [selectedCategory, setSelectedCategory] = useState("All");
+  // Saved stacking order (layer ids, top first); layers not in it are placed by category.
+  const [layerOrder, setLayerOrder] = useState<string[]>(() => readSavedLayerOrder());
 
-  const effectiveLayers = useMemo(() => ensureFlightPhotos(layers), [layers]);
+  // List order is stacking order: the first layer is drawn on top of the map.
+  const effectiveLayers = useMemo(
+    () => applyLayerOrder(ensureFlightPhotos(layers), layerOrder),
+    [layers, layerOrder],
+  );
 
   const categories = useMemo(() => {
     const uniqueCategories = Array.from(new Set(effectiveLayers.map((layer) => layer.category)));
@@ -355,6 +367,21 @@ export function useManagedLayers({ onLayersChange }: UseManagedLayersOptions = {
     );
   };
 
+  /**
+   * Moves a layer to `targetIndex` of the list currently shown (which may be filtered
+   * by category), counted with the dragged layer removed, and persists the new order.
+   */
+  const handleReorder = useCallback(
+    (layerId: string, targetIndex: number) => {
+      const allIds = effectiveLayers.map((l) => l.layer_id);
+      const visibleIds = visibleLayers.map((l) => l.layer_id);
+      const next = moveLayerWithinView(allIds, visibleIds, layerId, targetIndex);
+      saveLayerOrder(next);
+      setLayerOrder(next);
+    },
+    [effectiveLayers, visibleLayers],
+  );
+
   return {
     layers,
     effectiveLayers,
@@ -364,5 +391,6 @@ export function useManagedLayers({ onLayersChange }: UseManagedLayersOptions = {
     visibleLayers,
     handleToggleVisibility,
     handleSetOpacity,
+    handleReorder,
   };
 }

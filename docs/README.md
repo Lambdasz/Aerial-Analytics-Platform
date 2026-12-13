@@ -39,12 +39,12 @@ To maintain documentation integrity across the codebase, the following table lis
 | `CONTRIBUTING.md`                             | Development workflow, branching conventions, pre-commit gates                 | Retained at root                                 |
 | `AGENTS.md`                                   | Instructions for automated AI coding agents                                   | Retained at root                                 |
 | `SECURITY.md`                                 | Security policy and vulnerability disclosure protocol                         | Retained at root                                 |
-| `LICENSE.md`                                  | Apache License 2.0 terms                                                      | Retained at root                                 |
+| `LICENSE.md`                                  | GNU General Public License v3.0 terms                                         | Retained at root                                 |
 | `CLAUDE.md`                                   | Assistant guidance file                                                       | Retained at root                                 |
 | `.github/pull_request_template.md`            | Standard pull request checklist                                               | Retained in `.github/`                           |
 | `docs/README.md`                              | Central documentation index (this file)                                       | Active documentation index                       |
 | `docs/modules/module_3/README.md`             | Module 3 landing page and language switcher                                   | Active documentation index                       |
-| `plugins/*/README.md`                         | Documentation for individual plugins (`template`, `mock_rust`, etc.)          | Retained in respective plugin directories        |
+| `plugins/*/README.md`                         | Documentation for individual plugins (`template`, etc.)                       | Retained in respective plugin directories        |
 | `src-tauri/src/plugin_manager/DOCS/*.md`      | Deep architectural documentation for the plugin supervisor                    | Retained in plugin manager directory             |
 | `src-tauri/src/reporting/RULES_REPORTING.md`  | Engineering rules for the reporting module                                    | Removed with the reporting compatibility module  |
 | `src/modules/module-03/RULES_MAP_FR.md`       | Local engineering rules for Frontend Module 3 (Leaflet, state, atomic design) | Retained as local frontend contributor guide     |

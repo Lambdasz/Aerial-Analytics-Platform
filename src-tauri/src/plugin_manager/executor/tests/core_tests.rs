@@ -7,8 +7,8 @@ use crate::plugin_manager::executor::parsing_and_guards::{
     kill_target, parse_progress_line, should_emit_progress,
 };
 use crate::plugin_manager::executor::types_and_gating::{
-    build_execution_payload, extract_execution_target, verify_plugin_executable, JobProgress,
-    KillTarget, StartJobRequestDto,
+    build_execution_payload, extract_execution_target, resolve_effective_parameters,
+    verify_plugin_executable, JobProgress, KillTarget, StartJobRequestDto,
 };
 use crate::plugin_manager::registry::PluginRegistry;
 
@@ -211,4 +211,44 @@ fn test_extract_execution_target_returns_defaults_and_custom_timeout() {
 
     let custom_target = extract_execution_target("custom-timeout", &registry).unwrap();
     assert_eq!(custom_target.timeout_seconds, 180);
+}
+
+#[test]
+fn test_resolve_effective_parameters_precedence_layers() {
+    let schema_array = serde_json::json!([
+        { "name": "threshold", "type": "number", "default": 0.1 },
+        { "name": "index", "type": "select", "default": "exg" },
+        { "name": "grid_size", "type": "number", "default": 4 },
+        { "name": "optional_note", "type": "string", "default": null }
+    ]);
+    let custom_defaults = serde_json::json!({
+        "threshold": 0.25,
+        "index": "vari"
+    });
+    let overrides = HashMap::from([
+        ("index".to_string(), serde_json::json!("exr")),
+        ("extra_flag".to_string(), serde_json::json!(true)),
+    ]);
+
+    let resolved = resolve_effective_parameters(&schema_array, &custom_defaults, &overrides);
+
+    assert_eq!(resolved.get("threshold"), Some(&serde_json::json!(0.25)));
+    assert_eq!(resolved.get("index"), Some(&serde_json::json!("exr")));
+    assert_eq!(resolved.get("grid_size"), Some(&serde_json::json!(4)));
+    assert_eq!(resolved.get("extra_flag"), Some(&serde_json::json!(true)));
+    assert!(!resolved.contains_key("optional_note"));
+
+    // Also supports wrapped `{ parameters: [...] }` schema objects
+    let schema_object = serde_json::json!({
+        "schema_version": 1,
+        "parameters": [
+            { "name": "confidence", "type": "number", "default": 0.3 }
+        ]
+    });
+    let resolved_obj =
+        resolve_effective_parameters(&schema_object, &serde_json::json!({}), &HashMap::new());
+    assert_eq!(
+        resolved_obj.get("confidence"),
+        Some(&serde_json::json!(0.3))
+    );
 }

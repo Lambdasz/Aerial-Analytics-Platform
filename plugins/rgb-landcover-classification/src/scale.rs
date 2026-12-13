@@ -2,8 +2,8 @@
 
 use crate::types::{ScaleConfidence, ScaleInfo, ScaleSource};
 
-const METERS_PER_DEG_LAT: f64 = 111_320.0;
-const DEFAULT_DRONE_HFOV_DEG: f64 = 78.8;
+/// Same assumed field of view as Module 1 and the other RGB plugins.
+const DEFAULT_DRONE_HFOV_DEG: f64 = 60.0;
 
 #[derive(Debug, Clone, Default)]
 pub struct ScaleMetadata {
@@ -13,6 +13,8 @@ pub struct ScaleMetadata {
     pub altitude_m: Option<f64>,
     pub sensor_width_mm: Option<f64>,
     pub focal_length_mm: Option<f64>,
+    /// `metadata.gsd_m`: the app's per-image GSD (Module 1, or the AOI clip).
+    pub app_gsd_m: Option<f64>,
 }
 
 /// Pure priority cascade for GSD resolution:
@@ -30,11 +32,17 @@ pub fn resolve_gsd(explicit_gsd: f64, meta: &ScaleMetadata) -> ScaleInfo {
         };
     }
 
+    if let Some(gsd) = meta.app_gsd_m.filter(|g| g.is_finite() && *g > 0.0) {
+        return ScaleInfo {
+            gsd_m_per_px: Some(gsd),
+            source: ScaleSource::AppMetadata,
+            confidence: ScaleConfidence::Estimated,
+        };
+    }
+
     if let Some([min_lon, min_lat, max_lon, max_lat]) = meta.wgs84_bounds {
         if meta.width > 0 && meta.height > 0 && max_lon > min_lon && max_lat > min_lat {
-            let mid_lat_rad = ((min_lat + max_lat) * 0.5).to_radians();
-            let width_m = (max_lon - min_lon) * METERS_PER_DEG_LAT * mid_lat_rad.cos().abs().max(0.01);
-            let height_m = (max_lat - min_lat) * METERS_PER_DEG_LAT;
+            let (width_m, height_m) = aap_geo::ground_size_m([min_lon, min_lat, max_lon, max_lat]);
             let gsd_x = width_m / meta.width as f64;
             let gsd_y = height_m / meta.height as f64;
             let gsd = ((gsd_x + gsd_y) * 0.5 * 1_000_000.0).round() / 1_000_000.0;

@@ -1,0 +1,162 @@
+.m1-dialog-portal .m1-drone-dialog {
+  width: min(860px, 94vw);
+}
+
+.m1-drone {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 72vh;
+  overflow-y: auto;
+}
+
+.m1-drone__intro,
+.m1-drone__help {
+  margin: 0;
+  opacity: 0.8;
+}
+
+.m1-drone__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.m1-drone__item {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "name tag"
+    "meta tag";
+  align-items: center;
+  gap: 2px 12px;
+  padding: 8px 12px;
+  text-align: left;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.m1-drone__item.is-selected {
+  border-color: #2d72d2;
+  box-shadow: inset 0 0 0 1px #2d72d2;
+}
+
+.m1-drone__item:disabled {
+  cursor: default;
+}
+
+.m1-drone__name {
+  grid-area: name;
+  font-weight: 600;
+}
+
+.m1-drone__meta {
+  grid-area: meta;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.m1-drone__item .bp6-tag {
+  grid-area: tag;
+}
+
+.m1-drone__step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.m1-drone__step h3 {
+  margin: 8px 0 0;
+  font-size: 15px;
+}
+
+.m1-drone__step h4 {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.m1-drone__step > .bp6-callout,
+.m1-drone__step > .bp6-text-area {
+  align-self: stretch;
+}
+
+.m1-drone__yaml {
+  align-self: stretch;
+  max-height: 260px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  white-space: pre;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.m1-drone__recipe {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.m1-drone__checks,
+.m1-drone__notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.m1-drone__checks li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.m1-drone__checks p {
+  margin: 2px 0 0;
+}
+
+.m1-drone__notes li {
+  font-size: 12px;
+}
+
+.m1-drone__row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.m1-drone-map {
+  align-self: stretch;
+  height: 260px;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.08);
+}
+
+.m1-drone-map__before {
+  fill: none;
+  stroke: #8f99a8;
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.m1-drone-map__after {
+  fill: rgba(45, 114, 210, 0.12);
+  stroke: #2d72d2;
+  stroke-width: 1.5;
+}
+
+.m1-drone-map__camera {
+  fill: #c87619;
+  stroke: none;
+}

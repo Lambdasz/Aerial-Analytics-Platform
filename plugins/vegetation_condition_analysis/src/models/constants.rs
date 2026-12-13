@@ -8,9 +8,6 @@
 /// Konstanta regularisasi numerik pada penyebut pembagian agar terhindar dari `NaN` atau pembagian nol.
 pub const EPSILON: f64 = 1e-6;
 
-/// Perkiraan jarak permukaan bumi dalam meter per satu derajat lintang geografis (WGS84).
-pub const METERS_PER_DEGREE_LAT: f64 = 111_320.0;
-
 /// Asumsi sudut pandang horizontal (*Horizontal Field of View*) kamera drone ketika panjang fokus absen.
 pub const ASSUMED_HFOV_DEG: f64 = 60.0;
 

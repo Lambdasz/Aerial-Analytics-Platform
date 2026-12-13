@@ -25,7 +25,7 @@ describe("module-10 formatters", () => {
     expect(formatDensityDelta(-0.02, "per_m2")).toBe("-0.02 trees/m²");
   });
 
-  it("formats ISO dates and computes ground footprint bounds when GPS and altitude exist", () => {
+  it("formats ISO dates and draws the backend footprint as a Leaflet box", () => {
     expect(formatDateLabel("2026-03-15T10:20:00")).toContain("2026");
 
     const geoObs: ImageObservation = {
@@ -37,13 +37,16 @@ describe("module-10 formatters", () => {
       altitudeM: 120,
       width: 4000,
       height: 3000,
+      footprintBounds: [116.859, -1.1505, 116.861, -1.1495],
     };
-    const bounds = estimateObservationBounds(geoObs);
-    expect(bounds).not.toBeNull();
-    expect(bounds![0][0]).toBeLessThan(geoObs.latitude!);
-    expect(bounds![1][0]).toBeGreaterThan(geoObs.latitude!);
+    expect(estimateObservationBounds(geoObs)).toEqual([
+      [-1.1505, 116.859],
+      [-1.1495, 116.861],
+    ]);
 
-    const noGps: ImageObservation = { ...geoObs, latitude: null };
+    // Without a position the backend sends no footprint.
+    const noGps: ImageObservation = { ...geoObs, latitude: null, footprintBounds: null };
     expect(estimateObservationBounds(noGps)).toBeNull();
+    expect(estimateObservationBounds(null)).toBeNull();
   });
 });

@@ -2,6 +2,7 @@
 //!
 //! The session image list must not decode full frames: `thumbnail_jpeg`
 //! reuses a JPEG's own EXIF thumbnail when it is already small enough and
+//! has no black letterbox bands (DJI pads a 16:9 preview to 4:3), and
 //! re-encodes anything else (including a DNG's embedded preview) to a
 //! `THUMB_LONG_EDGE` long edge. Results are cached under
 //! `<library_root>/.thumbs`, keyed by the source path, mtime, and size.
@@ -22,6 +23,10 @@ use super::error::MetadataError;
 
 /// The long edge a thumbnail is bounded to, in pixels.
 pub(crate) const THUMB_LONG_EDGE: u32 = 160;
+
+/// Bumped whenever the way a thumbnail is built changes, so cached entries
+/// built the old way miss the cache. 2: letterboxed EXIF thumbnails skipped.
+const THUMB_FORMAT_VERSION: u8 = 2;
 
 // Serialize cache publication with eviction. Decoding stays outside the lock.
 static CACHE_MUTATION: Mutex<()> = Mutex::new(());
@@ -65,7 +70,8 @@ pub(crate) fn warm_thumbnail(path: &Path, cache_dir: &Path) {
     let _ = thumbnail_jpeg(path, cache_dir);
 }
 
-/// Cache key for one source file: SHA-256 over its absolute path, mtime, and size.
+/// Cache key for one source file: SHA-256 over its absolute path, mtime, size
+/// and `THUMB_FORMAT_VERSION`.
 ///
 /// The file's content is never hashed: mtime and size already make a replaced
 /// file miss the cache, and hashing megabytes would defeat its purpose.
@@ -81,6 +87,7 @@ pub(crate) fn thumbnail_cache_key(path: &Path) -> Result<String, MetadataError> 
     hasher.update(path.to_string_lossy().as_bytes());
     hasher.update(modified_ns.to_le_bytes());
     hasher.update(metadata.len().to_le_bytes());
+    hasher.update([THUMB_FORMAT_VERSION]);
     Ok(format!("{:x}", hasher.finalize()))
 }
 
@@ -144,6 +151,10 @@ fn build_thumbnail(path: &Path) -> Result<Vec<u8>, MetadataError> {
 }
 
 /// A JPEG's thumbnail: the EXIF one when it fits, otherwise the decoded frame.
+///
+/// An EXIF thumbnail with black bands is not used: DJI cameras store a 16:9
+/// preview padded to 160×120, and drawn over a photo's footprint on the map
+/// those bands show as black stripes.
 fn jpeg_thumbnail(path: &Path) -> Result<Vec<u8>, MetadataError> {
     let bytes = std::fs::read(path)?;
     if !bytes.starts_with(&[0xFF, 0xD8]) {
@@ -151,7 +162,8 @@ fn jpeg_thumbnail(path: &Path) -> Result<Vec<u8>, MetadataError> {
             path: path.display().to_string(),
         });
     }
-    if let Some(embedded) = embedded_exif_thumbnail(&bytes) {
+    let embedded = embedded_exif_thumbnail(&bytes).filter(|thumb| !is_letterboxed(thumb));
+    if let Some(embedded) = embedded {
         if jpeg_dimensions(&embedded).is_some_and(|(w, h)| w.max(h) <= THUMB_LONG_EDGE) {
             // Already small: reuse byte-for-byte; no frame is ever decoded.
             return Ok(embedded);
@@ -159,6 +171,47 @@ fn jpeg_thumbnail(path: &Path) -> Result<Vec<u8>, MetadataError> {
         return shrink_to_thumbnail(&embedded);
     }
     shrink_to_thumbnail(&bytes)
+}
+
+/// Whether a small JPEG has black bands on both its top and bottom edges, or
+/// on both its left and right edges, around a picture that is not itself dark.
+///
+/// Decoding a 160 px thumbnail is cheap next to decoding the full frame it
+/// saves. A thumbnail that cannot be decoded counts as not letterboxed, so the
+/// caller keeps its earlier behaviour for it.
+fn is_letterboxed(jpeg: &[u8]) -> bool {
+    let Ok(decoded) = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg) else {
+        return false;
+    };
+    has_letterbox_bands(&decoded.to_luma8())
+}
+
+/// Pure core of [`is_letterboxed`] on a greyscale picture.
+fn has_letterbox_bands(luma: &image::GrayImage) -> bool {
+    // Mean brightness at or below this counts as a black band (0–255).
+    const DARK: f64 = 16.0;
+    // The picture between the bands must be clearly brighter than this.
+    const LIT: f64 = 40.0;
+    let (width, height) = luma.dimensions();
+    if width < 8 || height < 8 {
+        return false;
+    }
+    let mean = |x0: u32, y0: u32, x1: u32, y1: u32| -> f64 {
+        let mut sum = 0u64;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                sum += u64::from(luma.get_pixel(x, y).0[0]);
+            }
+        }
+        sum as f64 / f64::from((x1 - x0) * (y1 - y0))
+    };
+    let band_h = (height / 16).max(1);
+    let band_w = (width / 16).max(1);
+    let centre = mean(width / 4, height / 4, width * 3 / 4, height * 3 / 4);
+    let rows = mean(0, 0, width, band_h) <= DARK && mean(0, height - band_h, width, height) <= DARK;
+    let columns =
+        mean(0, 0, band_w, height) <= DARK && mean(width - band_w, 0, width, height) <= DARK;
+    (rows || columns) && centre >= LIT
 }
 
 /// The JPEG stored in the EXIF thumbnail slot, when there is one.

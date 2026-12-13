@@ -17,8 +17,7 @@ use crate::plots::{
     calculate_plot_coverage, compare_plots, parse_plots, plots_geojson, polygon_pixel_mask,
 };
 use crate::types::{
-    BinaryMask, Coverage, GridCell, PlotResult, PluginError, Result, RgbArray,
-    METERS_PER_DEGREE_LAT, VALID_METHODS,
+    BinaryMask, Coverage, GridCell, PlotResult, PluginError, Result, RgbArray, VALID_METHODS,
 };
 use crate::zonation::{generate_zonation, round6, zonation_geojson};
 
@@ -171,16 +170,15 @@ pub fn resolve_output_dir(payload: &Value, output_path: &Path) -> Result<PathBuf
 }
 
 pub fn artifact(path: &Path, format: &str, bounds: Option<[f64; 4]>) -> Value {
-    let mut map = Map::new();
-    map.insert(
-        "file_path".into(),
-        json!(path.to_string_lossy().into_owned()),
-    );
-    map.insert("format".into(), json!(format));
-    if let Some(b) = bounds {
-        map.insert("bounds".into(), json!(b));
-    }
-    Value::Object(map)
+    let base = [
+        (
+            "file_path".to_string(),
+            json!(path.to_string_lossy().into_owned()),
+        ),
+        ("format".to_string(), json!(format)),
+    ];
+    let optional_bounds = bounds.map(|b| ("bounds".to_string(), json!(b)));
+    Value::Object(base.into_iter().chain(optional_bounds).collect())
 }
 
 pub fn resolve_mask(payload: &Value, parameters: &Value) -> Result<(BinaryMask, String)> {
@@ -271,9 +269,7 @@ pub fn analyze(payload: &Value, output_path: &Path, start: Instant) -> Result<Va
     let area_gsd = bounds
         .filter(|_| parse_bounds_override(parameters).is_some())
         .and_then(|b| {
-            let center_lat = (b[1] + b[3]) / 2.0;
-            let width_m = (b[2] - b[0]) * METERS_PER_DEGREE_LAT * center_lat.to_radians().cos();
-            let height_m = (b[3] - b[1]) * METERS_PER_DEGREE_LAT;
+            let (width_m, height_m) = aap_geo::ground_size_m(b);
             let pixels = (mask.width * mask.height) as f64;
             (pixels > 0.0).then(|| (width_m * height_m / pixels).sqrt())
         })
@@ -613,7 +609,7 @@ mod tests {
         );
         let (id, version) = load_manifest_metadata();
         assert_eq!(id, "vegetation-coverage-analytics");
-        assert_eq!(version, "1.0.0");
+        assert_eq!(version, env!("CARGO_PKG_VERSION"));
     }
 
     #[test]
@@ -636,12 +632,25 @@ mod tests {
         let payload_path = dir.0.join("payload.yaml");
         let result_path = dir.0.join("result.yaml");
         let out_dir = dir.0.join("out");
-        let payload_yaml = format!(
-            "execution_id: \"m5-test-1\"\ntarget:\n  image_path: \"{}\"\n  metadata:\n    resolution: [4, 4]\n    gps: {{ lat: 0.0, lon: 0.0 }}\n    relative_altitude: 100.0\nparameters:\n  mask_source: \"auto\"\n  method: \"ExG\"\n  grid_size: 2\n  gsd_m: 0.05\noutput_dir: \"{}\"\n",
-            img_path.display(),
-            out_dir.display()
-        );
-        fs::write(&payload_path, payload_yaml).unwrap();
+        let payload = json!({
+            "execution_id": "m5-test-1",
+            "target": {
+                "image_path": img_path.to_string_lossy(),
+                "metadata": {
+                    "resolution": [4, 4],
+                    "gps": { "lat": 0.0, "lon": 0.0 },
+                    "relative_altitude": 100.0
+                }
+            },
+            "parameters": {
+                "mask_source": "auto",
+                "method": "ExG",
+                "grid_size": 2,
+                "gsd_m": 0.05
+            },
+            "output_dir": out_dir.to_string_lossy()
+        });
+        write_yaml_file(&payload_path, &payload).unwrap();
 
         let code = run_analysis(
             payload_path.to_str().unwrap(),

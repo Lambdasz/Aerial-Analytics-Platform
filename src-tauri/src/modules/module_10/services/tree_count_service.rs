@@ -244,7 +244,7 @@ pub fn compare_validated_tree_runs(
 }
 
 /// Evaluates Module 7 (`tree-detection-counting`) results strictly for the representative
-/// `before_image_id` and `after_image_id`. Other plugins (e.g. `mock_rust`) and other images in
+/// `before_image_id` and `after_image_id`. Other plugins and other images in
 fn find_representative_m7_run<'a>(
     runs: &'a [ImagePluginResult],
     expected_img: &str,
@@ -254,7 +254,7 @@ fn find_representative_m7_run<'a>(
 }
 
 /// Evaluates tree count & normalized density changes between exact representative images.
-/// Any other plugin (e.g. `mock_rust`) or non-representative image results elsewhere in
+/// Any other plugin or non-representative image results elsewhere in
 /// the session are ignored so double counting or fake counts never occur. Pure.
 pub fn evaluate_session_pair_trees(
     location_label: &str,

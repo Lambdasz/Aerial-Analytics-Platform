@@ -720,6 +720,24 @@
   justify-content: center;
 }
 
+.m10-panel .m10-compare-empty {
+  height: auto;
+  padding: 8px 0 12px;
+}
+
+.m10-panel .m10-compare-empty::before {
+  display: none;
+  margin-bottom: 0;
+}
+
+.m10-panel .m10-compare-empty > * {
+  margin-bottom: 14px;
+}
+
+.m10-panel .m10-compare-empty > :last-child {
+  margin-bottom: 0;
+}
+
 .m10-error-body {
   display: flex;
   flex-wrap: wrap;

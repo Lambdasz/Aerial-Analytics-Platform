@@ -26,6 +26,7 @@ export const errors: Translation<typeof en> = {
   "errors.NO_MAP_OUTPUT": "Plugin tidak menghasilkan output yang dapat ditampilkan di peta.",
   "errors.INVALID_PARAMETERS": "Parameter plugin tidak valid: {detail}",
   "errors.UNSUPPORTED_MIME_TYPE": "Plugin ini tidak menerima jenis citra ini: {detail}",
+  "errors.INVALID_AOI": "Area of interest bukan poligon yang valid: {detail}",
   "errors.SPAWN_FAILED": "Proses plugin tidak dapat dijalankan: {detail}",
   "errors.SERIALIZATION_ERROR": "Data tidak dapat dibaca atau ditulis: {detail}",
   "errors.IO_ERROR": "Operasi berkas gagal: {detail}",
@@ -110,4 +111,17 @@ export const errors: Translation<typeof en> = {
   "errors.THUMBNAIL_JOIN_ERROR": "Thumbnail tidak dapat dibuat.",
   "errors.TEMPORAL_TASK_JOIN_ERROR": "Analisis temporal berhenti tiba-tiba.",
   "errors.IPC_EMIT_FAILED": "Aplikasi tidak dapat mengirim progres ke jendela.",
+  "errors.INVALID_YAML": "Resep bukan YAML yang valid: {detail}",
+  "errors.INVALID_RECIPE":
+    "Resep berisi langkah, field, atau tipe nilai yang tidak dikenal: {detail}",
+  "errors.UNSUPPORTED_SCHEMA": "Resep memakai skema yang tidak didukung: {detail}",
+  "errors.MISSING_IDENTITY": "Make atau model drone di resep kosong: {detail}",
+  "errors.EMPTY_RECIPE": "Resep tidak punya langkah.",
+  "errors.TOO_MANY_STEPS": "Langkah resep terlalu banyak: {detail}",
+  "errors.INVALID_VALUE": "Ada nilai resep di luar rentang: {detail}",
+  "errors.SAME_FIELD": "Langkah copy membaca dan menulis field yang sama: {detail}",
+  "errors.CONTRIBUTOR_NAME_REQUIRED":
+    "Ketik nama atau nama samaran dengan minimal satu huruf atau angka, atau pilih anonim.",
+  "errors.DRONE_PROFILE_NOT_FOUND": "Profil drone sudah tidak ada.",
+  "errors.NO_READABLE_IMAGES": "Tidak ada gambar drone ini di sesi yang bisa dibaca.",
 };

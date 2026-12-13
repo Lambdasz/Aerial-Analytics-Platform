@@ -76,6 +76,21 @@ export interface StoredImage {
   fileSize: number | null;
   rawSiblingId: string | null;
   analysisReady: boolean | null;
+  /** EXIF focal length (mm). */
+  focalLengthMm?: number | null;
+  /** EXIF 35 mm-equivalent focal length. */
+  focalLength35mm?: number | null;
+  /** Height above the take-off point (XMP DJI), unlike `gpsAltitudeM`. */
+  relativeAltitudeM?: number | null;
+  /** Ground sample distance (m/px) computed once at import. */
+  gsdM?: number | null;
+  /** How `gsdM` was obtained: focal_35mm, hfov_assumed, gps_altitude_msl or unavailable. */
+  gsdSource?: string | null;
+  /**
+   * North-up footprint `[min_lon, min_lat, max_lon, max_lat]` derived by the
+   * backend (`aap_geo::photo_bounds`), the box plugins receive as `metadata.bounds`.
+   */
+  footprintBounds?: readonly [number, number, number, number] | null;
 }
 
 export function getImagesBySession(sessionId: string) {

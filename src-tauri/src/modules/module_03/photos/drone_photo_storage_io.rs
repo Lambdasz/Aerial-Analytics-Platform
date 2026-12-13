@@ -11,54 +11,6 @@ use super::drone_photo_struct::PhotoMetadata;
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::orm_schema::{image, photo, session};
 
-/// Menyimpan metadata foto drone ke tabel SQLite `photo` via Diesel ORM.
-pub fn save_photo(
-    conn: &mut SqliteConnection,
-    meta: &PhotoMetadata,
-) -> Result<(), MapControllerError> {
-    let existing_scope: Option<(Option<String>, Option<String>)> = photo::table
-        .filter(photo::id.eq(&meta.id))
-        .select((photo::session_id, photo::image_id))
-        .first(conn)
-        .optional()?;
-
-    let (prev_session, prev_image) = existing_scope.unwrap_or((None, None));
-    let merged_session_id = meta.session_id.clone().or(prev_session);
-    let merged_image_id = meta.image_id.clone().or(prev_image);
-
-    let row = PhotoRow {
-        id: meta.id.clone(),
-        session_id: merged_session_id.clone(),
-        image_id: merged_image_id.clone(),
-        schema_version: meta.schema_version as i32,
-        file_name: meta.file_name.clone(),
-        latitude: meta.latitude,
-        longitude: meta.longitude,
-        altitude_agl: meta.altitude_agl,
-        heading_deg: meta.heading_deg,
-        thumbnail_path: meta.thumbnail_path.clone(),
-        created_at: meta.created_at.clone(),
-    };
-
-    diesel::insert_into(photo::table)
-        .values(&row)
-        .on_conflict(photo::id)
-        .do_update()
-        .set((
-            photo::session_id.eq(merged_session_id),
-            photo::image_id.eq(merged_image_id),
-            photo::file_name.eq(&meta.file_name),
-            photo::latitude.eq(meta.latitude),
-            photo::longitude.eq(meta.longitude),
-            photo::altitude_agl.eq(meta.altitude_agl),
-            photo::heading_deg.eq(meta.heading_deg),
-            photo::thumbnail_path.eq(&meta.thumbnail_path),
-        ))
-        .execute(conn)?;
-
-    Ok(())
-}
-
 /// Menemukan ID sesi terbaru yang memiliki minimal satu citra geotagged siap analisis di Modul 1.
 fn resolve_latest_populated_session(
     conn: &mut SqliteConnection,
@@ -155,12 +107,6 @@ fn load_standalone_photos(
     Ok(rows.into_iter().map(PhotoRow::into_metadata).collect())
 }
 
-/// Mengambil seluruh metadata foto geotagged dari sumber Modul 1 (`image`)
-/// serta entri tambahan dari tabel `photo` (terurut waktu terbaru).
-pub fn get_photos(conn: &mut SqliteConnection) -> Result<Vec<PhotoMetadata>, MapControllerError> {
-    get_photos_filtered(conn, None, None, false)
-}
-
 /// Mengambil metadata foto geotagged dari sumber Modul 1 (`image`) dan tabel `photo`
 /// dengan dukungan filter `project_id`, `session_id`, dan pemilihan sesi terbaru yang berisi foto.
 pub fn get_photos_filtered(
@@ -198,10 +144,4 @@ pub fn get_photos_filtered(
 
     result.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     Ok(result)
-}
-
-/// Menghapus foto berdasarkan ID dari tabel SQLite `photo`.
-pub fn delete_photo(conn: &mut SqliteConnection, id: &str) -> Result<bool, MapControllerError> {
-    let changes = diesel::delete(photo::table.filter(photo::id.eq(id))).execute(conn)?;
-    Ok(changes > 0)
 }

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://lambdasz.github.io/Aerial-Analytics-Platform/sitemap.xml

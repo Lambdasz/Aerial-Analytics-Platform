@@ -5,39 +5,23 @@
 use serde_json::{json, Value};
 
 use crate::coverage::{area_metrics, calculate_coverage, classification_style, classify_coverage};
-use crate::geo::pixel_centers;
 use crate::types::{BinaryMask, PlotComparison, PlotResult, PluginError, Result};
 use crate::zonation::round6;
 
-/// Ray-casting point-in-polygon test on a lon/lat ring. Pure.
+/// Ray casting point-in-polygon on lon/lat (`aap_geo::point_in_ring`). Pure.
 pub fn point_in_polygon(lon: f64, lat: f64, ring: &[(f64, f64)]) -> bool {
-    if ring.len() < 3 {
-        return false;
-    }
-    let prev_points = ring.iter().cycle().skip(ring.len() - 1);
-    ring.iter()
-        .zip(prev_points)
-        .fold(false, |inside, (&(xi, yi), &(xj, yj))| {
-            let straddles = (yi > lat) != (yj > lat);
-            let crosses = straddles && (lon < (xj - xi) * (lat - yi) / (yj - yi) + xi);
-            if crosses {
-                !inside
-            } else {
-                inside
-            }
-        })
+    aap_geo::point_in_ring((lon, lat), ring)
 }
 
-/// Pixel selector for a polygon, using pixel centers. Pure.
+/// Pixel selector for a polygon, using pixel centers
+/// (`aap_geo::polygon_pixel_mask`). Pure.
 pub fn polygon_pixel_mask(
     bounds: [f64; 4],
     width: usize,
     height: usize,
     ring: &[(f64, f64)],
 ) -> Vec<bool> {
-    pixel_centers(bounds, width, height)
-        .map(|(_, lon, lat)| point_in_polygon(lon, lat, ring))
-        .collect()
+    aap_geo::polygon_pixel_mask(bounds, width, height, &[ring.to_vec()])
 }
 
 /// Coverage inside one plot polygon (Module 5 §5). Pure.

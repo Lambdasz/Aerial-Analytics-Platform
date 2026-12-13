@@ -89,10 +89,34 @@ never sees pieces of a photo already used for training. The script prints `box_p
 `box_recall`, and `map_50` on the validation data for both the released model and the fine-tuned
 model. Use the checkpoint only if the numbers go up.
 
-## 5. Use it in the plugin
+## 5. Export to ONNX
 
-Set the plugin parameters to `detector = deepforest`, `model_path = <path to .pt>`, and a `gsd_cm`
-that matches the photos. If `model_path` is left empty, the plugin uses the released model.
+The plugin runs DeepForest through ONNX Runtime inside its Rust binary, so a model must be exported
+to ONNX before the plugin can use it. `export_onnx.py` builds the model exactly as DeepForest does
+and exports the whole RetinaNet (normalisation, resize, box decoding and NMS included):
 
-The checkpoint is not committed to the repo because it is about 250 MB. Store it in the team's
-storage, for example the same Nextcloud.
+```bash
+# --weights: the weecology/deepforest-tree snapshot (config.json + model.safetensors)
+python plugins/tree_detection/training/export_onnx.py export \
+  --weights <deepforest-tree folder> --checkpoint ~/models/deepforest-visloc.pt \
+  --out ~/models/deepforest-visloc.onnx
+
+# Compare ONNX Runtime with PyTorch on 400 px patches and whole frames of a few photos
+python plugins/tree_detection/training/export_onnx.py verify \
+  --weights <deepforest-tree folder> --checkpoint ~/models/deepforest-visloc.pt \
+  --onnx ~/models/deepforest-visloc.onnx --images photo1.JPG photo2.JPG
+```
+
+Without `--checkpoint` it exports the released model: that is how the plugin's own
+`models/deepforest-tree.onnx` asset was made. `verify` fails when a box moves more than 1 px or a
+score more than 0.01. Set `TORCH_HOME` to a folder holding
+`hub/checkpoints/resnet50-0676ba61.pth` to keep torchvision from downloading the backbone.
+
+## 6. Use it in the plugin
+
+Set the plugin parameters to `detector = deepforest`, `model_path = <path to the .onnx file>`, and
+a `gsd_cm` that matches the photos. If `model_path` is left empty, the plugin uses the released
+model.
+
+The checkpoint and the `.onnx` file are not committed to the repo because each is over 100 MB.
+Store them in the team's storage, for example the same Nextcloud.

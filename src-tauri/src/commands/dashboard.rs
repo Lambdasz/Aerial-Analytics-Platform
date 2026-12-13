@@ -71,6 +71,22 @@ fn emit_snapshot(app: &AppHandle, snapshot: &TaskSnapshot) {
     let _ = app.emit(BACKGROUND_TASK_EVENT, snapshot);
 }
 
+fn finish_export_ok(app: &AppHandle, tasks: &BackgroundTasks, task_id: &str, saved: &str) {
+    let _ = tasks.update(task_id, |snapshot| {
+        snapshot.done = 1;
+        snapshot.current = Some(saved.to_string());
+    });
+    if let Some(finished) = tasks.finish(task_id, TaskState::Done, None) {
+        emit_snapshot(app, &finished);
+    }
+}
+
+fn finish_export_err(app: &AppHandle, tasks: &BackgroundTasks, task_id: &str, error: &str) {
+    if let Some(finished) = tasks.finish(task_id, TaskState::Failed, Some(error.to_string())) {
+        emit_snapshot(app, &finished);
+    }
+}
+
 /// Runs a dashboard export while reporting live status (Running -> Done/Failed)
 /// into the shared sidebar `BackgroundTasks` panel.
 fn run_tracked_export(
@@ -78,7 +94,7 @@ fn run_tracked_export(
     tasks: &BackgroundTasks,
     title: &str,
     scope_name: &str,
-    write_fn: impl FnOnce() -> Result<PathBuf, String>,
+    result: Result<PathBuf, String>,
 ) -> Result<String, CommandError> {
     let scope_id = format!("export-{}", Uuid::new_v4());
     let started = tasks.try_start(
@@ -93,28 +109,17 @@ fn run_tracked_export(
         emit_snapshot(app, &task.snapshot);
     }
 
-    match write_fn() {
+    match result {
         Ok(path) => {
             let saved = path.to_string_lossy().into_owned();
             if let Some(ref task) = started {
-                let task_id = &task.snapshot.id;
-                let _ = tasks.update(task_id, |snapshot| {
-                    snapshot.done = 1;
-                    snapshot.current = Some(saved.clone());
-                });
-                if let Some(finished) = tasks.finish(task_id, TaskState::Done, None) {
-                    emit_snapshot(app, &finished);
-                }
+                finish_export_ok(app, tasks, &task.snapshot.id, &saved);
             }
             Ok(saved)
         }
         Err(error) => {
             if let Some(ref task) = started {
-                if let Some(finished) =
-                    tasks.finish(&task.snapshot.id, TaskState::Failed, Some(error.clone()))
-                {
-                    emit_snapshot(app, &finished);
-                }
+                finish_export_err(app, tasks, &task.snapshot.id, &error);
             }
             Err(storage_error(error))
         }
@@ -137,19 +142,18 @@ pub fn export_dashboard_plot_csv(
     }
     let project_name = DashboardRepository::new(&conn).project_name(&project_id);
     let target_dir = default_download_dir(&app);
+    let result = write_plot_indicators_csv_to(
+        &conn,
+        &project_id,
+        &target_dir,
+        output_path.as_deref().map(Path::new),
+    );
     run_tracked_export(
         &app,
         &tasks,
         "Ekspor CSV (Hasil plugin)",
         &project_name,
-        || {
-            write_plot_indicators_csv_to(
-                &conn,
-                &project_id,
-                &target_dir,
-                output_path.as_deref().map(Path::new),
-            )
-        },
+        result,
     )
 }
 
@@ -169,14 +173,13 @@ pub fn export_dashboard_plots_geojson(
     }
     let project_name = DashboardRepository::new(&conn).project_name(&project_id);
     let target_dir = default_download_dir(&app);
-    run_tracked_export(&app, &tasks, "Ekspor GeoJSON (Plot)", &project_name, || {
-        write_plots_geojson_to(
-            &conn,
-            &project_id,
-            &target_dir,
-            output_path.as_deref().map(Path::new),
-        )
-    })
+    let result = write_plots_geojson_to(
+        &conn,
+        &project_id,
+        &target_dir,
+        output_path.as_deref().map(Path::new),
+    );
+    run_tracked_export(&app, &tasks, "Ekspor GeoJSON (Plot)", &project_name, result)
 }
 
 /// Exports the dashboard snapshot as JSON (or returns the JSON text when `preview_only` is true).
@@ -195,19 +198,18 @@ pub fn export_dashboard_json(
     }
     let project_name = DashboardRepository::new(&conn).project_name(&project_id);
     let target_dir = default_download_dir(&app);
+    let result = write_dashboard_json_to(
+        &conn,
+        &project_id,
+        &target_dir,
+        output_path.as_deref().map(Path::new),
+    );
     run_tracked_export(
         &app,
         &tasks,
         "Ekspor JSON (Ringkasan dasbor)",
         &project_name,
-        || {
-            write_dashboard_json_to(
-                &conn,
-                &project_id,
-                &target_dir,
-                output_path.as_deref().map(Path::new),
-            )
-        },
+        result,
     )
 }
 
@@ -232,13 +234,12 @@ pub fn generate_dashboard_report(
     }
     let project_name = DashboardRepository::new(&conn).project_name(&project_id);
     let target_dir = default_download_dir(&app);
-    run_tracked_export(&app, &tasks, "Ekspor HTML (Laporan)", &project_name, || {
-        write_report_to(
-            &conn,
-            &project_id,
-            &target_dir,
-            output_path.as_deref().map(Path::new),
-            lang,
-        )
-    })
+    let result = write_report_to(
+        &conn,
+        &project_id,
+        &target_dir,
+        output_path.as_deref().map(Path::new),
+        lang,
+    );
+    run_tracked_export(&app, &tasks, "Ekspor HTML (Laporan)", &project_name, result)
 }

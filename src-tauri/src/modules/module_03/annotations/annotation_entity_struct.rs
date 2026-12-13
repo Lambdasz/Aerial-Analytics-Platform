@@ -30,10 +30,3 @@ pub struct AnnotationFeature {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calculated_length_m: Option<f64>,
 }
-
-impl AnnotationFeature {
-    /// Kompatibilitas field annotation_id untuk kode lama.
-    pub fn annotation_id(&self) -> &str {
-        &self.id
-    }
-}

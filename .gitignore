@@ -34,6 +34,7 @@ dist-ssr
 target/
 **/target/
 plugins/**/bin/
+crates/*/Cargo.lock
 
 # Full-resolution sample photos and raw drone material: never commit
 # these (privacy + repo size).
@@ -91,3 +92,10 @@ opencode.json
 
 # Local HyperFrames trailer workspace (media + scratch renders)
 trailer/
+
+# Local flatpak-builder cache
+.flatpak-builder/
+
+# Local flatpak-builder output
+build-dir/
+repo/

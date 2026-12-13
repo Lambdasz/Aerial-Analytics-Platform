@@ -1,5 +1,5 @@
 import { getLocale, type MessageKey, type TFunction } from "../../lib/i18n";
-import { formatTime } from "../../lib/i18n/format";
+import { formatBytes, formatTime } from "../../lib/i18n/format";
 import { isLive, type TaskSnapshot, type TaskState } from "../../lib/backgroundTasks";
 
 /** Which panel group a task state belongs to. */
@@ -31,6 +31,9 @@ const EXPORT_TITLE_KEYS: Readonly<Record<string, MessageKey>> = {
 /** The task title in the UI language. */
 export function taskTitle(task: Pick<TaskSnapshot, "kind" | "title">, t: TFunction): string {
   if (task.kind === "blur_scoring") return t("tasks.title.blurScoring");
+  // The Rust side sends the plugin's own name, which is not translated.
+  if (task.kind === "plugin_asset_download")
+    return t("tasks.title.assetDownload", { name: task.title });
   const key = EXPORT_TITLE_KEYS[task.title];
   return key ? t(key) : task.title;
 }
@@ -90,6 +93,23 @@ export function metaText(task: TaskSnapshot, now: number, t: TFunction): string 
   const took = formatDuration(elapsedMs(task, now), t);
   const clock = formatClock(task.finishedAt);
   const error = task.error ?? t("tasks.meta.unknownError");
+  if (task.kind === "plugin_asset_download") {
+    const done = formatBytes(getLocale(), task.done);
+    const total = formatBytes(getLocale(), task.total);
+    switch (task.state) {
+      case "queued":
+        return t("tasks.meta.waiting");
+      case "running":
+        return t("tasks.asset.meta.running", { done, total, took });
+      case "done":
+      case "warn":
+        return t("tasks.asset.meta.done", { total, clock });
+      case "cancelled":
+        return t("tasks.asset.meta.cancelled", { took });
+      case "failed":
+        return t("tasks.asset.meta.failed", { error });
+    }
+  }
   if (task.kind === "dashboard_export") {
     switch (task.state) {
       case "queued":
@@ -106,9 +126,37 @@ export function metaText(task: TaskSnapshot, now: number, t: TFunction): string 
         return t("tasks.export.meta.failed", { error });
     }
   }
-  const scored = Math.max(0, task.done - task.unscorable);
   const skipped = skippedSuffix(task, t);
-  const vars = { done: task.done, total: task.total, took, clock, scored, error };
+  const succeeded = Math.max(0, task.done - task.unscorable);
+  if (task.kind === "plugin_batch") {
+    if (task.state === "done" && task.total === 0) {
+      return t("tasks.batch.meta.nothingToRun") + skipped;
+    }
+    const batchVars = {
+      done: task.done,
+      total: task.total,
+      took,
+      clock,
+      succeeded,
+      failed: task.unscorable,
+      error,
+    };
+    switch (task.state) {
+      case "queued":
+        return t("tasks.meta.waiting");
+      case "running":
+        return t("tasks.batch.meta.running", batchVars) + skipped;
+      case "done":
+        return t("tasks.batch.meta.done", batchVars) + skipped;
+      case "warn":
+        return t("tasks.batch.meta.warn", batchVars) + skipped;
+      case "cancelled":
+        return t("tasks.batch.meta.cancelled", batchVars) + skipped;
+      case "failed":
+        return t("tasks.batch.meta.failed", batchVars);
+    }
+  }
+  const vars = { done: task.done, total: task.total, took, clock, scored: succeeded, error };
   // A skip-only pass (standalone DNGs only, nothing queued to score) has no
   // scoring work at all, so it gets its own wording rather than "0 of 0".
   if (task.state === "done" && task.total === 0) {
@@ -135,6 +183,24 @@ export function metaText(task: TaskSnapshot, now: number, t: TFunction): string 
 
 /** The "Current work" strip shown when a task card is expanded. */
 export function currentWork(task: TaskSnapshot, t: TFunction): { title: string; sub: string } {
+  if (task.kind === "plugin_asset_download") {
+    const progress = t("tasks.asset.work.progress", {
+      done: formatBytes(getLocale(), task.done),
+      total: formatBytes(getLocale(), task.total),
+    });
+    switch (task.state) {
+      case "queued":
+      case "running":
+        return { title: t("tasks.asset.work.running"), sub: progress };
+      case "done":
+      case "warn":
+        return { title: t("tasks.asset.work.done"), sub: t("tasks.asset.work.doneSub") };
+      case "cancelled":
+        return { title: t("tasks.asset.work.cancelled"), sub: t("tasks.asset.work.cancelledSub") };
+      case "failed":
+        return { title: t("tasks.asset.work.failed"), sub: task.error ?? progress };
+    }
+  }
   if (task.kind === "dashboard_export") {
     switch (task.state) {
       case "queued":
@@ -168,10 +234,48 @@ export function currentWork(task: TaskSnapshot, t: TFunction): { title: string; 
         };
     }
   }
+
+  const idle = t("tasks.blur.work.idle");
+
+  if (task.kind === "plugin_batch") {
+    const batchSkippedNote =
+      task.skipped > 0 ? t("tasks.batch.work.skippedReason", { count: task.skipped }) : "";
+    const withBatchSkipped = (sub: string) =>
+      batchSkippedNote ? `${sub} ${batchSkippedNote}` : sub;
+    switch (task.state) {
+      case "queued":
+        return { title: t("tasks.blur.work.queued"), sub: t("tasks.blur.work.queuedSub") };
+      case "running":
+        return {
+          title: task.current ? task.current : t("tasks.batch.work.starting"),
+          sub: withBatchSkipped(
+            t("tasks.batch.work.progress", { done: task.done, total: task.total }),
+          ),
+        };
+      case "done":
+        if (task.total === 0) {
+          return { title: idle, sub: batchSkippedNote };
+        }
+        return { title: idle, sub: withBatchSkipped(t("tasks.batch.work.doneSub")) };
+      case "warn":
+        return {
+          title: idle,
+          sub: withBatchSkipped(
+            task.error
+              ? t("tasks.batch.work.warnWithError", { error: task.error })
+              : t("tasks.batch.work.warnSub"),
+          ),
+        };
+      case "cancelled":
+        return { title: idle, sub: withBatchSkipped(t("tasks.batch.work.cancelledSub")) };
+      case "failed":
+        return { title: idle, sub: task.error ?? t("tasks.batch.work.failedSub") };
+    }
+  }
+
   const skippedNote =
     task.skipped > 0 ? t("tasks.blur.work.skippedReason", { count: task.skipped }) : "";
   const withSkipped = (sub: string) => (skippedNote ? `${sub} ${skippedNote}` : sub);
-  const idle = t("tasks.blur.work.idle");
   switch (task.state) {
     case "queued":
       return { title: t("tasks.blur.work.queued"), sub: t("tasks.blur.work.queuedSub") };
@@ -216,7 +320,9 @@ export function summarize(tasks: TaskSnapshot[], t: TFunction): BarSummary {
     text: primary
       ? primary.kind === "blur_scoring"
         ? t("tasks.bar.scoring", { done: primary.done, total: primary.total })
-        : taskTitle(primary, t)
+        : primary.kind === "plugin_batch"
+          ? t("tasks.bar.batch", { done: primary.done, total: primary.total })
+          : taskTitle(primary, t)
       : tasks.length === 0
         ? t("tasks.empty.title")
         : t("tasks.bar.allDone"),

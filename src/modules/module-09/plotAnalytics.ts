@@ -7,8 +7,9 @@
  * tables, one-level ternaries and `??`; collections via array HOFs).
  */
 import type { StoredImage } from "../module-01/sessionCommands";
-import { estimatePhotoBounds } from "../module-03/lib/photoFootprint";
+import { isTurned, makePhotoFrame, polygonToPhotoFrame } from "../module-03/lib/photoFootprint";
 import type { PlotIndicator, PlotRecord } from "./plotCommands";
+import { lonLatBounds, type LonLatBounds } from "../../lib/geo";
 import { translate } from "../../lib/i18n";
 import { localizeError } from "../../lib/i18n/errors";
 
@@ -256,27 +257,34 @@ export const summaryValue =
 // Flight-session footprint (ISU-9.4, saran Modul 5)
 // ---------------------------------------------------------------------------
 
-/** `[min_lon, min_lat, max_lon, max_lat]`, the `image_bounds` order plugins M4–M6 read. */
-export type LonLatBounds = readonly [number, number, number, number];
+/** `[min_lon, min_lat, max_lon, max_lat]`, the `image_bounds` order plugins M4–M8 read. */
+export type { LonLatBounds };
 
 type Point = readonly [number, number];
 type Segment = readonly [Point, Point];
 
-// Pure function (Week 1): footprint foto dengan rumus yang sama dengan peta Modul 3;
-// null bila GPS atau ketinggian tidak ada.
-export const photoBounds = (image: StoredImage): LonLatBounds | null => {
-  const corners = estimatePhotoBounds({
-    image_id: image.id,
-    file_name: "",
-    latitude: image.locationLat ?? Number.NaN,
-    longitude: image.locationLon ?? Number.NaN,
-    altitude_agl: image.gpsAltitudeM ?? Number.NaN,
-    heading_deg: 0,
-    thumbnail_url: "",
-    width: image.width,
-    height: image.height,
-  });
-  return corners === null ? null : [corners[0][1], corners[0][0], corners[1][1], corners[1][0]];
+// Pure function (Week 1): footprint foto tanpa rotasi (kotak menghadap utara) yang dihitung
+// sekali oleh backend (`aap_geo::photo_bounds`), yaitu `image_bounds` yang dibaca plugin; null
+// bila GPS atau skala tidak ada. Foto yang berputar sesuai heading ditangani lewat
+// `plotInPhotoFrame`.
+export const photoBounds = (image: StoredImage): LonLatBounds | null =>
+  lonLatBounds(image.footprintBounds);
+
+// Pure function (Week 1): plot dipindahkan ke frame foto (diputar balik sebesar heading kamera
+// di sekitar pusat foto). Di frame itu foto adalah kotak `photoBounds`, jadi uji sentuh dan
+// potongan plugin memakai posisi plot yang benar di atas foto. Plot tidak berubah bila foto
+// tidak berputar.
+export const plotInPhotoFrame = (plot: PlotRecord, image: StoredImage): PlotRecord => {
+  const frame = makePhotoFrame(image.locationLon, image.locationLat, image.headingDeg);
+  return isTurned(frame)
+    ? {
+        ...plot,
+        geometry: {
+          ...plot.geometry,
+          coordinates: polygonToPhotoFrame(plot.geometry.coordinates, frame),
+        },
+      }
+    : plot;
 };
 
 // map (Week 3): pasangan titik berurutan; titik terakhir tersambung ke titik pertama.

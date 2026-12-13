@@ -6,13 +6,17 @@
 
 use std::path::Path;
 
-use crate::plugin_manager::error::CommandError;
+use crate::models::background_task::{TaskSnapshot, BACKGROUND_TASK_EVENT};
+use crate::plugin_manager::assets::{self, AssetStatusDto};
+use crate::plugin_manager::error::{CommandError, PluginError};
 use crate::plugin_manager::executor::{self, JobHandleDto, JobStatusDto, StartJobRequestDto};
 use crate::plugin_manager::lifecycle;
 use crate::plugin_manager::models::{
     HealthStatusDto, PluginDetailsDto, PluginSummaryDto, StandardJobResultDto, TargetDescriptorDto,
 };
 use crate::plugin_manager::registry;
+use crate::services::background_tasks::BackgroundTasks;
+use tauri::{Emitter, Manager};
 
 /// Returns a lightweight summary list of all installed plugins for UI cards and menus.
 #[tauri::command]
@@ -150,4 +154,74 @@ pub async fn get_job_result(
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<StandardJobResultDto, CommandError> {
     executor::get_job_result_internal(&job_id, &state).await
+}
+
+/// Lists a plugin's downloadable assets (model weights) and whether each is
+/// already on disk. Empty for a plugin that declares none.
+#[tauri::command]
+pub async fn get_plugin_assets(
+    plugin_id: String,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<Vec<AssetStatusDto>, CommandError> {
+    let declared = {
+        let registry = state.plugins.read().await;
+        registry
+            .plugins
+            .get(&plugin_id)
+            .map(|bundle| bundle.manifest.assets.clone())
+            .ok_or_else(|| PluginError::NotFound(plugin_id.clone()))?
+    };
+    tauri::async_runtime::spawn_blocking(move || assets::asset_statuses(&plugin_id, &declared))
+        .await
+        .map_err(|err| CommandError {
+            code: "ASSET_STATUS_FAILED".to_string(),
+            message: err.to_string(),
+        })
+}
+
+/// Starts downloading a plugin's missing assets as a background task and
+/// returns it. The UI asks the user first, showing each file's host and size.
+///
+/// # Errors
+/// `NOTHING_TO_DOWNLOAD` when every asset is already present, and
+/// `DOWNLOAD_RUNNING` when this plugin is already downloading.
+#[tauri::command]
+pub async fn download_plugin_assets(
+    app: tauri::AppHandle,
+    plugin_id: String,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<TaskSnapshot, CommandError> {
+    let (name, declared) = {
+        let registry = state.plugins.read().await;
+        let bundle = registry
+            .plugins
+            .get(&plugin_id)
+            .ok_or_else(|| PluginError::NotFound(plugin_id.clone()))?;
+        (
+            bundle.manifest.metadata.name.clone(),
+            bundle.manifest.assets.clone(),
+        )
+    };
+    let statuses = assets::asset_statuses(&plugin_id, &declared);
+    let missing: Vec<_> = declared
+        .into_iter()
+        .zip(statuses)
+        .filter(|(_, status)| !status.present)
+        .map(|(asset, _)| asset)
+        .collect();
+    if missing.is_empty() {
+        return Err(CommandError {
+            code: "NOTHING_TO_DOWNLOAD".to_string(),
+            message: format!("every asset of '{plugin_id}' is already downloaded"),
+        });
+    }
+    let tasks = app.state::<BackgroundTasks>().inner().clone();
+    let emitter = app.clone();
+    assets::start_download_task(tasks, plugin_id.clone(), name, missing, move |snapshot| {
+        let _ = emitter.emit(BACKGROUND_TASK_EVENT, snapshot);
+    })
+    .ok_or_else(|| CommandError {
+        code: "DOWNLOAD_RUNNING".to_string(),
+        message: format!("the assets of '{plugin_id}' are already downloading"),
+    })
 }

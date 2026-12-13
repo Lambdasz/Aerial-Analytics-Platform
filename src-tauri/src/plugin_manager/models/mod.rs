@@ -10,8 +10,8 @@ pub use crate::plugin_manager::payload::ImageMetadata;
 
 pub(crate) use contract::extract_parameters_slice;
 pub use contract::{
-    PluginExecutionConfig, PluginGpuConfig, PluginManifest, PluginMetadata, PluginRuntime,
-    UnifiedPluginContract,
+    PluginAsset, PluginExecutionConfig, PluginGpuConfig, PluginManifest, PluginMetadata,
+    PluginRuntime, UnifiedPluginContract,
 };
 
 pub use execution::{ExecutionPayload, ExecutionTarget, StandardJobResultDto, VerifiedArtifactDto};

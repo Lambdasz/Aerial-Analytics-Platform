@@ -1,8 +1,8 @@
 # Module 7 Contract: Tree Detection & Counting
 
 > For: the Module 2 (Plugin Manager), 3 (Map Explorer), 9 (Area & Plot), 10 (Temporal), and 11 (Dashboard) teams.
-> Status: **v1.1.0**. A Rust binary plugin; `deepforest` (pre-trained RetinaNet, run through a
-> Python bridge) is the primary detector, with `stub` available for offline pipeline checks. Field
+> Status: **v1.3.0**. A Rust binary plugin; `deepforest` (pre-trained RetinaNet, run through
+> ONNX Runtime inside the binary, no Python) is the primary detector, with `stub` available for offline pipeline checks. Field
 > names and defaults in this document match `plugin.yaml` and the code exactly.
 
 This document describes what Module 7 **accepts** and **produces**. Other modules do not need to
@@ -18,8 +18,10 @@ bin/main --healthcheck                                  → exit 0 healthy / 1 u
 bin/main --input <payload.yaml> --output <result.yaml>  → exit 0 finished / 1 failed
 ```
 
-For the `deepforest` detector the binary starts `bridge/deepforest_bridge.py` as its own child
-process for model inference only. Module 2 sees one plugin process; its timeout covers both.
+The `deepforest` detector runs inside that process through ONNX Runtime (linked into the binary,
+`onnx` cargo feature), from the `models/deepforest-tree.onnx` asset the app downloads into
+`AAP_PLUGIN_ASSETS_DIR`. No Python or other child process is started. The healthcheck reports
+`unhealthy` when the binary lacks the `onnx` feature or the model is not downloaded.
 
 Runtime execution exchange uses YAML files validated against the schemas in `schemas/`:
 
@@ -62,12 +64,12 @@ Follows `schemas/execution_payload.schema.yaml`. Fields used by Module 7:
 | `confidence_threshold` | number 0–1 | `0.20`       | detections below this value are discarded                     |
 | `density_unit`         | select     | `per_ha`     | `per_ha` or `per_m2`                                          |
 | `detector`             | select     | `deepforest` | `deepforest` (primary) or `stub` (offline pipeline tests)     |
-| `model_path`           | string     | `""`         | optional fine-tuned DeepForest `.pt` checkpoint               |
+| `model_path`           | string     | `""`         | optional fine-tuned DeepForest model, exported to `.onnx`     |
 | `iou_threshold`        | number 0–1 | `0.35`       | overlap limit for cross-tile deduplication                    |
 | `gsd_cm`               | number     | `2.0`        | fallback when neither `gsd_m` nor valid drone altitude exists |
 
 `deepforest` uses the released model when `model_path` is empty, or a checkpoint produced by
-`training/train_deepforest.py` when it is set. It downscales the photo by `gsd_cm / 10` (using
+`training/train_deepforest.py` and exported by `training/export_onnx.py` when it is set. It downscales the photo by `gsd_cm / 10` (using
 `target.metadata.gsd_m` when provided) to match its 10 cm/px training resolution on 400 px patches.
 
 ## 3. Output
@@ -187,7 +189,7 @@ Matches the `PluginOutput` type in `src/output.rs`:
 
 The `treedet` Rust library (`src/lib.rs`) exports the functions from the Module 7 progress report.
 All of them are pure: `detect_trees` takes the model as its `predict` argument, so only the
-shell (`src/shell.rs`) and the bridge (`src/bridge.rs`) do I/O.
+shell (`src/shell.rs`) and the ONNX model (`src/onnx.rs`) do I/O.
 
 | Feature                 | Function                                                                         |
 | :---------------------- | :------------------------------------------------------------------------------- |
@@ -223,17 +225,18 @@ Differences from the progress report, with the reasons:
 |  2  | Per-plot counting: aggregate points in M9, or have M2 run Module 7 per plot?                                                                                                         | M2, M9        | resolved per architecture diagram: M9 runs Module 7 per plot via M2 with `aoi` = plot boundary (`plot_summaries` remains available as an optional helper)  |
 |  3  | Detection Review needs a place to store user corrections and a way to send them to the plugin. This needs a new Tauri command in the core                                            | M2            | M2 adds a command to save corrections; Module 7 receives the correction file path through a parameter                                                      |
 |  4  | Who converts the GeoJSON to M3's `spatial_results` format?                                                                                                                           | M3            | M3 (the plugin keeps emitting standard GeoJSON)                                                                                                            |
-|  5  | Which detection model to use?                                                                                                                                                        | lecturer/team | resolved: `deepforest` (pre-trained RetinaNet + optional fine-tuned checkpoint via `model_path`) is the primary detector; `stub` remains for offline tests |
+|  5  | Which detection model to use?                                                                                                                                                        | lecturer/team | resolved: `deepforest` (pre-trained RetinaNet + optional fine-tuned ONNX model via `model_path`) is the primary detector; `stub` remains for offline tests |
 |  6  | Should the plugin live in this repo (`plugins/tree_detection/`) or a separate repo? `CONTRIBUTING.md` says analytics plugins live in a separate repo                                 | team          | in this repo for now, following `plugins/mock`                                                                                                             |
 
 ## 7. Version history
 
-| Version | Date       | Changes                                                                                                           |
-| :------ | :--------- | :---------------------------------------------------------------------------------------------------------------- |
-| 1.1.0   | 2026-12-03 | Rewritten in Rust (`runtime: binary`); Python only runs DeepForest inference via a bridge. Contract unchanged     |
-| 1.0.0   | 2026-12-03 | Unified `plugin.yaml` contract, 4-scale DeepForest TTA, PNG overlay, altitude GSD estimation, FP refactor         |
-| 0.5.0   | 2026-11-01 | `deepforest` detector (released model or a fine-tuned checkpoint via `model_path`)                                |
-| 0.4.0   | 2026-10-21 | M9/M10 connectors (`plot_summaries`, `compare_plot_summaries`, `tree_points_of`); metrics and artifacts unchanged |
-| 0.3.0   | 2026-10-21 | `deeplabv3plus` detector with `model_path`, `backbone`, `probability_threshold`                                   |
-| 0.2.0   | 2026-10-18 | `opencv_watershed` becomes the default detector; manifest version bumped to 0.2.0                                 |
-| 0.1.0   | 2026-09-21 | Initial draft: plugin skeleton, input/output contract, `stub` detector                                            |
+| Version | Date       | Changes                                                                                                              |
+| :------ | :--------- | :------------------------------------------------------------------------------------------------------------------- |
+| 1.3.0   | 2026-12-13 | DeepForest runs through ONNX Runtime in the binary; no Python. `model_path` takes an `.onnx` file. Outputs unchanged |
+| 1.1.0   | 2026-12-03 | Rewritten in Rust (`runtime: binary`); Python only runs DeepForest inference via a bridge. Contract unchanged        |
+| 1.0.0   | 2026-12-03 | Unified `plugin.yaml` contract, 4-scale DeepForest TTA, PNG overlay, altitude GSD estimation, FP refactor            |
+| 0.5.0   | 2026-11-01 | `deepforest` detector (released model or a fine-tuned checkpoint via `model_path`)                                   |
+| 0.4.0   | 2026-10-21 | M9/M10 connectors (`plot_summaries`, `compare_plot_summaries`, `tree_points_of`); metrics and artifacts unchanged    |
+| 0.3.0   | 2026-10-21 | `deeplabv3plus` detector with `model_path`, `backbone`, `probability_threshold`                                      |
+| 0.2.0   | 2026-10-18 | `opencv_watershed` becomes the default detector; manifest version bumped to 0.2.0                                    |
+| 0.1.0   | 2026-09-21 | Initial draft: plugin skeleton, input/output contract, `stub` detector                                               |

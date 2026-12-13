@@ -246,16 +246,18 @@ fn computes_spatial_bounds_intersection_diff_and_contracts() {
         width: 2,
         height: 2,
         bounds: [0.0, 0.0, 0.002, 0.002],
+        rotation_deg: 0.0,
         data: vec![1, 1, 0, 0],
     };
     let after = VegetationMask {
         width: 2,
         height: 2,
         bounds: [0.0, 0.0, 0.002, 0.002],
+        rotation_deg: 0.0,
         data: vec![0, 1, 1, 0],
     };
     let resampled = resample_nearest(&before, before.bounds, 2, 2);
-    assert_eq!(resampled, vec![1, 1, 0, 0]);
+    assert_eq!(resampled, vec![Some(1), Some(1), Some(0), Some(0)]);
     let grid = diff_masks(&before, &after).expect("diff");
     assert_eq!(grid.gain_pixels, 1);
     assert_eq!(grid.loss_pixels, 1);

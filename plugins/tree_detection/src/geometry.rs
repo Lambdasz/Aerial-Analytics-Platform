@@ -107,23 +107,9 @@ pub fn plot_id_of(boundary: &Value, default: &str) -> String {
         .unwrap_or_else(|| default.to_string())
 }
 
-/// Ray casting: count the edges a ray going east from `point` crosses.
-fn point_in_ring((x, y): Position, ring: &[Position]) -> bool {
-    ring.windows(2)
-        .filter(|edge| {
-            let ((x1, y1), (x2, y2)) = (edge[0], edge[1]);
-            (y1 > y) != (y2 > y) && x < x1 + (y - y1) * (x2 - x1) / (y2 - y1)
-        })
-        .count()
-        % 2
-        == 1
-}
-
+/// Whether `point` lies in any polygon, outside its holes (`aap_geo` ray casting).
 pub fn point_in_polygons(point: Position, polygons: &[Polygon]) -> bool {
-    polygons.iter().any(|polygon| {
-        point_in_ring(point, &polygon[0])
-            && !polygon[1..].iter().any(|hole| point_in_ring(point, hole))
-    })
+    aap_geo::point_in_polygons(point, polygons)
 }
 
 pub fn contains(polygons: &[Polygon], coordinate: GeoCoordinate) -> bool {

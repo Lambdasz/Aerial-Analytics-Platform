@@ -41,6 +41,33 @@ pub struct PluginRuntime {
     pub healthcheck_flag: Option<String>,
 }
 
+/// A large file a plugin needs at run time (model weights, say) that is not
+/// shipped with it but downloaded on the user's request.
+///
+/// The app stores it at `<app-data-dir>/plugin_assets/<plugin id>/<path>`
+/// and tells the plugin that folder in `AAP_PLUGIN_ASSETS_DIR`, so the plugin
+/// looks there for `path` before its own folder. `url` and `mirrors` must be
+/// `https`, and a download is kept only when its size and SHA-256 match.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PluginAsset {
+    /// Path relative to the plugin, e.g. `models/weights.onnx`.
+    pub path: String,
+    /// Where to download it from (`https` only).
+    pub url: String,
+    /// Other `https` sources of the same file, tried in order when `url`
+    /// fails (same SHA-256, so any of them is checked the same way).
+    #[serde(default)]
+    pub mirrors: Vec<String>,
+    /// Lower-case hex SHA-256 of the file.
+    pub sha256: String,
+    /// Exact size in bytes.
+    pub size_bytes: u64,
+    /// Short human description shown before the download.
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
 /// Hardware GPU acceleration configuration and requirements for the plugin.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PluginGpuConfig {
@@ -89,6 +116,9 @@ pub struct PluginManifest {
     pub runtime: PluginRuntime,
     #[serde(default)]
     pub execution: Option<PluginExecutionConfig>,
+    /// Files downloaded on request instead of shipped with the plugin.
+    #[serde(default)]
+    pub assets: Vec<PluginAsset>,
 }
 
 /// Unified single-file plugin contract (`plugin.yaml`) conforming to `schemas/plugin.schema.yaml`.
@@ -107,6 +137,8 @@ pub struct UnifiedPluginContract {
     pub outputs: serde_json::Value,
     #[serde(default)]
     pub examples: Option<serde_json::Value>,
+    #[serde(default)]
+    pub assets: Vec<PluginAsset>,
 }
 
 impl PluginManifest {
@@ -121,6 +153,7 @@ impl PluginManifest {
             metadata: contract.metadata.clone(),
             runtime: contract.runtime.clone(),
             execution: contract.execution.clone(),
+            assets: contract.assets.clone(),
         }
     }
 }

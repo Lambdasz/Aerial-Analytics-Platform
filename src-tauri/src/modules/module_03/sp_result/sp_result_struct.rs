@@ -15,16 +15,6 @@ use serde::{Deserialize, Serialize};
 use crate::modules::module_03::error::MapControllerError;
 pub use crate::modules::module_03::types::geometry_type::SpatialGeometry;
 
-/// Nama event Tauri yang digunakan untuk mengirimkan data layer spasial.
-pub const SPATIAL_RESULT_EVENT: &str = "map://spatial-result";
-
-/// Perintah utama yang dikirim dari backend ke frontend untuk memanipulasi layer peta.
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
-pub struct MapLayerCommand {
-    pub action: String,
-    pub payload: LayerPayload,
-}
-
 /// Returns the default layer opacity (0.6).
 fn default_opacity() -> f64 {
     0.6
@@ -128,6 +118,10 @@ pub enum LayerDisplayMode {
         image_url: String,
         opacity: f64,
         bounds: [[f64; 2]; 2],
+        /// Degrees the picture is turned clockwise about the centre of
+        /// `bounds` (a flight photo's camera heading); absent for north-up.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rotation_deg: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fields: Option<Vec<FieldDef>>,
     },

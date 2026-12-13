@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FC } from "react";
 import { Alert, Intent, Tag } from "@blueprintjs/core";
 import { listen } from "@tauri-apps/api/event";
 import { BACKGROUND_TASK_EVENT, isLive, type TaskSnapshot } from "../../../lib/backgroundTasks";
-import { translate, useI18n, type MessageKey } from "../../../lib/i18n";
+import { translate, useI18n, type MessageKey, type TFunction } from "../../../lib/i18n";
 import { Rich } from "../../../lib/i18n/Rich";
 import {
   commandErrorMessage,
@@ -30,6 +30,7 @@ import {
 import { loadImageThumbnail } from "../../../lib/imagePreview";
 import { MetadataExtractorPanel } from "./MetadataExtractorPanel";
 import { MoveCopyImageDialog } from "./SessionDialogs";
+import { DroneProfileDialog } from "./DroneProfileDialog";
 import "./SessionDetail.css";
 
 interface SessionDetailProps {
@@ -157,7 +158,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
   onCopyId,
   onImagesChanged,
 }) => {
-  const { t, compareText } = useI18n();
+  const { t, compareText, formatNumber } = useI18n();
   const [sortKey, setSortKey] = useState<SortKey>("taken");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [visibleCount, setVisibleCount] = useState(PAGE_STEP);
@@ -171,6 +172,7 @@ export const SessionDetail: FC<SessionDetailProps> = ({
     mode: "move" | "copy";
   } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<StoredImage | null>(null);
+  const [droneDialogOpen, setDroneDialogOpen] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -353,6 +355,14 @@ export const SessionDetail: FC<SessionDetailProps> = ({
           <button
             type="button"
             className="m1-sd-btn m1-sd-btn--outline"
+            onClick={() => setDroneDialogOpen(true)}
+            disabled={busy}
+          >
+            {t("m01.drone.open")}
+          </button>
+          <button
+            type="button"
+            className="m1-sd-btn m1-sd-btn--outline"
             onClick={() => onToggleStatus(session)}
             disabled={busy}
           >
@@ -449,6 +459,23 @@ export const SessionDetail: FC<SessionDetailProps> = ({
                           {formatGps(image.locationLat, image.locationLon)}
                           {image.gpsAltitudeM !== null
                             ? ` · ${image.gpsAltitudeM.toFixed(0)} m`
+                            : ""}
+                          {typeof image.gsdM === "number" && image.gsdM > 0 ? (
+                            <span title={gsdSourceLabel(image.gsdSource, t)}>
+                              {" · "}
+                              {t("m01.detail.gsd", {
+                                value: formatNumber(image.gsdM * 100, {
+                                  maximumFractionDigits: 1,
+                                }),
+                              })}
+                            </span>
+                          ) : null}
+                          {image.analysisReady === false ? ` · ${t("m01.detail.notReady")}` : ""}
+                          {image.exposureStatus === "over"
+                            ? ` · ${t("m01.detail.overExposed")}`
+                            : ""}
+                          {image.exposureStatus === "under"
+                            ? ` · ${t("m01.detail.underExposed")}`
                             : ""}
                         </p>
                         {(image.analysisReady === false ||
@@ -619,6 +646,13 @@ export const SessionDetail: FC<SessionDetailProps> = ({
 
       <MetadataExtractorPanel image={selectedImage} onClose={() => setSelectedImageId(null)} />
 
+      <DroneProfileDialog
+        isOpen={droneDialogOpen}
+        session={session}
+        onClose={() => setDroneDialogOpen(false)}
+        onImagesChanged={onImagesChanged}
+      />
+
       {actionTarget && (
         <MoveCopyImageDialog
           key={`${actionTarget.image.id}-${actionTarget.mode}`}
@@ -669,3 +703,17 @@ export const SessionDetail: FC<SessionDetailProps> = ({
     </div>
   );
 };
+
+/** Tooltip saying how an image's GSD was estimated. */
+function gsdSourceLabel(source: string | null | undefined, t: TFunction): string {
+  switch (source) {
+    case "focal_35mm":
+      return t("m01.detail.gsdSource.focal35mm");
+    case "hfov_assumed":
+      return t("m01.detail.gsdSource.hfovAssumed");
+    case "gps_altitude_msl":
+      return t("m01.detail.gsdSource.gpsAltitudeMsl");
+    default:
+      return "";
+  }
+}
