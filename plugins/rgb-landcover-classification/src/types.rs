@@ -136,6 +136,7 @@ impl Default for PreprocessingSpec {
 #[serde(rename_all = "snake_case")]
 pub enum ScaleSource {
     ExplicitParameter,
+    AppMetadata,
     RasterCrs,
     OpticsMetadata,
     AltitudeHfov,

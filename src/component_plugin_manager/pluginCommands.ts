@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { localizeError } from "../lib/i18n/errors";
+import type { TaskSnapshot } from "../lib/backgroundTasks";
 import type {
   HealthStatusDto,
   JobHandleDto,
@@ -103,4 +104,29 @@ export async function getJobStatus(jobId: string): Promise<JobStatusDto> {
 
 export async function getJobResult(jobId: string): Promise<StandardJobResult> {
   return invoke<StandardJobResult>("get_job_result", { jobId });
+}
+
+// ---------------------------------------------------------------------------
+// Downloadable assets (model weights)
+// ---------------------------------------------------------------------------
+
+/** One downloadable file of a plugin (Rust `AssetStatusDto`). */
+export interface PluginAssetStatus {
+  path: string;
+  url: string;
+  /** Host of `url`, shown before the download. */
+  host: string;
+  sizeBytes: number;
+  description: string | null;
+  /** Already downloaded with the declared size. */
+  present: boolean;
+}
+
+export async function getPluginAssets(pluginId: string): Promise<PluginAssetStatus[]> {
+  return invoke<PluginAssetStatus[]>("get_plugin_assets", { pluginId });
+}
+
+/** Starts downloading every missing asset; progress arrives as background task events. */
+export async function downloadPluginAssets(pluginId: string): Promise<TaskSnapshot> {
+  return invoke<TaskSnapshot>("download_plugin_assets", { pluginId });
 }

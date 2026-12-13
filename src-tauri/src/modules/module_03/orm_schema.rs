@@ -49,6 +49,8 @@ diesel::table! {
         blur_score -> Nullable<Double>,
         is_blurry -> Nullable<Integer>,
         heading_deg -> Nullable<Double>,
+        relative_altitude_m -> Nullable<Double>,
+        gsd_m -> Nullable<Double>,
     }
 }
 

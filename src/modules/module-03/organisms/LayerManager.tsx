@@ -45,6 +45,7 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
     visibleLayers,
     handleToggleVisibility,
     handleSetOpacity,
+    handleReorder,
   } = useManagedLayers({ onLayersChange });
 
   // Hook manajemen anotasi mandiri
@@ -143,6 +144,7 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
         visibleLayers={visibleLayers}
         onToggleVisibility={handleToggleVisibility}
         onOpacityChange={handleSetOpacity}
+        onReorder={handleReorder}
         markers={markers}
         hiddenPhotoIds={hiddenPhotoIds}
         onTogglePhotoHidden={onTogglePhotoHidden}

@@ -82,8 +82,17 @@ export default defineConfig(() => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`, `map_storage`, and `storage`
-      ignored: ["**/src-tauri/**", "**/map_storage/**", "**/storage/**"],
+      // 3. tell Vite to ignore watching `src-tauri`, `map_storage`, `storage`, and `plugins`
+      //    (plugin Python venvs and Cargo `target` dirs hold tens of thousands of files and
+      //    exhaust the OS file-watcher limit; the frontend never imports from them)
+      ignored: [
+        "**/src-tauri/**",
+        "**/map_storage/**",
+        "**/storage/**",
+        "**/plugins/**",
+        "**/.venv/**",
+        "**/target/**",
+      ],
     },
   },
   optimizeDeps: {

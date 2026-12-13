@@ -19,8 +19,7 @@
 //! ├── ipc_handler.rs                # Centralized IPC wrappers, primary-instance guard, and serde helpers
 //! ├── storage_utils.rs              # Binary asset storage root resolution and filename sanitization
 //! ├── error.rs                      # MapControllerError and OrthoImportError domain errors
-//! ├── state.rs                      # Module03State in-memory orthomosaic cache facade
-//! ├── dto.rs                        # Shared IPC DTO structs
+//! ├── state.rs                      # Module03State storage root and orthomosaic facade
 //! ├── aoi/                          # Area of Interest (AOI) domain (SQLite `aoi`)
 //! ├── annotations/                  # User vector annotations domain (SQLite `annotation`)
 //! ├── geometry/                     # Pure geospatial math (Haversine, Shoelace, projection, validation)
@@ -60,7 +59,7 @@
 //!                                v
 //! +---------------------------------------------------------------+
 //! |               Domain Service & Pipeline Layer                 |
-//! |  geotiff_reader.rs, image_pipeline.rs, aoi/builder.rs        |
+//! |  geotiff_reader.rs, ortho_source/pipeline/, aoi/builder.rs   |
 //! +---------------------------------------------------------------+
 //!                                |
 //!                                v
@@ -88,18 +87,17 @@
 //!
 //! ## 4. Tauri IPC Command Index
 //!
-//! The following 39 Tauri IPC commands are registered under `map_controller`:
+//! The following 33 Tauri IPC commands are registered under `map_controller`:
 //!
 //! - **Geometry & Measurement**:
 //!   - [`measure_distance`](geometry::commands::measure_distance) — Computes distance across coordinate points.
 //!   - [`measure_area`](geometry::commands::measure_area) — Computes Shoelace area for polygon coordinates.
 //!   - [`measure_perimeter`](geometry::commands::measure_perimeter) — Computes geodesic perimeter for polygon.
 //! - **Area of Interest (AOI)**:
-//!   - [`create_aoi_cmd`](aoi::commands::create_aoi_cmd) — Validates polygon and builds draft AOI feature.
 //!   - [`save_new_aoi_cmd`](aoi::commands::save_new_aoi_cmd) — Constructs, validates, and persists new AOI.
-//!   - [`save_aoi`](aoi::commands::save_aoi) — Persists pre-constructed AOI feature to disk.
+//!   - [`save_aoi`](aoi::commands::save_aoi) — Persists or updates AOI feature in SQLite.
 //!   - [`get_saved_aois`](aoi::commands::get_saved_aois) — Lists all stored AOI polygons.
-//!   - [`delete_saved_aoi`](aoi::commands::delete_saved_aoi) — Deletes an AOI polygon from disk.
+//!   - [`delete_saved_aoi`](aoi::commands::delete_saved_aoi) — Deletes an AOI polygon from SQLite.
 //! - **Map Layers**:
 //!   - [`get_saved_layers`](layers::commands::get_saved_layers) — Lists all registered map layer records.
 //! - **Vector Annotations**:
@@ -123,10 +121,6 @@
 //!   - [`update_ortho_image`](ortho_source::commands::update_ortho_image) — Updates name or bounds of orthomosaic.
 //!   - [`get_ortho_cascade_summary`](ortho_source::commands::get_ortho_cascade_summary) — Summarizes dependent layers.
 //!   - [`delete_ortho_image`](ortho_source::commands::delete_ortho_image) — Performs cascade deletion of orthomosaic.
-//!   - [`save_image_from_path`](ortho_source::commands::save_image_from_path) — Deprecated stub directing to async job.
-//!   - [`get_saved_images`](ortho_source::commands::get_saved_images) — Legacy listing of stored images.
-//!   - [`delete_saved_image`](ortho_source::commands::delete_saved_image) — Legacy image deletion command.
-//!   - [`import_ortho_image`](ortho_source::commands::import_ortho_image) — Legacy sync import command.
 //!   - [`start_import_ortho_job`](ortho_source::commands::start_import_ortho_job) — Starts async dual-mode orthomosaic import.
 //!   - [`cancel_import_job`](ortho_source::commands::cancel_import_job) — Cancels running import job.
 //!   - [`get_import_job_status`](ortho_source::commands::get_import_job_status) — Polls job status from SQLite `import_job`.
@@ -134,7 +128,6 @@
 //!   - [`inspect_geotiff_header`](ortho_source::commands::inspect_geotiff_header) — Fast pre-validation of GeoTIFF header.
 //! - **Drone Photos**:
 //!   - [`get_photos`](photos::commands::get_photos) — Retrieves drone photo capture markers.
-//!   - [`import_photo`](photos::commands::import_photo) — Ingests single drone photo into storage.
 //! - **Storage Root**:
 //!   - [`get_storage_root_path`](ortho_source::commands::get_storage_root_path) — Canonical path of `map_storage`.
 //!
@@ -193,7 +186,6 @@
 pub mod annotations;
 pub mod aoi;
 pub mod db_io;
-pub mod dto;
 pub mod error;
 pub mod geometry;
 pub mod ipc_handler;
@@ -207,5 +199,7 @@ pub mod state;
 pub mod storage_utils;
 pub mod types;
 
-pub use dto::*;
+#[cfg(test)]
+pub(crate) mod tests;
+
 pub use schema::{backfill_annotation_metrics, migrate_map_schema};

@@ -1,19 +1,22 @@
-//! Module 11 — ORM-style data access.
+//! Module 11 — Diesel ORM data access.
 //!
-//! The project has no ORM crate (only `rusqlite`), so this module plays that
-//! role with plain Rust:
-//!
-//! - [`FromRow`] maps one SQLite row into one typed struct. Each entity has a
-//!   single mapper, reused by every query that returns it.
-//! - [`DashboardRepository`] owns every SQL statement Module 11 runs, and
-//!   delegates to Modules 9 and 10 where they already have the query.
+//! All Module 11 queries use Diesel's typed query DSL (`mod schema` below).
+//! Plot and comparison reads remain delegated to Modules 9 and 10, which own
+//! their existing queries.
 //!
 //! # Purity
 //!
-//! Impure: everything here reads the database, except the row mappers and
-//! [`non_negative_count`], which only convert values already loaded.
+//! Impure: repository methods read the database. [`non_negative_count`] is pure.
 
-use rusqlite::{params, Connection, Params, Row};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Mutex, OnceLock};
+
+use diesel::connection::SimpleConnection;
+use diesel::dsl::{count_star, max, sum};
+use diesel::prelude::*;
+use diesel::sqlite::SqliteConnection;
+use diesel::Connection as _;
+use rusqlite::Connection;
 
 use super::models::{
     IndicatorAggregate, Module11Error, PlotIndicatorRow, RawPluginRun, SessionStat, UsageCount,
@@ -22,12 +25,105 @@ use super::transform::clamp_result_limit;
 use crate::modules::module_09::plots::{self, PlotRecord};
 use crate::modules::module_10::comparisons::{self, ComparisonRecord};
 
-/// Maps one SQLite row into `Self`.
-///
-/// The row borrows from the running statement (`Row<'_>`); a mapper copies
-/// each column into owned fields, so the returned value outlives the query.
-pub trait FromRow: Sized {
-    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self>;
+mod schema {
+    diesel::table! {
+        session (id) {
+            id -> Text,
+            project_id -> Text,
+            name -> Text,
+            date_start -> Nullable<Text>,
+        }
+    }
+
+    diesel::table! {
+        image (id) {
+            id -> Text,
+            session_id -> Text,
+            file_path -> Text,
+            location_lat -> Nullable<Double>,
+            location_lon -> Nullable<Double>,
+        }
+    }
+
+    diesel::table! {
+        plugin_image_result (id) {
+            id -> Text,
+            image_id -> Text,
+            plugin_id -> Text,
+            execution_id -> Nullable<Text>,
+            metrics -> Text,
+            created_at -> Text,
+        }
+    }
+
+    diesel::table! {
+        plot (id) {
+            id -> Text,
+            project_id -> Nullable<Text>,
+            name -> Text,
+            area_m2 -> Double,
+        }
+    }
+
+    diesel::table! {
+        plot_indicator (id) {
+            id -> Text,
+            plot_id -> Text,
+            plugin_id -> Text,
+            execution_id -> Nullable<Text>,
+            indicator -> Text,
+            unit -> Nullable<Text>,
+            value -> Nullable<Double>,
+            text_value -> Nullable<Text>,
+            created_at -> Text,
+        }
+    }
+
+    diesel::joinable!(image -> session (session_id));
+    diesel::joinable!(plugin_image_result -> image (image_id));
+    diesel::joinable!(plot_indicator -> plot (plot_id));
+    diesel::allow_tables_to_appear_in_same_query!(
+        image,
+        plot,
+        plot_indicator,
+        plugin_image_result,
+        session,
+    );
+}
+
+use schema::{image, plot, plot_indicator, plugin_image_result, session};
+
+static ORM_CONNECTION: OnceLock<Mutex<Option<(String, SqliteConnection)>>> = OnceLock::new();
+
+fn open_orm_connection(path: &str) -> Result<SqliteConnection, Module11Error> {
+    let mut connection = SqliteConnection::establish(path)
+        .map_err(|error| Module11Error::Connection(error.to_string()))?;
+    connection.batch_execute("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;")?;
+    Ok(connection)
+}
+
+fn with_orm_for<T>(
+    conn: &Connection,
+    operation: impl FnOnce(&mut SqliteConnection) -> Result<T, Module11Error>,
+) -> Result<T, Module11Error> {
+    let path = conn
+        .path()
+        .filter(|path| !path.is_empty())
+        .ok_or_else(|| Module11Error::Connection("in-memory SQLite has no file path".into()))?;
+    let slot = ORM_CONNECTION.get_or_init(|| Mutex::new(None));
+    let mut guard = slot
+        .lock()
+        .map_err(|error| Module11Error::Lock(error.to_string()))?;
+    let needs_open = guard
+        .as_ref()
+        .is_none_or(|(cached_path, _)| cached_path != path);
+    if needs_open {
+        *guard = Some((path.to_string(), open_orm_connection(path)?));
+    }
+    let (_, orm_conn) = guard
+        .as_mut()
+        .ok_or_else(|| Module11Error::Connection("ORM connection unavailable".into()))?;
+    operation(orm_conn)
 }
 
 /// SQLite returns `COUNT(*)` as `i64`; a negative value is clamped to `0`
@@ -36,139 +132,26 @@ pub fn non_negative_count(value: i64) -> usize {
     usize::try_from(value.max(0)).unwrap_or(usize::MAX)
 }
 
-impl FromRow for IndicatorAggregate {
-    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
-        Ok(IndicatorAggregate {
-            indicator: row.get(0)?,
-            unit: row.get(1)?,
-            plots: non_negative_count(row.get(2)?),
-            mean: row.get(3)?,
-            min: row.get(4)?,
-            max: row.get(5)?,
-        })
+#[derive(Default)]
+struct IndicatorStats {
+    plots: HashSet<String>,
+    total: f64,
+    values: usize,
+    min: Option<f64>,
+    max: Option<f64>,
+}
+
+impl IndicatorStats {
+    fn record(&mut self, plot_id: String, value: f64) {
+        self.plots.insert(plot_id);
+        self.total += value;
+        self.values += 1;
+        self.min = Some(self.min.map_or(value, |current| current.min(value)));
+        self.max = Some(self.max.map_or(value, |current| current.max(value)));
     }
 }
 
-impl FromRow for UsageCount {
-    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
-        Ok(UsageCount {
-            plugin_id: row.get(0)?,
-            count: non_negative_count(row.get(1)?),
-            last_run_at: row.get(2)?,
-        })
-    }
-}
-
-impl FromRow for RawPluginRun {
-    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
-        Ok(RawPluginRun {
-            image_id: row.get(0)?,
-            file_path: row.get(1)?,
-            plugin_id: row.get(2)?,
-            execution_id: row.get(3)?,
-            metrics_json: row.get(4)?,
-            created_at: row.get(5)?,
-        })
-    }
-}
-
-impl FromRow for PlotIndicatorRow {
-    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
-        Ok(PlotIndicatorRow {
-            plot: row.get(0)?,
-            plugin: row.get(1)?,
-            execution_id: row.get(2)?,
-            indicator: row.get(3)?,
-            unit: row.get(4)?,
-            value: row.get(5)?,
-            text_value: row.get(6)?,
-            created_at: row.get(7)?,
-        })
-    }
-}
-
-impl FromRow for SessionStat {
-    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
-        Ok(SessionStat {
-            session_id: row.get(0)?,
-            session_name: row.get(1)?,
-            images: non_negative_count(row.get(2)?),
-            geotagged_images: non_negative_count(row.get(3)?),
-            date_start: row.get(4)?,
-        })
-    }
-}
-
-const COUNT_SESSIONS_SQL: &str = "SELECT COUNT(*) FROM session WHERE project_id = ?1";
-
-const COUNT_IMAGES_SQL: &str =
-    "SELECT COUNT(*) FROM image i JOIN session s ON s.id = i.session_id \
-     WHERE s.project_id = ?1";
-
-const COUNT_GEOTAGGED_IMAGES_SQL: &str =
-    "SELECT COUNT(*) FROM image i JOIN session s ON s.id = i.session_id \
-     WHERE s.project_id = ?1 AND i.location_lat IS NOT NULL AND i.location_lon IS NOT NULL";
-
-const COUNT_PLUGIN_RESULTS_SQL: &str = "SELECT COUNT(*) FROM plugin_image_result r \
-     JOIN image i ON i.id = r.image_id \
-     JOIN session s ON s.id = i.session_id \
-     WHERE s.project_id = ?1";
-
-const COUNT_PLOT_PLUGIN_RUNS_SQL: &str = "SELECT COUNT(*) FROM ( \
-         SELECT DISTINCT i.plot_id, i.plugin_id \
-         FROM plot_indicator i JOIN plot p ON p.id = i.plot_id \
-         WHERE p.project_id = ?1 OR p.project_id IS NULL \
-     )";
-
-// Plots keep the Module 9 rule: project matches or is unset.
-const PLOT_TOTALS_SQL: &str = "SELECT COUNT(*), COALESCE(SUM(area_m2), 0) FROM plot \
-     WHERE project_id = ?1 OR project_id IS NULL";
-
-const INDICATOR_AGGREGATES_SQL: &str =
-    "SELECT i.indicator, i.unit, COUNT(DISTINCT i.plot_id), AVG(i.value), MIN(i.value), \
-            MAX(i.value) \
-     FROM plot_indicator i JOIN plot p ON p.id = i.plot_id \
-     WHERE (p.project_id = ?1 OR p.project_id IS NULL) AND i.value IS NOT NULL \
-     GROUP BY i.indicator, i.unit ORDER BY i.indicator";
-
-const PLUGIN_USAGE_SQL: &str =
-    "SELECT r.plugin_id, COUNT(*), MAX(r.created_at) FROM plugin_image_result r \
-     JOIN image i ON i.id = r.image_id \
-     JOIN session s ON s.id = i.session_id \
-     WHERE s.project_id = ?1 \
-     GROUP BY r.plugin_id ORDER BY r.plugin_id";
-
-const PLOT_PLUGIN_USAGE_SQL: &str =
-    "SELECT i.plugin_id, COUNT(DISTINCT i.plot_id), MAX(i.created_at) \
-     FROM plot_indicator i JOIN plot p ON p.id = i.plot_id \
-     WHERE p.project_id = ?1 OR p.project_id IS NULL \
-     GROUP BY i.plugin_id ORDER BY i.plugin_id";
-
-const RAW_PLUGIN_RUNS_SQL: &str =
-    "SELECT r.image_id, i.file_path, r.plugin_id, r.execution_id, r.metrics, r.created_at \
-     FROM plugin_image_result r \
-     JOIN image i ON i.id = r.image_id \
-     JOIN session s ON s.id = i.session_id \
-     WHERE s.project_id = ?1 \
-     ORDER BY r.created_at DESC LIMIT ?2";
-
-const PLOT_INDICATOR_ROWS_SQL: &str =
-    "SELECT p.name, i.plugin_id, i.execution_id, i.indicator, i.unit, i.value, i.text_value, i.created_at \
-     FROM plot_indicator i JOIN plot p ON p.id = i.plot_id \
-     WHERE p.project_id = ?1 OR p.project_id IS NULL \
-     ORDER BY i.created_at, p.name, i.plugin_id, i.indicator";
-
-const SESSION_STATS_SQL: &str =
-    "SELECT s.id, s.name, COUNT(i.id), \
-            SUM(CASE WHEN i.location_lat IS NOT NULL AND i.location_lon IS NOT NULL THEN 1 ELSE 0 END), \
-            s.date_start \
-     FROM session s \
-     LEFT JOIN image i ON i.session_id = s.id \
-     WHERE s.project_id = ?1 \
-     GROUP BY s.id, s.name, s.date_start \
-     ORDER BY s.date_start, s.name";
-
-/// Read-only queries over a borrowed connection.
+/// Read-only queries over a borrowed connection backed by Diesel ORM.
 ///
 /// The repository never owns the connection: `'conn` ties it to the borrow,
 /// so it cannot outlive the caller's lock on the database.
@@ -181,75 +164,198 @@ impl<'conn> DashboardRepository<'conn> {
         DashboardRepository { conn }
     }
 
-    /// Runs `sql` and maps every row with `T::from_row`. Stops at the first
-    /// row that fails to map.
-    pub fn query_all<T: FromRow, P: Params>(
-        &self,
-        sql: &str,
-        params: P,
-    ) -> Result<Vec<T>, Module11Error> {
-        // `query_map` needs `&mut Statement`; the statement is local to this call.
-        let mut statement = self.conn.prepare(sql)?;
-        let rows = statement
-            .query_map(params, T::from_row)?
-            .collect::<Result<Vec<T>, _>>()?;
-        Ok(rows)
-    }
-
-    /// Runs a `SELECT COUNT(*) ... WHERE ... = ?1` query.
-    pub fn query_count(&self, sql: &str, project_id: &str) -> Result<usize, Module11Error> {
-        let raw: i64 = self
-            .conn
-            .query_row(sql, params![project_id], |row| row.get(0))?;
-        Ok(non_negative_count(raw))
-    }
-
     pub fn count_sessions(&self, project_id: &str) -> Result<usize, Module11Error> {
-        self.query_count(COUNT_SESSIONS_SQL, project_id)
+        with_orm_for(self.conn, |orm| {
+            let count = session::table
+                .filter(session::project_id.eq(project_id))
+                .count()
+                .get_result::<i64>(orm)?;
+            Ok(non_negative_count(count))
+        })
     }
 
     pub fn count_images(&self, project_id: &str) -> Result<usize, Module11Error> {
-        self.query_count(COUNT_IMAGES_SQL, project_id)
+        with_orm_for(self.conn, |orm| {
+            let count = image::table
+                .inner_join(session::table)
+                .filter(session::project_id.eq(project_id))
+                .count()
+                .get_result::<i64>(orm)?;
+            Ok(non_negative_count(count))
+        })
     }
 
     pub fn count_geotagged_images(&self, project_id: &str) -> Result<usize, Module11Error> {
-        self.query_count(COUNT_GEOTAGGED_IMAGES_SQL, project_id)
+        with_orm_for(self.conn, |orm| {
+            let count = image::table
+                .inner_join(session::table)
+                .filter(session::project_id.eq(project_id))
+                .filter(image::location_lat.is_not_null())
+                .filter(image::location_lon.is_not_null())
+                .count()
+                .get_result::<i64>(orm)?;
+            Ok(non_negative_count(count))
+        })
     }
 
     pub fn count_plugin_results(&self, project_id: &str) -> Result<usize, Module11Error> {
-        self.query_count(COUNT_PLUGIN_RESULTS_SQL, project_id)
+        with_orm_for(self.conn, |orm| {
+            let count = session::table
+                .inner_join(image::table)
+                .inner_join(
+                    plugin_image_result::table.on(plugin_image_result::image_id.eq(image::id)),
+                )
+                .filter(session::project_id.eq(project_id))
+                .count()
+                .get_result::<i64>(orm)?;
+            Ok(non_negative_count(count))
+        })
     }
 
     pub fn count_plot_plugin_runs(&self, project_id: &str) -> Result<usize, Module11Error> {
-        self.query_count(COUNT_PLOT_PLUGIN_RUNS_SQL, project_id)
+        with_orm_for(self.conn, |orm| {
+            let runs = plot_indicator::table
+                .inner_join(plot::table)
+                .filter(
+                    plot::project_id
+                        .eq(project_id)
+                        .or(plot::project_id.is_null()),
+                )
+                .select((plot_indicator::plot_id, plot_indicator::plugin_id))
+                .distinct()
+                .load::<(String, String)>(orm)?;
+            Ok(runs.len())
+        })
     }
 
     /// `(plot count, total area in m²)` for the project.
     pub fn plot_totals(&self, project_id: &str) -> Result<(usize, f64), Module11Error> {
-        let (plots, area_m2): (i64, f64) =
-            self.conn
-                .query_row(PLOT_TOTALS_SQL, params![project_id], |row| {
-                    Ok((row.get(0)?, row.get(1)?))
-                })?;
-        Ok((non_negative_count(plots), area_m2))
+        with_orm_for(self.conn, |orm| {
+            let (count, area_m2) = plot::table
+                .filter(
+                    plot::project_id
+                        .eq(project_id)
+                        .or(plot::project_id.is_null()),
+                )
+                .select((count_star(), sum(plot::area_m2)))
+                .first::<(i64, Option<f64>)>(orm)?;
+            Ok((non_negative_count(count), area_m2.unwrap_or_default()))
+        })
     }
 
     pub fn list_indicator_aggregates(
         &self,
         project_id: &str,
     ) -> Result<Vec<IndicatorAggregate>, Module11Error> {
-        self.query_all(INDICATOR_AGGREGATES_SQL, params![project_id])
+        let rows = with_orm_for(self.conn, |orm| {
+            Ok(plot_indicator::table
+                .inner_join(plot::table)
+                .filter(
+                    plot::project_id
+                        .eq(project_id)
+                        .or(plot::project_id.is_null()),
+                )
+                .filter(plot_indicator::value.is_not_null())
+                .order((
+                    plot_indicator::indicator,
+                    plot_indicator::unit,
+                    plot_indicator::plot_id,
+                ))
+                .select((
+                    plot_indicator::indicator,
+                    plot_indicator::unit,
+                    plot_indicator::plot_id,
+                    plot_indicator::value,
+                ))
+                .load::<(String, Option<String>, String, Option<f64>)>(orm)?)
+        })?;
+        let mut aggregates: BTreeMap<(String, Option<String>), IndicatorStats> = BTreeMap::new();
+        for (indicator, unit, plot_id, value) in rows {
+            if let Some(value) = value {
+                aggregates
+                    .entry((indicator, unit))
+                    .or_default()
+                    .record(plot_id, value);
+            }
+        }
+        Ok(aggregates
+            .into_iter()
+            .map(|((indicator, unit), stats)| IndicatorAggregate {
+                indicator,
+                unit,
+                plots: stats.plots.len(),
+                mean: stats.total / stats.values as f64,
+                min: stats.min.unwrap_or_default(),
+                max: stats.max.unwrap_or_default(),
+            })
+            .collect())
     }
 
     pub fn list_plugin_usage(&self, project_id: &str) -> Result<Vec<UsageCount>, Module11Error> {
-        self.query_all(PLUGIN_USAGE_SQL, params![project_id])
+        let rows = with_orm_for(self.conn, |orm| {
+            Ok(session::table
+                .inner_join(image::table)
+                .inner_join(
+                    plugin_image_result::table.on(plugin_image_result::image_id.eq(image::id)),
+                )
+                .filter(session::project_id.eq(project_id))
+                .group_by(plugin_image_result::plugin_id)
+                .order(plugin_image_result::plugin_id)
+                .select((
+                    plugin_image_result::plugin_id,
+                    count_star(),
+                    max(plugin_image_result::created_at),
+                ))
+                .load::<(String, i64, Option<String>)>(orm)?)
+        })?;
+        Ok(rows
+            .into_iter()
+            .map(|(plugin_id, count, last_run_at)| UsageCount {
+                plugin_id,
+                count: non_negative_count(count),
+                last_run_at,
+            })
+            .collect())
     }
 
     pub fn list_plot_plugin_usage(
         &self,
         project_id: &str,
     ) -> Result<Vec<UsageCount>, Module11Error> {
-        self.query_all(PLOT_PLUGIN_USAGE_SQL, params![project_id])
+        let rows = with_orm_for(self.conn, |orm| {
+            Ok(plot_indicator::table
+                .inner_join(plot::table)
+                .filter(
+                    plot::project_id
+                        .eq(project_id)
+                        .or(plot::project_id.is_null()),
+                )
+                .select((
+                    plot_indicator::plugin_id,
+                    plot_indicator::plot_id,
+                    plot_indicator::created_at,
+                ))
+                .load::<(String, String, String)>(orm)?)
+        })?;
+        let mut usage: BTreeMap<String, (HashSet<String>, Option<String>)> = BTreeMap::new();
+        for (plugin_id, plot_id, created_at) in rows {
+            let (plots, last_run_at) = usage.entry(plugin_id).or_default();
+            plots.insert(plot_id);
+            if last_run_at
+                .as_ref()
+                .is_none_or(|current| created_at > *current)
+            {
+                *last_run_at = Some(created_at);
+            }
+        }
+        Ok(usage
+            .into_iter()
+            .map(|(plugin_id, (plots, last_run_at))| UsageCount {
+                plugin_id,
+                count: plots.len(),
+                last_run_at,
+            })
+            .collect())
     }
 
     /// Newest runs first, at most `limit` (clamped to `1..=500`).
@@ -258,8 +364,41 @@ impl<'conn> DashboardRepository<'conn> {
         project_id: &str,
         limit: usize,
     ) -> Result<Vec<RawPluginRun>, Module11Error> {
-        let limit = i64::try_from(clamp_result_limit(limit)).unwrap_or(i64::MAX);
-        self.query_all(RAW_PLUGIN_RUNS_SQL, params![project_id, limit])
+        let bounded = i64::try_from(clamp_result_limit(limit)).unwrap_or(i64::MAX);
+        let rows = with_orm_for(self.conn, |orm| {
+            Ok(session::table
+                .inner_join(image::table)
+                .inner_join(
+                    plugin_image_result::table.on(plugin_image_result::image_id.eq(image::id)),
+                )
+                .filter(session::project_id.eq(project_id))
+                .order(plugin_image_result::created_at.desc())
+                .limit(bounded)
+                .select((
+                    plugin_image_result::image_id,
+                    image::file_path,
+                    plugin_image_result::plugin_id,
+                    plugin_image_result::execution_id,
+                    plugin_image_result::metrics,
+                    plugin_image_result::created_at,
+                ))
+                .load::<(String, String, String, Option<String>, String, String)>(orm)?)
+        })?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(image_id, file_path, plugin_id, execution_id, metrics_json, created_at)| {
+                    RawPluginRun {
+                        image_id,
+                        file_path,
+                        plugin_id,
+                        execution_id,
+                        metrics_json,
+                        created_at,
+                    }
+                },
+            )
+            .collect())
     }
 
     /// The one query behind plot comparison, CSV export, and the HTML report.
@@ -267,12 +406,96 @@ impl<'conn> DashboardRepository<'conn> {
         &self,
         project_id: &str,
     ) -> Result<Vec<PlotIndicatorRow>, Module11Error> {
-        self.query_all(PLOT_INDICATOR_ROWS_SQL, params![project_id])
+        let rows = with_orm_for(self.conn, |orm| {
+            Ok(plot_indicator::table
+                .inner_join(plot::table)
+                .filter(
+                    plot::project_id
+                        .eq(project_id)
+                        .or(plot::project_id.is_null()),
+                )
+                .order((
+                    plot_indicator::created_at,
+                    plot::name,
+                    plot_indicator::plugin_id,
+                    plot_indicator::indicator,
+                ))
+                .select((
+                    plot::name,
+                    plot_indicator::plugin_id,
+                    plot_indicator::execution_id,
+                    plot_indicator::indicator,
+                    plot_indicator::unit,
+                    plot_indicator::value,
+                    plot_indicator::text_value,
+                    plot_indicator::created_at,
+                ))
+                .load::<(
+                    String,
+                    String,
+                    Option<String>,
+                    String,
+                    Option<String>,
+                    Option<f64>,
+                    Option<String>,
+                    String,
+                )>(orm)?)
+        })?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(plot, plugin, execution_id, indicator, unit, value, text_value, created_at)| {
+                    PlotIndicatorRow {
+                        plot,
+                        plugin,
+                        execution_id,
+                        indicator,
+                        unit,
+                        value,
+                        text_value,
+                        created_at,
+                    }
+                },
+            )
+            .collect())
     }
 
     /// Image and geotag counts per flight session for project/session statistics charts.
     pub fn list_session_stats(&self, project_id: &str) -> Result<Vec<SessionStat>, Module11Error> {
-        self.query_all(SESSION_STATS_SQL, params![project_id])
+        let (sessions, images) = with_orm_for(self.conn, |orm| {
+            let sessions = session::table
+                .filter(session::project_id.eq(project_id))
+                .order((session::date_start, session::name))
+                .select((session::id, session::name, session::date_start))
+                .load::<(String, String, Option<String>)>(orm)?;
+            let images = image::table
+                .inner_join(session::table)
+                .filter(session::project_id.eq(project_id))
+                .select((image::session_id, image::location_lat, image::location_lon))
+                .load::<(String, Option<f64>, Option<f64>)>(orm)?;
+            Ok((sessions, images))
+        })?;
+        let mut counts: HashMap<String, (usize, usize)> = HashMap::new();
+        for (session_id, latitude, longitude) in images {
+            let (image_count, geotagged_count) = counts.entry(session_id).or_default();
+            *image_count += 1;
+            if latitude.is_some() && longitude.is_some() {
+                *geotagged_count += 1;
+            }
+        }
+        Ok(sessions
+            .into_iter()
+            .map(|(session_id, session_name, date_start)| {
+                let (images, geotagged_images) = counts.remove(&session_id).unwrap_or_default();
+                SessionStat {
+                    session_id,
+                    session_name,
+                    images,
+                    geotagged_images,
+                    date_start,
+                }
+            })
+            .collect())
     }
 
     /// Delegates to Module 9, which already has the query and its row mapper.
@@ -307,6 +530,12 @@ impl<'conn> DashboardRepository<'conn> {
 mod tests {
     use super::*;
 
+    fn temp_db() -> (tempfile::TempDir, Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = Connection::open(dir.path().join("repo-test.db")).unwrap();
+        (dir, conn)
+    }
+
     #[test]
     fn non_negative_count_clamps_below_zero() {
         assert_eq!(non_negative_count(-3), 0);
@@ -316,23 +545,28 @@ mod tests {
 
     #[test]
     fn project_name_falls_back_to_the_id() {
-        // No `project` table at all: the lookup fails and the id is used.
-        let conn = Connection::open_in_memory().unwrap();
+        let (_dir, conn) = temp_db();
         assert_eq!(DashboardRepository::new(&conn).project_name("p1"), "p1");
     }
 
     #[test]
-    fn query_all_maps_rows_with_from_row() {
-        let conn = Connection::open_in_memory().unwrap();
-        let rows: Vec<UsageCount> = DashboardRepository::new(&conn)
-            .query_all(
-                "SELECT 'plugin-a', 3, '2026-01-01' UNION ALL SELECT 'plugin-b', -1, NULL",
-                [],
-            )
-            .unwrap();
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].count, 3);
-        assert_eq!(rows[1].count, 0);
-        assert!(rows[1].last_run_at.is_none());
+    fn count_sessions_uses_diesel_orm() {
+        let (_dir, conn) = temp_db();
+        conn.execute(
+            "CREATE TABLE session (id TEXT PRIMARY KEY, project_id TEXT NOT NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO session (id, project_id) VALUES ('s1', 'p1')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            DashboardRepository::new(&conn)
+                .count_sessions("p1")
+                .unwrap(),
+            1
+        );
     }
 }

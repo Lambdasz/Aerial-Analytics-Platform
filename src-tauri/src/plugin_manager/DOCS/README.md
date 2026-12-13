@@ -37,7 +37,7 @@
                          ▼                                                                                   ▼
           ┌──────────────────────────────┐                                                    ┌──────────────────────────────┐
           │   Python Plugin Subprocess   │                                                    │   Native Binary Subprocess   │
-          │   (e.g., rgb-vegetation-exg) │                                                    │   (e.g., tree-canopy-density)│
+          │   (e.g., rgb-vegetation-exg) │                                                    │   (e.g., tree-detection)     │
           │   - Isolated memory space    │                                                    │   - High performance C++/Rust│
           │   - Sandboxed file outputs   │                                                    │   - Strict signal handling   │
           └──────────────────────────────┘                                                    └──────────────────────────────┘

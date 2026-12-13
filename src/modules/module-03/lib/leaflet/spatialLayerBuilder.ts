@@ -10,6 +10,7 @@ import {
   resolveFeaturePointColor,
   resolveFeaturePolygonStyle,
 } from "../featureStyle";
+import { setOverlayRotation } from "./rotatedImageOverlay";
 
 /**
  * Mengubah path / URL citra overlay agar dapat ditampilkan secara reliabel oleh browser / Leaflet.
@@ -139,11 +140,13 @@ export function buildFeatureLayer(
       return null;
     }
     const resolvedUrl = resolveImageOverlayUrl(display.image_url);
-    return L.imageOverlay(resolvedUrl, display.bounds, {
+    const overlay = L.imageOverlay(resolvedUrl, display.bounds, {
       opacity: display.opacity,
       interactive: true,
       pane: "orthoPane",
     });
+    if (display.rotation_deg) setOverlayRotation(overlay, display.rotation_deg);
+    return overlay;
   }
 
   switch (result.geometry.type) {
@@ -242,10 +245,13 @@ export interface LayerGroupBuildResult {
  * dan sub-layer area/poligon secara terpisah untuk mendukung filter LOD berbasis geometri.
  * Mengatur hierarki z-order otomatis: Poligon terluas di bawah, area dalam (lebih kecil)
  * di atas, garis di tengah, dan titik/dot di paling atas.
+ * `rasterPane` is the Leaflet pane for an image-overlay result, so the layer list can
+ * set its stacking order (see `lib/layerOrder.ts`).
  */
 export function buildLayerGroupWithPoints(
   payload: LayerPayload,
   initialPointVisible: boolean = true,
+  rasterPane: string = "orthoPane",
 ): LayerGroupBuildResult {
   const group = L.layerGroup();
   const polygonGroup = L.layerGroup();
@@ -258,8 +264,12 @@ export function buildLayerGroupWithPoints(
       const layer = L.imageOverlay(resolvedUrl, payload.display_preference.bounds, {
         opacity: payload.display_preference.opacity,
         interactive: true,
-        pane: "orthoPane",
+        pane: rasterPane,
       });
+      // Rasters from a turned flight photo are drawn turned with it.
+      if (payload.display_preference.rotation_deg) {
+        setOverlayRotation(layer, payload.display_preference.rotation_deg);
+      }
       if (payload.spatial_results && payload.spatial_results.length > 0) {
         layer.bindPopup(() =>
           buildPopupHtml(

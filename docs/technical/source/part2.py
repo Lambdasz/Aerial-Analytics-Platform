@@ -335,9 +335,8 @@ def chapter_module2():
 
     story += [H2("Demo plugins and defaults")]
     story += [P(
-        "A manifest tagged " + cin("demo") + " is registered disabled. Two plugins carry that tag: " +
-        cin("mock_rust") + " (id " + cin("tree-canopy-density") + "), which returns fixed sample "
-        "metrics against any input, and " + cin("template") + ", the canonical starter. The rule "
+        "A manifest tagged " + cin("demo") + " is registered disabled. One plugin carries that tag: " +
+        cin("template") + ", the canonical starter. The rule "
         "exists so a fresh checkout never shows fabricated analysis as if it were real, while still "
         "exercising the whole pipeline in a demo. A saved state entry still wins: a user who "
         "deliberately enables a demo plugin gets it back enabled on the next start.")]
@@ -496,11 +495,11 @@ def chapter_module4():
     story += [H2("The three indices")]
     story += [mk.table([
         ["Method", "Formula", "Behaviour"],
-        ["ExG (excess green)", "2g − r − b, normalised channels",
+        ["ExG (excess green)", "2g – r – b, normalised channels",
          "Default. Strong on healthy turf and canopy; sensitive to exposure in deep shade"],
-        ["ExR (excess red)", "1.4r − g",
+        ["ExR (excess red)", "1.4r – g",
          "Separates senescent and built surfaces from green cover; used as a cross-check"],
-        ["VARI (visible atmospherical resistant index)", "(g − r) / (g + r − b)",
+        ["VARI (visible atmospherical resistant index)", "(g – r) / (g + r – b)",
          "Normalises against brightness, so it holds up better on hazy or unevenly lit frames"],
     ], [22, 34, 44])]
     story += [P(

@@ -18,6 +18,7 @@ export const tasks = {
   "tasks.count.finished": "{count} finished",
 
   "tasks.title.blurScoring": "Scoring image quality",
+  "tasks.title.assetDownload": "Downloading model for {name}",
   "tasks.title.exportCsv": "CSV export (plugin results)",
   "tasks.title.exportGeojson": "GeoJSON export (plots)",
   "tasks.title.exportJson": "JSON export (dashboard summary)",
@@ -53,6 +54,18 @@ export const tasks = {
   "tasks.export.work.cancelledSub": "The export was cancelled by the user.",
   "tasks.export.work.failed": "Export failed",
   "tasks.export.work.failedSub": "Failed to write the export file.",
+  "tasks.asset.meta.running": "{done} of {total} · {took}",
+  "tasks.asset.meta.done": "Downloaded {total} · finished {clock}",
+  "tasks.asset.meta.cancelled": "Download cancelled after {took}",
+  "tasks.asset.meta.failed": "Download failed · {error}",
+  "tasks.asset.work.running": "Downloading and checking the file…",
+  "tasks.asset.work.progress": "{done} of {total}",
+  "tasks.asset.work.done": "Download finished",
+  "tasks.asset.work.doneSub": "The file matched its checksum and is ready to use.",
+  "tasks.asset.work.cancelled": "Cancelled",
+  "tasks.asset.work.cancelledSub":
+    "What was downloaded is kept; the next download continues from there.",
+  "tasks.asset.work.failed": "Download failed",
 
   "tasks.blur.meta.nothingToScore": "No images to score",
   "tasks.blur.meta.running": "{done} of {total} images scored · {took}",

@@ -1,44 +1,19 @@
 //! Berkas ini berisi logika validasi berkas citra, dimensi, CRS bounds, serta preflight ruang disk.
 //!
 //! Daftar Fungsi:
-//! - `validate_image_file_size`: Memvalidasi batas ukuran file fisik (maksimal 50 MB) dari filesystem metadata.
 //! - `validate_magic_bytes`: Memvalidasi format berkas dengan memeriksa signature/magic bytes file asli.
-//! - `validate_image_dimensions`: Memeriksa apakah dimensi piksel (lebar/tinggi) melebihi batas batas wajar.
-//! - `validate_bounds_lat_lng`: Memvalidasi batas koordinat bounding box (lintang -90..90, bujur -180..180).
-//! - `validate_pixel_resolution`: Memeriksa resolusi spatial/pixel resolution positif dan non-zero.
-//! - `check_available_disk_space`: Preflight pemeriksaan ruang disk yang tersedia untuk operasi impor.
-//! - `stream_copy_original`: Menyalin berkas citra mentah secara streaming dengan dukungan pembatalan token.
+//! - `validate_image_dimensions`: Memeriksa apakah dimensi piksel (lebar/tinggi) melebihi batas wajar.
+//! - `validate_wgs84_bounds`: Memvalidasi batas koordinat bounding box (lintang -90..90, bujur -180..180).
+//! - `check_disk_space_preflight`: Preflight pemeriksaan ruang disk yang tersedia untuk operasi impor.
+//! - `stream_copy_with_cancellation`: Menyalin berkas citra mentah secara streaming dengan dukungan pembatalan token.
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{BufWriter, Read, Write};
 use std::path::Path;
 
-use super::super::constants::{MAX_IMAGE_DIMENSION_PX, MAX_IMAGE_FILE_SIZE_BYTES};
+use super::super::constants::MAX_IMAGE_DIMENSION_PX;
 use super::super::job_manager::CancellationToken;
 use crate::modules::module_03::error::{MapControllerError, OrthoImportError};
-
-/// Memvalidasi batas ukuran file fisik (maksimal 50 MB) langsung dari filesystem metadata.
-pub fn validate_image_file_size(path: &Path) -> Result<u64, MapControllerError> {
-    if !path.exists() {
-        return Err(MapControllerError::NotFound(format!(
-            "Berkas citra tidak ditemukan: {}",
-            path.display()
-        )));
-    }
-
-    let meta = fs::metadata(path)?;
-    let size = meta.len();
-
-    if size > MAX_IMAGE_FILE_SIZE_BYTES {
-        let size_mb = size as f64 / (1024.0 * 1024.0);
-        return Err(MapControllerError::InvalidGeometry(format!(
-            "Ukuran file {:.1} MB melebihi batas maksimal 50 MB",
-            size_mb
-        )));
-    }
-
-    Ok(size)
-}
 
 /// Memvalidasi format berkas dengan memeriksa signature/magic bytes (bukan hanya ekstensi).
 /// Mengembalikan ekstensi normal ("jpg" atau "png").

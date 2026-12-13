@@ -10,7 +10,8 @@ use chrono::Utc;
 use super::job_control::generate_job_id;
 use super::process_runner::resolve_executable;
 use super::request_validation::{
-    extract_request_contract, validate_mime_type, validate_parameters, RequestContract,
+    extract_request_contract, validate_aoi, validate_mime_type, validate_parameters,
+    RequestContract,
 };
 use super::supervisor::supervise_execution;
 use super::target_lookup::autofill_image_metadata;
@@ -39,6 +40,7 @@ pub(crate) async fn start_plugin_job_internal(
     // Reject a request the plugin's own contract forbids before any sandbox
     // or process exists; form values are normalised to their declared types.
     validate_mime_type(&contract.supported_mime_types, &request.mime_type)?;
+    validate_aoi(request.aoi.as_ref())?;
     request.parameters = validate_parameters(&contract.parameter_defs, &request.parameters)?;
     validate_and_autofill_request(&mut request, state).await?;
 
@@ -67,7 +69,10 @@ pub(crate) async fn start_plugin_job_internal(
             message: format!("Plugin executable resolution task failed: {}", e),
         });
         match cmd_res {
-            Ok(Ok(c)) => c,
+            Ok(Ok(mut c)) => {
+                crate::plugin_manager::assets::apply_assets_env(&mut c, &request.plugin_id);
+                c
+            }
             Ok(Err(err)) => {
                 let _ = tokio::fs::remove_dir_all(&output_dir).await;
                 return Err(err.into());

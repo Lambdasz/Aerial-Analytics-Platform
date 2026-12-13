@@ -22,7 +22,7 @@ The Aerial Analytics Platform is designed to process and analyze RGB aerial imag
 [![commitlint](https://img.shields.io/badge/commitlint-20-8B0000?style=for-the-badge&logo=commitlint&logoColor=white)](https://commitlint.js.org/)
 [![Husky](https://img.shields.io/badge/Husky-9-D2691E?style=for-the-badge&logo=husky&logoColor=white)](https://typicode.github.io/husky/)
 [![Node](https://img.shields.io/badge/Node.js-%3E%3D24-8B0000?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org)
-[![License: MIT](https://img.shields.io/badge/License-MIT-D2691E?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE.md)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-D2691E?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE.md)
 
 ## Table of Contents
 
@@ -282,7 +282,7 @@ Every push and pull request targeting `main` runs the [CI workflow](.github/work
 - **Lint, format & test (Rust)**: rustfmt (`npm run format:rust:check`), Clippy (`npm run lint:rust`), and
   `cargo test --manifest-path src-tauri/Cargo.toml` on `ubuntu-24.04`.
 - **Build**: verifies the Vite build (`npm run build`) and a Tauri build without bundling
-  (`npm run tauri build -- --no-bundle`) succeed on `ubuntu-24.04` and `windows-latest`.
+  (`npm run tauri build -- --no-bundle`) succeed on `ubuntu-24.04`.
 
 Plugin crates under `plugins/` and the Vitest suite are not built or tested in CI.
 
@@ -309,16 +309,15 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 ├── CONTRIBUTING.md               # Contribution guidelines
 ├── eslint.config.js              # JavaScript/TypeScript linting rules
 ├── index.html                    # HTML entry point for the web app
-├── LICENSE.md                    # MIT License
+├── LICENSE.md                    # GNU GPL v3.0 License
 ├── package.json                  # Node.js dependencies and scripts
 ├── package-lock.json             # Locked versions of npm dependencies
 ├── plugins/                      # Analytical plugins (Module 2: Extension System), one plugin.yaml each
-│   ├── mock_rust/                # Native Rust mock plugin (tree-canopy-density)
 │   ├── rgb-vegetation-detection/ # Vegetation detection plugin (Rust binary)
 │   ├── rgb-landcover-classification/  # Land-cover classification plugin (Rust binary, optional ONNX)
 │   ├── vegetation_coverage_analytics/ # Vegetation coverage + zonation plugin (Rust)
 │   ├── vegetation_condition_analysis/ # Vegetation condition plugin (Rust)
-│   ├── tree_detection/           # Tree detection plugin (Rust + DeepForest bridge)
+│   ├── tree_detection/           # Tree detection plugin (Rust + DeepForest via ONNX)
 │   └── template/                 # Canonical starter template for new plugins (Python)
 ├── public/                       # Static assets served directly
 │   ├── tauri.svg
@@ -419,11 +418,8 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 ├── AGENTS.md                     # AI agent instructions
 ├── CONTRIBUTING.md               # Contribution guidelines
 ├── SECURITY.md                   # Vulnerability reporting policy
-└── LICENSE.md                    # MIT License
+└── LICENSE.md                    # GNU GPL v3.0 License
 ```
-
-See [CONTRIBUTING.md § Architecture Notes](CONTRIBUTING.md#architecture-notes) for rules on where new
-commands, models, helpers, and UI belong within this layout.
 
 ## Contributing
 
@@ -438,4 +434,4 @@ See [SECURITY.md](SECURITY.md) for how to report vulnerabilities.
 
 Copyright © 2026 Lambdaz.
 
-This software project is licensed under the MIT License. See [LICENSE.md](LICENSE.md).
+This software project is licensed under the GNU General Public License v3.0 or later. See [LICENSE.md](LICENSE.md).

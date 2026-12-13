@@ -1,9 +1,9 @@
 [package]
 name = "vegetation-condition-analysis"
-version = "1.0.0"
+version = "1.2.1"
 edition = "2021"
 description = "Module 6 - Pure Functional RGB Vegetation Condition Analysis Plugin"
-license = "MIT"
+license = "GPL-3.0-or-later"
 readme = "README.md"
 
 [lib]
@@ -19,6 +19,7 @@ name = "experiment"
 path = "src/bin/experiment.rs"
 
 [dependencies]
+aap-geo = { path = "../../crates/aap-geo" }
 rgb-vegetation-detection = { path = "../rgb-vegetation-detection" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
 serde = { version = "1", features = ["derive"] }

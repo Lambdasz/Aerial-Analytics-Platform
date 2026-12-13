@@ -113,6 +113,33 @@ impl TryFrom<(&Path, &crate::models::ImageMetadata)> for ExecutionTarget {
         if let Some(alt) = exif.gps_altitude_m.or(exif.absolute_altitude_m) {
             meta.insert("altitude".to_string(), serde_json::json!(alt));
         }
+        if let Some(relative) = exif.relative_altitude_m {
+            meta.insert("relative_altitude".to_string(), serde_json::json!(relative));
+        }
+        if let Some(focal) = exif.focal_length_35mm {
+            meta.insert("focal_length_35mm".to_string(), serde_json::json!(focal));
+        }
+        let gsd = crate::modules::module_01::gsd::estimate_gsd(
+            &crate::modules::module_01::gsd::GsdInput::from_metadata(exif),
+        );
+        if let Some(gsd) = gsd {
+            meta.insert("gsd_m".to_string(), serde_json::json!(gsd.gsd_m));
+            meta.insert(
+                "gsd_source".to_string(),
+                serde_json::json!(gsd.source.as_str()),
+            );
+        }
+        // The same north-up footprint Module 1 derives for stored images.
+        if let Some(bounds) = aap_geo::photo_bounds(&aap_geo::FootprintInput {
+            lat: exif.gps_latitude,
+            lon: exif.gps_longitude,
+            width_px: exif.width,
+            height_px: exif.height,
+            gsd_m: gsd.map(|g| g.gsd_m),
+            altitude_m: exif.relative_altitude_m,
+        }) {
+            meta.insert("bounds".to_string(), serde_json::json!(bounds));
+        }
 
         if let Some(dt) = exif.date_time_original {
             meta.insert(

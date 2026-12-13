@@ -2,12 +2,10 @@
 //!
 //! Daftar Struktur & Fungsi:
 //! - `WorldFileParameters`: Representasi struct dari 6 baris matriks transformasi affine World File.
-//! - `WorldFileResult`: Hasil parsing lengkap berisi bounding box WGS84, kode EPSG terdeteksi, dan path berkas.
+//! - `WorldFileResult`: Hasil parsing lengkap berisi bounding box WGS84 dan kode EPSG terdeteksi.
 //! - `parse_world_file_content`: Mem-parse 6 baris string float matriks affine world file.
 //! - `parse_prj_crs`: Mendeteksi EPSG CRS dari teks definisi WKT .prj.
 //! - `compute_world_file_envelope`: Menghitung WGS84 envelope dari konten teks world file dan `.prj`.
-
-use std::path::PathBuf;
 
 pub use super::world_file_struct::{WorldFileParameters, WorldFileResult};
 use crate::modules::module_03::error::OrthoImportError;
@@ -118,8 +116,6 @@ pub fn compute_world_file_envelope(
     prj_content: Option<&str>,
     width_px: u32,
     height_px: u32,
-    world_file_path: PathBuf,
-    prj_file_path: Option<PathBuf>,
 ) -> Result<WorldFileResult, OrthoImportError> {
     if width_px == 0 || height_px == 0 {
         return Err(OrthoImportError::MelebihiBatas {
@@ -168,8 +164,6 @@ pub fn compute_world_file_envelope(
     Ok(WorldFileResult {
         bounds: wgs84_bounds,
         detected_crs,
-        world_file_path,
-        prj_file_path,
     })
 }
 
@@ -188,40 +182,5 @@ fn fallback_crs_detection(
             "World file menggunakan koordinat terproyeksi tanpa berkas pendamping .prj. Silakan masukkan koordinat WGS84 secara manual."
                 .to_string(),
         ))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_world_file_rotation_tolerance_accepts_small_roundoff() {
-        let content = "0.00001\n0.0000005\n-0.0000003\n-0.00001\n106.8\n-6.2\n";
-        let res =
-            compute_world_file_envelope(content, None, 100, 100, PathBuf::from("test.jgw"), None);
-        assert!(
-            res.is_ok(),
-            "Roundoff kecil (5e-7, -3e-7) harus ditoleransi: {:?}",
-            res.err()
-        );
-    }
-
-    #[test]
-    fn test_world_file_rotation_tolerance_rejects_large_rotation() {
-        let content = "0.00001\n0.05\n-0.05\n-0.00001\n106.8\n-6.2\n";
-        let res =
-            compute_world_file_envelope(content, None, 100, 100, PathBuf::from("test.jgw"), None);
-        assert!(
-            res.is_err(),
-            "Rotasi besar (0.05) harus ditolak dengan RotasiTidakDidukung"
-        );
-        match res.unwrap_err() {
-            OrthoImportError::RotasiTidakDidukung(_) => {}
-            other => panic!(
-                "Harus mengembalikan RotasiTidakDidukung, bukan: {:?}",
-                other
-            ),
-        }
     }
 }

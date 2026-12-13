@@ -3,7 +3,7 @@ import type { AoiFeature, Polygon } from "../types/aoi";
 import type { DroneImageMetadata } from "../types/marker";
 import type { StoredImageMetadata } from "../types/storage";
 import { isPointInPolygon, isValidWgs84Bounds } from "./geoJson";
-import { estimatePhotoBounds } from "./photoFootprint";
+import { estimatePhotoBounds, photoFootprintCorners, type LonLat } from "./photoFootprint";
 
 /** WGS84 bounding box in `[minLon, minLat, maxLon, maxLat]` order. */
 export type Wgs84BBox = [number, number, number, number];
@@ -13,7 +13,11 @@ export interface MatchedSessionPhoto {
   id: string;
   label: string;
   marker: DroneImageMetadata;
-  /** Footprint `[minLon, minLat, maxLon, maxLat]` when altitude/GPS exist. */
+  /**
+   * Unrotated (north-up) footprint `[minLon, minLat, maxLon, maxLat]` when
+   * altitude/GPS exist: the `image_bounds` plugins read, which map pixels on a
+   * north-up grid. Matching uses the footprint turned by the camera heading.
+   */
   bounds: Wgs84BBox | null;
   mimeType: string;
   overlapRatio: number;
@@ -114,15 +118,22 @@ function segmentsIntersect(
   return false;
 }
 
-/**
- * Checks whether an axis-aligned WGS84 rectangle `[minLon, minLat, maxLon, maxLat]`
- * intersects a GeoJSON polygon. Pure.
- */
-export function doesRectIntersectPolygon(rect: Wgs84BBox, polygon: Polygon): boolean {
-  const polyBBox = polygonBoundingBox(polygon);
-  if (!polyBBox) return false;
+/** Axis-aligned bounding box of a ring of `[lon, lat]` points. Pure. */
+export function ringBoundingBox(ring: ReadonlyArray<LonLat>): Wgs84BBox {
+  const lons = ring.map(([lon]) => lon);
+  const lats = ring.map(([, lat]) => lat);
+  return [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
+}
 
-  const [rMinLon, rMinLat, rMaxLon, rMaxLat] = rect;
+/**
+ * Checks whether a convex ring of `[lon, lat]` corners (such as a turned photo
+ * footprint) intersects a GeoJSON polygon. Pure.
+ */
+export function doesRingIntersectPolygon(ring: ReadonlyArray<LonLat>, polygon: Polygon): boolean {
+  const polyBBox = polygonBoundingBox(polygon);
+  if (!polyBBox || ring.length < 3) return false;
+
+  const [rMinLon, rMinLat, rMaxLon, rMaxLat] = ringBoundingBox(ring);
   const [pMinLon, pMinLat, pMaxLon, pMaxLat] = polyBBox;
 
   // Fast AABB rejection
@@ -130,49 +141,59 @@ export function doesRectIntersectPolygon(rect: Wgs84BBox, polygon: Polygon): boo
     return false;
   }
 
-  // 1. Any vertex of the polygon inside the rectangle
+  const closedRing: Polygon = [[...ring, ring[0]]];
+
+  // 1. Any vertex of the polygon inside the ring
   const outerRing = polygon[0];
-  for (const [lon, lat] of outerRing) {
-    if (lon >= rMinLon && lon <= rMaxLon && lat >= rMinLat && lat <= rMaxLat) {
+  for (const vertex of outerRing) {
+    if (isPointInPolygon(vertex, closedRing)) {
       return true;
     }
   }
 
-  // 2. Any corner (or center) of the rectangle inside the polygon
-  const rectCorners: [number, number][] = [
-    [rMinLon, rMinLat],
-    [rMaxLon, rMinLat],
-    [rMaxLon, rMaxLat],
-    [rMinLon, rMaxLat],
+  // 2. Any corner (or the centre) of the ring inside the polygon
+  const center: [number, number] = [
+    ring.reduce((sum, [lon]) => sum + lon, 0) / ring.length,
+    ring.reduce((sum, [, lat]) => sum + lat, 0) / ring.length,
   ];
-  const rectCenter: [number, number] = [(rMinLon + rMaxLon) / 2, (rMinLat + rMaxLat) / 2];
-  if (isPointInPolygon(rectCenter, polygon)) {
+  if (isPointInPolygon(center, polygon)) {
     return true;
   }
-  for (const corner of rectCorners) {
+  for (const corner of ring) {
     if (isPointInPolygon(corner, polygon)) {
       return true;
     }
   }
 
-  // 3. Any rectangle edge crosses any outer polygon edge
-  const rectEdges: Array<[[number, number], [number, number]]> = [
-    [rectCorners[0], rectCorners[1]],
-    [rectCorners[1], rectCorners[2]],
-    [rectCorners[2], rectCorners[3]],
-    [rectCorners[3], rectCorners[0]],
-  ];
+  // 3. Any ring edge crosses any outer polygon edge
   for (let i = 0; i < outerRing.length - 1; i++) {
     const p1 = outerRing[i];
     const p2 = outerRing[i + 1];
-    for (const [r1, r2] of rectEdges) {
-      if (segmentsIntersect(p1, p2, r1, r2)) {
+    for (let j = 0; j < ring.length; j++) {
+      if (segmentsIntersect(p1, p2, ring[j], ring[(j + 1) % ring.length])) {
         return true;
       }
     }
   }
 
   return false;
+}
+
+/**
+ * Checks whether an axis-aligned WGS84 rectangle `[minLon, minLat, maxLon, maxLat]`
+ * intersects a GeoJSON polygon. Pure.
+ */
+export function doesRectIntersectPolygon(rect: Wgs84BBox, polygon: Polygon): boolean {
+  const [minLon, minLat, maxLon, maxLat] = rect;
+  return doesRingIntersectPolygon(
+    [
+      [minLon, minLat],
+      [maxLon, minLat],
+      [maxLon, maxLat],
+      [minLon, maxLat],
+    ],
+    polygon,
+  );
 }
 
 /**
@@ -258,13 +279,18 @@ export function findImageryForAoi(
 
     const rawBounds = estimatePhotoBounds(marker);
     const rect = rawBounds ? leafletBoundsToWgs84(rawBounds) : null;
+    const footprint = photoFootprintCorners(marker);
 
     const centerInside = hasGps && isPointInPolygon([marker.longitude, marker.latitude], polygon);
-    const footprintIntersects = rect !== null && doesRectIntersectPolygon(rect, polygon);
+    const footprintIntersects = footprint !== null && doesRingIntersectPolygon(footprint, polygon);
 
     if (!centerInside && !footprintIntersects) continue;
 
-    const overlapRatio = rect ? estimateBboxOverlapRatio(rect, polygon) : centerInside ? 0.5 : 0;
+    const overlapRatio = footprint
+      ? estimateBboxOverlapRatio(ringBoundingBox(footprint), polygon)
+      : centerInside
+        ? 0.5
+        : 0;
 
     matchedPhotos.push({
       kind: "session_photo",

@@ -132,6 +132,16 @@ pub struct ImageObservation {
     pub altitude_m: Option<f64>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// Module 1's ground sample distance (m/px); the footprint uses it
+    /// before the assumed field of view.
+    pub gsd_m: Option<f64>,
+    /// Module 1's camera heading, degrees clockwise from north: the footprint
+    /// is turned by it.
+    pub heading_deg: Option<f64>,
+    /// The north-up footprint `[min_lon, min_lat, max_lon, max_lat]` from
+    /// [`aap_geo::photo_bounds`], kept in step by every builder below so the
+    /// frontend draws the box the backend analyses.
+    pub footprint_bounds: Option<[f64; 4]>,
 }
 
 impl ImageObservation {
@@ -145,7 +155,44 @@ impl ImageObservation {
             altitude_m: None,
             width: None,
             height: None,
+            gsd_m: None,
+            heading_deg: None,
+            footprint_bounds: None,
         }
+    }
+
+    /// What [`aap_geo::photo_bounds`] needs from this observation. Pure.
+    pub fn footprint_input(&self) -> aap_geo::FootprintInput {
+        aap_geo::FootprintInput {
+            lat: self.latitude,
+            lon: self.longitude,
+            width_px: self.width,
+            height_px: self.height,
+            gsd_m: self.gsd_m,
+            altitude_m: self.altitude_m,
+        }
+    }
+
+    /// Recomputes [`Self::footprint_bounds`] after a field it reads changed.
+    fn with_footprint(self) -> Self {
+        let footprint_bounds = aap_geo::photo_bounds(&self.footprint_input());
+        Self {
+            footprint_bounds,
+            ..self
+        }
+    }
+
+    /// Attaches Module 1's camera heading.
+    pub fn with_heading(self, heading_deg: Option<f64>) -> Self {
+        Self {
+            heading_deg,
+            ..self
+        }
+    }
+
+    /// Attaches Module 1's per-image GSD.
+    pub fn with_gsd(self, gsd_m: Option<f64>) -> Self {
+        Self { gsd_m, ..self }.with_footprint()
     }
 
     pub fn with_metadata(
@@ -164,6 +211,7 @@ impl ImageObservation {
             height,
             ..self
         }
+        .with_footprint()
     }
 
     pub fn acquisition_date(&self) -> NaiveDate {
@@ -186,13 +234,18 @@ pub fn observation_from_image(image: &Image) -> Result<ImageObservation, Observa
         .ok_or(ObservationSkipReason::MissingCaptureTime)?;
 
     Ok(
-        ImageObservation::new(image.id, image.file_path.clone(), captured_at).with_metadata(
-            image.location_lat,
-            image.location_lon,
-            image.gps_altitude_m,
-            image.width,
-            image.height,
-        ),
+        ImageObservation::new(image.id, image.file_path.clone(), captured_at)
+            .with_metadata(
+                image.location_lat,
+                image.location_lon,
+                // Height above take-off when recorded; sea-level GPS altitude
+                // is only a fallback.
+                image.relative_altitude_m.or(image.gps_altitude_m),
+                image.width,
+                image.height,
+            )
+            .with_gsd(image.gsd_m)
+            .with_heading(image.heading_deg),
     )
 }
 

@@ -351,3 +351,38 @@ properties:
         type: object
         description: "Example output execution result conforming to execution_result.schema.yaml"
         additionalProperties: true
+  assets:
+    type: array
+    description: >-
+      Large files the plugin needs at run time (model weights, say) that are not shipped with it.
+      The app downloads each one on the user's request into <app-data-dir>/plugin_assets/<id>/<path>
+      and passes that folder to the plugin in the AAP_PLUGIN_ASSETS_DIR environment variable.
+    items:
+      type: object
+      additionalProperties: false
+      required:
+        - path
+        - url
+        - sha256
+        - size_bytes
+      properties:
+        path:
+          type: string
+          description: "Relative path inside the plugin, e.g. models/weights.onnx (no '..', not absolute)"
+        url:
+          type: string
+          pattern: "^https://"
+        mirrors:
+          type: array
+          description: "Other https sources of the same file, tried in order when url fails"
+          items:
+            type: string
+            pattern: "^https://"
+        sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        size_bytes:
+          type: integer
+          minimum: 1
+        description:
+          type: string

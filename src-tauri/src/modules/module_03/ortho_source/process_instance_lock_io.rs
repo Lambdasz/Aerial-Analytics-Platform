@@ -12,7 +12,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 use crate::modules::module_03::error::OrthoImportError;
@@ -23,7 +23,6 @@ use crate::modules::module_03::storage_utils::get_storage_root;
 #[derive(Debug)]
 pub struct AppInstanceLock {
     _file: File,
-    lock_path: PathBuf,
 }
 
 impl AppInstanceLock {
@@ -73,10 +72,7 @@ impl AppInstanceLock {
             let pid = std::process::id();
             let _ = file.write_all(format!("PID: {}\n", pid).as_bytes());
 
-            Ok(Self {
-                _file: file,
-                lock_path,
-            })
+            Ok(Self { _file: file })
         }
 
         #[cfg(not(windows))]
@@ -124,16 +120,8 @@ impl AppInstanceLock {
             let pid = std::process::id();
             let _ = file.write_all(format!("PID: {}\n", pid).as_bytes());
 
-            Ok(Self {
-                _file: file,
-                lock_path,
-            })
+            Ok(Self { _file: file })
         }
-    }
-
-    /// Returns the filesystem path to the instance lock file.
-    pub fn lock_path(&self) -> &Path {
-        &self.lock_path
     }
 }
 
@@ -192,13 +180,5 @@ pub fn acquire_global_instance_lock() -> Result<(), OrthoImportError> {
             set_is_primary_instance(false);
             Err(e)
         }
-    }
-}
-
-/// Melepaskan kunci instance aplikasi global (misal saat shutdown atau pengujian).
-pub fn release_global_instance_lock() {
-    if let Ok(mut holder) = get_lock_holder().lock() {
-        *holder = None;
-        set_is_primary_instance(false);
     }
 }

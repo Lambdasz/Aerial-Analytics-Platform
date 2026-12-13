@@ -59,6 +59,7 @@
 //!
 //! A failing plugin **must not** crash the core app. All subprocess operations
 //! are async (Tokio) and the Tauri main thread is never blocked.
+pub mod assets;
 pub mod error;
 pub mod executor;
 pub mod lifecycle;

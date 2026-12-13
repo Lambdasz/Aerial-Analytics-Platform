@@ -7,7 +7,12 @@
 //! - the request MIME type must be one of `inputs.supported_mime_types`;
 //! - every declared `number` / `select` / `boolean` parameter that is present
 //!   must have the declared type, stay inside `min`/`max`, and name one of the
-//!   declared `options`.
+//!   declared `options`;
+//! - an `aoi`, when sent, must hold a WGS84 GeoJSON `Polygon` or
+//!   `MultiPolygon` whose rings have at least 3 finite `[lon, lat]`
+//!   positions inside the WGS84 ranges (or, for `geojson_bbox`, a valid
+//!   4-number box), so every plugin can read it with
+//!   [`aap_geo::aoi_polygons`] / [`aap_geo::aoi_bounds`].
 //!
 //! Parameters the manifest does not declare are passed through untouched:
 //! callers inject contextual values such as `image_bounds` (Modules 3 and 9),
@@ -70,6 +75,44 @@ pub(super) fn validate_mime_type(supported: &[String], mime: &str) -> Result<(),
         mime: mime.to_string(),
         supported: supported.join(", "),
     })
+}
+
+/// Rejects an `aoi` plugins could not read (see the module docs).
+///
+/// # Purity
+/// Pure predicate.
+pub(super) fn validate_aoi(aoi: Option<&Value>) -> Result<(), PluginError> {
+    let Some(aoi) = aoi.filter(|value| !value.is_null()) else {
+        return Ok(());
+    };
+    let wrapper = serde_json::json!({ "aoi": aoi });
+    let in_wgs84 =
+        |(lon, lat): (f64, f64)| (-180.0..=180.0).contains(&lon) && (-90.0..=90.0).contains(&lat);
+    if aoi.get("type").and_then(Value::as_str) == Some("geojson_bbox") {
+        return aap_geo::aoi_bounds(&wrapper)
+            .filter(|b| {
+                aap_geo::bounds_valid(*b) && in_wgs84((b[0], b[1])) && in_wgs84((b[2], b[3]))
+            })
+            .map(|_| ())
+            .ok_or_else(|| {
+                PluginError::InvalidAoi(
+                    "geojson_bbox needs [min_lon, min_lat, max_lon, max_lat] with min < max".into(),
+                )
+            });
+    }
+    let polygons = aap_geo::aoi_polygons(&wrapper).ok_or_else(|| {
+        PluginError::InvalidAoi(
+            "expected a GeoJSON Polygon or MultiPolygon whose rings have at least 3 numeric [lon, lat] positions"
+                .into(),
+        )
+    })?;
+    if polygons.iter().flatten().flatten().all(|p| in_wgs84(*p)) {
+        Ok(())
+    } else {
+        Err(PluginError::InvalidAoi(
+            "coordinates must be WGS84 longitude/latitude in degrees".into(),
+        ))
+    }
 }
 
 /// Validates and normalises request parameters against the manifest

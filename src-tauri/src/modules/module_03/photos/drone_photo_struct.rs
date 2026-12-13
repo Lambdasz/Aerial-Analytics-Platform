@@ -2,7 +2,6 @@
 //!
 //! Komponen dan tipe data yang didefinisikan dalam berkas ini:
 //! - `PhotoMetadata`: Struct metadata foto drone (ID, nama file, koordinat GPS, altitude AGL, heading derajat, thumbnail path).
-//! - `DroneImageMetadata`: Type alias untuk kompatibilitas DTO foto drone ke frontend.
 
 use serde::{Deserialize, Serialize};
 
@@ -35,8 +34,33 @@ pub struct PhotoMetadata {
     pub width: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// Ground sample distance (m/px) estimated by Module 1 at import; the
+    /// map footprint uses it before its assumed field of view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gsd_m: Option<f64>,
+    /// The photo's north-up footprint `[min_lon, min_lat, max_lon, max_lat]`
+    /// from [`aap_geo::photo_bounds`], the box plugins receive as
+    /// `image_bounds` / `metadata.bounds`. Derived on read, never stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footprint_bounds: Option<[f64; 4]>,
     pub created_at: String,
 }
 
-/// Type alias untuk kompatibilitas backward DTO DroneImageMetadata.
-pub type DroneImageMetadata = PhotoMetadata;
+impl PhotoMetadata {
+    /// The record with [`Self::footprint_bounds`] filled from its position,
+    /// pixel size, GSD and altitude (a zero altitude means unknown). Pure.
+    pub fn with_footprint(self) -> Self {
+        let footprint_bounds = aap_geo::photo_bounds(&aap_geo::FootprintInput {
+            lat: Some(self.latitude),
+            lon: Some(self.longitude),
+            width_px: self.width,
+            height_px: self.height,
+            gsd_m: self.gsd_m,
+            altitude_m: Some(self.altitude_agl),
+        });
+        Self {
+            footprint_bounds,
+            ..self
+        }
+    }
+}

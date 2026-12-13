@@ -22,6 +22,11 @@ fn gsd_and_bounds_use_module4_calculators_and_priority_fallbacks() {
     let expected_focal = rgb_vegetation::calculate_gsd(100.0, 24.0, 4000, 3000);
     assert!((gsd_focal - expected_focal).abs() < 1e-12);
 
+    let meta_app = json!({ "relative_altitude": 100.0, "focal_length_35mm": 24.0, "gsd_m": 0.02 });
+    assert_eq!(resolve_gsd(&meta_app, (4000, 3000)), Some(0.02));
+    let app_only = json!({ "gps": { "lat": 0.0, "lon": 100.0 }, "gsd_m": 0.02 });
+    assert!(bounds_from_gps_metadata(&app_only, (400, 300)).is_some());
+
     let gps_meta = json!({ "gps": { "lat": 0.0, "lon": 100.0 }, "relative_altitude": 100.0 });
     let gps_bounds = bounds_from_gps_metadata(&gps_meta, (400, 300)).expect("gps bounds");
     assert!(gps_bounds.as_array()[2] > gps_bounds.as_array()[0]);
@@ -149,4 +154,28 @@ fn plot_evaluation_and_ranking_order_descending_by_vari() {
         (Some("high".into()), Some("low".into()))
     );
     assert_eq!(compare_plots(&[]), (None, None));
+}
+
+#[test]
+fn app_footprint_comes_after_the_aoi_and_before_gps() {
+    let metadata = json!({
+        "gps": { "lat": 0.0, "lon": 100.0 },
+        "gsd_m": 0.02,
+        "bounds": [99.9, -0.1, 100.1, 0.1]
+    });
+    let payload = json!({ "parameters": {}, "target": { "metadata": metadata } });
+    assert_eq!(
+        resolve_bounds(&payload, (4000, 3000)),
+        Some(GeoBounds([99.9, -0.1, 100.1, 0.1]))
+    );
+    let with_aoi = json!({
+        "parameters": {},
+        "aoi": { "geometry": { "type": "Polygon",
+            "coordinates": [[[1.0, 2.0], [3.0, 0.5], [2.0, 4.0]]] } },
+        "target": { "metadata": metadata }
+    });
+    assert_eq!(
+        resolve_bounds(&with_aoi, (4000, 3000)),
+        Some(GeoBounds([1.0, 0.5, 3.0, 4.0]))
+    );
 }

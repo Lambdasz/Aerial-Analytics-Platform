@@ -81,6 +81,24 @@ fn process_group_of(_pid: u32) -> Option<u32> {
     None
 }
 
+/// Error text for a binary plugin whose entrypoint file does not exist.
+///
+/// Says how to fix it, because "unhealthy" alone leaves a new user stuck: a
+/// built-in plugin in a checkout has not been built yet, and a `.zip` plugin
+/// was packed without the binary for this system.
+///
+/// # Purity
+/// Pure string formatting.
+pub(crate) fn missing_binary_message(bin_path: &Path) -> String {
+    format!(
+        "Plugin binary not found: {bin_path:?}. In a source checkout, build the \
+         built-in plugins with `npm run plugins:build`. A plugin installed from \
+         a .zip must contain its binary for this system ({os}/{arch}).",
+        os = std::env::consts::OS,
+        arch = std::env::consts::ARCH,
+    )
+}
+
 /// Builds a cross-platform `tokio::process::Command` for a Python or native binary plugin
 /// entrypoint with piped stdout/stderr, working directory `plugin_dir`, and Unix
 /// process-group isolation (`process_group(0)`).
@@ -138,10 +156,7 @@ pub(crate) fn build_plugin_command(
             }
 
             if !bin_path.exists() {
-                return Err(PluginError::SpawnFailed(format!(
-                    "Plugin binary entrypoint not found: {:?}",
-                    bin_path
-                )));
+                return Err(PluginError::SpawnFailed(missing_binary_message(&bin_path)));
             }
 
             tokio::process::Command::new(&bin_path)

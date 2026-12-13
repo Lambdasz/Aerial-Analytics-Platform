@@ -76,31 +76,30 @@ pub fn parse_metric_value(value: &Value) -> Option<(Option<f64>, Option<String>)
     }
 }
 
+fn build_result_row(run: &RawPluginRun, metric: &str, value: &Value) -> Option<PluginResultRow> {
+    let (number, text) = parse_metric_value(value)?;
+    Some(PluginResultRow {
+        image_id: run.image_id.clone(),
+        file_path: run.file_path.clone(),
+        plugin_id: run.plugin_id.clone(),
+        metric: metric.to_string(),
+        unit: default_unit(metric).map(str::to_string),
+        value: number,
+        text_value: text,
+        created_at: run.created_at.clone(),
+    })
+}
+
 /// Flattens one stored run into one explorer row per supported metric.
 /// Malformed metrics JSON yields no rows instead of an error. Pure.
 pub fn flatten_plugin_run(run: &RawPluginRun) -> Vec<PluginResultRow> {
-    let parsed: Option<Value> = serde_json::from_str(&run.metrics_json).ok();
-    parsed
-        .as_ref()
-        .and_then(Value::as_object)
-        .map(|metrics| {
-            metrics
-                .iter()
-                .filter_map(|(metric, value)| {
-                    parse_metric_value(value).map(|(number, text)| PluginResultRow {
-                        image_id: run.image_id.clone(),
-                        file_path: run.file_path.clone(),
-                        plugin_id: run.plugin_id.clone(),
-                        metric: metric.clone(),
-                        unit: default_unit(metric).map(str::to_string),
-                        value: number,
-                        text_value: text,
-                        created_at: run.created_at.clone(),
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    let Ok(Value::Object(metrics)) = serde_json::from_str::<Value>(&run.metrics_json) else {
+        return Vec::new();
+    };
+    metrics
+        .iter()
+        .filter_map(|(metric, value)| build_result_row(run, metric, value))
+        .collect()
 }
 
 /// Flattens every run, keeping the input order. Pure.
@@ -131,6 +130,24 @@ pub fn plot_indicator_to_result_row(row: &PlotIndicatorRow) -> PluginResultRow {
     }
 }
 
+fn record_plugin_usage<'a>(
+    mut acc: BTreeMap<&'a str, (usize, usize, Option<&'a str>)>,
+    (item, is_image): (&'a UsageCount, bool),
+) -> BTreeMap<&'a str, (usize, usize, Option<&'a str>)> {
+    let entry = acc.entry(item.plugin_id.as_str()).or_insert((0, 0, None));
+    if is_image {
+        entry.0 += item.count;
+    } else {
+        entry.1 += item.count;
+    }
+    if let Some(ts) = item.last_run_at.as_deref() {
+        if entry.2.is_none_or(|prev| ts > prev) {
+            entry.2 = Some(ts);
+        }
+    }
+    acc
+}
+
 /// Merges per-plugin image usage and plot usage into one row per plugin,
 /// keeping the two counts apart and the latest run time of either. Pure.
 pub fn merge_plugin_usage(
@@ -141,24 +158,8 @@ pub fn merge_plugin_usage(
         .iter()
         .map(|item| (item, true))
         .chain(plot_usage.iter().map(|item| (item, false)));
-    let merged = tagged.fold(
-        BTreeMap::<&str, (usize, usize, Option<&str>)>::new(),
-        |mut acc, (item, is_image)| {
-            let entry = acc.entry(item.plugin_id.as_str()).or_insert((0, 0, None));
-            if is_image {
-                entry.0 += item.count;
-            } else {
-                entry.1 += item.count;
-            }
-            if let Some(ts) = item.last_run_at.as_deref() {
-                if entry.2.is_none_or(|prev| ts > prev) {
-                    entry.2 = Some(ts);
-                }
-            }
-            acc
-        },
-    );
-    merged
+    tagged
+        .fold(BTreeMap::new(), record_plugin_usage)
         .into_iter()
         .map(|(plugin_id, (images, plots, last_run_at))| PluginUsage {
             plugin_id: plugin_id.to_string(),

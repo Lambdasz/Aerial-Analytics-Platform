@@ -3,14 +3,14 @@ manifest_version: 1
 metadata:
   id: tree-detection-counting
   name: Tree Detection & Counting
-  version: 1.1.0
+  version: 1.3.0
   author: PBL Team 2026 - Module 7
-  license: MIT
+  license: GPL-3.0
   description: >-
     Detects individual tree crowns in RGB aerial imagery using DeepForest,
     filters them by confidence, maps them to WGS84 coordinates, renders an
     annotated PNG overlay, and reports tree counts and density. Rust binary;
-    DeepForest inference runs through a Python bridge.
+    the DeepForest model runs through ONNX Runtime, no Python needed.
   category: tree_detection
   tags:
     - rgb
@@ -19,19 +19,32 @@ metadata:
     - counting
     - density
     - deepforest
+    - onnx
     - rust
   min_core_version: 0.1.0
 runtime:
   type: binary
   entrypoint: bin/main
-  dependencies_file: requirements.txt
+  dependencies_file: null
   healthcheck_flag: --healthcheck
+# The DeepForest tree-crown model (weecology/deepforest-tree, RetinaNet)
+# exported to ONNX by training/export_onnx.py, downloaded once from the Plugin
+# Manager into the app's asset folder (see src/assets.rs). Hosted on the
+# project's Hugging Face repo, with the plugin repository's GitHub release as a
+# mirror. The URL is pinned to a commit, so the file behind it cannot change.
+assets:
+  - path: models/deepforest-tree.onnx
+    url: https://huggingface.co/lambdaz2404/aerial-tree-detection-and-counting-deepforest/resolve/2e7f4599b7100c625154c29d4c68f992c0e2e767/deepforest-tree.onnx
+    mirrors:
+      - https://github.com/Lambdasz/Aerial-Plugin-Tree-Detection/releases/download/v1.3.0/deepforest-tree.onnx
+    sha256: 091ec4684d91ba448000298ab33156dba40dfeaddc14484181cccbc0139b1ef8
+    size_bytes: 129120707
+    description: DeepForest tree-crown model (weecology/deepforest-tree, RetinaNet) as ONNX
 execution:
   timeout_seconds: 300
   concurrency: sequential
   gpu:
-    support: optional
-    driver: cuda
+    support: none
 parameters:
   - name: confidence_threshold
     label: Confidence Threshold
@@ -58,15 +71,17 @@ parameters:
     default: deepforest
     description: >-
       Detection backend. 'deepforest' is the pre-trained RetinaNet tree-crown
-      detector (accepts an optional fine-tuned checkpoint via model_path).
+      detector, run through ONNX Runtime (accepts an optional fine-tuned model
+      via model_path).
       'stub' returns no detections for offline pipeline checks.
   - name: model_path
     label: Model Checkpoint
     type: string
     default: ""
     description: >-
-      Optional absolute path to a fine-tuned DeepForest checkpoint (.pt) from
-      training/train_deepforest.py. Leave empty to use the released pre-trained weights.
+      Optional absolute path to a fine-tuned DeepForest model (.onnx): train it with
+      training/train_deepforest.py, then export it with training/export_onnx.py.
+      Leave empty to use the released pre-trained model.
   - name: iou_threshold
     label: Duplicate Overlap (IoU)
     type: number

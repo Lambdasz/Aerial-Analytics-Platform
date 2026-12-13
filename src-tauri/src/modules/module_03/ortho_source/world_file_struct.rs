@@ -1,7 +1,5 @@
 //! Berkas ini berisi definisi struct parameter dan hasil parsing ESRI World File & `.prj`.
 
-use std::path::PathBuf;
-
 /// Struktur parameter affine 6-baris dari World File standard ESRI.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorldFileParameters {
@@ -26,7 +24,4 @@ pub struct WorldFileResult {
     pub bounds: [[f64; 2]; 2],
     /// Kode EPSG terdeteksi (mis. 4326, 32750, 3857)
     pub detected_crs: u32,
-    /// Nama file pendamping yang ditemukan (.jgw/.wld dan opsional .prj)
-    pub world_file_path: PathBuf,
-    pub prj_file_path: Option<PathBuf>,
 }

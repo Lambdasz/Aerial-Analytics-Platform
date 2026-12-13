@@ -21,6 +21,7 @@ export const tasks: Translation<typeof en> = {
   "tasks.count.finished": "{count} selesai",
 
   "tasks.title.blurScoring": "Menilai kualitas citra",
+  "tasks.title.assetDownload": "Mengunduh model untuk {name}",
   "tasks.title.exportCsv": "Ekspor CSV (Hasil plugin)",
   "tasks.title.exportGeojson": "Ekspor GeoJSON (Plot)",
   "tasks.title.exportJson": "Ekspor JSON (Ringkasan dasbor)",
@@ -52,6 +53,18 @@ export const tasks: Translation<typeof en> = {
   "tasks.export.work.cancelledSub": "Ekspor dibatalkan oleh pengguna.",
   "tasks.export.work.failed": "Ekspor gagal",
   "tasks.export.work.failedSub": "Gagal menulis berkas ekspor.",
+  "tasks.asset.meta.running": "{done} dari {total} · {took}",
+  "tasks.asset.meta.done": "Terunduh {total} · selesai {clock}",
+  "tasks.asset.meta.cancelled": "Unduhan dibatalkan setelah {took}",
+  "tasks.asset.meta.failed": "Unduhan gagal · {error}",
+  "tasks.asset.work.running": "Mengunduh dan memeriksa berkas…",
+  "tasks.asset.work.progress": "{done} dari {total}",
+  "tasks.asset.work.done": "Unduhan selesai",
+  "tasks.asset.work.doneSub": "Checksum berkas cocok dan siap dipakai.",
+  "tasks.asset.work.cancelled": "Dibatalkan",
+  "tasks.asset.work.cancelledSub":
+    "Bagian yang sudah terunduh disimpan; unduhan berikutnya melanjutkan dari situ.",
+  "tasks.asset.work.failed": "Unduhan gagal",
 
   "tasks.blur.meta.nothingToScore": "Tidak ada citra untuk dinilai",
   "tasks.blur.meta.running": "{done} dari {total} citra dinilai · {took}",

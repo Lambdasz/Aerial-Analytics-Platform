@@ -83,8 +83,9 @@ mod tests {
     use rusqlite::Connection;
     use serde_json::json;
 
-    fn memory_db() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
+    fn memory_db() -> (tempfile::TempDir, Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = Connection::open(dir.path().join("dashboard-test.db")).unwrap();
         crate::modules::module_01::flight_session::migrate_image_schema(&conn).unwrap();
         crate::modules::module_09::plots::migrate_plot_schema(&conn).unwrap();
         crate::modules::module_09::indicators::migrate_indicator_schema(&conn).unwrap();
@@ -163,12 +164,12 @@ mod tests {
             &json!({}),
         )
         .unwrap();
-        conn
+        (dir, conn)
     }
 
     #[test]
     fn dashboard_totals_and_aggregates() {
-        let conn = memory_db();
+        let (_dir, conn) = memory_db();
         let dashboard = build_project_dashboard(&conn, "p1").unwrap();
         assert_eq!(dashboard.sessions, 1);
         assert_eq!(dashboard.images, 1);
@@ -198,7 +199,7 @@ mod tests {
 
     #[test]
     fn explorer_rows_flatten_metrics_with_units() {
-        let conn = memory_db();
+        let (_dir, conn) = memory_db();
         let rows = list_plugin_results(&conn, "p1", 50).unwrap();
         // 2 metrics from image plugin run + 2 metrics from plot indicator run.
         assert_eq!(rows.len(), 4);

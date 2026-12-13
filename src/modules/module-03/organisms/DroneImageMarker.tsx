@@ -24,7 +24,7 @@ export const DroneImageMarker: React.FC<DroneImageMarkerProps> = ({ image, opaci
     }
   }, [isActive, interactionSource]);
 
-  const customIcon = createDroneDivIcon(image.heading_deg, isActive, opacity);
+  const customIcon = createDroneDivIcon(image.heading_deg ?? 0, isActive, opacity);
 
   return (
     <Marker

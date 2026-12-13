@@ -6,6 +6,8 @@
 //! itself. Raster-only results (mask/overlay PNGs carrying WGS84 bounds) are
 //! copied into `map_storage/overlays/` and published as image-overlay layers.
 
+use crate::models::photo_frame::PhotoFrame;
+use crate::modules::module_03::sp_result::photo_frame_logic;
 use crate::modules::module_03::sp_result::types::{
     FieldDef, LayerDisplayMode, LayerPayload, SpatialGeometry, SpatialProperties, SpatialResult,
 };
@@ -199,6 +201,11 @@ fn build_layer_extra(
 /// When `aoi_id` is provided, the run is scoped to a specific AOI polygon:
 /// layers are tagged with `aoi_id`/`aoi_name` in `extra` and full-image metrics
 /// in `plugin_image_result` (read by Modules 10 and 11) are left untouched.
+///
+/// `photo_frame` is given for runs on a flight photo turned by its camera
+/// heading: plugins work on the photo's unrotated north-up box, so their
+/// vector output is turned about the photo centre and raster overlays are
+/// placed and drawn turned (see `sp_result::photo_frame_logic`).
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn publish_plugin_run(
@@ -211,8 +218,10 @@ pub fn publish_plugin_run(
     plugin_id: Option<String>,
     aoi_id: Option<String>,
     aoi_name: Option<String>,
+    photo_frame: Option<PhotoFrame>,
 ) -> Result<Vec<LayerPayload>, CommandError> {
     crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
+    let frame = photo_frame.filter(PhotoFrame::is_turned);
 
     let execution_id = result["execution_id"]
         .as_str()
@@ -254,6 +263,7 @@ pub fn publish_plugin_run(
                 &result,
                 aoi_id.as_deref(),
                 aoi_name.as_deref(),
+                frame.as_ref(),
             )
         } else if let Some((raster_path, bounds)) = raster_artifact_for(artifact) {
             raster_payload(
@@ -265,6 +275,7 @@ pub fn publish_plugin_run(
                 &result,
                 aoi_id.as_deref(),
                 aoi_name.as_deref(),
+                frame.as_ref(),
             )
         } else {
             skipped.push(format!("{key}: not a georeferenced raster or GeoJSON"));
@@ -321,6 +332,7 @@ pub fn publish_plugin_run(
 }
 
 /// Builds a polygon/point layer from a GeoJSON artifact.
+#[allow(clippy::too_many_arguments)]
 fn vector_payload(
     execution_id: &str,
     layer_id: &str,
@@ -329,6 +341,7 @@ fn vector_payload(
     result: &Value,
     aoi_id: Option<&str>,
     aoi_name: Option<&str>,
+    frame: Option<&PhotoFrame>,
 ) -> Result<LayerPayload, CommandError> {
     let text = std::fs::read_to_string(artifact_path).map_err(|error| CommandError {
         code: "IO_ERROR".to_string(),
@@ -345,7 +358,17 @@ fn vector_payload(
     })?;
     let spatial_results: Vec<SpatialResult> = features
         .iter()
-        .filter_map(|feature| convert_feature(feature, execution_id).transpose())
+        .map(|feature| match frame {
+            Some(frame) => {
+                let mut turned = feature.clone();
+                if let Some(geometry) = turned.get_mut("geometry") {
+                    photo_frame_logic::rotate_geometry(geometry, frame);
+                }
+                turned
+            }
+            None => feature.clone(),
+        })
+        .filter_map(|feature| convert_feature(&feature, execution_id).transpose())
         .collect::<Result<Vec<_>, CommandError>>()?;
 
     if spatial_results.is_empty() {
@@ -387,6 +410,7 @@ fn raster_payload(
     result: &Value,
     aoi_id: Option<&str>,
     aoi_name: Option<&str>,
+    frame: Option<&PhotoFrame>,
 ) -> Result<LayerPayload, CommandError> {
     let storage_dir = get_global_state().storage_dir.clone();
     let overlays_dir = storage_dir.join("overlays");
@@ -403,6 +427,13 @@ fn raster_payload(
         ),
     })?;
 
+    let (bounds, rotation_deg) = match frame {
+        Some(frame) => {
+            let (placed, rotation) = photo_frame_logic::place_raster(bounds, frame);
+            (placed, Some(rotation))
+        }
+        None => (bounds, None),
+    };
     let [min_lon, min_lat, max_lon, max_lat] = bounds;
     let extra = build_layer_extra(execution_id, result, aoi_id, aoi_name);
 
@@ -413,6 +444,7 @@ fn raster_payload(
             image_url: format!("map_storage/overlays/{layer_id}.png"),
             opacity: 0.6,
             bounds: [[min_lat, min_lon], [max_lat, max_lon]],
+            rotation_deg,
             fields: None,
         },
         spatial_results: vec![SpatialResult {

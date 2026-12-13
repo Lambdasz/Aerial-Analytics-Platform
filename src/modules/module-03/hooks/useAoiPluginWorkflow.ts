@@ -7,6 +7,7 @@ import { findImageryForAoi, type AoiMatchedImagery } from "../lib/aoiImageryMatc
 import { showToast } from "../lib/toaster";
 import type { AoiContextMenuRequest } from "../organisms/SavedAoiLayer";
 import { prepareAoiOrthoClip, publishPluginRun } from "../services/api";
+import { isTurned, photoFrame, polygonToPhotoFrame } from "../lib/photoFootprint";
 import type { AoiFeature } from "../types/aoi";
 import type { DroneImageMetadata } from "../types/marker";
 import type { StoredImageMetadata } from "../types/storage";
@@ -137,13 +138,27 @@ export function useAoiPluginWorkflow({
         return;
       }
 
+      // Plugins map pixels onto the photo's unrotated `image_bounds` box, so a
+      // photo turned by its heading gets the AOI moved into that frame; the
+      // output is turned back when it is published.
+      const frame = imagery.bounds ? photoFrame(imagery.marker) : null;
+      const turned = isTurned(frame) ? frame : undefined;
       const target: PluginExecutionTarget = {
         imagePath,
         imageId: imagery.marker.image_id,
         sessionId: imagery.marker.session_id ?? undefined,
         mimeType: imagery.mimeType,
-        aoi: aoiPayload,
+        aoi: turned
+          ? {
+              type: "geojson_polygon",
+              geometry: {
+                ...aoi.geometry,
+                coordinates: polygonToPhotoFrame(aoi.geometry.coordinates, turned),
+              },
+            }
+          : aoiPayload,
         extraParameters: imagery.bounds ? { image_bounds: imagery.bounds } : undefined,
+        photoFrame: turned,
         contextSummary: {
           aoiName: aoi.properties.name || aoi.properties.aoi_id,
           imageName: imagery.label,
@@ -177,6 +192,7 @@ export function useAoiPluginWorkflow({
           pluginId: plugin.id,
           aoiId: aoi.properties.aoi_id,
           aoiName: aoiLabel,
+          photoFrame: target.photoFrame ?? null,
         });
 
         const msg =
