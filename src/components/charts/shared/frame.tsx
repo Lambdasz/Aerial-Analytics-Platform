@@ -7,7 +7,7 @@ export interface ChartSize {
   readonly height: number;
 }
 
-export interface ChartFrameProps {
+interface ChartFrameProps {
   readonly children?: (size: ChartSize) => ReactNode;
 }
 

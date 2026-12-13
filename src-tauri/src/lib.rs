@@ -447,6 +447,7 @@
 //! | `get_plugin_assets` | List a plugin's downloadable assets and whether each is on disk |
 //! | `download_plugin_assets` | Download a plugin's missing assets as a background task (checked against size and SHA-256) |
 //! | `start_plugin_job` | Launch an async plugin subprocess |
+//! | `inspect_plugin_batch` | Inspect dependency order and stored upstream artifacts for a batch scope |
 //! | `start_plugin_batch` | Launch an async background batch of enabled plugins across a project, session, or image |
 //! | `abort_plugin_job` | Kill a running plugin subprocess |
 //! | `get_job_status` | Poll the lifecycle state of a job |
@@ -1245,6 +1246,7 @@ pub fn run() {
             commands::plugins::download_plugin_assets,
             commands::plugins::set_plugin_status,
             commands::plugin_batch::set_plugins_status,
+            commands::plugin_batch::inspect_plugin_batch,
             commands::plugin_batch::start_plugin_batch,
             commands::plugins::install_plugin,
             commands::plugins::remove_plugin,

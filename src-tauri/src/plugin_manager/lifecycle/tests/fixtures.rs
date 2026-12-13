@@ -42,6 +42,7 @@ pub(super) fn make_manifest(id: &str, version: &str) -> PluginManifest {
         },
         execution: None,
         assets: Vec::new(),
+        consumes: Vec::new(),
     }
 }
 

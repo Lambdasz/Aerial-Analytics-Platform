@@ -3,7 +3,7 @@
 import { RadialChart } from "./shared/radial";
 import type { Datum } from "./shared/utils";
 
-export interface DonutProps {
+interface DonutProps {
   readonly slices: readonly Datum[];
 }
 

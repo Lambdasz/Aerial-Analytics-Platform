@@ -32,8 +32,14 @@ use crate::models::background_task::{TaskKind, TaskSnapshot, TaskState};
 use crate::models::photo_frame::PhotoFrame;
 use crate::models::Image;
 use crate::modules::module_01::flight_session;
+use crate::plugin_manager::batch_dependencies::{
+    evaluate_batch_dependencies, load_verified_stored_artifacts, resolve_chained_parameters,
+    sort_plugins_by_dependencies, BatchDependencyIssueKind, BatchPreflightReport, ChainResolution,
+    VerifiedArtifactRef,
+};
 use crate::plugin_manager::error::{CommandError, PluginError};
 use crate::plugin_manager::executor::{self, StartJobRequestDto};
+use crate::plugin_manager::models::{PluginArtifactConsumption, VerifiedArtifactDto};
 use crate::plugin_manager::registry::PluginRegistry;
 use crate::services::background_tasks::BackgroundTasks;
 
@@ -70,10 +76,11 @@ pub struct PlannedSessionImages {
 }
 
 /// Lightweight plugin descriptor resolved for a batch plan.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlannedPlugin {
     pub id: String,
     pub name: String,
+    pub consumes: Vec<PluginArtifactConsumption>,
 }
 
 /// Single `(image, plugin)` execution step in a [`BatchPlan`].
@@ -88,6 +95,7 @@ pub struct BatchWorkItem {
     pub plugin_id: String,
     pub plugin_name: String,
     pub photo_frame: Option<PhotoFrame>,
+    pub consumes: Vec<PluginArtifactConsumption>,
 }
 
 /// Pure, fully expanded execution plan produced by [`plan_batch_work`].
@@ -100,6 +108,7 @@ pub struct BatchPlan {
     pub skipped_dngs: usize,
     pub analysable_image_count: usize,
     pub plugin_count: usize,
+    pub(crate) stored_artifacts: HashMap<(Uuid, String, String), VerifiedArtifactRef>,
 }
 
 /// Derives a turned [`PhotoFrame`] from a stored flight photo when it carries
@@ -238,28 +247,23 @@ pub(crate) fn select_batch_plugins(
     };
 
     if explicit.is_empty() {
-        let mut enabled: Vec<PlannedPlugin> = registry
+        let enabled: Vec<PlannedPlugin> = registry
             .plugins
             .values()
             .filter(|bundle| bundle.enabled)
             .map(|bundle| PlannedPlugin {
                 id: bundle.manifest.metadata.id.clone(),
                 name: bundle.manifest.metadata.name.clone(),
+                consumes: bundle.manifest.consumes.clone(),
             })
             .collect();
-        enabled.sort_by(|a, b| {
-            a.name
-                .to_ascii_lowercase()
-                .cmp(&b.name.to_ascii_lowercase())
-                .then_with(|| a.id.cmp(&b.id))
-        });
         if enabled.is_empty() {
             return Err(CommandError {
                 code: "NO_ENABLED_PLUGINS".to_string(),
                 message: "No enabled plugins are available to run.".to_string(),
             });
         }
-        return Ok(enabled);
+        return Ok(sort_plugins_by_dependencies(&enabled));
     }
 
     explicit
@@ -275,6 +279,7 @@ pub(crate) fn select_batch_plugins(
             Ok(PlannedPlugin {
                 id: bundle.manifest.metadata.id.clone(),
                 name: bundle.manifest.metadata.name.clone(),
+                consumes: bundle.manifest.consumes.clone(),
             })
         })
         .collect()
@@ -351,6 +356,7 @@ pub fn plan_batch_work(
                 plugin_id: plugin.id.clone(),
                 plugin_name: plugin.name.clone(),
                 photo_frame,
+                consumes: plugin.consumes.clone(),
             })
         })
         .collect();
@@ -369,6 +375,7 @@ pub fn plan_batch_work(
         skipped_dngs,
         analysable_image_count: analysable_pairs.len(),
         plugin_count: plugins.len(),
+        stored_artifacts: HashMap::new(),
     })
 }
 
@@ -521,6 +528,130 @@ fn load_scope_sessions(
     }
 }
 
+/// Projects all installed plugins and enabled IDs from a registry snapshot for dependency checks.
+fn registry_dependency_snapshot(
+    registry: &PluginRegistry,
+) -> (HashMap<String, PlannedPlugin>, HashSet<String>) {
+    let mut installed = HashMap::with_capacity(registry.plugins.len());
+    let mut enabled_ids = HashSet::new();
+    for (id, bundle) in &registry.plugins {
+        installed.insert(
+            id.clone(),
+            PlannedPlugin {
+                id: bundle.manifest.metadata.id.clone(),
+                name: bundle.manifest.metadata.name.clone(),
+                consumes: bundle.manifest.consumes.clone(),
+            },
+        );
+        if bundle.enabled {
+            enabled_ids.insert(id.clone());
+        }
+    }
+    (installed, enabled_ids)
+}
+
+/// Collects analysable RGB image IDs and standalone DNG skip counts across planned sessions. Pure.
+fn analysable_image_ids_from_sessions(sessions: &[PlannedSessionImages]) -> (Vec<Uuid>, usize) {
+    let mut image_ids = Vec::new();
+    let mut skipped_dngs = 0usize;
+    for session in sessions {
+        for image in &session.images {
+            if is_analysable_rgb_frame(image) {
+                image_ids.push(image.id);
+            } else if is_standalone_dng(image) {
+                skipped_dngs += 1;
+            }
+        }
+    }
+    (image_ids, skipped_dngs)
+}
+
+/// Maps blocking preflight dependency issues to a deterministic [`CommandError`]. Pure.
+fn dependency_preflight_error(report: &BatchPreflightReport) -> CommandError {
+    let has_wrong_order = report
+        .issues
+        .iter()
+        .any(|issue| issue.kind == BatchDependencyIssueKind::WrongOrder);
+    let code = if has_wrong_order {
+        "DEPENDENCY_ORDER_INVALID"
+    } else {
+        "MISSING_UPSTREAM_ARTIFACT"
+    };
+    let details: Vec<String> = report
+        .issues
+        .iter()
+        .map(|issue| match issue.kind {
+            BatchDependencyIssueKind::WrongOrder => format!(
+                "'{}' must run after '{}' (produces '{}')",
+                issue.consumer_name, issue.producer_name, issue.artifact
+            ),
+            BatchDependencyIssueKind::MissingUpstreamArtifact => format!(
+                "'{}' requires '{}' from '{}' ({}/{} image(s) missing)",
+                issue.consumer_name,
+                issue.artifact,
+                issue.producer_name,
+                issue.missing_image_count,
+                issue.total_image_count
+            ),
+            BatchDependencyIssueKind::ProducerUnavailable => format!(
+                "'{}' requires '{}' from '{}', which is disabled or not installed",
+                issue.consumer_name, issue.artifact, issue.producer_name
+            ),
+        })
+        .collect();
+    CommandError {
+        code: code.to_string(),
+        message: details.join("; "),
+    }
+}
+
+/// Inspects dependency ordering and stored upstream artifact readiness without starting a job.
+///
+/// # Purity
+/// Imperative shell: reads `state.plugins` lock, queries SQLite, and checks disk files.
+pub(crate) async fn inspect_plugin_batch_preflight(
+    state: &crate::AppState,
+    request: &StartPluginBatchRequest,
+) -> Result<BatchPreflightReport, CommandError> {
+    let (plugins, installed, enabled_ids) = {
+        let registry = state.plugins.read().await;
+        let selected = select_batch_plugins(&registry, request.plugin_ids.as_deref())?;
+        let (inst, en) = registry_dependency_snapshot(&registry);
+        (selected, inst, en)
+    };
+
+    let db = Arc::clone(&state.db);
+    let scope = request.scope.clone();
+    let plugins_for_db = plugins.clone();
+    let (analysable_image_ids, skipped_dngs, verified_stored) =
+        tokio::task::spawn_blocking(move || {
+            let conn = db.lock().map_err(|_| CommandError {
+                code: "STATE_ERROR".to_string(),
+                message: "Database lock poisoned while inspecting plugin batch".to_string(),
+            })?;
+            let (_, _, sessions) = load_scope_sessions(&conn, &scope)?;
+            let (image_ids, skipped) = analysable_image_ids_from_sessions(&sessions);
+            let stored = load_verified_stored_artifacts(&conn, &image_ids, &plugins_for_db, |p| {
+                p.is_file()
+            })?;
+            Ok::<_, CommandError>((image_ids, skipped, stored))
+        })
+        .await
+        .map_err(|err| CommandError {
+            code: "STATE_ERROR".to_string(),
+            message: format!("Batch inspection task failed: {err}"),
+        })??;
+
+    Ok(evaluate_batch_dependencies(
+        &plugins,
+        &installed,
+        &enabled_ids,
+        &analysable_image_ids,
+        &verified_stored,
+        skipped_dngs,
+    ))
+}
+
 /// Synchronously validates `request` against the plugin registry and SQLite and
 /// produces a [`BatchPlan`] ready for background execution.
 ///
@@ -531,32 +662,56 @@ pub(crate) async fn prepare_plugin_batch(
     state: &crate::AppState,
     request: &StartPluginBatchRequest,
 ) -> Result<BatchPlan, CommandError> {
-    let plugins = {
+    let (plugins, installed, enabled_ids) = {
         let registry = state.plugins.read().await;
-        select_batch_plugins(&registry, request.plugin_ids.as_deref())?
+        let selected = select_batch_plugins(&registry, request.plugin_ids.as_deref())?;
+        let (inst, en) = registry_dependency_snapshot(&registry);
+        (selected, inst, en)
     };
 
     let db = Arc::clone(&state.db);
     let scope = request.scope.clone();
-    let (scope_key, scope_label, sessions) = tokio::task::spawn_blocking(move || {
-        let conn = db.lock().map_err(|_| CommandError {
+    let plugins_for_db = plugins.clone();
+    let (scope_key, scope_label, sessions, stored_artifacts) =
+        tokio::task::spawn_blocking(move || {
+            let conn = db.lock().map_err(|_| CommandError {
+                code: "STATE_ERROR".to_string(),
+                message: "Database lock poisoned while planning plugin batch".to_string(),
+            })?;
+            let (key, label, sessions) = load_scope_sessions(&conn, &scope)?;
+            let (image_ids, _) = analysable_image_ids_from_sessions(&sessions);
+            let stored = load_verified_stored_artifacts(&conn, &image_ids, &plugins_for_db, |p| {
+                p.is_file()
+            })?;
+            Ok::<_, CommandError>((key, label, sessions, stored))
+        })
+        .await
+        .map_err(|err| CommandError {
             code: "STATE_ERROR".to_string(),
-            message: "Database lock poisoned while planning plugin batch".to_string(),
-        })?;
-        load_scope_sessions(&conn, &scope)
-    })
-    .await
-    .map_err(|err| CommandError {
-        code: "STATE_ERROR".to_string(),
-        message: format!("Batch planning task failed: {err}"),
-    })??;
+            message: format!("Batch planning task failed: {err}"),
+        })??;
 
-    plan_batch_work(scope_key, scope_label, &sessions, &plugins)
+    let mut plan = plan_batch_work(scope_key, scope_label, &sessions, &plugins)?;
+    let (analysable_image_ids, _) = analysable_image_ids_from_sessions(&sessions);
+    let report = evaluate_batch_dependencies(
+        &plugins,
+        &installed,
+        &enabled_ids,
+        &analysable_image_ids,
+        &stored_artifacts,
+        plan.skipped_dngs,
+    );
+    if !report.ready {
+        return Err(dependency_preflight_error(&report));
+    }
+    plan.stored_artifacts = stored_artifacts;
+    Ok(plan)
 }
 
 /// Executes a pre-registered [`BatchPlan`] sequentially, isolating failures per
-/// item, persisting metrics to SQLite, publishing per-image spatial layers, and
-/// streaming progress snapshots via `emit`.
+/// item, chaining upstream artifacts into downstream plugin parameters, persisting
+/// metrics to SQLite, publishing per-image spatial layers, and streaming progress
+/// snapshots via `emit`.
 ///
 /// # Purity
 /// Imperative shell: spawns isolated plugin subprocesses, mutates
@@ -574,6 +729,15 @@ pub(crate) async fn run_planned_batch(
 ) -> TaskSnapshot {
     let total = plan.items.len();
     let mut progress = BatchProgress::default();
+    let planned_in_batch: HashSet<String> = plan
+        .items
+        .iter()
+        .map(|item| item.plugin_id.clone())
+        .collect();
+    let mut verified_stored = plan.stored_artifacts;
+    let mut in_batch_artifacts: HashMap<(Uuid, String, String), VerifiedArtifactRef> =
+        HashMap::new();
+    let mut in_batch_failed: HashSet<(Uuid, String)> = HashSet::new();
 
     for item in plan.items {
         if cancel.load(Ordering::Relaxed) {
@@ -588,8 +752,66 @@ pub(crate) async fn run_planned_batch(
             emit(&snapshot);
         }
 
-        let outcome =
-            execute_and_publish_item(app.clone(), state, &map_target, &item, &cancel).await;
+        // Drop any stored fallback path if deleted from disk after plan creation.
+        for rule in &item.consumes {
+            if !planned_in_batch.contains(&rule.from_plugin) {
+                let key = (
+                    item.image_id,
+                    rule.from_plugin.clone(),
+                    rule.artifact.clone(),
+                );
+                if let Some(art) = verified_stored.get(&key) {
+                    if !tokio::fs::try_exists(&art.file_path).await.unwrap_or(false) {
+                        verified_stored.remove(&key);
+                    }
+                }
+            }
+        }
+
+        let outcome = match resolve_chained_parameters(
+            item.image_id,
+            &item.file_name,
+            &item.consumes,
+            &planned_in_batch,
+            &in_batch_artifacts,
+            &in_batch_failed,
+            &verified_stored,
+        ) {
+            ChainResolution::Blocked(reason) => {
+                in_batch_failed.insert((item.image_id, item.plugin_id.clone()));
+                BatchItemOutcome::Failed(reason)
+            }
+            ChainResolution::Ready(chained_params) => {
+                let (item_outcome, produced) = execute_and_publish_item(
+                    app.clone(),
+                    state,
+                    &map_target,
+                    &item,
+                    &cancel,
+                    chained_params,
+                )
+                .await;
+
+                match (&item_outcome, produced) {
+                    (BatchItemOutcome::Succeeded, Some(artifacts)) => {
+                        for (art_key, art) in artifacts {
+                            in_batch_artifacts.insert(
+                                (item.image_id, item.plugin_id.clone(), art_key),
+                                VerifiedArtifactRef {
+                                    file_path: art.file_path,
+                                    format: art.format,
+                                },
+                            );
+                        }
+                    }
+                    (BatchItemOutcome::Failed(_), _) => {
+                        in_batch_failed.insert((item.image_id, item.plugin_id.clone()));
+                    }
+                    _ => {}
+                }
+                item_outcome
+            }
+        };
 
         let is_cancelled = matches!(outcome, BatchItemOutcome::Cancelled);
         progress = advance_batch_progress(progress, outcome);
@@ -635,54 +857,70 @@ pub(crate) async fn run_planned_batch(
 }
 
 /// Executes one `(image, plugin)` item and publishes its outputs, mapping all
-/// subprocess and publishing paths into a single [`BatchItemOutcome`].
+/// subprocess and publishing paths into a single [`BatchItemOutcome`] and returning
+/// produced artifacts on success for downstream chaining.
 async fn execute_and_publish_item(
     app: Option<tauri::AppHandle>,
     state: &crate::AppState,
     map_target: &MapPersistTarget,
     item: &BatchWorkItem,
     cancel: &AtomicBool,
-) -> BatchItemOutcome {
+    parameters: HashMap<String, serde_json::Value>,
+) -> (
+    BatchItemOutcome,
+    Option<HashMap<String, VerifiedArtifactDto>>,
+) {
     let job_request = StartJobRequestDto {
         plugin_id: item.plugin_id.clone(),
         session_id: Some(item.session_id.to_string()),
         target_image_path: item.image_path.clone(),
         mime_type: item.mime_type.clone(),
         aoi: None,
-        parameters: HashMap::new(),
+        parameters,
         metadata: None,
     };
 
     match executor::run_job_and_wait(job_request, app.clone(), state, cancel).await {
         Err(err) if err.code == "CANCELLED" && cancel.load(Ordering::Relaxed) => {
-            BatchItemOutcome::Cancelled
+            (BatchItemOutcome::Cancelled, None)
         }
-        Err(err) => BatchItemOutcome::Failed(format!(
-            "{} ({}): {}",
-            item.file_name, item.plugin_name, err.message
-        )),
+        Err(err) => (
+            BatchItemOutcome::Failed(format!(
+                "{} ({}): {}",
+                item.file_name, item.plugin_name, err.message
+            )),
+            None,
+        ),
         Ok(job_result) if job_result.status == "failure" => {
             let msg = job_result
                 .error
                 .unwrap_or_else(|| "Plugin reported execution failure".to_string());
-            BatchItemOutcome::Failed(format!(
-                "{} ({}): {}",
-                item.file_name, item.plugin_name, msg
-            ))
+            (
+                BatchItemOutcome::Failed(format!(
+                    "{} ({}): {}",
+                    item.file_name, item.plugin_name, msg
+                )),
+                None,
+            )
         }
         Ok(job_result) => {
             let publish_outcome =
                 publish_batch_item(app, state.clone(), map_target.clone(), item, &job_result).await;
 
             match publish_outcome {
-                Ok(()) => BatchItemOutcome::Succeeded,
-                // Metrics are already stored in `plugin_image_result`;
-                // an image with 0 map features or no GPS is still a valid run.
-                Err(err) if err.code == "NO_MAP_OUTPUT" => BatchItemOutcome::Succeeded,
-                Err(err) => BatchItemOutcome::Failed(format!(
-                    "{} ({}): {}",
-                    item.file_name, item.plugin_name, err.message
-                )),
+                // Metrics are stored in `plugin_image_result`; `NO_MAP_OUTPUT` (e.g. non-geotagged
+                // photo) is still a valid run whose artifacts can be consumed downstream.
+                Ok(()) => (BatchItemOutcome::Succeeded, Some(job_result.artifacts)),
+                Err(err) if err.code == "NO_MAP_OUTPUT" => {
+                    (BatchItemOutcome::Succeeded, Some(job_result.artifacts))
+                }
+                Err(err) => (
+                    BatchItemOutcome::Failed(format!(
+                        "{} ({}): {}",
+                        item.file_name, item.plugin_name, err.message
+                    )),
+                    None,
+                ),
             }
         }
     }
@@ -848,6 +1086,7 @@ mod tests {
                 },
                 execution: None,
                 assets: vec![],
+                consumes: vec![],
             },
             inputs_spec: InputsSpec {
                 granularity: "single_image".to_string(),
@@ -929,10 +1168,12 @@ mod tests {
             PlannedPlugin {
                 id: "p-veg".to_string(),
                 name: "Vegetation".to_string(),
+                consumes: vec![],
             },
             PlannedPlugin {
                 id: "p-tree".to_string(),
                 name: "Tree Count".to_string(),
+                consumes: vec![],
             },
         ];
 
@@ -986,6 +1227,7 @@ mod tests {
             &[PlannedPlugin {
                 id: "p1".to_string(),
                 name: "P1".to_string(),
+                consumes: vec![],
             }],
         )
         .unwrap_err();
@@ -1065,5 +1307,42 @@ mod tests {
         assert_eq!(p3.done, 2);
         assert!(p3.cancelled);
         assert_eq!(p3.last_error.as_deref(), Some("boom"));
+    }
+
+    #[test]
+    fn select_batch_plugins_preserves_explicit_order_and_topologically_sorts_default() {
+        use std::collections::BTreeMap;
+
+        let mut registry = PluginRegistry::new();
+        let mut set_params = BTreeMap::new();
+        set_params.insert("mask_source".to_string(), serde_json::json!("file"));
+        let consume_m4 = PluginArtifactConsumption {
+            from_plugin: "z-producer".to_string(),
+            artifact: "vegetation_mask".to_string(),
+            path_param: "mask_path".to_string(),
+            set_params,
+            format_prefix: Some("image/".to_string()),
+        };
+
+        let mut consumer = sample_bundle("a-consumer", "Alpha Consumer", true);
+        consumer.manifest.consumes = vec![consume_m4];
+        let producer = sample_bundle("z-producer", "Zeta Producer", true);
+
+        registry.register(consumer);
+        registry.register(producer);
+
+        let explicit = select_batch_plugins(
+            &registry,
+            Some(&["z-producer".to_string(), "a-consumer".to_string()]),
+        )
+        .unwrap();
+        let explicit_ids: Vec<&str> = explicit.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(explicit_ids, vec!["z-producer", "a-consumer"]);
+
+        // Default selection (None) must place producer ahead of consumer even when
+        // the consumer sorts alphabetically first.
+        let default_order = select_batch_plugins(&registry, None).unwrap();
+        let default_ids: Vec<&str> = default_order.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(default_ids, vec!["z-producer", "a-consumer"]);
     }
 }

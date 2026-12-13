@@ -1,0 +1,87 @@
+name: Version bump
+
+# Run by hand from the Actions tab. Sets the new version everywhere with
+# scripts/bump-version.mjs and opens a pull request with the change.
+# Tagging and releasing stay manual, after the pull request is merged.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "New version (x.y.z, x.y.z-rc1) or major / minor / patch"
+        required: true
+        type: string
+      note:
+        description: "Release note for the metainfo (leave empty to skip the metainfo entry)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: version-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Bump version and open a pull request
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Inputs go through env, never straight into the shell, so a note with
+      # quotes or $() is only text.
+      - name: Set the version
+        id: bump
+        env:
+          VERSION: ${{ inputs.version }}
+          NOTE: ${{ inputs.note }}
+        run: |
+          if [ -n "$NOTE" ]; then
+            node scripts/bump-version.mjs "$VERSION" "$NOTE"
+          else
+            node scripts/bump-version.mjs "$VERSION"
+          fi
+          echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
+
+      - name: Commit and open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_VERSION: ${{ steps.bump.outputs.version }}
+          NOTE: ${{ inputs.note }}
+        run: |
+          branch="chore/bump-version-${NEW_VERSION}"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "::error::Branch $branch already exists; merge or delete it first."
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "chore: bump version to ${NEW_VERSION}"
+          git push origin "$branch"
+
+          metainfo_line="- Release entry added to the metainfo."
+          if [ -z "$NOTE" ]; then
+            metainfo_line="- No release note was given: add a \`<release>\` entry to the metainfo before a stable release."
+          fi
+          {
+            echo "Sets the version to \`${NEW_VERSION}\` in package.json, package-lock.json, tauri.conf.json, Cargo.toml, Cargo.lock and the docs badge."
+            echo
+            echo "$metainfo_line"
+            echo "- After merging, tag \`v${NEW_VERSION}\` on main to release."
+          } > pr-body.md
+
+          gh pr create --base main --head "$branch" \
+            --title "chore: bump version to ${NEW_VERSION}" \
+            --body-file pr-body.md

@@ -70,8 +70,26 @@ impl PluginBundle {
             runtime_type: self.manifest.runtime.runtime_type.clone(),
             enabled: self.enabled,
             health_status: self.health_status.clone(),
+            consumes: self
+                .manifest
+                .consumes
+                .iter()
+                .map(|c| PluginConsumptionSummaryDto {
+                    from_plugin: c.from_plugin.clone(),
+                    artifact: c.artifact.clone(),
+                    path_param: c.path_param.clone(),
+                })
+                .collect(),
         }
     }
+}
+
+/// Summary projection of an upstream artifact consumption rule for frontend batch UI.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PluginConsumptionSummaryDto {
+    pub from_plugin: String,
+    pub artifact: String,
+    pub path_param: String,
 }
 
 /// Lightweight summary DTO for UI lists, dropdowns, and cards (Modules 1, 3, 11).
@@ -87,6 +105,8 @@ pub struct PluginSummaryDto {
     pub runtime_type: String,
     pub enabled: bool,
     pub health_status: String,
+    #[serde(default)]
+    pub consumes: Vec<PluginConsumptionSummaryDto>,
 }
 
 /// Target descriptor specifying image characteristics for compatibility filtering.

@@ -1,7 +1,7 @@
 {
   "name": "aerial-analytics-platform",
   "private": true,
-  "version": "2.9.6",
+  "version": "2.11.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,22 +19,20 @@
     "commitlint": "commitlint --edit",
     "test:unit": "vitest run",
     "plugins:build": "node scripts/plugins.mjs build",
-    "plugins:pack": "node scripts/plugins.mjs pack"
+    "plugins:pack": "node scripts/plugins.mjs pack",
+    "version:bump": "node scripts/bump-version.mjs"
   },
   "dependencies": {
     "@blueprintjs/core": "^6.18.0",
     "@geoman-io/leaflet-geoman-free": "^2.20.1",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.7.3",
-    "@tauri-apps/plugin-opener": "^2",
     "js-yaml": "^5.5.0",
     "leaflet": "^1.9.4",
-    "leaflet.markercluster": "^1.5.3",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-icons": "^5.7.0",
-    "react-leaflet": "^5.0.0",
-    "react-leaflet-cluster": "^4.1.3"
+    "react-leaflet": "^5.0.0"
   },
   "devDependencies": {
     "@commitlint/cli": "^20.5.3",
@@ -42,7 +40,6 @@
     "@eslint/js": "^9.39.1",
     "@tauri-apps/cli": "^2.13.1",
     "@types/leaflet": "^1.9.22",
-    "@types/leaflet.markercluster": "^1.5.6",
     "@types/node": "^26.4.1",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",

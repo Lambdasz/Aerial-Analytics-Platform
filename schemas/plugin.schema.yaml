@@ -386,3 +386,33 @@ properties:
           minimum: 1
         description:
           type: string
+  consumes:
+    type: array
+    description: "Optional upstream plugin artifacts automatically chained into this plugin during batch runs."
+    items:
+      type: object
+      additionalProperties: false
+      required:
+        - from_plugin
+        - artifact
+        - path_param
+      properties:
+        from_plugin:
+          type: string
+          pattern: "^[a-z0-9-_]+$"
+          description: "ID of the upstream producer plugin whose artifact is consumed."
+        artifact:
+          type: string
+          pattern: "^[a-z0-9_]+$"
+          description: "Output artifact key declared in the upstream plugin's outputs.artifacts."
+        path_param:
+          type: string
+          pattern: "^[a-z0-9_]+$"
+          description: "String parameter on this plugin that receives the upstream artifact's file_path."
+        format_prefix:
+          type: string
+          description: "Optional MIME format prefix filter when resolving stored artifacts (e.g. image/)."
+        set_params:
+          type: object
+          description: "Additional parameter overrides injected alongside path_param when chaining activates."
+          additionalProperties: true

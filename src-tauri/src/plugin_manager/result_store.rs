@@ -10,9 +10,10 @@
 //! The read/write helpers are impure and take an open SQLite connection.
 
 use chrono::{SecondsFormat, Utc};
-use rusqlite::{params, Connection, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 /// DDL for the result table. Additive migration, run on startup.
@@ -159,6 +160,38 @@ pub fn latest_metric(
     Ok(None)
 }
 
+/// Stored artifact metadata projected from `plugin_image_result`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredArtifact {
+    pub file_path: String,
+    pub format: String,
+}
+
+/// Extracts an artifact's non-empty `file_path` and `format` when `format_prefix` matches. Pure.
+fn extract_artifact_ref(
+    artifacts: &Value,
+    key: &str,
+    format_prefix: Option<&str>,
+) -> Option<StoredArtifact> {
+    let artifact = artifacts.get(key)?;
+    let format = artifact
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    if let Some(prefix) = format_prefix {
+        if !format.starts_with(prefix) {
+            return None;
+        }
+    }
+    let file_path = artifact
+        .get("file_path")
+        .and_then(Value::as_str)
+        .filter(|path| !path.trim().is_empty())
+        .map(str::to_string)?;
+    Some(StoredArtifact { file_path, format })
+}
+
 /// Latest artifact path for one image whose key and format match. Impure.
 pub fn latest_artifact(
     conn: &Connection,
@@ -169,22 +202,62 @@ pub fn latest_artifact(
     let results = latest_for_image(conn, image_id)?;
     for key in keys {
         for result in &results {
-            let Some(artifact) = result.artifacts.get(*key) else {
-                continue;
-            };
-            let format = artifact
-                .get("format")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            if !format.starts_with(format_prefix) {
-                continue;
-            }
-            if let Some(path) = artifact.get("file_path").and_then(Value::as_str) {
-                return Ok(Some(path.to_string()));
+            if let Some(found) = extract_artifact_ref(&result.artifacts, key, Some(format_prefix)) {
+                return Ok(Some(found.file_path));
             }
         }
     }
     Ok(None)
+}
+
+/// Latest stored artifact path emitted by a specific `plugin_id` for `image_id`. Impure.
+pub fn latest_artifact_for_plugin(
+    conn: &Connection,
+    image_id: &str,
+    plugin_id: &str,
+    artifact_key: &str,
+    format_prefix: Option<&str>,
+) -> Result<Option<String>, rusqlite::Error> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT artifacts FROM plugin_image_result WHERE image_id = ?1 AND plugin_id = ?2 LIMIT 1",
+            params![image_id, plugin_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(raw
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|artifacts| extract_artifact_ref(&artifacts, artifact_key, format_prefix))
+        .map(|found| found.file_path))
+}
+
+/// Batch lookup of stored `artifact_key` descriptors emitted by `plugin_id` across `image_ids`. Impure.
+pub fn stored_artifacts_for_images(
+    conn: &Connection,
+    image_ids: &[String],
+    plugin_id: &str,
+    artifact_key: &str,
+    format_prefix: Option<&str>,
+) -> Result<HashMap<String, StoredArtifact>, rusqlite::Error> {
+    if image_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT artifacts FROM plugin_image_result WHERE image_id = ?1 AND plugin_id = ?2 LIMIT 1",
+    )?;
+    let mut found = HashMap::new();
+    for image_id in image_ids {
+        let raw: Option<String> = stmt
+            .query_row(params![image_id, plugin_id], |row| row.get(0))
+            .optional()?;
+        if let Some(entry) = raw
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|artifacts| extract_artifact_ref(&artifacts, artifact_key, format_prefix))
+        {
+            found.insert(image_id.clone(), entry);
+        }
+    }
+    Ok(found)
 }
 
 /// The `artifacts` object of every stored result, for finding which plugin

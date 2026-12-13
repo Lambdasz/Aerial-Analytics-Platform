@@ -290,3 +290,10 @@ examples:
           - 115.9784
           - 29.7646
     error: null
+consumes:
+  - from_plugin: rgb-vegetation-detection
+    artifact: vegetation_mask
+    path_param: mask_path
+    format_prefix: image/
+    set_params:
+      mask_source: file

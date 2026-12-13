@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 // ---------------------------------------------------------------------------
 // Plugin Manifest Definition (Conforms to schemas/plugin.schema.yaml)
@@ -106,8 +107,27 @@ fn default_concurrency() -> String {
     "sequential".to_string()
 }
 
+/// Declares an upstream plugin output artifact consumed by this plugin during
+/// ordered batch execution and injected into its execution parameters.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PluginArtifactConsumption {
+    /// Upstream producer plugin ID (`metadata.id`).
+    pub from_plugin: String,
+    /// Artifact key emitted by the upstream plugin under `artifacts`.
+    pub artifact: String,
+    /// Target `string` parameter name that receives the artifact's `file_path`.
+    pub path_param: String,
+    /// Additional parameter overrides applied alongside `path_param` when chaining.
+    #[serde(default)]
+    pub set_params: BTreeMap<String, serde_json::Value>,
+    /// Optional MIME format prefix filter (e.g. `"image/"`).
+    #[serde(default)]
+    pub format_prefix: Option<String>,
+}
+
 /// Canonical plugin manifest model strictly validated against `plugin.schema.yaml`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PluginManifest {
     #[serde(default, rename = "$schema")]
     pub schema: Option<String>,
@@ -119,6 +139,9 @@ pub struct PluginManifest {
     /// Files downloaded on request instead of shipped with the plugin.
     #[serde(default)]
     pub assets: Vec<PluginAsset>,
+    /// Upstream plugin artifacts consumed by this plugin during batch runs.
+    #[serde(default)]
+    pub consumes: Vec<PluginArtifactConsumption>,
 }
 
 /// Unified single-file plugin contract (`plugin.yaml`) conforming to `schemas/plugin.schema.yaml`.
@@ -139,6 +162,8 @@ pub struct UnifiedPluginContract {
     pub examples: Option<serde_json::Value>,
     #[serde(default)]
     pub assets: Vec<PluginAsset>,
+    #[serde(default)]
+    pub consumes: Vec<PluginArtifactConsumption>,
 }
 
 impl PluginManifest {
@@ -154,6 +179,7 @@ impl PluginManifest {
             runtime: contract.runtime.clone(),
             execution: contract.execution.clone(),
             assets: contract.assets.clone(),
+            consumes: contract.consumes.clone(),
         }
     }
 }
