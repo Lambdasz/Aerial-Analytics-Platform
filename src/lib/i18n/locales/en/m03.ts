@@ -549,6 +549,8 @@ export const m03 = {
   "m03.pop.saverBody":
     "The image is not rendered to the canvas. Hover this map area to see the image boundary outline.",
   "m03.pop.noFields": "No fields to display",
+  "m03.pop.preview": "Preview",
+  "m03.pop.aerialPhoto": "Aerial photo",
   "m03.pop.resultPhoto": "Analysis result photo",
   "m03.pop.photoFailed": "The photo could not be loaded",
   "m03.pop.noPhoto": "No photo",

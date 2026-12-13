@@ -546,6 +546,8 @@ export const m03: Translation<typeof en> = {
   "m03.pop.saverBody":
     "Gambar tidak dirender ke canvas. Arahkan kursor mouse ke area peta ini untuk melihat outline batas citra.",
   "m03.pop.noFields": "Tidak ada field yang ditampilkan",
+  "m03.pop.preview": "Pratinjau",
+  "m03.pop.aerialPhoto": "Foto aerial",
   "m03.pop.resultPhoto": "Foto Hasil Analisis",
   "m03.pop.photoFailed": "Foto tidak dapat dimuat",
   "m03.pop.noPhoto": "Tidak ada foto",
