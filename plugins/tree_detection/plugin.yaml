@@ -4,7 +4,7 @@ metadata:
   id: tree-detection-counting
   name: Tree Detection & Counting
   version: 1.3.0
-  author: PBL Team 2026 - Module 7
+  author: Lambdasz
   license: GPL-3.0
   description: >-
     Detects individual tree crowns in RGB aerial imagery using DeepForest,

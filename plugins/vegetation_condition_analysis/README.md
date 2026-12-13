@@ -1,7 +1,14 @@
-# RGB Vegetation Condition Analysis (Module 6)
+# RGB Vegetation Condition Analysis
 
 Pure Functional Rust plugin (`vegetation-condition-analysis`) for the **Aerial Analytics
 Platform**. Evaluates visible vegetation condition from standard drone RGB imagery (no NIR/multispectral sensor required), directly integrated with **Module 4 (`rgb-vegetation-detection` / `rgb_vegetation`)** and compliant with the unified **`plugin.yaml`** contract of Module 2.
+
+## Install
+
+1. Build and pack the plugin from the repository root: `npm run plugins:build && npm run plugins:pack`.
+2. Open the **Plugin Manager** in the app and install
+   `plugins/dist/vegetation-condition-analysis-1.2.1-<os>-<arch>.zip`.
+3. Run the health check before the first analysis.
 
 ## Architecture (MVC + Domain + Utils, Functional Core / Imperative Shell)
 
@@ -24,22 +31,19 @@ Platform**. Evaluates visible vegetation condition from standard drone RGB image
 | `src/contract_check.rs` | Pure input checks shared by the RGB plugins (identical copy in each): payload parameters against the embedded `plugin.yaml`, and rejection of JPEGs whose picture is incomplete (Module 6 loads images through Module 4's `load_image`, which runs that check) |
 | `tests/`                | Standalone unit and YAML contract integration test suite                                                                                                                                                                                                       |
 
-## Building the Binary
+## Build
 
-### Linux / macOS
+```bash
+npm run plugins:build
+```
+
+The script builds every plugin and copies each binary to the path in its `plugin.yaml`
+(`runtime.entrypoint`). To build this crate by hand, run from the repository root:
 
 ```bash
 cargo build --release --manifest-path plugins/vegetation_condition_analysis/Cargo.toml
 mkdir -p plugins/vegetation_condition_analysis/bin
 cp plugins/vegetation_condition_analysis/target/release/main plugins/vegetation_condition_analysis/bin/
-```
-
-### Windows (PowerShell)
-
-```powershell
-cargo build --release --manifest-path plugins\vegetation_condition_analysis\Cargo.toml
-New-Item -ItemType Directory -Force -Path plugins\vegetation_condition_analysis\bin | Out-Null
-Copy-Item plugins\vegetation_condition_analysis\target\release\main.exe plugins\vegetation_condition_analysis\bin\main.exe -Force
 ```
 
 ## CLI Usage
