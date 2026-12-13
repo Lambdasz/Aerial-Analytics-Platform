@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use rayon::prelude::*;
 
 use super::super::models::{
-    CachedHealthcheck, InputsSpec, PluginBundle, PluginManifest, PluginSource, PluginStateRecord,
-    PluginStateStore,
+    CachedHealthcheck, HealthStatusDto, InputsSpec, PluginBundle, PluginManifest, PluginSource,
+    PluginStateRecord, PluginStateStore,
 };
 use super::manifest_validator::parse_and_validate_plugin_yaml;
 
@@ -198,4 +198,88 @@ pub(super) fn with_healthcheck_state(
             });
         },
     )
+}
+
+/// Builds an `"unhealthy"` [`HealthStatusDto`] with the given error message and optional details.
+///
+/// # Purity
+/// Pure constructor; zero I/O, zero mutation.
+pub(super) fn unhealthy_dto(
+    plugin_id: String,
+    version: String,
+    details: Option<serde_json::Value>,
+    error: impl Into<String>,
+) -> HealthStatusDto {
+    HealthStatusDto {
+        status: "unhealthy".to_string(),
+        plugin_id,
+        version,
+        details,
+        error: Some(error.into()),
+    }
+}
+
+/// Interprets a completed healthcheck subprocess exit status and stdout/stderr into a [`HealthStatusDto`].
+///
+/// # Purity
+/// Pure deterministic interpreter; zero I/O, zero mutation.
+pub(super) fn resolve_healthcheck_outcome(
+    plugin_id: String,
+    version: String,
+    success: bool,
+    exit_label: &str,
+    stdout_str: &str,
+    stderr_str: &str,
+) -> HealthStatusDto {
+    if success {
+        return match parse_healthcheck_value(stdout_str) {
+            Some(val) => HealthStatusDto {
+                status: val
+                    .get("status")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or("healthy")
+                    .to_string(),
+                plugin_id,
+                version,
+                error: val
+                    .get("error")
+                    .and_then(|e| e.as_str())
+                    .map(ToString::to_string),
+                details: Some(val),
+            },
+            None => HealthStatusDto {
+                status: "healthy".to_string(),
+                plugin_id,
+                version,
+                details: None,
+                error: None,
+            },
+        };
+    }
+
+    let structured = [
+        (stderr_str, parse_healthcheck_value(stderr_str)),
+        (stdout_str, parse_healthcheck_value(stdout_str)),
+    ]
+    .into_iter()
+    .find_map(|(raw, parsed)| {
+        let val = parsed?;
+        let msg = val
+            .get("error")
+            .and_then(|e| e.as_str())
+            .unwrap_or(raw)
+            .to_string();
+        Some((msg, Some(val)))
+    });
+
+    let (error_msg, details) = structured.unwrap_or_else(|| {
+        let fallback = [stderr_str.trim(), stdout_str.trim()]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .unwrap_or_else(|| format!("Healthcheck process exited with status: {exit_label}"));
+        (fallback, None)
+    });
+
+    unhealthy_dto(plugin_id, version, details, error_msg)
 }
