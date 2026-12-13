@@ -84,4 +84,17 @@ export const m09 = {
   "m09.analyse.runAgain": "Run again",
   "m09.analyse.run": "Run analysis",
   "m09.analyse.orthoCount": "Orthomosaic ({count} available)",
+  "m09.analyse.existingResults": "Existing Results",
+  "m09.analyse.noteExisting":
+    "Reuses a stored vegetation mask without running the plugin again: the mask is clipped to each plot and coverage is counted inside it.",
+  "m09.analyse.existingCount": "Stored result ({count} matching)",
+  "m09.analyse.noExisting":
+    "No stored result with a vegetation mask overlaps the selected plots. Run a vegetation plugin on a photo or orthomosaic and place its result on the map first.",
+  "m09.analyse.existingSource": "Source: {name} ({kind})",
+  "m09.analyse.kindImage": "flight photo",
+  "m09.analyse.kindOrthomosaic": "orthomosaic",
+  "m09.analyse.existingPlots_one": "{count} selected plot overlaps this result",
+  "m09.analyse.existingPlots_other": "{count} selected plots overlap this result",
+  "m09.analyse.existingMetrics": "Whole-run metrics (not stored per plot): {metrics}",
+  "m09.analyse.measuring": "Measuring plots on the stored vegetation mask...",
 };
