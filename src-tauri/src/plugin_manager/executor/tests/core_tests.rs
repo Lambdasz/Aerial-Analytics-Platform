@@ -216,6 +216,25 @@ fn test_extract_execution_target_returns_defaults_and_custom_timeout() {
     assert_eq!(custom_target.timeout_seconds, 180);
 }
 
+#[test]
+fn test_job_status_is_terminal_only_after_the_job_ends() {
+    assert!(!JobStatusDto::Queued.is_terminal());
+    assert!(!JobStatusDto::Running {
+        progress_pct: 10,
+        stage: "x".to_string()
+    }
+    .is_terminal());
+    assert!(JobStatusDto::Completed {
+        execution_time_ms: 1
+    }
+    .is_terminal());
+    assert!(JobStatusDto::Failed {
+        error: "e".to_string()
+    }
+    .is_terminal());
+    assert!(JobStatusDto::Aborted.is_terminal());
+}
+
 fn result_dto(status: &str, error: Option<&str>) -> StandardJobResultDto {
     StandardJobResultDto {
         job_id: "exec_1".to_string(),

@@ -88,6 +88,20 @@ pub enum JobStatusDto {
     Aborted,
 }
 
+impl JobStatusDto {
+    /// `true` once the job can no longer change state on its own: it
+    /// completed, failed or was aborted.
+    ///
+    /// # Purity
+    /// Pure predicate.
+    pub fn is_terminal(&self) -> bool {
+        matches!(
+            self,
+            JobStatusDto::Completed { .. } | JobStatusDto::Failed { .. } | JobStatusDto::Aborted
+        )
+    }
+}
+
 /// Resolved plugin execution metadata discovered from manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PluginExecutionTarget {

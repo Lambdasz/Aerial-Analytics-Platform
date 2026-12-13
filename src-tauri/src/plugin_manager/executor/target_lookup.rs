@@ -13,8 +13,9 @@ pub(super) fn autofill_image_metadata(
     conn: &rusqlite::Connection,
     image_path: &str,
 ) -> Option<serde_json::Value> {
-    let image =
-        crate::modules::module_01::flight_session::find_image_by_path(conn, image_path).ok()??;
+    let image = crate::modules::module_01::flight_session::find_image_by_path(conn, image_path)
+        .ok()
+        .flatten()?;
 
     // `altitude` is above sea level; only a real height above take-off is
     // sent as `relative_altitude`, which plugins treat as height above ground.
