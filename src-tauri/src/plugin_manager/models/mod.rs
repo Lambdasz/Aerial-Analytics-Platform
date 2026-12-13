@@ -10,15 +10,15 @@ pub use crate::plugin_manager::payload::ImageMetadata;
 
 pub(crate) use contract::extract_parameters_slice;
 pub use contract::{
-    PluginAsset, PluginExecutionConfig, PluginGpuConfig, PluginManifest, PluginMetadata,
-    PluginRuntime, UnifiedPluginContract,
+    PluginArtifactConsumption, PluginAsset, PluginExecutionConfig, PluginGpuConfig, PluginManifest,
+    PluginMetadata, PluginRuntime, UnifiedPluginContract,
 };
 
 pub use execution::{ExecutionPayload, ExecutionTarget, StandardJobResultDto, VerifiedArtifactDto};
 
 pub use registry_dto::{
-    HealthStatusDto, InputsSpec, PluginBundle, PluginDetailsDto, PluginSummaryDto,
-    TargetDescriptorDto,
+    HealthStatusDto, InputsSpec, PluginBundle, PluginConsumptionSummaryDto, PluginDetailsDto,
+    PluginSummaryDto, TargetDescriptorDto,
 };
 
 pub(crate) use state_store::{is_valid_plugin_id, STATE_FILE};

@@ -59,3 +59,46 @@ fn shipped_layer_hints_use_schema_layer_types() {
         "no layer hints found; is the schema path still right?"
     );
 }
+
+#[test]
+fn shipped_manifests_validate_and_vegetation_consumers_declare_module4() {
+    use super::super::parse_and_validate_plugin_yaml;
+
+    let root = repo_root();
+    let mut validated = 0usize;
+    let mut found_consumers = std::collections::BTreeSet::new();
+
+    for entry in std::fs::read_dir(root.join("plugins")).expect("plugins dir") {
+        let manifest_path = entry.expect("dir entry").path().join("plugin.yaml");
+        if !manifest_path.is_file() {
+            continue;
+        }
+        let raw = std::fs::read_to_string(&manifest_path)
+            .unwrap_or_else(|e| panic!("{}: {e}", manifest_path.display()));
+        let contract = parse_and_validate_plugin_yaml(&raw)
+            .unwrap_or_else(|e| panic!("{}: {e}", manifest_path.display()));
+        validated += 1;
+
+        let id = contract.manifest.metadata.id.as_str();
+        if id == "vegetation-coverage-analytics" || id == "vegetation-condition-analysis" {
+            found_consumers.insert(id.to_string());
+            assert_eq!(
+                contract.manifest.consumes.len(),
+                1,
+                "{id} must declare exactly 1 consumes rule"
+            );
+            let rule = &contract.manifest.consumes[0];
+            assert_eq!(rule.from_plugin, "rgb-vegetation-detection");
+            assert_eq!(rule.artifact, "vegetation_mask");
+            assert_eq!(rule.path_param, "mask_path");
+            assert_eq!(rule.format_prefix.as_deref(), Some("image/"));
+            assert_eq!(
+                rule.set_params.get("mask_source"),
+                Some(&serde_json::json!("file"))
+            );
+        }
+    }
+
+    assert!(validated > 0, "expected shipped plugin manifests");
+    assert_eq!(found_consumers.len(), 2);
+}

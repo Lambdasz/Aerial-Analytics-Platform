@@ -263,8 +263,30 @@ export const plugins = {
   "plugins.batch.titleEmpty": "Run Plugin",
   "plugins.batch.errorTitle": "Cannot start analysis",
   "plugins.batch.selectPlugins": "Select Plugins to Run ({selected} of {enabled} enabled)",
+  "plugins.batch.selectPluginsOrdered":
+    "Plugins & Execution Order ({selected} of {enabled} enabled)",
   "plugins.batch.selectAll": "Select All",
   "plugins.batch.clearSelection": "Clear",
+  "plugins.batch.defaultOrder": "Default Order",
+  "plugins.batch.dragHint":
+    "Drag rows or use arrow buttons to set execution order per image (top runs first).",
+  "plugins.batch.dragHandle": "Drag to reorder {name}",
+  "plugins.batch.moveUp": "Move {name} earlier",
+  "plugins.batch.moveDown": "Move {name} later",
+  "plugins.batch.chainsFromStep": "Uses {artifact} from #{step} {producer}",
+  "plugins.batch.chainsFromStored":
+    "Using stored {artifact} from {producer} ({ready}/{total} images ready)",
+  "plugins.batch.checkingDependencies": "Checking upstream artifacts and dependency order…",
+  "plugins.batch.depWarningTitle": "Plugin dependency check failed",
+  "plugins.batch.depWrongOrder": "{consumer} must run after {producer} (produces {artifact}).",
+  "plugins.batch.depMissingStored": "{missing} of {total} images lack {artifact} from {producer}.",
+  "plugins.batch.depProducerUnavailable":
+    "{producer} is not installed or enabled ({missing} of {total} images lack {artifact}).",
+  "plugins.batch.fixOrder": "Fix Order",
+  "plugins.batch.enableAndMoveFirst": "Enable & Move Upstream First",
+  "plugins.batch.executionOrderLabel": "Execution order:",
+  "plugins.batch.autoChainSummaryNote":
+    "Upstream output artifacts are automatically passed downstream (e.g. mask_source: file).",
   "plugins.batch.noEnabled": "No plugins are enabled. Enable at least one plugin first.",
   "plugins.batch.pickOne": "Select at least one plugin above to run.",
   "plugins.batch.scopeLabel": "Analysis Scope",

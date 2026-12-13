@@ -262,8 +262,32 @@ export const plugins: Translation<typeof en> = {
   "plugins.batch.titleEmpty": "Jalankan Plugin",
   "plugins.batch.errorTitle": "Tidak dapat memulai analisis",
   "plugins.batch.selectPlugins": "Pilih Plugin untuk Dijalankan ({selected} dari {enabled} aktif)",
+  "plugins.batch.selectPluginsOrdered":
+    "Plugin & Urutan Eksekusi ({selected} dari {enabled} aktif)",
   "plugins.batch.selectAll": "Pilih Semua",
   "plugins.batch.clearSelection": "Kosongkan",
+  "plugins.batch.defaultOrder": "Urutan Bawaan",
+  "plugins.batch.dragHint":
+    "Seret baris atau gunakan tombol panah untuk mengatur urutan eksekusi per citra (atas jalan lebih dulu).",
+  "plugins.batch.dragHandle": "Seret untuk mengurutkan {name}",
+  "plugins.batch.moveUp": "Geser {name} lebih awal",
+  "plugins.batch.moveDown": "Geser {name} lebih akhir",
+  "plugins.batch.chainsFromStep": "Memakai {artifact} dari #{step} {producer}",
+  "plugins.batch.chainsFromStored":
+    "Memakai {artifact} tersimpan dari {producer} ({ready}/{total} citra siap)",
+  "plugins.batch.checkingDependencies": "Memeriksa artifak hulu dan urutan dependensi…",
+  "plugins.batch.depWarningTitle": "Pemeriksaan dependensi plugin gagal",
+  "plugins.batch.depWrongOrder":
+    "{consumer} harus berjalan setelah {producer} (penghasil {artifact}).",
+  "plugins.batch.depMissingStored":
+    "{missing} dari {total} citra belum memiliki {artifact} dari {producer}.",
+  "plugins.batch.depProducerUnavailable":
+    "{producer} belum terpasang atau tidak aktif ({missing} dari {total} citra membutuhkan {artifact}).",
+  "plugins.batch.fixOrder": "Perbaiki Urutan",
+  "plugins.batch.enableAndMoveFirst": "Aktifkan & Taruh di Atas",
+  "plugins.batch.executionOrderLabel": "Urutan eksekusi:",
+  "plugins.batch.autoChainSummaryNote":
+    "Artifak keluaran plugin hulu otomatis diteruskan ke hilir (mis. mask_source: file).",
   "plugins.batch.noEnabled":
     "Tidak ada plugin aktif. Nyalakan minimal satu plugin terlebih dahulu.",
   "plugins.batch.pickOne": "Pilih minimal satu plugin di atas untuk dijalankan.",

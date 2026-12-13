@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { TaskSnapshot } from "../lib/backgroundTasks";
 import { localizeError } from "../lib/i18n/errors";
 import type {
+  BatchPreflightReport,
   HealthStatusDto,
   JobHandleDto,
   JobStatusDto,
@@ -112,6 +113,12 @@ export async function getJobStatus(jobId: string): Promise<JobStatusDto> {
 
 export async function getJobResult(jobId: string): Promise<StandardJobResult> {
   return invoke<StandardJobResult>("get_job_result", { jobId });
+}
+
+export async function inspectPluginBatch(
+  request: StartPluginBatchRequest,
+): Promise<BatchPreflightReport> {
+  return invoke<BatchPreflightReport>("inspect_plugin_batch", { request });
 }
 
 export async function startPluginBatch(request: StartPluginBatchRequest): Promise<TaskSnapshot> {
