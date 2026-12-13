@@ -16,6 +16,8 @@ export const errors = {
   "errors.JOB_FAILED": "The job failed: {detail}",
   "errors.JOB_ABORTED": "The job was stopped.",
   "errors.PLUGIN_UNAVAILABLE": "The plugin is disabled or not installed.",
+  "errors.DEPENDENCY_ORDER_INVALID": "The selected plugin execution order is invalid: {detail}",
+  "errors.MISSING_UPSTREAM_ARTIFACT": "Required upstream plugin outputs are missing: {detail}",
   "errors.ARTIFACT_MISSING": "A plugin output file is missing on disk.",
   "errors.INVALID_ARTIFACT": "A plugin output file is invalid: {detail}",
   "errors.EMPTY_ARTIFACT": "A plugin output file is empty.",

@@ -19,6 +19,9 @@ export const errors: Translation<typeof en> = {
   "errors.JOB_FAILED": "Pekerjaan gagal: {detail}",
   "errors.JOB_ABORTED": "Pekerjaan dihentikan.",
   "errors.PLUGIN_UNAVAILABLE": "Plugin dinonaktifkan atau belum terpasang.",
+  "errors.DEPENDENCY_ORDER_INVALID": "Urutan eksekusi plugin yang dipilih tidak valid: {detail}",
+  "errors.MISSING_UPSTREAM_ARTIFACT":
+    "Keluaran plugin hulu yang dibutuhkan belum tersedia: {detail}",
   "errors.ARTIFACT_MISSING": "Berkas output plugin tidak ditemukan di disk.",
   "errors.INVALID_ARTIFACT": "Berkas output plugin tidak valid: {detail}",
   "errors.EMPTY_ARTIFACT": "Berkas output plugin kosong.",
