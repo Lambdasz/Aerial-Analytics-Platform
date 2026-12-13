@@ -120,6 +120,7 @@ fn test_assemble_plugin_bundle_pure() {
         },
         execution: None,
         assets: Vec::new(),
+        consumes: Vec::new(),
     };
 
     let inputs_spec = InputsSpec {
@@ -171,6 +172,7 @@ fn test_demo_tagged_plugins_start_disabled() {
         },
         execution: None,
         assets: Vec::new(),
+        consumes: Vec::new(),
     };
     assert!(default_enabled(&manifest(&[])));
     assert!(default_enabled(&manifest(&["vegetation", "rust"])));
@@ -194,4 +196,207 @@ fn test_demo_tagged_plugins_start_disabled() {
         serde_json::json!({}),
     );
     assert!(!bundle.enabled);
+}
+
+fn minimal_yaml_with_consumes(plugin_id: &str, consumes_block: &str) -> String {
+    format!(
+        r#"manifest_version: 1
+metadata:
+  id: {plugin_id}
+  name: Test Plugin
+  version: 1.0.0
+  description: Test description
+runtime:
+  type: python
+  entrypoint: main.py
+parameters:
+  - name: mask_source
+    label: Mask Source
+    type: select
+    options:
+      - auto
+      - file
+    default: auto
+  - name: mask_path
+    label: Mask Path
+    type: string
+    default: ""
+  - name: threshold
+    label: Threshold
+    type: number
+    default: 0.1
+inputs:
+  granularity: single_image
+  supported_mime_types:
+    - image/jpeg
+outputs:
+  metrics: []
+  artifacts: []
+{consumes_block}"#
+    )
+}
+
+#[test]
+fn test_parse_plugin_yaml_accepts_valid_consumes_and_defaults_when_omitted() {
+    use super::super::parse_and_validate_plugin_yaml;
+
+    let without_consumes =
+        parse_and_validate_plugin_yaml(&minimal_yaml_with_consumes("plug-a", ""))
+            .expect("manifest without consumes should parse");
+    assert!(without_consumes.manifest.consumes.is_empty());
+
+    let with_consumes = parse_and_validate_plugin_yaml(&minimal_yaml_with_consumes(
+        "vegetation-coverage-analytics",
+        r#"consumes:
+  - from_plugin: rgb-vegetation-detection
+    artifact: vegetation_mask
+    path_param: mask_path
+    format_prefix: image/
+    set_params:
+      mask_source: file
+"#,
+    ))
+    .expect("manifest with valid consumes should parse");
+
+    assert_eq!(with_consumes.manifest.consumes.len(), 1);
+    let rule = &with_consumes.manifest.consumes[0];
+    assert_eq!(rule.from_plugin, "rgb-vegetation-detection");
+    assert_eq!(rule.artifact, "vegetation_mask");
+    assert_eq!(rule.path_param, "mask_path");
+    assert_eq!(rule.format_prefix.as_deref(), Some("image/"));
+    assert_eq!(
+        rule.set_params.get("mask_source"),
+        Some(&serde_json::json!("file"))
+    );
+
+    let bundle = assemble_plugin_bundle(
+        PathBuf::from("/path/to/plugin"),
+        with_consumes.manifest,
+        with_consumes.inputs_spec,
+        with_consumes.inputs_raw,
+        with_consumes.parameters_raw,
+        with_consumes.outputs_raw,
+    );
+    let summary = bundle.to_summary();
+    assert_eq!(summary.consumes.len(), 1);
+    assert_eq!(summary.consumes[0].from_plugin, "rgb-vegetation-detection");
+    assert_eq!(summary.consumes[0].artifact, "vegetation_mask");
+    assert_eq!(summary.consumes[0].path_param, "mask_path");
+}
+
+#[test]
+fn test_parse_plugin_yaml_rejects_invalid_consumes() {
+    use super::super::parse_and_validate_plugin_yaml;
+
+    let cases = [
+        (
+            "self dependency",
+            "rgb-vegetation-detection",
+            r#"consumes:
+  - from_plugin: rgb-vegetation-detection
+    artifact: vegetation_mask
+    path_param: mask_path
+"#,
+        ),
+        (
+            "invalid from_plugin id",
+            "consumer-a",
+            r#"consumes:
+  - from_plugin: InvalidUpper
+    artifact: vegetation_mask
+    path_param: mask_path
+"#,
+        ),
+        (
+            "invalid artifact key",
+            "consumer-a",
+            r#"consumes:
+  - from_plugin: upstream-plugin
+    artifact: Bad-Key
+    path_param: mask_path
+"#,
+        ),
+        (
+            "undeclared path_param",
+            "consumer-a",
+            r#"consumes:
+  - from_plugin: upstream-plugin
+    artifact: vegetation_mask
+    path_param: missing_path
+"#,
+        ),
+        (
+            "non-string path_param",
+            "consumer-a",
+            r#"consumes:
+  - from_plugin: upstream-plugin
+    artifact: vegetation_mask
+    path_param: threshold
+"#,
+        ),
+        (
+            "undeclared set_params key",
+            "consumer-a",
+            r#"consumes:
+  - from_plugin: upstream-plugin
+    artifact: vegetation_mask
+    path_param: mask_path
+    set_params:
+      unknown_flag: true
+"#,
+        ),
+        (
+            "set_params targeting path_param",
+            "consumer-a",
+            r#"consumes:
+  - from_plugin: upstream-plugin
+    artifact: vegetation_mask
+    path_param: mask_path
+    set_params:
+      mask_path: /tmp/fixed.png
+"#,
+        ),
+        (
+            "null value in set_params",
+            "consumer-a",
+            r#"consumes:
+  - from_plugin: upstream-plugin
+    artifact: vegetation_mask
+    path_param: mask_path
+    set_params:
+      mask_source: null
+"#,
+        ),
+        (
+            "duplicate path_param across entries",
+            "consumer-a",
+            r#"consumes:
+  - from_plugin: upstream-a
+    artifact: mask_a
+    path_param: mask_path
+  - from_plugin: upstream-b
+    artifact: mask_b
+    path_param: mask_path
+"#,
+        ),
+        (
+            "empty format_prefix",
+            "consumer-a",
+            r#"consumes:
+  - from_plugin: upstream-a
+    artifact: mask_a
+    path_param: mask_path
+    format_prefix: "   "
+"#,
+        ),
+    ];
+
+    for (label, plugin_id, consumes_block) in cases {
+        let yaml = minimal_yaml_with_consumes(plugin_id, consumes_block);
+        let err = parse_and_validate_plugin_yaml(&yaml).unwrap_err();
+        assert!(
+            matches!(err, PluginError::SubcontractInvalid { .. }),
+            "case '{label}' expected SubcontractInvalid, got {err:?}"
+        );
+    }
 }

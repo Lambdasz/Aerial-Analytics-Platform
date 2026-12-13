@@ -57,6 +57,7 @@ pub(super) fn mock_plugin_bundle(
                 gpu: None,
             }),
             assets: Vec::new(),
+            consumes: Vec::new(),
         },
         parameters_raw: serde_json::json!({}),
         inputs_spec: InputsSpec {
@@ -106,6 +107,7 @@ pub(super) fn make_bundle(id: &str, enabled: bool, timeout_seconds: Option<u64>)
                 gpu: None,
             }),
             assets: Vec::new(),
+            consumes: Vec::new(),
         },
         inputs_spec: InputsSpec {
             granularity: "single_image".to_string(),

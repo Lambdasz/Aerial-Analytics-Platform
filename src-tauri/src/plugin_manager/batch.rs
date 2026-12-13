@@ -847,6 +847,7 @@ mod tests {
                 },
                 execution: None,
                 assets: vec![],
+                consumes: vec![],
             },
             inputs_spec: InputsSpec {
                 granularity: "single_image".to_string(),

@@ -77,6 +77,7 @@ pub(super) fn mock_bundle(id: &str) -> PluginBundle {
                 gpu: None,
             }),
             assets: Vec::new(),
+            consumes: Vec::new(),
         },
         inputs_spec: default_inputs_spec(),
         inputs_raw: serde_json::json!({

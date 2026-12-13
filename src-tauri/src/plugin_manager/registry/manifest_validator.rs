@@ -4,8 +4,13 @@
 //!
 //! Strictly pure: zero filesystem, async runtime, database, lock, clock, or app state access.
 
+use std::collections::{HashMap, HashSet};
+
 use super::super::error::PluginError;
-use super::super::models::{is_valid_plugin_id, InputsSpec, PluginManifest, UnifiedPluginContract};
+use super::super::models::{
+    extract_parameters_slice, is_valid_plugin_id, InputsSpec, PluginArtifactConsumption,
+    PluginManifest, UnifiedPluginContract,
+};
 use super::index::is_safe_relative_path;
 use super::section_validators::{
     validate_inputs_value, validate_outputs_value, validate_parameters_value,
@@ -118,6 +123,138 @@ fn validate_manifest_header(
     Ok(())
 }
 
+/// Returns `true` when `key` matches canonical `^[a-z0-9_]+$` identifier syntax.
+fn is_valid_snake_key(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// Maps `PluginError::SubcontractInvalid` concisely for manifest validation failures.
+fn subcontract_err(path_label: &str, message: impl Into<String>) -> PluginError {
+    PluginError::SubcontractInvalid {
+        path: path_label.to_string(),
+        message: message.into(),
+    }
+}
+
+/// Validates declared upstream `consumes` entries against plugin ID and parameter definitions.
+///
+/// # Purity
+/// Pure deterministic validator; zero I/O, zero mutation.
+fn validate_consumes(
+    plugin_id: &str,
+    consumes: &[PluginArtifactConsumption],
+    parameters_raw: &serde_json::Value,
+    path_label: &str,
+) -> Result<(), PluginError> {
+    if consumes.is_empty() {
+        return Ok(());
+    }
+
+    let param_types: HashMap<&str, &str> = extract_parameters_slice(parameters_raw)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let name = p.get("name")?.as_str()?;
+            let kind = p.get("type")?.as_str()?;
+            Some((name, kind))
+        })
+        .collect();
+
+    let mut seen_path_params: HashSet<&str> = HashSet::with_capacity(consumes.len());
+
+    for (idx, rule) in consumes.iter().enumerate() {
+        if !is_valid_plugin_id(&rule.from_plugin) {
+            return Err(subcontract_err(
+                path_label,
+                format!(
+                    "consumes[{idx}].from_plugin '{}' must match ^[a-z0-9-_]+$",
+                    rule.from_plugin
+                ),
+            ));
+        }
+        if rule.from_plugin == plugin_id {
+            return Err(subcontract_err(
+                path_label,
+                format!("consumes[{idx}] cannot reference its own plugin id '{plugin_id}'"),
+            ));
+        }
+        if !is_valid_snake_key(&rule.artifact) {
+            return Err(subcontract_err(
+                path_label,
+                format!(
+                    "consumes[{idx}].artifact '{}' must match ^[a-z0-9_]+$",
+                    rule.artifact
+                ),
+            ));
+        }
+        if !seen_path_params.insert(rule.path_param.as_str()) {
+            return Err(subcontract_err(
+                path_label,
+                format!(
+                    "consumes[{idx}].path_param '{}' duplicates an earlier rule",
+                    rule.path_param
+                ),
+            ));
+        }
+        match param_types.get(rule.path_param.as_str()).copied() {
+            Some("string") => {}
+            Some(other) => {
+                return Err(subcontract_err(
+                    path_label,
+                    format!(
+                        "consumes[{idx}].path_param '{}' must reference a 'string' parameter, found '{other}'",
+                        rule.path_param
+                    ),
+                ));
+            }
+            None => {
+                return Err(subcontract_err(
+                    path_label,
+                    format!(
+                        "consumes[{idx}].path_param '{}' is not declared in parameters",
+                        rule.path_param
+                    ),
+                ));
+            }
+        }
+        if rule
+            .format_prefix
+            .as_deref()
+            .is_some_and(|prefix| prefix.trim().is_empty())
+        {
+            return Err(subcontract_err(
+                path_label,
+                format!("consumes[{idx}].format_prefix must not be blank when present"),
+            ));
+        }
+        for (key, value) in &rule.set_params {
+            if key == &rule.path_param {
+                return Err(subcontract_err(
+                    path_label,
+                    format!("consumes[{idx}].set_params cannot overwrite path_param '{key}'"),
+                ));
+            }
+            if !param_types.contains_key(key.as_str()) {
+                return Err(subcontract_err(
+                    path_label,
+                    format!("consumes[{idx}].set_params key '{key}' is not declared in parameters"),
+                ));
+            }
+            if value.is_null() {
+                return Err(subcontract_err(
+                    path_label,
+                    format!("consumes[{idx}].set_params['{key}'] cannot be null"),
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
 /// Parses and strictly validates a unified single-file `plugin.yaml` contract against `plugin.schema.yaml`.
 ///
 /// # Purity
@@ -139,6 +276,12 @@ pub(crate) fn parse_and_validate_plugin_yaml(
     validate_parameters_value(&contract.parameters, "plugin.yaml")?;
     let inputs_spec = validate_inputs_value(&contract.inputs, "plugin.yaml")?;
     validate_outputs_value(&contract.outputs, "plugin.yaml")?;
+    validate_consumes(
+        &manifest.metadata.id,
+        &manifest.consumes,
+        &contract.parameters,
+        "plugin.yaml",
+    )?;
     crate::plugin_manager::assets::core::validate_assets(&contract.assets).map_err(|message| {
         PluginError::SubcontractInvalid {
             path: "plugin.yaml".to_string(),
