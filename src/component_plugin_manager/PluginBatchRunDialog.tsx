@@ -235,7 +235,7 @@ export function PluginBatchRunDialog({
     try {
       const snapshot = await startPluginBatch({
         scope,
-        pluginIds: batchPluginIdsPayload(enabledPlugins, activePlugins),
+        pluginIds: batchPluginIdsPayload(activePlugins),
       });
       onBatchStarted(snapshot);
       onClose();
