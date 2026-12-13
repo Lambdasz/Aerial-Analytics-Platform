@@ -116,3 +116,122 @@ fn delete_removes_rows() {
     assert_eq!(delete_for_image(&conn, "img-1").unwrap(), 1);
     assert!(latest_for_image(&conn, "img-1").unwrap().is_empty());
 }
+
+#[test]
+fn artifact_lookup_for_plugin_ignores_same_key_from_other_plugins() {
+    let conn = memory_db();
+    upsert_result(
+        &conn,
+        "img-1",
+        None,
+        "rgb-vegetation-detection",
+        Some("exec-m4"),
+        &json!({}),
+        &json!({
+            "vegetation_mask": { "file_path": "/tmp/m4_mask.png", "format": "image/png" }
+        }),
+    )
+    .unwrap();
+    upsert_result(
+        &conn,
+        "img-1",
+        None,
+        "vegetation-coverage-analytics",
+        Some("exec-m5"),
+        &json!({}),
+        &json!({
+            "vegetation_mask": { "file_path": "/tmp/m5_echo_mask.png", "format": "image/png" }
+        }),
+    )
+    .unwrap();
+
+    let found = latest_artifact_for_plugin(
+        &conn,
+        "img-1",
+        "rgb-vegetation-detection",
+        "vegetation_mask",
+        Some("image/"),
+    )
+    .unwrap();
+    assert_eq!(found.as_deref(), Some("/tmp/m4_mask.png"));
+
+    assert!(latest_artifact_for_plugin(
+        &conn,
+        "img-1",
+        "other-plugin",
+        "vegetation_mask",
+        Some("image/"),
+    )
+    .unwrap()
+    .is_none());
+
+    assert!(latest_artifact_for_plugin(
+        &conn,
+        "img-1",
+        "rgb-vegetation-detection",
+        "vegetation_mask",
+        Some("application/"),
+    )
+    .unwrap()
+    .is_none());
+}
+
+#[test]
+fn stored_artifacts_for_images_batches_lookup_across_multiple_images() {
+    let conn = memory_db();
+    upsert_result(
+        &conn,
+        "img-1",
+        None,
+        "rgb-vegetation-detection",
+        None,
+        &json!({}),
+        &json!({
+            "vegetation_mask": { "file_path": "/tmp/m4_1.png", "format": "image/png" }
+        }),
+    )
+    .unwrap();
+    upsert_result(
+        &conn,
+        "img-2",
+        None,
+        "vegetation-coverage-analytics",
+        None,
+        &json!({}),
+        &json!({
+            "vegetation_mask": { "file_path": "/tmp/m5_2.png", "format": "image/png" }
+        }),
+    )
+    .unwrap();
+    upsert_result(
+        &conn,
+        "img-3",
+        None,
+        "rgb-vegetation-detection",
+        None,
+        &json!({}),
+        &json!({
+            "vegetation_mask": { "file_path": "/tmp/m4_3.png", "format": "image/png" }
+        }),
+    )
+    .unwrap();
+
+    let ids = vec![
+        "img-1".to_string(),
+        "img-2".to_string(),
+        "img-3".to_string(),
+    ];
+    let map = stored_artifacts_for_images(
+        &conn,
+        &ids,
+        "rgb-vegetation-detection",
+        "vegetation_mask",
+        Some("image/"),
+    )
+    .unwrap();
+
+    assert_eq!(map.len(), 2);
+    assert_eq!(map.get("img-1").map(String::as_str), Some("/tmp/m4_1.png"));
+    assert_eq!(map.get("img-3").map(String::as_str), Some("/tmp/m4_3.png"));
+    assert!(!map.contains_key("img-2"));
+}

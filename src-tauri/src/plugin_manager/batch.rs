@@ -34,6 +34,7 @@ use crate::models::Image;
 use crate::modules::module_01::flight_session;
 use crate::plugin_manager::error::{CommandError, PluginError};
 use crate::plugin_manager::executor::{self, StartJobRequestDto};
+use crate::plugin_manager::models::PluginArtifactConsumption;
 use crate::plugin_manager::registry::PluginRegistry;
 use crate::services::background_tasks::BackgroundTasks;
 
@@ -70,10 +71,11 @@ pub struct PlannedSessionImages {
 }
 
 /// Lightweight plugin descriptor resolved for a batch plan.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlannedPlugin {
     pub id: String,
     pub name: String,
+    pub consumes: Vec<PluginArtifactConsumption>,
 }
 
 /// Single `(image, plugin)` execution step in a [`BatchPlan`].
@@ -245,6 +247,7 @@ pub(crate) fn select_batch_plugins(
             .map(|bundle| PlannedPlugin {
                 id: bundle.manifest.metadata.id.clone(),
                 name: bundle.manifest.metadata.name.clone(),
+                consumes: bundle.manifest.consumes.clone(),
             })
             .collect();
         enabled.sort_by(|a, b| {
@@ -275,6 +278,7 @@ pub(crate) fn select_batch_plugins(
             Ok(PlannedPlugin {
                 id: bundle.manifest.metadata.id.clone(),
                 name: bundle.manifest.metadata.name.clone(),
+                consumes: bundle.manifest.consumes.clone(),
             })
         })
         .collect()
@@ -929,10 +933,12 @@ mod tests {
             PlannedPlugin {
                 id: "p-veg".to_string(),
                 name: "Vegetation".to_string(),
+                consumes: vec![],
             },
             PlannedPlugin {
                 id: "p-tree".to_string(),
                 name: "Tree Count".to_string(),
+                consumes: vec![],
             },
         ];
 
@@ -986,6 +992,7 @@ mod tests {
             &[PlannedPlugin {
                 id: "p1".to_string(),
                 name: "P1".to_string(),
+                consumes: vec![],
             }],
         )
         .unwrap_err();
