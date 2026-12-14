@@ -140,17 +140,17 @@ pub(crate) fn pending_for_session(
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    let mut pending = Vec::new();
-    for (id, path) in rows {
-        let image_id = Uuid::parse_str(&id).map_err(|err| {
-            SessionError::Storage(format!("invalid queued image id '{id}': {err}"))
-        })?;
-        pending.push(PendingImage {
-            image_id,
-            path: PathBuf::from(path),
-        });
-    }
-    Ok(pending)
+    rows.into_iter()
+        .map(|(id, path)| {
+            let image_id = Uuid::parse_str(&id).map_err(|err| {
+                SessionError::Storage(format!("invalid queued image id '{id}': {err}"))
+            })?;
+            Ok(PendingImage {
+                image_id,
+                path: PathBuf::from(path),
+            })
+        })
+        .collect()
 }
 
 /// Whether `image_id` is still waiting for a score.
@@ -354,12 +354,9 @@ pub(crate) fn copy_paired_dng_scores(
 
 /// Number of standalone DNGs (no same-stem JPEG sibling) in `session_id`.
 ///
-/// A standalone DNG is never queued and never scored — see
-/// [`blur_score_for_copy`](super::blur_detection::blur_score_for_copy)'s
-/// module docs — so this is the count [`super::flight_session::reclassify_session_blur`]
-/// excludes from its baseline (and clears any stale flag on), reported to
-/// the background-task UI as deliberately skipped rather than silently
-/// dropped.
+/// The background task reports these images as skipped.
+/// [`super::flight_session::reclassify_session_blur`] excludes them from
+/// the baseline and clears any stale blur flag.
 ///
 /// # Purity
 ///

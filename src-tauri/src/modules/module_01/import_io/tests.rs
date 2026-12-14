@@ -1,5 +1,6 @@
 use std::io;
 
+use super::copy_and_record::{fill_missing, record_images, Recorded};
 use super::publish::*;
 use super::scan::*;
 use super::trash::*;
@@ -346,7 +347,7 @@ fn session_import_flags_one_clear_outlier_among_sharp_images() {
     let db = test_db();
     let session_id = session(&db);
 
-    let mut source_paths: Vec<PathBuf> = (0..5)
+    let source_paths: Vec<PathBuf> = (0..5)
         .map(|n| {
             write_checkerboard_jpeg_phased(
                 source_dir.path(),
@@ -355,12 +356,14 @@ fn session_import_flags_one_clear_outlier_among_sharp_images() {
                 n,
             )
         })
+        .chain(std::iter::once_with(|| {
+            write_flat_jpeg(
+                source_dir.path(),
+                "blurry.jpg",
+                blur_detection::BLUR_SCORE_LONG_EDGE_PX,
+            )
+        }))
         .collect();
-    source_paths.push(write_flat_jpeg(
-        source_dir.path(),
-        "blurry.jpg",
-        blur_detection::BLUR_SCORE_LONG_EDGE_PX,
-    ));
 
     let report = run_import(
         &db,
@@ -1108,13 +1111,8 @@ fn pair_with_an_unpersistable_jpeg_still_imports_the_dng() {
     let jpeg_candidate = hash_file(&jpeg).expect("hash jpeg");
     let dng_candidate = hash_file(&dng).expect("hash dng");
     fs::remove_file(&jpeg).expect("remove jpeg source");
-    let outcomes = ImportScope {
-        db: &db,
-        dest_dir: &dest_dir,
-        session_id,
-        profiles: &[],
-    }
-    .pair(&jpeg_candidate, &dng_candidate);
+    let scope = ImportScope::new(&db, &dest_dir, session_id, &[]);
+    let outcomes = scope.pair(&jpeg_candidate, &dng_candidate);
     assert!(matches!(&outcomes[0], CandidateOutcome::Rejected { .. }));
     assert!(matches!(
         &outcomes[1],
@@ -1149,13 +1147,8 @@ fn pair_with_an_unpersistable_dng_still_imports_the_jpeg() {
     let jpeg_candidate = hash_file(&jpeg).expect("hash jpeg");
     let dng_candidate = hash_file(&dng).expect("hash dng");
     fs::remove_file(&dng).expect("remove dng source");
-    let outcomes = ImportScope {
-        db: &db,
-        dest_dir: &dest_dir,
-        session_id,
-        profiles: &[],
-    }
-    .pair(&jpeg_candidate, &dng_candidate);
+    let scope = ImportScope::new(&db, &dest_dir, session_id, &[]);
+    let outcomes = scope.pair(&jpeg_candidate, &dng_candidate);
     assert!(matches!(
         &outcomes[0],
         CandidateOutcome::Imported(file) if !file.not_analysis_ready
@@ -1304,11 +1297,7 @@ fn dangling_raw_sibling_is_reported_as_not_ready() {
 #[test]
 fn picked_folder_is_not_a_file() {
     let source_dir = tempfile::tempdir().expect("source dir");
-    let entries = scan_sources(
-        &sources(&[source_dir.path().to_path_buf()]),
-        false,
-        &mut Vec::new(),
-    );
+    let entries = scan_sources(&sources(&[source_dir.path().to_path_buf()]), false).entries;
     assert!(matches!(
         &entries[0],
         Err(RejectedFile {
@@ -1536,12 +1525,12 @@ fn pair_with_jpeg_already_in_project_links_retroactively() {
         &project_id.to_string(),
         &session_id.to_string(),
     );
-    let mut leftover: Vec<String> = fs::read_dir(&dest_dir)
+    let leftover: Vec<String> = fs::read_dir(&dest_dir)
         .expect("session folder")
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .sorted()
         .collect();
-    leftover.sort();
     assert_eq!(
         leftover,
         vec!["DJI_0005.DNG".to_string(), "DJI_0005.JPG".to_string()],
@@ -1780,13 +1769,8 @@ fn pair_survivor_case(lossing_side: PairSide) {
         .expect("racing row in place");
     }
 
-    let outcomes = ImportScope {
-        db: &db,
-        dest_dir: &dest_dir,
-        session_id,
-        profiles: &[],
-    }
-    .pair(&jpeg_candidate, &dng_candidate);
+    let scope = ImportScope::new(&db, &dest_dir, session_id, &[]);
+    let outcomes = scope.pair(&jpeg_candidate, &dng_candidate);
     let duplicate = outcomes
         .iter()
         .find_map(|outcome| match outcome {
@@ -1896,11 +1880,7 @@ fn folder_scan_ignores_other_extensions() {
     write_dng(source_dir.path(), "keep.DNG", 10, 10);
     fs::write(source_dir.path().join("notes.txt"), b"ignore me").expect("txt");
 
-    let entries = scan_sources(
-        &sources(&[source_dir.path().to_path_buf()]),
-        true,
-        &mut Vec::new(),
-    );
+    let entries = scan_sources(&sources(&[source_dir.path().to_path_buf()]), true).entries;
     assert_eq!(entries.len(), 2);
     assert!(entries.iter().all(Result::is_ok));
 }
@@ -1919,11 +1899,7 @@ fn folder_scan_walks_subfolders() {
     fs::create_dir_all(&hidden).expect("hidden");
     write_jpeg(&hidden, "old.JPG");
 
-    let entries = scan_sources(
-        &sources(&[source_dir.path().to_path_buf()]),
-        true,
-        &mut Vec::new(),
-    );
+    let entries = scan_sources(&sources(&[source_dir.path().to_path_buf()]), true).entries;
     assert_eq!(
         entries.len(),
         3,
@@ -1976,12 +1952,12 @@ fn nested_folder_with_duplicate_file_names_imports_with_suffixes() {
         &project_id.to_string(),
         &session_id.to_string(),
     );
-    let mut on_disk: Vec<String> = fs::read_dir(&dest_dir)
+    let on_disk: Vec<String> = fs::read_dir(&dest_dir)
         .expect("session folder")
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .sorted()
         .collect();
-    on_disk.sort();
     assert_eq!(
         on_disk,
         vec!["DJI_0001 (2).JPG".to_string(), "DJI_0001.JPG".to_string()],
@@ -2007,11 +1983,7 @@ fn folder_scan_includes_symlinked_image_files_and_skips_symlinked_directories() 
     let symlinked_dir = source_dir.path().join("symdir");
     std::os::unix::fs::symlink(&outside_sub, &symlinked_dir).expect("symlink dir");
 
-    let entries = scan_sources(
-        &sources(&[source_dir.path().to_path_buf()]),
-        true,
-        &mut Vec::new(),
-    );
+    let entries = scan_sources(&sources(&[source_dir.path().to_path_buf()]), true).entries;
     assert_eq!(
         entries.len(),
         1,
@@ -2086,7 +2058,7 @@ fn picked_non_image_is_rejected_before_being_read() {
     let video = source_dir.path().join("flight.mp4");
     fs::write(&video, b"not an image").expect("video");
 
-    let entries = scan_sources(&sources(&[video]), false, &mut Vec::new());
+    let entries = scan_sources(&sources(&[video]), false).entries;
     assert_eq!(entries.len(), 1);
     match &entries[0] {
         Err(RejectedFile {
@@ -2099,22 +2071,26 @@ fn picked_non_image_is_rejected_before_being_read() {
 
 /// Every file under `<library_root>/.trash/`, for layout assertions.
 fn trash_files(library_root: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let Ok(root) = fs::read_dir(library_root.join(".trash")) else {
-        return out;
-    };
-    let mut stack: Vec<PathBuf> = root.flatten().map(|entry| entry.path()).collect();
-    while let Some(path) = stack.pop() {
-        if path.is_dir() {
-            if let Ok(entries) = fs::read_dir(&path) {
-                stack.extend(entries.flatten().map(|entry| entry.path()));
-            }
-        } else {
-            out.push(path);
+    fn files_under(path: PathBuf) -> Vec<PathBuf> {
+        if !path.is_dir() {
+            return vec![path];
         }
+        let Ok(entries) = fs::read_dir(path) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .flat_map(|entry| files_under(entry.path()))
+            .collect()
     }
-    out.sort();
-    out
+
+    let Ok(root) = fs::read_dir(library_root.join(".trash")) else {
+        return Vec::new();
+    };
+    root.flatten()
+        .flat_map(|entry| files_under(entry.path()))
+        .sorted()
+        .collect()
 }
 
 #[test]
@@ -2198,20 +2174,22 @@ fn sweep_trashes_two_same_named_orphans_without_overwrite() {
             b"second two".as_slice(),
         ),
     ];
-    let mut orphans = Vec::new();
-    for ((project, session), content) in &layouts {
-        let images = library
-            .path()
-            .join("projects")
-            .join(project)
-            .join("sessions")
-            .join(session)
-            .join("images");
-        fs::create_dir_all(&images).expect("layout");
-        let orphan = images.join("DJI_0001.JPG");
-        fs::write(&orphan, content).expect("orphan");
-        orphans.push(orphan);
-    }
+    let orphans: Vec<_> = layouts
+        .iter()
+        .map(|((project, session), content)| {
+            let images = library
+                .path()
+                .join("projects")
+                .join(project)
+                .join("sessions")
+                .join(session)
+                .join("images");
+            fs::create_dir_all(&images).expect("layout");
+            let orphan = images.join("DJI_0001.JPG");
+            fs::write(&orphan, content).expect("orphan");
+            orphan
+        })
+        .collect();
 
     let scopes = std::collections::HashSet::from([
         ("p1".to_string(), "s1".to_string()),
@@ -2240,11 +2218,11 @@ fn sweep_trashes_two_same_named_orphans_without_overwrite() {
             .count(),
         2
     );
-    let mut contents: Vec<String> = trashed
+    let contents: Vec<String> = trashed
         .iter()
         .map(|path| fs::read_to_string(path).expect("content"))
+        .sorted()
         .collect();
-    contents.sort();
     assert_eq!(contents, ["first one", "second two"]);
     assert!(orphans.iter().all(|path| !path.exists()));
 }
@@ -2585,7 +2563,7 @@ fn legacy_dng_row_is_not_analysis_ready() {
 
 #[test]
 fn metadata_merge_fills_only_missing_fields() {
-    let mut jpeg = ImageMetadata {
+    let jpeg = ImageMetadata {
         format: Some(ImageFormat::Jpeg),
         width: Some(640),
         ..ImageMetadata::default()
@@ -2597,7 +2575,7 @@ fn metadata_merge_fills_only_missing_fields() {
         gps_latitude: Some(-7.5),
         ..ImageMetadata::default()
     };
-    fill_missing(&mut jpeg, &dng);
+    let jpeg = fill_missing(jpeg, &dng);
     assert_eq!(jpeg.width, Some(640), "present values are kept");
     assert_eq!(jpeg.height, Some(3000));
     assert_eq!(jpeg.gps_latitude, Some(-7.5));
@@ -2614,15 +2592,17 @@ fn write_tagged_jpeg(dir: &Path, name: &str, make: &str, model: &str, xmp: &str)
     let mut tiff = vec![0x49, 0x49, 0x2A, 0x00];
     tiff.extend_from_slice(&8u32.to_le_bytes());
     tiff.extend_from_slice(&(strings.len() as u16).to_le_bytes());
-    let mut data = Vec::new();
-    for (tag, text) in [0x010Fu16, 0x0110].into_iter().zip(strings) {
+    let offsets = [data_start, data_start + make.len() + 1];
+    for ((tag, text), offset) in [0x010Fu16, 0x0110].into_iter().zip(strings).zip(offsets) {
         tiff.extend_from_slice(&tag.to_le_bytes());
         tiff.extend_from_slice(&2u16.to_le_bytes()); // ASCII
         tiff.extend_from_slice(&(text.len() as u32 + 1).to_le_bytes());
-        tiff.extend_from_slice(&((data_start + data.len()) as u32).to_le_bytes());
-        data.extend_from_slice(text.as_bytes());
-        data.push(0);
+        tiff.extend_from_slice(&(offset as u32).to_le_bytes());
     }
+    let data: Vec<_> = strings
+        .iter()
+        .flat_map(|text| text.bytes().chain(std::iter::once(0)))
+        .collect();
     tiff.extend_from_slice(&0u32.to_le_bytes());
     tiff.extend_from_slice(&data);
     let segment = |payload: Vec<u8>| {

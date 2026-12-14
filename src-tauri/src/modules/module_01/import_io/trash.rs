@@ -126,47 +126,38 @@ pub(crate) fn cleanup_orphaned_copies_older_than(
         return 0;
     }
 
-    let mut moved = 0usize;
-    let mut moved_scopes = std::collections::HashSet::new();
-    // One batch folder per sweep: every file this sweep removes lands in the
-    // same folder, so it can be restored wholesale. The folder is created
-    // lazily by the first move; a sweep that moves nothing leaves no `.trash`.
+    // One batch folder per sweep, created lazily by the first move.
     let batch = new_trash_batch(library_root);
-    for path in &candidates {
-        if referenced.contains(&normalize_path(path)) {
-            continue;
-        }
-        let Ok(metadata) = fs::metadata(path) else {
-            continue;
-        };
-        let old_enough = metadata
-            .modified()
-            .ok()
-            .and_then(|modified| now.duration_since(modified).ok())
-            .is_some_and(|age| age >= min_age);
-        if !old_enough {
-            continue;
-        }
-        match trash_orphan(path, library_root, &batch) {
-            Ok(()) => {
-                moved += 1;
-                if let Some(scope) = scope_of(path, library_root) {
-                    moved_scopes.insert(scope);
-                }
-            }
+    let moved_paths: Vec<_> = candidates
+        .iter()
+        .filter(|path| !referenced.contains(&normalize_path(path)))
+        .filter(|path| {
+            fs::metadata(path)
+                .and_then(|metadata| metadata.modified())
+                .ok()
+                .and_then(|modified| now.duration_since(modified).ok())
+                .is_some_and(|age| age >= min_age)
+        })
+        .filter(|path| match trash_orphan(path, library_root, &batch) {
+            Ok(()) => true,
             Err(err) => {
                 eprintln!(
                     "warning: could not move a library orphan to trash ({:?})",
                     err.kind()
                 );
+                false
             }
-        }
-    }
-    if moved > 0 {
+        })
+        .collect();
+    if !moved_paths.is_empty() {
         // Prune only the folders that actually emptied, never all of them.
+        let moved_scopes = moved_paths
+            .iter()
+            .filter_map(|path| scope_of(path, library_root))
+            .collect();
         prune_session_layout_dirs(library_root, &moved_scopes);
     }
-    moved
+    moved_paths.len()
 }
 
 /// Moves an unreferenced file into the sweep's `.trash` batch folder.
@@ -412,57 +403,49 @@ pub(super) fn library_image_files(
     library_root: &Path,
     known_scopes: &std::collections::HashSet<(String, String)>,
 ) -> Vec<PathBuf> {
-    let mut files = Vec::new();
     let projects_root = library_root.join("projects");
     if !is_real_directory(&projects_root) {
-        return files;
+        return Vec::new();
     }
     let Ok(projects) = fs::read_dir(&projects_root) else {
-        return files;
+        return Vec::new();
     };
-    for project in projects.flatten() {
-        if !is_layout_id(&project.file_name()) {
-            continue;
-        }
-        if !entry_is_real_directory(&project) {
-            continue;
-        }
-        let project_id = project.file_name().to_string_lossy().into_owned();
-        let sessions_dir = project.path().join("sessions");
-        if !is_real_directory(&sessions_dir) {
-            continue;
-        }
-        let Ok(sessions) = fs::read_dir(&sessions_dir) else {
-            continue;
-        };
-        for session in sessions.flatten() {
-            if !is_layout_id(&session.file_name()) {
-                continue;
+    projects
+        .flatten()
+        .filter(|project| is_layout_id(&project.file_name()) && entry_is_real_directory(project))
+        .flat_map(|project| {
+            let project_id = project.file_name().to_string_lossy().into_owned();
+            let sessions_dir = project.path().join("sessions");
+            if !is_real_directory(&sessions_dir) {
+                return Vec::new();
             }
-            let session_id = session.file_name().to_string_lossy().into_owned();
-            if !entry_is_real_directory(&session) {
-                continue;
-            }
-            if !known_scopes.contains(&(project_id.clone(), session_id)) {
-                // Not in this database — leave untouched.
-                continue;
-            }
-            let images_dir = session.path().join("images");
-            if !is_real_directory(&images_dir) {
-                continue;
-            }
-            let Ok(images) = fs::read_dir(&images_dir) else {
-                continue;
+            let Ok(sessions) = fs::read_dir(&sessions_dir) else {
+                return Vec::new();
             };
-            for image in images.flatten() {
-                let path = image.path();
-                if image.file_type().is_ok_and(|kind| kind.is_file()) {
-                    files.push(path);
-                }
-            }
-        }
-    }
-    files
+            sessions
+                .flatten()
+                .filter(|session| {
+                    is_layout_id(&session.file_name()) && entry_is_real_directory(session)
+                })
+                .filter_map(|session| {
+                    let session_id = session.file_name().to_string_lossy().into_owned();
+                    if !known_scopes.contains(&(project_id.clone(), session_id)) {
+                        return None;
+                    }
+                    let images_dir = session.path().join("images");
+                    if is_real_directory(&images_dir) {
+                        fs::read_dir(images_dir).ok()
+                    } else {
+                        None
+                    }
+                })
+                .flatten()
+                .flatten()
+                .filter(|image| image.file_type().is_ok_and(|kind| kind.is_file()))
+                .map(|image| image.path())
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// A single path segment that cannot climb out of the library layout.
@@ -534,15 +517,15 @@ fn is_safe_session_path(library_root: &Path, path: &Path, allow_missing_leaf: bo
     if !is_layout_id(parts[0]) || !is_layout_id(parts[2]) {
         return false;
     }
-    let mut current = library_root.join("projects");
-    match fs::symlink_metadata(&current) {
+    let projects_root = library_root.join("projects");
+    match fs::symlink_metadata(&projects_root) {
         Ok(meta) if meta.is_dir() => {}
         Err(err) if allow_missing_leaf && err.kind() == io::ErrorKind::NotFound => return true,
         _ => return false,
     }
-    for (index, part) in parts.iter().enumerate() {
-        current.push(part);
-        match fs::symlink_metadata(&current) {
+    for (index, _) in parts.iter().enumerate() {
+        let prefix: PathBuf = parts[..=index].iter().collect();
+        match fs::symlink_metadata(projects_root.join(prefix)) {
             Ok(meta) => {
                 let final_component = index + 1 == parts.len();
                 if meta.file_type().is_symlink() || (!final_component && !meta.file_type().is_dir())
@@ -595,9 +578,9 @@ fn create_safe_trash_parent(library_root: &Path, batch: &Path, target: &Path) ->
     let rel = target
         .strip_prefix(batch)
         .map_err(|_| io::ErrorKind::InvalidInput)?;
-    let mut current = batch.to_path_buf();
-    for part in rel {
-        current.push(part);
+    for (index, _) in rel.iter().enumerate() {
+        let prefix: PathBuf = rel.iter().take(index + 1).collect();
+        let current = batch.join(prefix);
         match fs::symlink_metadata(&current) {
             Ok(meta) if meta.file_type().is_dir() => {}
             Ok(_) => {

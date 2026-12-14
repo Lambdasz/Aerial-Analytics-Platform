@@ -4,9 +4,13 @@
 //! None of these functions read the disk. I/O fills [`ImportCandidate`]
 //! (header, hash, id) before they run, and applies [`ImportReport`] afterwards.
 
-use std::collections::{hash_map::Entry, BTreeMap, HashMap};
+mod pairing;
 
-use unicode_normalization::UnicodeNormalization;
+use std::collections::HashMap;
+
+use itertools::{Either, Itertools};
+
+pub(crate) use pairing::{find_retroactive_sibling, folding_for_os, pair_raw_siblings};
 
 use crate::models::image::ImageFormat;
 use crate::models::image::{
@@ -86,193 +90,22 @@ pub(crate) fn extension_of(file_name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// How the destination filesystem decides that two file names are the same
-/// file. The caller knows the target; the choice is per platform because the
-/// filesystems genuinely differ.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NameFolding {
-    /// Names are the same only when byte-identical (most Linux filesystems).
-    Exact,
-    /// NTFS: names that differ only by case are the same (per-character
-    /// simple upper-casing, as the volume's `$UpCase` table does). No
-    /// Unicode normalization: composed and decomposed accents are distinct
-    /// files.
-    Ntfs,
-    /// APFS/HFS+ in their default case-insensitive mode: names that differ
-    /// only by case or by canonical (NFC/NFD) form are the same. Case folding
-    /// is simple, per character, so `ß` stays distinct from `ss`.
-    Apfs,
+/// The destination basename for a candidate, or its invalid-name error.
+pub(super) fn candidate_basename(candidate: &ImportCandidate) -> Result<&str, ImportError> {
+    dest_basename(&candidate.file_name).ok_or_else(|| ImportError::InvalidFileName {
+        path: candidate.source_path.clone(),
+    })
 }
 
-/// The name-folding policy of the filesystem this build writes to.
-///
-/// The import destination is the app's library folder inside the OS
-/// app-data directory, which sits on the platform's default filesystem:
-/// NTFS on Windows, APFS on macOS, and a case-sensitive Linux filesystem
-/// elsewhere (where `Exact` is the only safe choice, since the build cannot
-/// know whether the data directory is on ext4, btrfs, or a case-insensitive
-/// mount).
-///
-/// # Purity
-///
-/// Pure, total (never fails).
-pub(crate) fn folding_for_os() -> NameFolding {
-    if cfg!(target_os = "windows") {
-        NameFolding::Ntfs
-    } else if cfg!(target_os = "macos") {
-        NameFolding::Apfs
-    } else {
-        NameFolding::Exact
+fn validate_candidate(candidate: &ImportCandidate) -> Result<(), ImportError> {
+    candidate_basename(candidate)?;
+    if candidate.content_hash.0.is_empty() {
+        return Err(ImportError::MissingContentHash {
+            path: candidate.source_path.clone(),
+        });
     }
-}
-
-/// Pairs `.jpg`/`.jpeg` candidates with the `.dng` of the same stem.
-///
-/// # Purity
-///
-/// Pure. Does not read the disk.
-///
-/// # Returns
-///
-/// `(jpeg_candidate_id, dng_candidate_id)` for every stem that has exactly
-/// one JPEG and one DNG, ordered by folded stem. A stem with two JPEGs or
-/// two DNGs is ambiguous and produces no pair: guessing would attach the
-/// wrong raw file to the wrong preview. `folding` decides which stems count
-/// as the same name, matching the destination filesystem.
-pub(crate) fn pair_raw_siblings(
-    candidates: &[ImportCandidate],
-    folding: NameFolding,
-) -> Vec<(String, String)> {
-    #[derive(Default)]
-    struct Group<'a> {
-        jpgs: Vec<&'a ImportCandidate>,
-        dngs: Vec<&'a ImportCandidate>,
-    }
-
-    let mut groups: BTreeMap<String, Group> = BTreeMap::new();
-    for candidate in candidates {
-        let Some((stem, extension)) = fold_stem_and_extension(&candidate.file_name, folding) else {
-            continue;
-        };
-        let group = groups.entry(stem).or_default();
-        match extension.as_str() {
-            "jpg" | "jpeg" => group.jpgs.push(candidate),
-            "dng" => group.dngs.push(candidate),
-            _ => {}
-        }
-    }
-
-    groups
-        .into_values()
-        .filter_map(
-            |group| match (group.jpgs.as_slice(), group.dngs.as_slice()) {
-                ([jpeg], [dng]) => Some((jpeg.id.clone(), dng.id.clone())),
-                _ => None,
-            },
-        )
-        .collect()
-}
-
-/// Splits a file name into its folded stem key and lowercase extension, or
-/// `None` when [`dest_basename`] would reject the name or it has no
-/// extension — the same exclusion [`pair_raw_siblings`] applies to every
-/// candidate, factored out so [`find_retroactive_sibling`] can match against
-/// it with the exact same rule.
-fn fold_stem_and_extension(file_name: &str, folding: NameFolding) -> Option<(String, String)> {
-    let base = dest_basename(file_name)?;
-    let (stem, extension) = base.rsplit_once('.')?;
-    if stem.is_empty() {
-        return None;
-    }
-    Some((fold_name(stem, folding), extension.to_ascii_lowercase()))
-}
-
-/// Finds the one existing, unpaired image in `existing` whose source file
-/// name folds to the same stem as `candidate`'s and whose format is the
-/// opposite of `candidate_format` — the retroactive counterpart to
-/// [`pair_raw_siblings`], for a same-stem sibling that was imported in an
-/// earlier, separate batch (so it never appeared in `candidates` together
-/// with this one).
-///
-/// # Purity
-///
-/// Pure. `existing` is already loaded from the database by the caller.
-///
-/// # Returns
-///
-/// `None` when:
-/// - `candidate` has no extension, or `batch` has more than one candidate of
-///   `candidate_format` sharing its stem — `pair_raw_siblings` already
-///   leaves a stem like that unpaired in-batch (e.g. `A.JPG` and `A.jpeg`
-///   imported together) because it cannot tell which one an opposite-format
-///   file belongs to; guessing here would make the same mistake, just
-///   against an existing row instead of another candidate.
-/// - no match, or an ambiguous one (more than one), in `existing`.
-pub(crate) fn find_retroactive_sibling(
-    candidate: &ImportCandidate,
-    candidate_format: ImageFormat,
-    batch: &[ImportCandidate],
-    existing: &[(uuid::Uuid, ImageFormat, String)],
-    folding: NameFolding,
-) -> Option<uuid::Uuid> {
-    let needed_format = match candidate_format {
-        ImageFormat::Jpeg => ImageFormat::Dng,
-        ImageFormat::Dng => ImageFormat::Jpeg,
-    };
-    let (stem, _extension) = fold_stem_and_extension(&candidate.file_name, folding)?;
-
-    let same_stem_same_format_in_batch = batch
-        .iter()
-        .filter(|other| {
-            classify_file(other) == Ok(candidate_format)
-                && fold_stem_and_extension(&other.file_name, folding)
-                    .map(|(other_stem, _)| other_stem)
-                    .as_deref()
-                    == Some(stem.as_str())
-        })
-        .count();
-    if same_stem_same_format_in_batch > 1 {
-        return None;
-    }
-
-    let mut matches = existing.iter().filter(|(_, format, file_name)| {
-        *format == needed_format
-            && fold_stem_and_extension(file_name, folding)
-                .map(|(other_stem, _)| other_stem)
-                .as_deref()
-                == Some(stem.as_str())
-    });
-    let (id, _, _) = matches.next()?;
-    if matches.next().is_some() {
-        return None;
-    }
-    Some(*id)
-}
-
-/// Maps a character through its single-character case mapping, leaving it
-/// unchanged when the mapping expands to several characters (`ß`, `İ`).
-fn simple_case(c: char, mapping: impl Fn(char) -> String) -> char {
-    let mapped = mapping(c);
-    let mut chars = mapped.chars();
-    match (chars.next(), chars.next()) {
-        (Some(single), None) => single,
-        _ => c,
-    }
-}
-
-/// The comparison key of a basename under `folding`.
-fn fold_name(base: &str, folding: NameFolding) -> String {
-    match folding {
-        NameFolding::Exact => base.to_string(),
-        NameFolding::Ntfs => base
-            .chars()
-            .map(|c| simple_case(c, |c| c.to_uppercase().collect()))
-            .collect(),
-        NameFolding::Apfs => base
-            .nfd()
-            .map(|c| simple_case(c, |c| c.to_lowercase().collect()))
-            .collect(),
-    }
+    classify_file(candidate)?;
+    Ok(())
 }
 
 /// Composes classification and duplicate checks into an [`ImportReport`].
@@ -316,79 +149,52 @@ pub(crate) fn import_images(
         SessionTarget::Existing { id } | SessionTarget::New { id, .. } => id.clone(),
     };
 
-    let mut duplicates = Vec::new();
-    let mut rejected = Vec::new();
-    let mut representatives = Vec::new();
-
-    // Hash → image id, seeded from the persisted images (first entry wins).
-    // Batch candidates register themselves as they are accepted, so the
-    // first claimant of a content wins and later identical files are
-    // duplicates of it.
-    let mut known_hashes: HashMap<&str, &str> =
-        HashMap::with_capacity(known.len() + request.candidates.len());
-    for (image_id, hash) in known {
-        // An empty stored hash means "never hashed", not a shared content.
-        if hash.0.is_empty() {
-            continue;
-        }
-        known_hashes
-            .entry(hash.0.as_str())
-            .or_insert(image_id.as_str());
-    }
-
-    let mut claimed: HashMap<&str, &str> = HashMap::with_capacity(request.candidates.len());
-    for candidate in &request.candidates {
-        if dest_basename(&candidate.file_name).is_none() {
-            rejected.push(RejectedFile {
-                source_path: candidate.source_path.clone(),
-                reason: ImportError::InvalidFileName {
-                    path: candidate.source_path.clone(),
-                },
+    let (valid, rejected): (Vec<_>, Vec<_>) =
+        request
+            .candidates
+            .iter()
+            .enumerate()
+            .partition_map(|(index, candidate)| match validate_candidate(candidate) {
+                Ok(()) => Either::Left((index, candidate)),
+                Err(reason) => Either::Right(RejectedFile {
+                    source_path: candidate.source_path.clone(),
+                    reason,
+                }),
             });
-            continue;
-        }
-        if candidate.content_hash.0.is_empty() {
-            rejected.push(RejectedFile {
-                source_path: candidate.source_path.clone(),
-                reason: ImportError::MissingContentHash {
-                    path: candidate.source_path.clone(),
-                },
-            });
-            continue;
-        }
-        if let Err(reason) = classify_file(candidate) {
-            rejected.push(RejectedFile {
-                source_path: candidate.source_path.clone(),
-                reason,
-            });
-            continue;
-        }
 
-        let hash = candidate.content_hash.0.as_str();
-        let existing = known_hashes
-            .get(hash)
-            .copied()
-            .or_else(|| claimed.get(hash).copied());
-        if let Some(existing_image_id) = existing {
-            duplicates.push(DuplicateFlag {
+    // Stored rows claim hashes first. For a new hash, request order decides
+    // which valid candidate owns it. Only that candidate's index is stored.
+    let stored_claims = known
+        .iter()
+        .filter(|(_, hash)| !hash.0.is_empty())
+        .map(|(image_id, hash)| (hash.0.as_str(), (image_id.as_str(), None)));
+    let batch_claims = valid.iter().map(|(index, candidate)| {
+        (
+            candidate.content_hash.0.as_str(),
+            (candidate.id.as_str(), Some(*index)),
+        )
+    });
+    let first_claims: HashMap<_, _> = stored_claims
+        .chain(batch_claims)
+        .unique_by(|(hash, _)| *hash)
+        .collect();
+
+    let (imported_image_ids, duplicates) = valid.into_iter().partition_map(|(index, candidate)| {
+        let (image_id, owner_index) = first_claims[candidate.content_hash.0.as_str()];
+        if owner_index == Some(index) {
+            Either::Left(candidate.id.clone())
+        } else {
+            Either::Right(DuplicateFlag {
                 source_path: candidate.source_path.clone(),
-                existing_image_id: existing_image_id.to_string(),
+                existing_image_id: image_id.to_owned(),
                 content_hash: candidate.content_hash.clone(),
-            });
-            continue;
+            })
         }
-        if let Entry::Vacant(entry) = claimed.entry(hash) {
-            entry.insert(candidate.id.as_str());
-            representatives.push(candidate.clone());
-        }
-    }
+    });
 
     Ok(ImportReport {
         session_id,
-        imported_image_ids: representatives
-            .iter()
-            .map(|candidate| candidate.id.clone())
-            .collect(),
+        imported_image_ids,
         duplicates,
         rejected,
         not_analysis_ready: Vec::new(),

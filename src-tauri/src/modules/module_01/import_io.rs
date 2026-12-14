@@ -2,10 +2,9 @@
 //!
 //! `crate::modules::module_01::image_importer::import_images` decides *what*
 //! to import without touching the disk or the database. This module applies
-//! that plan: it stages the picked files (one read each, hashed while the
-//! temporary copy is written), renames the accepted ones into the app-owned
-//! library folder, reads metadata from **the copy**, records the row, and
-//! reports per-file failures without aborting the batch.
+//! that plan and reports per-file outcomes without aborting the batch.
+//! `scan` prepares the inputs, `publish` handles collision-safe copying, and
+//! `copy_and_record` applies each approved candidate or JPEG/DNG pair.
 //!
 //! ```text
 //! scan_sources                     (hash only; no copy yet)
@@ -60,12 +59,13 @@
 //! [`ImportReport::not_analysis_ready`](crate::models::image::ImportReport::not_analysis_ready),
 //! because Module 1 cannot hand raw pixels to a plugin.
 
+mod copy_and_record;
 mod publish;
 mod scan;
 mod trash;
 
+use copy_and_record::{CandidateOutcome, ImportScope};
 pub(crate) use publish::{copy_image_file, relocate_image_file};
-use publish::{persist_pair, persist_single, CopiedFile};
 use scan::scan_sources;
 pub(crate) use trash::{
     cleanup_orphaned_copies_older_than, discard_image_file, remove_session_files,
@@ -76,12 +76,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use itertools::{Either, Itertools};
 use rusqlite::Connection;
 use uuid::Uuid;
 
 use crate::models::image::{
     DuplicateFlag, ImageFormat, ImageMetadata, ImportCandidate, ImportError, ImportReport,
-    ImportRequest, ImportWarning, RejectedFile, SessionTarget,
+    ImportRequest, RejectedFile, SessionTarget,
 };
 use crate::models::Image;
 use crate::plugin_manager::error::CommandError;
@@ -89,18 +90,15 @@ use crate::plugin_manager::payload::ImageMetadata as PluginImageMetadata;
 
 use super::blur_queue;
 use super::drone_profile_store::load_prepared_profiles;
-use super::drone_recipe::{apply_matching_profile, PreparedProfile};
 use super::error::SessionError;
 use super::flight_session::{
-    get_image, get_session, image_from_metadata, insert_images_and_recalculate,
-    known_hashes_for_project, unpaired_images_for_session, ExistingContent,
+    get_image, get_session, known_hashes_for_project, unpaired_images_for_session,
 };
 use super::image_importer::{
-    classify_file, dest_basename, find_retroactive_sibling, folding_for_os, import_images,
-    pair_raw_siblings,
+    classify_file, find_retroactive_sibling, folding_for_os, import_images, pair_raw_siblings,
 };
 use super::lock_db;
-use super::metadata_extractor::{extract_with_raw_tags, to_plugin_metadata};
+use super::metadata_extractor::to_plugin_metadata;
 use super::thumbnail;
 
 /// Read/write chunk size for hashing and copying.
@@ -239,15 +237,13 @@ pub(crate) fn run_import(
     // must not write a temporary copy of every duplicate before throwing it
     // away, and holding one open file per image blows the macOS default of
     // 256 file descriptors.
-    let mut rejected = Vec::new();
-    let mut candidates = Vec::new();
-    let mut warnings = Vec::new();
-    for entry in scan_sources(sources, from_folder, &mut warnings) {
-        match entry {
-            Ok(candidate) => candidates.push(candidate),
-            Err(rejection) => rejected.push(rejection),
-        }
-    }
+    let scan = scan_sources(sources, from_folder);
+    let warnings = scan.warnings;
+    let (candidates, rejected): (Vec<_>, Vec<_>) =
+        scan.entries.into_iter().partition_map(|entry| match entry {
+            Ok(candidate) => Either::Left(candidate),
+            Err(rejection) => Either::Right(rejection),
+        });
 
     if candidates.is_empty() && (!warnings.is_empty() || !rejected.is_empty()) {
         return Ok(ImportReport {
@@ -269,11 +265,12 @@ pub(crate) fn run_import(
         let conn = lock_db(db)?;
         known_hashes_for_project(&conn, session.project_id)?
     };
-    let mut report = import_images(&request, &known)?;
-    report.warnings = warnings;
-    let mut all_rejected = rejected;
-    all_rejected.append(&mut report.rejected);
-    report.rejected = all_rejected;
+    let planned = import_images(&request, &known)?;
+    let report = ImportReport {
+        warnings,
+        rejected: rejected.into_iter().chain(planned.rejected).collect(),
+        ..planned
+    };
 
     // Thumbnails for the copies land in the same cache the list view reads,
     // so the first render of the session is a few-kilobyte read per file.
@@ -310,7 +307,6 @@ fn import_planned(
     report: ImportReport,
     on_progress: &mut impl FnMut(usize, usize, &str),
 ) -> Result<ImportReport, ImportFailure> {
-    let mut report = report;
     let candidates: std::collections::HashMap<&str, &ImportCandidate> = request
         .candidates
         .iter()
@@ -321,14 +317,14 @@ fn import_planned(
         .iter()
         .map(String::as_str)
         .collect();
-    let pairs = pair_raw_siblings(&request.candidates, folding_for_os());
-    let mut partner_of: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
-    for (jpeg_id, dng_id) in &pairs {
-        if approved.contains(jpeg_id.as_str()) && approved.contains(dng_id.as_str()) {
-            partner_of.insert(jpeg_id, dng_id);
-            partner_of.insert(dng_id, jpeg_id);
-        }
-    }
+    let folding = folding_for_os();
+    let pairs = pair_raw_siblings(&request.candidates, folding);
+    let partner_of: std::collections::HashMap<_, _> = pairs
+        .iter()
+        .map(|(jpeg_id, dng_id)| (jpeg_id.as_str(), dng_id.as_str()))
+        .filter(|(jpeg_id, dng_id)| approved.contains(jpeg_id) && approved.contains(dng_id))
+        .flat_map(|(jpeg_id, dng_id)| [(jpeg_id, dng_id), (dng_id, jpeg_id)])
+        .collect();
 
     let work: Vec<&ImportCandidate> = report
         .imported_image_ids
@@ -348,27 +344,15 @@ fn import_planned(
         .collect();
 
     let total = report.imported_image_ids.len();
-    let mut done = 0usize;
-    let mut imported_ids = Vec::new();
-    let mut candidate_image_ids = std::collections::HashMap::new();
-    let mut not_analysis_ready = Vec::new();
-    let mut dest_paths: Vec<PathBuf> = Vec::new();
-    // A candidate with no in-batch partner may still have one already in the
-    // database, imported separately (the common case: JPEGs added first,
-    // the matching DNGs added later). Loaded once per `import_planned` call
-    // and consumed as matches are claimed below, so two same-stem candidates
-    // in this batch cannot both retroactively claim the same existing row.
-    let mut retroactive_candidates = match lock_db(db) {
-        Ok(conn) => unpaired_images_for_session(&conn, session_id).unwrap_or_else(|err| {
+    // A stored sibling can match only a candidate with the same folded stem
+    // and the opposite format. The matcher skips ambiguous stems in the batch,
+    // so a stored sibling can have at most one claimant.
+    let retroactive_candidates = lock_db(db)
+        .and_then(|conn| unpaired_images_for_session(&conn, session_id))
+        .unwrap_or_else(|err| {
             eprintln!("warning: retroactive dng/jpeg pairing disabled for this import: {err}");
             Vec::new()
-        }),
-        Err(err) => {
-            eprintln!("warning: retroactive dng/jpeg pairing disabled for this import: {err}");
-            Vec::new()
-        }
-    };
-    let folding = folding_for_os();
+        });
     // Drone recipes are read once per import. Best-effort: without them the
     // import behaves as it did before profiles existed.
     let profiles = match lock_db(db) {
@@ -379,21 +363,17 @@ fn import_planned(
         }
     };
 
-    for candidate in work {
+    let scope = ImportScope::new(db, dest_dir, session_id, &profiles);
+
+    let outcomes = work.into_iter().flat_map(|candidate| {
         let partner = partner_of
             .get(candidate.id.as_str())
             .and_then(|id| candidates.get(id))
             .copied();
-        let mut scope = ImportScope {
-            db,
-            dest_dir,
-            session_id,
-            profiles: &profiles,
-        };
         let outcomes = match partner {
             Some(partner) => scope.pair(candidate, partner),
             None => {
-                let retroactive_sibling = classify_file(candidate).ok().and_then(|format| {
+                let sibling = classify_file(candidate).ok().and_then(|format| {
                     find_retroactive_sibling(
                         candidate,
                         format,
@@ -402,45 +382,34 @@ fn import_planned(
                         folding,
                     )
                 });
-                match retroactive_sibling {
-                    Some(sibling_id) => {
-                        let outcome = scope.link_to_existing(candidate, sibling_id);
-                        if matches!(&outcome, CandidateOutcome::Imported(_)) {
-                            // Claimed: no later candidate in this batch may
-                            // also link to it.
-                            retroactive_candidates.retain(|(id, ..)| *id != sibling_id);
-                        }
-                        vec![outcome]
-                    }
-                    None => vec![scope.single(candidate)],
-                }
+                let outcome = match sibling {
+                    Some(id) => scope.link_to_existing(candidate, id),
+                    None => scope.single(candidate),
+                };
+                vec![outcome]
             }
         };
-        for (member, outcome) in std::iter::once(candidate).chain(partner).zip(outcomes) {
-            debug_assert_eq!(outcome.candidate_id(), member.id);
-            match outcome {
-                CandidateOutcome::Imported(file) => {
-                    on_progress(done + 1, total, &file.dest);
-                    candidate_image_ids.insert(file.candidate_id, file.image_id.clone());
-                    if file.not_analysis_ready {
-                        not_analysis_ready.push(file.image_id.clone());
+        std::iter::once(candidate).chain(partner).zip(outcomes)
+    });
+
+    let (imported, skipped): (Vec<_>, Vec<_>) =
+        outcomes
+            .enumerate()
+            .partition_map(|(index, (candidate, outcome))| {
+                debug_assert_eq!(outcome.candidate_id(), candidate.id);
+                let progress_path = match &outcome {
+                    CandidateOutcome::Imported(file) => &file.dest,
+                    _ => &candidate.source_path,
+                };
+                on_progress(index + 1, total, progress_path);
+                match outcome {
+                    CandidateOutcome::Imported(file) => Either::Left(file),
+                    CandidateOutcome::Duplicate { flag, .. } => Either::Right(Either::Left(flag)),
+                    CandidateOutcome::Rejected { rejection, .. } => {
+                        Either::Right(Either::Right(rejection))
                     }
-                    imported_ids.push(file.image_id);
-                    report.warnings.extend(file.warning);
-                    dest_paths.push(PathBuf::from(file.dest));
                 }
-                CandidateOutcome::Duplicate { flag, .. } => {
-                    on_progress(done + 1, total, &member.source_path);
-                    report.duplicates.push(flag);
-                }
-                CandidateOutcome::Rejected { rejection, .. } => {
-                    on_progress(done + 1, total, &member.source_path);
-                    report.rejected.push(rejection);
-                }
-            }
-            done += 1;
-        }
-    }
+            });
 
     // Imported rows queue finalization inside their insert transaction. Try
     // the pass now so healthy imports immediately expose mirrored scores;
@@ -458,10 +427,34 @@ fn import_planned(
         Err(_) => eprintln!("warning: could not finalize session blur state: db lock"),
     }
 
-    report.session_id = session_id.to_string();
-    report.imported_image_ids = imported_ids;
-    report.not_analysis_ready = not_analysis_ready;
-    remap_duplicate_ids(&mut report.duplicates, &candidate_image_ids);
+    let candidate_image_ids: std::collections::HashMap<_, _> = imported
+        .iter()
+        .map(|file| (file.candidate_id.as_str(), file.image_id.as_str()))
+        .collect();
+    let (duplicates, rejected): (Vec<_>, Vec<_>) =
+        skipped.into_iter().partition_map(std::convert::identity);
+    let duplicates = report
+        .duplicates
+        .into_iter()
+        .chain(duplicates)
+        .map(|flag| remap_duplicate_id(flag, &candidate_image_ids))
+        .collect();
+    let rejected = report.rejected.into_iter().chain(rejected).collect();
+    let imported_image_ids = imported.iter().map(|file| file.image_id.clone()).collect();
+    let not_analysis_ready = imported
+        .iter()
+        .filter(|file| file.not_analysis_ready)
+        .map(|file| file.image_id.clone())
+        .collect();
+    let dest_paths = imported
+        .iter()
+        .map(|file| PathBuf::from(&file.dest))
+        .collect();
+    let warnings = report
+        .warnings
+        .into_iter()
+        .chain(imported.into_iter().filter_map(|file| file.warning))
+        .collect();
 
     // Warm the list thumbnails off the import path: the copies exist, and the
     // first render of the session should be a cache read, but decoding them
@@ -470,7 +463,14 @@ fn import_planned(
     // a failure here only means the list builds the thumbnail lazily.
     let thumbs_dir = thumbs_dir.to_path_buf();
     tauri::async_runtime::spawn_blocking(move || warm_imported_thumbnails(dest_paths, thumbs_dir));
-    Ok(report)
+    Ok(ImportReport {
+        session_id: session_id.to_string(),
+        imported_image_ids,
+        duplicates,
+        rejected,
+        warnings,
+        not_analysis_ready,
+    })
 }
 
 /// Warms every destination's thumbnail into `thumbs_dir`, best-effort.
@@ -481,506 +481,6 @@ fn import_planned(
 fn warm_imported_thumbnails(dest_paths: Vec<PathBuf>, thumbs_dir: PathBuf) {
     for dest in &dest_paths {
         thumbnail::warm_thumbnail(dest, &thumbs_dir);
-    }
-}
-
-/// One copied, recorded file.
-struct ImportedFile {
-    candidate_id: String,
-    image_id: String,
-    dest: String,
-    not_analysis_ready: bool,
-    warning: Option<ImportWarning>,
-}
-
-enum CandidateOutcome {
-    Imported(ImportedFile),
-    Duplicate {
-        candidate_id: String,
-        flag: DuplicateFlag,
-    },
-    Rejected {
-        candidate_id: String,
-        rejection: RejectedFile,
-    },
-}
-
-impl CandidateOutcome {
-    fn candidate_id(&self) -> &str {
-        match self {
-            Self::Imported(file) => &file.candidate_id,
-            Self::Duplicate { candidate_id, .. } | Self::Rejected { candidate_id, .. } => {
-                candidate_id
-            }
-        }
-    }
-}
-
-/// The basename a staged file should get, or an invalid-name error.
-fn base_name_for(candidate: &ImportCandidate) -> Result<String, ImportError> {
-    dest_basename(&candidate.file_name)
-        .map(str::to_string)
-        .ok_or_else(|| ImportError::InvalidFileName {
-            path: candidate.source_path.clone(),
-        })
-}
-
-/// Per-run context for the copy-and-record helpers.
-struct ImportScope<'a> {
-    db: &'a Mutex<Connection>,
-    dest_dir: &'a Path,
-    session_id: Uuid,
-    /// Drone recipes applied to each copy's metadata.
-    profiles: &'a [PreparedProfile],
-}
-
-impl ImportScope<'_> {
-    /// Copies and records one standalone image.
-    fn single(&mut self, candidate: &ImportCandidate) -> CandidateOutcome {
-        self.single_with_sibling(candidate, None)
-    }
-
-    /// Copies and records `candidate`, retroactively linking it to `sibling`
-    /// — an unpaired image already in this session with the matching stem,
-    /// found by `image_importer::find_retroactive_sibling` because its
-    /// partner was imported in an earlier, separate batch rather than
-    /// alongside `candidate`. The new row carries the link from the moment
-    /// it is built; `insert_images_and_recalculate` points the existing row
-    /// back at it in the same transaction (see `flight_session::link_sibling`).
-    fn link_to_existing(&mut self, candidate: &ImportCandidate, sibling: Uuid) -> CandidateOutcome {
-        self.single_with_sibling(candidate, Some(sibling))
-    }
-
-    /// Copies and records one image, optionally linked to `sibling` — an
-    /// already-persisted row from an earlier import (see
-    /// [`Self::link_to_existing`]). A linked row is always analysis-ready: a
-    /// JPEG already is, and a DNG now stands in for the same effect `pair`
-    /// applies to a same-batch pair.
-    fn single_with_sibling(
-        &mut self,
-        candidate: &ImportCandidate,
-        sibling: Option<Uuid>,
-    ) -> CandidateOutcome {
-        let base = match base_name_for(candidate) {
-            Ok(base) => base,
-            Err(err) => return rejected(candidate, err),
-        };
-        let format = match classify_file(candidate) {
-            Ok(format) => format,
-            Err(err) => return rejected(candidate, err),
-        };
-        let copy = match persist_single(candidate, self.dest_dir, &base) {
-            Ok(copy) => copy,
-            Err(err) => return rejected(candidate, err),
-        };
-        let ready = sibling.is_some() || format == ImageFormat::Jpeg;
-        self.record_copy(candidate, &copy, format, sibling, ready)
-    }
-
-    /// Copies and records a JPEG/DNG stem pair in one insertion.
-    ///
-    /// The JPEG is inserted first, then the DNG, both linked through
-    /// `raw_sibling_id`. If the DNG cannot be persisted, the JPEG is still
-    /// imported alone (it is analysis-ready by itself); if the JPEG cannot be
-    /// persisted, the DNG is imported alone as not-analysis-ready. A pair
-    /// where one half turns out to be a duplicate is treated the same way:
-    /// the other half is imported on its own.
-    fn pair(&mut self, first: &ImportCandidate, second: &ImportCandidate) -> Vec<CandidateOutcome> {
-        let (jpeg, dng) = match classify_file(first) {
-            Ok(ImageFormat::Jpeg) => (first, second),
-            Ok(ImageFormat::Dng) => (second, first),
-            Err(err) => {
-                let first_outcome = rejected(first, err);
-                let second_outcome = match classify_file(second) {
-                    Ok(_) => self.single(second),
-                    Err(err) => rejected(second, err),
-                };
-                return pair_in_request_order(first, second, first_outcome, second_outcome);
-            }
-        };
-        // Defensive: the planner only approves JPEG/DNG candidates, but
-        // pairing is name-based, so re-check the partner's classification.
-        if classify_file(jpeg) != Ok(ImageFormat::Jpeg)
-            || classify_file(dng) != Ok(ImageFormat::Dng)
-        {
-            let jpeg_outcome = match classify_file(jpeg) {
-                Ok(_) => self.single(jpeg),
-                Err(err) => rejected(jpeg, err),
-            };
-            let dng_outcome = match classify_file(dng) {
-                Ok(_) => self.single(dng),
-                Err(err) => rejected(dng, err),
-            };
-            return pair_in_request_order(first, second, jpeg_outcome, dng_outcome);
-        }
-
-        let jpeg_base = match base_name_for(jpeg) {
-            Ok(base) => base,
-            Err(err) => {
-                return pair_in_request_order(first, second, rejected(jpeg, err), self.single(dng));
-            }
-        };
-        let dng_base = match base_name_for(dng) {
-            Ok(base) => base,
-            Err(err) => {
-                return pair_in_request_order(first, second, self.single(jpeg), rejected(dng, err));
-            }
-        };
-
-        let (jpeg_copy, dng_copy) =
-            match persist_pair(jpeg, dng, self.dest_dir, &jpeg_base, &dng_base) {
-                Ok(pair) => pair,
-                Err(err) => {
-                    // `persist_pair` never leaves a half-persisted pair behind.
-                    // If the JPEG landed, import it alone; if it did not, the DNG
-                    // can still be imported alone as not-analysis-ready.
-                    if let Some(copy) = err.copy {
-                        return pair_in_request_order(
-                            first,
-                            second,
-                            self.record_copy(jpeg, &copy, ImageFormat::Jpeg, None, true),
-                            rejected(dng, err.error),
-                        );
-                    }
-                    return pair_in_request_order(
-                        first,
-                        second,
-                        rejected(jpeg, err.error),
-                        self.single(dng),
-                    );
-                }
-            };
-
-        // Read both copies, then let the DNG fill whatever tags the JPEG lacks
-        // (a JPEG's EXIF is often thinner than the raw file's).
-        let (mut jpeg_metadata, jpeg_warning) =
-            metadata_from_copy(&jpeg_copy.dest, ImageFormat::Jpeg, self.profiles);
-        let (dng_metadata, dng_warning) =
-            metadata_from_copy(&dng_copy.dest, ImageFormat::Dng, self.profiles);
-        fill_missing(&mut jpeg_metadata, &dng_metadata);
-
-        let jpeg_id = Uuid::new_v4();
-        let dng_id = Uuid::new_v4();
-        let images = [
-            build_image(
-                jpeg_id,
-                self.session_id,
-                StagedFile {
-                    copy: &jpeg_copy,
-                    candidate: jpeg,
-                },
-                &jpeg_metadata,
-                Some(dng_id),
-                true,
-            ),
-            build_image(
-                dng_id,
-                self.session_id,
-                StagedFile {
-                    copy: &dng_copy,
-                    candidate: dng,
-                },
-                &dng_metadata,
-                Some(jpeg_id),
-                true,
-            ),
-        ];
-        match record_images(self.db, self.session_id, &images) {
-            Ok(Recorded::Inserted) => {}
-            Ok(Recorded::Duplicate(existing)) => {
-                remove_copy(&jpeg_copy.dest);
-                remove_copy(&dng_copy.dest);
-                let source = if existing.index == 0 { jpeg } else { dng };
-                let survivor = if existing.index == 0 { dng } else { jpeg };
-                let duplicate = CandidateOutcome::Duplicate {
-                    candidate_id: source.id.clone(),
-                    flag: DuplicateFlag {
-                        source_path: source.source_path.clone(),
-                        existing_image_id: existing.existing_image_id.to_string(),
-                        content_hash: source.content_hash.clone(),
-                    },
-                };
-                // The other half is unaffected by the duplicate: import it on
-                // its own so no content is silently lost.
-                return pair_in_request_order(first, second, duplicate, self.single(survivor));
-            }
-            Err(err) => {
-                remove_copy(&jpeg_copy.dest);
-                remove_copy(&dng_copy.dest);
-                return pair_in_request_order(
-                    first,
-                    second,
-                    rejected(
-                        first,
-                        ImportError::RecordFailed {
-                            path: first.source_path.clone(),
-                            reason: err.to_string(),
-                        },
-                    ),
-                    rejected(
-                        second,
-                        ImportError::RecordFailed {
-                            path: second.source_path.clone(),
-                            reason: err.to_string(),
-                        },
-                    ),
-                );
-            }
-        }
-
-        pair_in_request_order(
-            first,
-            second,
-            CandidateOutcome::Imported(ImportedFile {
-                candidate_id: jpeg.id.clone(),
-                image_id: jpeg_id.to_string(),
-                dest: jpeg_copy.dest.display().to_string(),
-                not_analysis_ready: false,
-                warning: jpeg_warning.map(|reason| ImportWarning {
-                    source_path: jpeg.source_path.clone(),
-                    reason: reason.to_string(),
-                }),
-            }),
-            CandidateOutcome::Imported(ImportedFile {
-                candidate_id: dng.id.clone(),
-                image_id: dng_id.to_string(),
-                dest: dng_copy.dest.display().to_string(),
-                not_analysis_ready: false,
-                warning: dng_warning.map(|reason| ImportWarning {
-                    source_path: dng.source_path.clone(),
-                    reason: reason.to_string(),
-                }),
-            }),
-        )
-    }
-
-    /// Records an already-persisted JPEG as a standalone image.
-    fn record_copy(
-        &mut self,
-        candidate: &ImportCandidate,
-        copy: &CopiedFile,
-        format: ImageFormat,
-        sibling: Option<Uuid>,
-        ready: bool,
-    ) -> CandidateOutcome {
-        let (metadata, metadata_warning) = metadata_from_copy(&copy.dest, format, self.profiles);
-        let image_id = Uuid::new_v4();
-        let image = build_image(
-            image_id,
-            self.session_id,
-            StagedFile { copy, candidate },
-            &metadata,
-            sibling,
-            ready,
-        );
-        match record_images(self.db, self.session_id, std::slice::from_ref(&image)) {
-            Ok(Recorded::Inserted) => {}
-            Ok(Recorded::Duplicate(existing)) => {
-                remove_copy(&copy.dest);
-                return CandidateOutcome::Duplicate {
-                    candidate_id: candidate.id.clone(),
-                    flag: DuplicateFlag {
-                        source_path: candidate.source_path.clone(),
-                        existing_image_id: existing.existing_image_id.to_string(),
-                        content_hash: candidate.content_hash.clone(),
-                    },
-                };
-            }
-            Err(err) => {
-                remove_copy(&copy.dest);
-                return rejected(
-                    candidate,
-                    ImportError::RecordFailed {
-                        path: candidate.source_path.clone(),
-                        reason: err.to_string(),
-                    },
-                );
-            }
-        }
-        CandidateOutcome::Imported(ImportedFile {
-            candidate_id: candidate.id.clone(),
-            image_id: image_id.to_string(),
-            dest: copy.dest.display().to_string(),
-            not_analysis_ready: !ready,
-            warning: metadata_warning.map(|reason| ImportWarning {
-                source_path: candidate.source_path.clone(),
-                reason: reason.to_string(),
-            }),
-        })
-    }
-}
-
-fn rejected(candidate: &ImportCandidate, reason: ImportError) -> CandidateOutcome {
-    CandidateOutcome::Rejected {
-        candidate_id: candidate.id.clone(),
-        rejection: reject(candidate, reason),
-    }
-}
-
-fn pair_in_request_order(
-    first: &ImportCandidate,
-    second: &ImportCandidate,
-    first_outcome: CandidateOutcome,
-    second_outcome: CandidateOutcome,
-) -> Vec<CandidateOutcome> {
-    debug_assert!(
-        first_outcome.candidate_id() == first.id || first_outcome.candidate_id() == second.id
-    );
-    debug_assert!(
-        second_outcome.candidate_id() == first.id || second_outcome.candidate_id() == second.id
-    );
-    if first_outcome.candidate_id() == first.id {
-        vec![first_outcome, second_outcome]
-    } else {
-        vec![second_outcome, first_outcome]
-    }
-}
-
-/// Reads metadata from a copied file and applies the drone recipe that
-/// matches its make/model/firmware, if any.
-///
-/// A failed extraction is not a failed import: the image is recorded with
-/// default (all-`None`) metadata and shows up as "incomplete metadata". The
-/// format is set from the classifier, never from the parser, so a JPEG with
-/// unreadable tags is still a JPEG. The recipe runs before the row (and its
-/// GSD) is built, so corrected altitude and focal length reach the GSD.
-fn metadata_from_copy(
-    path: &Path,
-    format: ImageFormat,
-    profiles: &[PreparedProfile],
-) -> (ImageMetadata, Option<&'static str>) {
-    match extract_with_raw_tags(path) {
-        Ok((metadata, tags, diagnostic)) => (
-            apply_matching_profile(profiles, &tags, metadata),
-            diagnostic,
-        ),
-        Err(err) => (
-            ImageMetadata {
-                format: Some(format),
-                ..ImageMetadata::default()
-            },
-            Some(err.code()),
-        ),
-    }
-}
-
-/// Fills every absent optional field of `dst` from `src`.
-///
-/// Pure, total. Present values are never overwritten, so the JPEG's own tags
-/// win and only gaps are filled from the DNG.
-fn fill_missing(dst: &mut ImageMetadata, src: &ImageMetadata) {
-    fn fill<T: Clone>(dst: &mut Option<T>, src: &Option<T>) {
-        if dst.is_none() {
-            *dst = src.clone();
-        }
-    }
-    fill(&mut dst.gps_latitude, &src.gps_latitude);
-    fill(&mut dst.gps_longitude, &src.gps_longitude);
-    fill(&mut dst.gps_altitude_m, &src.gps_altitude_m);
-    fill(&mut dst.absolute_altitude_m, &src.absolute_altitude_m);
-    fill(&mut dst.date_time_original, &src.date_time_original);
-    fill(&mut dst.width, &src.width);
-    fill(&mut dst.height, &src.height);
-    fill(&mut dst.format, &src.format);
-    fill(&mut dst.make, &src.make);
-    fill(&mut dst.camera_model_name, &src.camera_model_name);
-    fill(&mut dst.exposure_time_s, &src.exposure_time_s);
-    fill(&mut dst.f_number, &src.f_number);
-    fill(&mut dst.iso, &src.iso);
-    fill(&mut dst.focal_length_mm, &src.focal_length_mm);
-    fill(&mut dst.focal_length_35mm, &src.focal_length_35mm);
-    fill(&mut dst.flash, &src.flash);
-    fill(&mut dst.white_balance, &src.white_balance);
-    fill(&mut dst.metering_mode, &src.metering_mode);
-    fill(&mut dst.exposure_mode, &src.exposure_mode);
-    fill(&mut dst.digital_zoom_ratio, &src.digital_zoom_ratio);
-    fill(&mut dst.color_space, &src.color_space);
-    fill(&mut dst.orientation, &src.orientation);
-    fill(&mut dst.relative_altitude_m, &src.relative_altitude_m);
-    fill(&mut dst.gimbal_roll_degree, &src.gimbal_roll_degree);
-    fill(&mut dst.gimbal_yaw_degree, &src.gimbal_yaw_degree);
-    fill(&mut dst.gimbal_pitch_degree, &src.gimbal_pitch_degree);
-    fill(&mut dst.flight_roll_degree, &src.flight_roll_degree);
-    fill(&mut dst.flight_yaw_degree, &src.flight_yaw_degree);
-    fill(&mut dst.flight_pitch_degree, &src.flight_pitch_degree);
-    fill(&mut dst.flight_x_speed, &src.flight_x_speed);
-    fill(&mut dst.flight_y_speed, &src.flight_y_speed);
-    fill(&mut dst.flight_z_speed, &src.flight_z_speed);
-}
-
-/// The copy and its originating candidate, bundled since [`build_image`]
-/// always needs both together — folding them into one parameter keeps that
-/// function's arg count under clippy's `too_many_arguments` threshold
-/// without an `#[allow]`.
-struct StagedFile<'a> {
-    copy: &'a CopiedFile,
-    candidate: &'a ImportCandidate,
-}
-
-/// Builds the persisted record for one copied file.
-///
-/// Blur scoring is **not** done here: it decodes the full frame and used to
-/// dominate the import. `blur_score` and `is_blurry` both start `None`;
-/// the insert queues the row in [`super::blur_queue`], the background
-/// task ([`super::blur_task::score_pending`]) fills in the score, and the
-/// session-wide [`super::flight_session::reclassify_session_blur`] pass sets
-/// `is_blurry` once scores exist.
-fn build_image(
-    image_id: Uuid,
-    session_id: Uuid,
-    staged: StagedFile<'_>,
-    metadata: &ImageMetadata,
-    raw_sibling_id: Option<Uuid>,
-    analysis_ready: bool,
-) -> Image {
-    let mut image = image_from_metadata(
-        image_id,
-        session_id,
-        staged.copy.dest.display().to_string(),
-        metadata,
-    );
-    image.source_path = Some(staged.candidate.source_path.clone());
-    image.content_hash = Some(staged.copy.content_hash.clone());
-    image.file_size = Some(staged.copy.file_size);
-    image.raw_sibling_id = raw_sibling_id;
-    image.analysis_ready = Some(analysis_ready);
-    image
-}
-
-/// Outcome of recording one batch.
-enum Recorded {
-    /// Every row was inserted.
-    Inserted,
-    /// A row with the same content already exists; nothing was inserted.
-    Duplicate(ExistingContent),
-}
-
-/// Inserts the records and recalculates the session range in one transaction.
-fn record_images(
-    db: &Mutex<Connection>,
-    session_id: Uuid,
-    images: &[Image],
-) -> Result<Recorded, SessionError> {
-    let conn = lock_db(db)?;
-    match insert_images_and_recalculate(&conn, session_id, images)? {
-        None => Ok(Recorded::Inserted),
-        Some(existing) => Ok(Recorded::Duplicate(existing)),
-    }
-}
-
-/// Removes a copy after a failed insert.
-///
-/// Best effort: the caller reports the database failure, not a cleanup
-/// failure, but a copy that could not be deleted is logged — a silently
-/// orphaned file is how the library grows without anyone noticing.
-fn remove_copy(path: &Path) {
-    if let Err(err) = fs::remove_file(path) {
-        if err.kind() != std::io::ErrorKind::NotFound {
-            eprintln!(
-                "warning: could not remove a leftover copy ({:?})",
-                err.kind()
-            );
-        }
     }
 }
 
@@ -998,18 +498,17 @@ fn reject(candidate: &ImportCandidate, reason: ImportError) -> RejectedFile {
     }
 }
 
-/// Rewrites candidate ids in duplicate flags to the ids that were persisted.
-///
-/// Persisted `existing_image_id`s (from a previous import) are already image
-/// ids and pass through untouched.
-fn remap_duplicate_ids(
-    flags: &mut [crate::models::image::DuplicateFlag],
-    image_ids: &std::collections::HashMap<String, String>,
-) {
-    for flag in flags {
-        if let Some(image_id) = image_ids.get(&flag.existing_image_id) {
-            flag.existing_image_id = image_id.clone();
-        }
+/// Replaces a batch candidate ID with its persisted image ID when available.
+fn remap_duplicate_id(
+    flag: DuplicateFlag,
+    image_ids: &std::collections::HashMap<&str, &str>,
+) -> DuplicateFlag {
+    match image_ids.get(flag.existing_image_id.as_str()) {
+        Some(image_id) => DuplicateFlag {
+            existing_image_id: (*image_id).to_owned(),
+            ..flag
+        },
+        None => flag,
     }
 }
 

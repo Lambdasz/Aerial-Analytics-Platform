@@ -1,14 +1,9 @@
 //! Blur Detection (Module 1.5): Laplacian-variance sharpness scoring,
 //! classified relative to the flight session an image belongs to.
 //!
-//! `compute_blur_score` is pure: a 3x3 Laplacian convolution over a
-//! grayscale buffer, followed by the variance of the response. Scoring a
-//! file end-to-end (`blur_score_for_copy`) downscales first (never
-//! upscales — see below) so the score is comparable across source
-//! resolutions, and never fails its caller — a corrupt or undecodable file
-//! simply yields `None`, the same fallback philosophy
-//! `super::import_io::metadata_from_copy` uses for EXIF extraction
-//! failures.
+//! Operates on decoded images and scores. The background task handles file
+//! reads and decoding. `compute_blur_score` applies a 3x3 Laplacian to a
+//! grayscale buffer and computes the variance of the response.
 //!
 //! # Why only downscale, never upscale
 //!
@@ -21,8 +16,8 @@
 //!
 //! # DNG is never decoded here
 //!
-//! Only JPEGs reach `blur_score_for_copy`: no raw decoder exists in this
-//! codebase, so a DNG's score is either mirrored from its paired JPEG
+//! The background task scores JPEGs. A DNG's score is either mirrored
+//! from its paired JPEG
 //! sibling (`super::blur_queue::copy_paired_dng_scores`) or, for a
 //! standalone DNG with no sibling, left absent entirely — see
 //! [`super::flight_session::reclassify_session_blur`] and
@@ -48,8 +43,6 @@
 //! A background worker scores each queued JPEG once. After scoring,
 //! [`super::flight_session::reclassify_session_blur`] derives the flags
 //! from the session's current scores so import order cannot affect them.
-
-use std::path::Path;
 
 use image::GrayImage;
 
@@ -90,6 +83,11 @@ pub(crate) const MIN_SESSION_SAMPLE_FOR_RELATIVE: usize = 5;
 /// Laplacian-variance sharpness score. Higher means sharper (more and/or
 /// stronger edges); lower means blurrier.
 ///
+/// The response is the sum of the four neighbouring pixel values minus four
+/// times the centre pixel. The score is the population variance of those
+/// signed responses. See OpenCV's Laplacian-based focus measure.
+/// <https://opencv.org/blog/autofocus-using-opencv-a-comparative-study-of-focus-measures-for-sharpness-assessment/>
+///
 /// Edge pixels are handled by clamping the 3x3 window to the image bounds
 /// (nearest-neighbour extension), so every pixel — including the border —
 /// contributes one response value.
@@ -125,46 +123,40 @@ pub(crate) fn compute_blur_score(gray: &GrayImage) -> f64 {
         pixel(x, y - 1) + pixel(x, y + 1) + pixel(x - 1, y) + pixel(x + 1, y) - 4.0 * pixel(x, y)
     };
 
-    let mut stats = Welford::default();
+    // The interior can index the raw buffer directly, without clamping.
+    let interior = (1..h - 1).flat_map(|y| {
+        let row = y * w;
+        (1..w - 1).map(move |x| {
+            f64::from(buf[row - w + x])
+                + f64::from(buf[row + w + x])
+                + f64::from(buf[row + x - 1])
+                + f64::from(buf[row + x + 1])
+                - 4.0 * f64::from(buf[row + x])
+        })
+    });
 
-    // Interior: every neighbour is in bounds, so index the raw buffer
-    // directly instead of going through the clamped closure above.
-    if w >= 3 && h >= 3 {
-        for y in 1..h - 1 {
-            let row = y * w;
-            for x in 1..w - 1 {
-                let response = f64::from(buf[row - w + x])
-                    + f64::from(buf[row + w + x])
-                    + f64::from(buf[row + x - 1])
-                    + f64::from(buf[row + x + 1])
-                    - 4.0 * f64::from(buf[row + x]);
-                stats.push(response);
-            }
-        }
-    }
+    // Visit each border pixel once, including on single-row or single-column images.
+    let horizontal_edges = (0..i64::from(width)).flat_map(|x| {
+        let top = laplacian_at(x, 0);
+        let bottom = (height > 1).then(|| laplacian_at(x, i64::from(height) - 1));
+        std::iter::once(top).chain(bottom)
+    });
+    let vertical_edges = (1..i64::from(height) - 1).flat_map(|y| {
+        let left = laplacian_at(0, y);
+        let right = (width > 1).then(|| laplacian_at(i64::from(width) - 1, y));
+        std::iter::once(left).chain(right)
+    });
 
-    // Border: top and bottom rows in full, then the left/right columns of
-    // whatever rows weren't already covered by those two.
-    for x in 0..width as i64 {
-        stats.push(laplacian_at(x, 0));
-        if height > 1 {
-            stats.push(laplacian_at(x, height as i64 - 1));
-        }
-    }
-    if height > 2 {
-        for y in 1..height as i64 - 1 {
-            stats.push(laplacian_at(0, y));
-            if width > 1 {
-                stats.push(laplacian_at(width as i64 - 1, y));
-            }
-        }
-    }
-
+    let stats = interior
+        .chain(horizontal_edges)
+        .chain(vertical_edges)
+        .fold(Welford::default(), Welford::with_sample);
     stats.population_variance()
 }
 
-/// One-pass mean/variance accumulator (Welford's algorithm), so scoring an
-/// image never materialises a per-pixel buffer of intermediate values.
+/// Welford's one-pass variance updates the mean for each sample and adds
+/// `(value - old_mean) * (value - new_mean)` to the corrected sum of squares.
+/// <https://doi.org/10.1080/00401706.1962.10490022>
 #[derive(Default)]
 struct Welford {
     count: u64,
@@ -173,12 +165,12 @@ struct Welford {
 }
 
 impl Welford {
-    fn push(&mut self, value: f64) {
-        self.count += 1;
+    fn with_sample(self, value: f64) -> Self {
+        let count = self.count + 1;
         let delta = value - self.mean;
-        self.mean += delta / self.count as f64;
-        let delta2 = value - self.mean;
-        self.m2 += delta * delta2;
+        let mean = self.mean + delta / count as f64;
+        let m2 = self.m2 + delta * (value - mean);
+        Self { count, mean, m2 }
     }
 
     /// Population variance (divide by `n`, matching the old two-pass
@@ -200,38 +192,8 @@ pub(crate) struct ImageScores {
     pub exposure: Option<&'static str>,
 }
 
-/// Reads, decodes, and scores one imported JPEG copy, downscaling first when
-/// the source is larger than `BLUR_SCORE_LONG_EDGE_PX`.
-///
-/// Never fails its caller: any read or decode error is logged and yields
-/// `None` so import always proceeds.
-///
-/// A source whose long edge is already below the cap is left unscored
-/// (`None`) rather than upscaled — see the module-level "why only
-/// downscale" note.
-///
-/// # Purity
-///
-/// Impure — reads a file from disk.
-pub(crate) fn blur_score_for_copy(path: &Path) -> ImageScores {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(err) => {
-            eprintln!("warning: could not read '{name}' for blur scoring: {err}");
-            return ImageScores::default();
-        }
-    };
-    let decoded = match image::load_from_memory(&bytes) {
-        Ok(decoded) => decoded,
-        Err(err) => {
-            // `load_from_memory` was never given a path, so `err` cannot
-            // carry one — safe to log as-is.
-            eprintln!("warning: could not decode '{name}' for blur scoring: {err}");
-            return ImageScores::default();
-        }
-    };
-    // Exposure needs no minimum size, unlike blur.
+/// Computes quality scores from decoded pixels.
+pub(super) fn score_decoded_image(decoded: &image::DynamicImage) -> ImageScores {
     let exposure = super::exposure_detection::classify_exposure(&decoded.to_luma8());
     if !meets_scoring_size(decoded.width(), decoded.height()) {
         return ImageScores {
@@ -283,47 +245,47 @@ pub struct SessionBlurStats {
 /// build of [`super::flight_session::reclassify_session_blur`], run under
 /// its write lock on every import.
 ///
-/// The shifted-data technique (subtracting the overall mean before summing)
-/// keeps intermediate values near zero and eliminates catastrophic cancellation
-/// when scores are large and mutually close.
+/// Centre the scores before summing to reduce cancellation when large scores
+/// are close together. Remove the candidate's contribution from both sums,
+/// then compute the population variance as `mean(x²) - mean(x)²` for the
+/// remaining centred scores. See Chan, Golub and LeVeque (1983) on shifted data.
+/// <https://doi.org/10.1080/00031305.1983.10483115>
 ///
 /// # Purity
 ///
 /// Pure, total (never fails).
 pub(crate) fn leave_one_out_stats(scores: &[f64]) -> Vec<SessionBlurStats> {
-    if scores.is_empty() {
-        return Vec::new();
+    match scores.len() {
+        0 => return Vec::new(),
+        1 => {
+            return vec![SessionBlurStats {
+                mean: 0.0,
+                stddev: 0.0,
+                sample_count: 0,
+            }];
+        }
+        _ => {}
     }
+
     let shift = scores.iter().sum::<f64>() / scores.len() as f64;
-    let (count, sum_shifted, sum_sq_shifted) =
-        scores
-            .iter()
-            .fold((0f64, 0f64, 0f64), |(n, sum, sum_sq), score| {
-                let delta = score - shift;
-                (n + 1.0, sum + delta, sum_sq + delta * delta)
-            });
+    let (sum_shifted, sum_sq_shifted) = scores.iter().fold((0.0, 0.0), |(sum, sum_sq), score| {
+        let delta = score - shift;
+        (sum + delta, sum_sq + delta * delta)
+    });
+
+    let other_count = scores.len() - 1;
+    let divisor = other_count as f64;
     scores
         .iter()
         .map(|score| {
-            let others_count = count - 1.0;
-            if others_count < 1.0 {
-                // No other scored image to compare against.
-                SessionBlurStats {
-                    mean: 0.0,
-                    stddev: 0.0,
-                    sample_count: 0,
-                }
-            } else {
-                let delta = score - shift;
-                let mean_shifted = (sum_shifted - delta) / others_count;
-                let variance = ((sum_sq_shifted - delta * delta) / others_count
-                    - mean_shifted * mean_shifted)
-                    .max(0.0);
-                SessionBlurStats {
-                    mean: mean_shifted + shift,
-                    stddev: variance.sqrt(),
-                    sample_count: others_count as usize,
-                }
+            let delta = score - shift;
+            let mean_shifted = (sum_shifted - delta) / divisor;
+            let variance =
+                ((sum_sq_shifted - delta * delta) / divisor - mean_shifted * mean_shifted).max(0.0);
+            SessionBlurStats {
+                mean: mean_shifted + shift,
+                stddev: variance.sqrt(),
+                sample_count: other_count,
             }
         })
         .collect()
@@ -334,11 +296,11 @@ pub(crate) fn leave_one_out_stats(scores: &[f64]) -> Vec<SessionBlurStats> {
 /// `stats` must be built from the *other* scored images in the session,
 /// excluding `raw_score` itself — see
 /// [`super::flight_session::reclassify_session_blur`], which computes this
-/// leave-one-out baseline for every row. Folding the candidate into its own
-/// mean/stddev caps how far its z-score can ever
-/// read (a population stddev including the point bounds `|z|` at
-/// `(n-1)/sqrt(n)`), which quietly under-flags real outliers in small
-/// sessions.
+/// leave-one-out baseline for every row. Including the candidate in its own
+/// mean and standard deviation pulls its z-score toward zero and can hide
+/// outliers in small sessions. The NIST handbook explains this limitation
+/// for z-scores using the sample standard deviation.
+/// <https://itl.nist.gov/div898/handbook/eda/section3/eda35h.htm>
 ///
 /// With fewer than [`MIN_SESSION_SAMPLE_FOR_RELATIVE`] other samples or a
 /// near-zero stddev (relative to the mean — catches floating-point rounding

@@ -85,6 +85,11 @@ pub struct GsdEstimate {
 /// is known, else `2 × altitude × tan(HFOV / 2) / width_px` with
 /// [`ASSUMED_HFOV_DEG`]. `None` when width or altitude is missing, or when
 /// the result is outside a plausible drone range.
+///
+/// The focal-length formula uses similar triangles. The ratio of sensor width
+/// to focal length gives the ground width per unit of height, and dividing by
+/// image width gives metres per pixel. See PIX4D's flight-height derivation.
+/// <https://support.pix4d.com/hc/en-us/articles/202557469>
 pub fn estimate_gsd(input: &GsdInput) -> Option<GsdEstimate> {
     let width = f64::from(input.width_px.filter(|w| *w > 0)?);
     let positive = |v: Option<f64>| v.filter(|v| v.is_finite() && *v > 0.0);

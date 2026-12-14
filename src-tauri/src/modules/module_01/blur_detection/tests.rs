@@ -38,15 +38,15 @@ fn brute_force_blur_score(gray: &GrayImage) -> f64 {
         let y = y.clamp(0, height as i64 - 1) as u32;
         f64::from(gray.get_pixel(x, y).0[0])
     };
-    let mut responses = Vec::new();
-    for y in 0..height as i64 {
-        for x in 0..width as i64 {
-            responses.push(
-                pixel(x, y - 1) + pixel(x, y + 1) + pixel(x - 1, y) + pixel(x + 1, y)
-                    - 4.0 * pixel(x, y),
-            );
-        }
-    }
+    let responses: Vec<_> = gray
+        .enumerate_pixels()
+        .map(|(x, y, _)| {
+            let x = i64::from(x);
+            let y = i64::from(y);
+            pixel(x, y - 1) + pixel(x, y + 1) + pixel(x - 1, y) + pixel(x + 1, y)
+                - 4.0 * pixel(x, y)
+        })
+        .collect();
     if responses.len() < 2 {
         return 0.0;
     }
@@ -281,41 +281,6 @@ fn meets_scoring_size_accepts_a_source_at_or_above_the_cap() {
     // no-op resize, not an upscale.
     assert!(meets_scoring_size(BLUR_SCORE_LONG_EDGE_PX, 480));
     assert!(meets_scoring_size(4000, 3000));
-}
-
-/// A sharp (2px checkerboard) JPEG of the given size, on disk.
-fn textured_jpeg(dir: &Path, name: &str, width: u32, height: u32) -> std::path::PathBuf {
-    let path = dir.join(name);
-    image::RgbImage::from_fn(width, height, |x, y| {
-        let v = if (x / 2 + y / 2) % 2 == 0 { 0 } else { 255 };
-        image::Rgb([v, v, v])
-    })
-    .save(&path)
-    .expect("write jpeg");
-    path
-}
-
-// Regression coverage for `blur_score_for_copy` itself (not just the
-// `meets_scoring_size` predicate it calls): pins the end-to-end
-// decode-resize-score pipeline so an upscale-before-scoring bug would
-// fail here directly, rather than only surfacing indirectly through an
-// `import_io` integration test.
-#[test]
-fn sources_below_the_long_edge_are_not_scored() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let small = textured_jpeg(dir.path(), "small.jpg", 640, 480);
-    let scores = blur_score_for_copy(&small);
-    assert_eq!(scores.blur, None);
-    assert!(scores.exposure.is_some());
-}
-
-#[test]
-fn sources_at_or_above_the_long_edge_are_scored() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let exact = textured_jpeg(dir.path(), "exact.jpg", 1280, 960);
-    let large = textured_jpeg(dir.path(), "large.jpg", 2560, 1920);
-    assert!(blur_score_for_copy(&exact).blur.is_some());
-    assert!(blur_score_for_copy(&large).blur.is_some());
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use super::pairing::NameFolding;
 use super::*;
 use crate::modules::module_01::metadata_extractor::REQUIRED_METADATA_FIELDS;
 
@@ -128,6 +129,31 @@ fn known_duplicate_with_conflicting_name_is_a_duplicate() {
     let report = import_images(&request, &known).expect("import runs");
     assert!(report.imported_image_ids.is_empty());
     assert_eq!(report.duplicates[0].existing_image_id, "old");
+}
+
+#[test]
+fn first_stored_image_keeps_the_hash_and_invalid_candidates_are_rejected() {
+    let request = import_request(vec![
+        candidate_named("invalid", "/in/bad.jpg", "..", "H"),
+        candidate_named("valid", "/in/good.jpg", "good.jpg", "H"),
+    ]);
+    let known = [
+        ("first".to_string(), ContentHash("H".to_string())),
+        ("second".to_string(), ContentHash("H".to_string())),
+    ];
+
+    let report = import_images(&request, &known).expect("import runs");
+
+    assert!(report.imported_image_ids.is_empty());
+    assert_eq!(report.duplicates.len(), 1);
+    assert_eq!(report.duplicates[0].existing_image_id, "first");
+    assert!(matches!(
+        report.rejected.as_slice(),
+        [RejectedFile {
+            reason: ImportError::InvalidFileName { .. },
+            ..
+        }]
+    ));
 }
 
 #[test]

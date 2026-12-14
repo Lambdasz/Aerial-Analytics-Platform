@@ -28,6 +28,7 @@ dependencies = [
  "fs4",
  "geojson",
  "image",
+ "itertools",
  "jpeg-decoder",
  "jpeg-encoder",
  "kamadak-exif",

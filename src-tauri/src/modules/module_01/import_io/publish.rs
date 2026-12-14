@@ -7,7 +7,6 @@ use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 
 use super::super::error::SessionError;
-use super::remove_copy;
 use super::scan::{file_label, hex};
 use super::trash::{move_no_clobber, move_no_clobber_with};
 use super::COPY_BUFFER_BYTES;
@@ -250,6 +249,21 @@ pub(super) fn publish_staged(
             path: staged.source_path,
             reason: err.error.to_string(),
         })),
+    }
+}
+
+/// Removes a copy after publication or recording fails.
+///
+/// Best effort: the caller keeps the original error, and a failed cleanup
+/// is logged so an orphaned copy can be investigated.
+pub(super) fn remove_copy(path: &Path) {
+    if let Err(err) = fs::remove_file(path) {
+        if err.kind() != std::io::ErrorKind::NotFound {
+            eprintln!(
+                "warning: could not remove a leftover copy ({:?})",
+                err.kind()
+            );
+        }
     }
 }
 

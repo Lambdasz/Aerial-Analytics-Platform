@@ -3,6 +3,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use itertools::{Either, Itertools};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -26,51 +27,65 @@ pub(super) const HEADER_BYTES: usize = 16;
 /// regular file (a folder, a FIFO, a device node) or whose extension is not
 /// jpeg/dng is rejected unopened, and a supported extension with a
 /// non-matching header is rejected after the first bytes.
-pub(super) fn scan_sources(
-    sources: &[String],
-    from_folder: bool,
-    warnings: &mut Vec<ImportWarning>,
-) -> Vec<Result<ImportCandidate, RejectedFile>> {
-    let mut entries: Vec<Result<ImportCandidate, RejectedFile>> = Vec::new();
-    let mut files: Vec<PathBuf> = Vec::new();
+pub(super) fn scan_sources(sources: &[String], from_folder: bool) -> ScanResults {
     if from_folder {
-        for source in sources {
-            let mut here: Vec<PathBuf> = Vec::new();
-            collect_image_files(Path::new(source), 1, &mut here, warnings);
-            here.sort();
-            files.extend(here);
-        }
-    } else {
-        for source in sources {
-            let path = PathBuf::from(source);
-            match fs::metadata(&path) {
-                Ok(metadata) if !metadata.is_file() => entries.push(Err(RejectedFile {
-                    source_path: source.clone(),
-                    reason: ImportError::NotAFile {
-                        path: source.clone(),
-                    },
-                })),
-                Ok(_) if !is_import_extension(&path) => entries.push(Err(RejectedFile {
-                    source_path: source.clone(),
-                    reason: ImportError::UnsupportedFormat {
-                        path: source.clone(),
-                        extension: extension_of(&file_name_of(&path)),
-                    },
-                })),
-                Ok(_) => files.push(path),
-                Err(err) => entries.push(Err(RejectedFile {
-                    source_path: source.clone(),
-                    reason: ImportError::CopyFailed {
-                        path: source.clone(),
-                        reason: err.to_string(),
-                    },
-                })),
-            }
-        }
+        let (files_by_folder, warnings_by_folder): (Vec<_>, Vec<_>) = sources
+            .iter()
+            .map(|source| {
+                let (files, warnings): (Vec<_>, Vec<_>) = collect_image_files(Path::new(source), 1)
+                    .into_iter()
+                    .partition_map(|entry| match entry {
+                        Ok(path) => Either::Left(path),
+                        Err(warning) => Either::Right(warning),
+                    });
+                (files.into_iter().sorted(), warnings)
+            })
+            .unzip();
+        let files = files_by_folder.into_iter().flatten().collect();
+        return ScanResults {
+            entries: hash_all(files),
+            warnings: warnings_by_folder.into_iter().flatten().collect(),
+        };
     }
 
-    entries.extend(hash_all(files));
-    entries
+    let (files, rejected): (Vec<_>, Vec<_>) =
+        sources
+            .iter()
+            .partition_map(|source| match picked_image_path(source) {
+                Ok(path) => Either::Left(path),
+                Err(rejection) => Either::Right(Err(rejection)),
+            });
+    ScanResults {
+        entries: rejected.into_iter().chain(hash_all(files)).collect(),
+        warnings: Vec::new(),
+    }
+}
+
+pub(super) struct ScanResults {
+    pub(super) entries: Vec<Result<ImportCandidate, RejectedFile>>,
+    pub(super) warnings: Vec<ImportWarning>,
+}
+
+fn picked_image_path(source: &str) -> Result<PathBuf, RejectedFile> {
+    let path = PathBuf::from(source);
+    let reason = match fs::metadata(&path) {
+        Ok(metadata) if !metadata.is_file() => ImportError::NotAFile {
+            path: source.to_owned(),
+        },
+        Ok(_) if !is_import_extension(&path) => ImportError::UnsupportedFormat {
+            path: source.to_owned(),
+            extension: extension_of(&file_name_of(&path)),
+        },
+        Ok(_) => return Ok(path),
+        Err(err) => ImportError::CopyFailed {
+            path: source.to_owned(),
+            reason: err.to_string(),
+        },
+    };
+    Err(RejectedFile {
+        source_path: source.to_owned(),
+        reason,
+    })
 }
 
 /// How many files are hashed at once during a scan.
@@ -89,15 +104,22 @@ pub(super) fn hash_all(files: Vec<PathBuf>) -> Vec<Result<ImportCandidate, Rejec
         return files.into_iter().map(|path| hash_file(&path)).collect();
     }
     let chunk_size = files.len().div_ceil(SCAN_WORKERS);
-    let mut results = Vec::new();
     std::thread::scope(|scope| {
-        let chunks: Vec<_> = files.chunks(chunk_size).collect();
-        results.resize_with(chunks.len(), Vec::new);
-        for (chunk, output) in chunks.into_iter().zip(&mut results) {
-            scope.spawn(move || output.extend(chunk.iter().map(|path| hash_file(path))));
-        }
-    });
-    results.into_iter().flatten().collect()
+        let workers: Vec<_> = files
+            .chunks(chunk_size)
+            .map(|chunk| {
+                scope.spawn(move || chunk.iter().map(|path| hash_file(path)).collect::<Vec<_>>())
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| {
+                worker
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    })
 }
 
 /// The deepest subfolder level a folder import walks.
@@ -113,65 +135,68 @@ pub(super) const MAX_FOLDER_DEPTH: usize = 6;
 /// directories are not traversed (preventing loops and runaway traversal). Symlinked
 /// image files pointing to regular files are accepted. Unreadable subfolders are skipped
 /// without aborting.
-pub(super) fn collect_image_files(
-    dir: &Path,
-    depth: usize,
-    files: &mut Vec<PathBuf>,
-    warnings: &mut Vec<ImportWarning>,
-) {
+fn collect_image_files(dir: &Path, depth: usize) -> Vec<Result<PathBuf, ImportWarning>> {
     let warning = |path: &Path, reason: String| ImportWarning {
         source_path: path.display().to_string(),
         reason,
     };
     if depth > MAX_FOLDER_DEPTH {
-        warnings.push(warning(
+        return vec![Err(warning(
             dir,
             format!("folder exceeds scan depth {MAX_FOLDER_DEPTH}"),
-        ));
-        return;
+        ))];
     }
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) => {
-            warnings.push(warning(dir, format!("cannot scan folder: {}", err.kind())));
-            return;
+            return vec![Err(warning(
+                dir,
+                format!("cannot scan folder: {}", err.kind()),
+            ))]
         }
     };
-    for result in entries {
-        let entry = match result {
-            Ok(entry) => entry,
-            Err(err) => {
-                warnings.push(warning(
-                    dir,
-                    format!("cannot read folder entry: {}", err.kind()),
-                ));
-                continue;
-            }
-        };
-        if entry.file_name().to_string_lossy().starts_with('.') {
-            continue;
-        }
-        let path = entry.path();
-        match entry.file_type() {
-            Ok(kind) if kind.is_dir() => collect_image_files(&path, depth + 1, files, warnings),
-            Ok(kind) if kind.is_file() && is_import_extension(&path) => files.push(path),
-            Ok(kind) if kind.is_symlink() && is_import_extension(&path) => {
-                match fs::metadata(&path) {
-                    Ok(meta) if meta.is_file() => files.push(path),
-                    Err(err) => warnings.push(warning(
-                        &path,
-                        format!("cannot inspect linked file: {}", err.kind()),
-                    )),
-                    _ => {}
+
+    entries
+        .flat_map(|result| {
+            let one = |result| Either::Right(Some(result).into_iter());
+            let skip = || Either::Right(None.into_iter());
+            let entry = match result {
+                Ok(entry) => entry,
+                Err(err) => {
+                    return one(Err(warning(
+                        dir,
+                        format!("cannot read folder entry: {}", err.kind()),
+                    )))
                 }
+            };
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                return skip();
             }
-            Err(err) => warnings.push(warning(
-                &path,
-                format!("cannot inspect entry: {}", err.kind()),
-            )),
-            _ => {}
-        }
-    }
+
+            let path = entry.path();
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => {
+                    Either::Left(collect_image_files(&path, depth + 1).into_iter())
+                }
+                Ok(kind) if kind.is_file() && is_import_extension(&path) => one(Ok(path)),
+                Ok(kind) if kind.is_symlink() && is_import_extension(&path) => {
+                    match fs::metadata(&path) {
+                        Ok(meta) if meta.is_file() => one(Ok(path)),
+                        Err(err) => one(Err(warning(
+                            &path,
+                            format!("cannot inspect linked file: {}", err.kind()),
+                        ))),
+                        _ => skip(),
+                    }
+                }
+                Err(err) => one(Err(warning(
+                    &path,
+                    format!("cannot inspect entry: {}", err.kind()),
+                ))),
+                _ => skip(),
+            }
+        })
+        .collect()
 }
 
 /// A path's file name, or an empty string when it has none.
@@ -268,10 +293,13 @@ pub(super) fn hash_file(path: &Path) -> Result<ImportCandidate, RejectedFile> {
 
 /// Lowercase hex encoding of a digest.
 pub(super) fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        use std::fmt::Write as _;
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
+    const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
+    bytes
+        .iter()
+        .flat_map(|byte| {
+            let high = HEX_DIGITS[usize::from(byte >> 4)];
+            let low = HEX_DIGITS[usize::from(byte & 0x0f)];
+            [char::from(high), char::from(low)]
+        })
+        .collect()
 }

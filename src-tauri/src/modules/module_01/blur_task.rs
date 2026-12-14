@@ -54,6 +54,29 @@ fn worker_count(total: usize) -> usize {
     cores.min(MAX_BLUR_WORKERS).min(total).max(1)
 }
 
+/// Reads and decodes one library copy before passing its pixels to the scorer.
+/// Read and decode failures are logged and yield empty scores.
+fn blur_score_for_copy(path: &Path) -> blur_detection::ImageScores {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            eprintln!("warning: could not read '{name}' for blur scoring: {err}");
+            return blur_detection::ImageScores::default();
+        }
+    };
+    let decoded = match image::load_from_memory(&bytes) {
+        Ok(decoded) => decoded,
+        Err(err) => {
+            // `load_from_memory` was never given a path, so `err` cannot
+            // carry one — safe to log as-is.
+            eprintln!("warning: could not decode '{name}' for blur scoring: {err}");
+            return blur_detection::ImageScores::default();
+        }
+    };
+    blur_detection::score_decoded_image(&decoded)
+}
+
 /// Scores every queued image of `session_id`, a few at a time.
 ///
 /// Each worker takes the next image, scores it without holding the database
@@ -75,13 +98,7 @@ pub(crate) fn score_pending(
     cancel: &AtomicBool,
     on_update: impl Fn(BlurProgress) + Sync,
 ) -> Result<BlurSummary, SessionError> {
-    score_pending_with(
-        db,
-        session_id,
-        cancel,
-        &blur_detection::blur_score_for_copy,
-        on_update,
-    )
+    score_pending_with(db, session_id, cancel, &blur_score_for_copy, on_update)
 }
 
 /// `score_pending` with the scoring function supplied, so a test can make
@@ -170,3 +187,6 @@ pub(crate) fn score_pending_with(
         unscorable: unscorable.load(Ordering::Relaxed),
     })
 }
+
+#[cfg(test)]
+mod tests;

@@ -35,94 +35,66 @@ pub fn check_jpeg(bytes: &[u8]) -> Result<(), String> {
     if !bytes.starts_with(&[0xFF, 0xD8]) {
         return Err("the file does not start with a JPEG SOI marker".into());
     }
-    let truncated = || {
-        Err::<(), String>(
-            "the JPEG data ends before its end-of-image marker; the file is incomplete".into(),
-        )
+    use std::ops::ControlFlow::{Break, Continue};
+
+    let initial = ParseState {
+        offset: 2,
+        ..ParseState::default()
     };
-    let mut frame: Option<Frame> = None;
-    let mut progressive = false;
-    let mut dc: [Option<Huffman>; 4] = Default::default();
-    let mut ac: [Option<Huffman>; 4] = Default::default();
-    let mut restart_interval = 0usize;
-    // Per frame component: the lowest bit delivered so far for each of the
-    // 64 coefficients (`None` = not delivered yet).
-    let mut coverage: Vec<[Option<u8>; 64]> = Vec::new();
-    // Per frame component, per block: which AC coefficients are non-zero so
-    // far. Progressive refinement scans need it to parse their bits.
-    let mut nonzero: Vec<Vec<u64>> = Vec::new();
-    let mut i = 2;
-    loop {
-        if bytes.get(i) != Some(&0xFF) {
-            return if i >= bytes.len() {
-                truncated()
-            } else {
-                Err(format!("a JPEG marker was expected at byte {i}"))
-            };
-        }
-        while bytes.get(i) == Some(&0xFF) {
-            i += 1;
-        }
-        let Some(&marker) = bytes.get(i) else {
-            return truncated();
-        };
-        i += 1;
-        if marker == 0xD9 {
-            // A file with no frame has no picture to be incomplete; the
-            // decoder rejects it loudly, so it is left to the decoder.
-            let Some(frame) = frame.as_ref() else {
-                return Ok(());
-            };
-            for (c, delivered) in frame.components.iter().zip(&coverage) {
-                if delivered.iter().any(|bit| *bit != Some(0)) {
-                    return Err(format!(
-                        "the JPEG picture is incomplete: component {} is missing part of its image data",
-                        c.id
-                    ));
-                }
+    // A scan determines where to read the next marker. Carry state through
+    // each step and stop at EOI or the first error.
+    let result = std::iter::repeat(()).try_fold(initial, |state, ()| match state.step(bytes) {
+        Ok(Some(next)) => Continue(next),
+        Ok(None) => Break(Ok(())),
+        Err(error) => Break(Err(error)),
+    });
+    match result {
+        Break(result) => result,
+        Continue(_) => unreachable!("repeat never runs out"),
+    }
+}
+
+#[derive(Default)]
+struct ParseState {
+    offset: usize,
+    picture: Option<Picture>,
+    tables: HuffmanTables,
+    restart_interval: usize,
+}
+
+impl ParseState {
+    fn step(self, bytes: &[u8]) -> Result<Option<Self>, String> {
+        let (code, payload, end) = match parse_marker(bytes, self.offset)? {
+            Marker::EndOfImage => {
+                // A frame-less file is rejected by the decoder.
+                self.picture
+                    .as_ref()
+                    .map_or(Ok(()), Picture::check_coverage)?;
+                return Ok(None);
             }
-            return Ok(());
-        }
-        if matches!(marker, 0x01 | 0xD0..=0xD7) {
-            continue;
-        }
-        let (Some(&hi), Some(&lo)) = (bytes.get(i), bytes.get(i + 1)) else {
-            return truncated();
+            Marker::Standalone { next_offset } => {
+                return Ok(Some(Self {
+                    offset: next_offset,
+                    ..self
+                }));
+            }
+            Marker::Segment { code, payload, end } => (code, payload, end),
         };
-        let length = usize::from(u16::from_be_bytes([hi, lo]));
-        if length < 2 {
-            return Err(format!(
-                "the JPEG segment at byte {i} has an invalid length"
-            ));
-        }
-        let Some(payload) = bytes.get(i + 2..i + length) else {
-            return truncated();
+
+        let next = Self {
+            offset: end,
+            ..self
         };
-        i += length;
-        match marker {
+        let next = match code {
             0xC0..=0xC2 => {
-                if frame.is_some() {
+                if next.picture.is_some() {
                     return Err("the JPEG has more than one frame header".into());
                 }
-                let parsed = parse_frame(payload)?;
-                progressive = marker == 0xC2;
-                coverage = vec![[None; 64]; parsed.components.len()];
-                if progressive {
-                    let blocks: usize = parsed
-                        .components
-                        .iter()
-                        .map(|c| c.alloc_w * parsed.mcu_y * c.v)
-                        .sum();
-                    if blocks > MAX_PROGRESSIVE_BLOCKS {
-                        return Err("the progressive JPEG is too large to verify".into());
-                    }
-                    nonzero = parsed
-                        .components
-                        .iter()
-                        .map(|c| vec![0u64; c.alloc_w * parsed.mcu_y * c.v])
-                        .collect();
+                let frame = parse_frame(payload)?;
+                Self {
+                    picture: Some(Picture::new(frame, code == 0xC2)?),
+                    ..next
                 }
-                frame = Some(parsed);
             }
             0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
                 return Err(
@@ -130,33 +102,40 @@ pub fn check_jpeg(bytes: &[u8]) -> Result<(), String> {
                         .into(),
                 );
             }
-            0xC4 => parse_huffman(payload, &mut dc, &mut ac)?,
+            0xC4 => Self {
+                tables: parse_huffman(payload, next.tables)?,
+                ..next
+            },
             0xDD => {
-                restart_interval = usize::from(u16::from_be_bytes([
-                    *payload.first().ok_or("short DRI segment")?,
-                    *payload.get(1).ok_or("short DRI segment")?,
-                ]));
+                let &[high, low, ..] = payload else {
+                    return Err("short DRI segment".into());
+                };
+                Self {
+                    restart_interval: usize::from(u16::from_be_bytes([high, low])),
+                    ..next
+                }
             }
             0xDA => {
-                let frame = frame
-                    .as_ref()
+                let picture = next
+                    .picture
                     .ok_or("the JPEG has image data before its frame header")?;
-                let scan = parse_scan(payload, frame, progressive)?;
-                let pass = record_coverage(&scan, &mut coverage)?;
-                i = walk_scan(
+                let (offset, picture) = walk_scan(
                     bytes,
-                    i,
-                    frame,
-                    &scan,
-                    pass,
-                    &dc,
-                    &ac,
-                    restart_interval,
-                    &mut nonzero,
+                    end,
+                    payload,
+                    picture,
+                    &next.tables,
+                    next.restart_interval,
                 )?;
+                Self {
+                    offset,
+                    picture: Some(picture),
+                    ..next
+                }
             }
-            _ => {}
-        }
+            _ => next,
+        };
+        Ok(Some(next))
     }
 }
 
@@ -181,6 +160,56 @@ struct Frame {
     mcu_x: usize,
     mcu_y: usize,
     components: Vec<FrameComponent>,
+}
+
+/// Frame settings are set once. Only coverage and block masks change as scans arrive.
+struct Picture {
+    frame: Frame,
+    progressive: bool,
+    /// Per component, the lowest bit delivered for each coefficient.
+    coverage: Vec<[Option<u8>; 64]>,
+    /// Per component and block, which AC coefficients have become non-zero.
+    nonzero: Vec<Vec<u64>>,
+}
+
+impl Picture {
+    fn new(frame: Frame, progressive: bool) -> Result<Self, String> {
+        let coverage = vec![[None; 64]; frame.components.len()];
+        let block_counts = frame
+            .components
+            .iter()
+            .map(|component| component.alloc_w * frame.mcu_y * component.v);
+        let nonzero = if progressive {
+            if block_counts.clone().sum::<usize>() > MAX_PROGRESSIVE_BLOCKS {
+                return Err("the progressive JPEG is too large to verify".into());
+            }
+            block_counts.map(|blocks| vec![0; blocks]).collect()
+        } else {
+            Vec::new()
+        };
+        Ok(Self {
+            frame,
+            progressive,
+            coverage,
+            nonzero,
+        })
+    }
+
+    fn check_coverage(&self) -> Result<(), String> {
+        let incomplete = self
+            .frame
+            .components
+            .iter()
+            .zip(&self.coverage)
+            .find(|(_, delivered)| delivered.iter().any(|bit| *bit != Some(0)));
+        match incomplete {
+            Some((component, _)) => Err(format!(
+                "the JPEG picture is incomplete: component {} is missing part of its image data",
+                component.id
+            )),
+            None => Ok(()),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -211,10 +240,15 @@ enum Pass {
 }
 
 #[derive(Debug, Clone)]
+struct HuffmanRange {
+    min_code: i32,
+    max_code: i32,
+    offset: usize,
+}
+
+#[derive(Debug, Clone)]
 struct Huffman {
-    max_code: [i32; 17],
-    min_code: [i32; 17],
-    offset: [usize; 17],
+    ranges: [HuffmanRange; 16],
     values: Vec<u8>,
 }
 
@@ -229,20 +263,25 @@ fn parse_frame(p: &[u8]) -> Result<Frame, String> {
         *p.get(4).ok_or_else(short)?,
     ]));
     let count = usize::from(*p.get(5).ok_or_else(short)?);
-    let mut sampling = Vec::with_capacity(count);
-    for k in 0..count {
-        let base = 6 + 3 * k;
-        let id = *p.get(base).ok_or_else(short)?;
-        let factors = *p.get(base + 1).ok_or_else(short)?;
-        let (h, v) = (usize::from(factors >> 4), usize::from(factors & 15));
-        if !(1..=4).contains(&h) || !(1..=4).contains(&v) {
-            return Err("the JPEG frame header has an invalid sampling factor".into());
-        }
-        if sampling.iter().any(|&(other, _, _)| other == id) {
-            return Err(format!("the JPEG frame header repeats component {id}"));
-        }
-        sampling.push((id, h, v));
-    }
+    let sampling = (0..count)
+        .map(|k| {
+            let base = 6 + 3 * k;
+            let id = *p.get(base).ok_or_else(short)?;
+            let factors = *p.get(base + 1).ok_or_else(short)?;
+            let (h, v) = (usize::from(factors >> 4), usize::from(factors & 15));
+            if !(1..=4).contains(&h) || !(1..=4).contains(&v) {
+                return Err("the JPEG frame header has an invalid sampling factor".into());
+            }
+            if p[6..base]
+                .iter()
+                .step_by(3)
+                .any(|&previous_id| previous_id == id)
+            {
+                return Err(format!("the JPEG frame header repeats component {id}"));
+            }
+            Ok((id, h, v))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     if height == 0 {
         return Err(
             "the JPEG frame header gives no picture height, which cannot be verified".into(),
@@ -251,6 +290,9 @@ fn parse_frame(p: &[u8]) -> Result<Frame, String> {
     if width == 0 || sampling.is_empty() {
         return Err("the JPEG frame header describes an empty picture".into());
     }
+    // The maximum sampling factors set the MCU dimensions. Scale each
+    // component's real block grid by its own factors and round up at the edges.
+    // ITU-T T.81, Annex A.2 and Annex E. <https://www.w3.org/Graphics/JPEG/itu-t81>
     let h_max = sampling.iter().map(|c| c.1).max().unwrap_or(1);
     let v_max = sampling.iter().map(|c| c.2).max().unwrap_or(1);
     let (mcu_x, mcu_y) = (width.div_ceil(8 * h_max), height.div_ceil(8 * v_max));
@@ -272,41 +314,50 @@ fn parse_frame(p: &[u8]) -> Result<Frame, String> {
     })
 }
 
-fn parse_huffman(
-    mut p: &[u8],
-    dc: &mut [Option<Huffman>; 4],
-    ac: &mut [Option<Huffman>; 4],
-) -> Result<(), String> {
+#[derive(Default)]
+struct HuffmanTables {
+    dc: [Option<Huffman>; 4],
+    ac: [Option<Huffman>; 4],
+}
+
+/// A DHT entry stores 16 code counts followed by the symbols in code order.
+/// JPEG assigns consecutive codes at each length, then left-shifts for the
+/// next length. Counts `[1, 0, 2, ...]` start with codes `0`, `100`, and `101`.
+/// See ITU-T T.81, B.2.4.2 and Annex C.
+/// <https://www.w3.org/Graphics/JPEG/itu-t81#page=54>
+fn parse_huffman(mut p: &[u8], mut tables: HuffmanTables) -> Result<HuffmanTables, String> {
+    // One segment can redefine several slots. Walk its variable-length
+    // entries in order and replace the owned slots in place.
     while !p.is_empty() {
         let info = p[0];
         let counts = p.get(1..17).ok_or("short DHT segment")?;
         let total: usize = counts.iter().map(|&c| usize::from(c)).sum();
         let values = p.get(17..17 + total).ok_or("short DHT segment")?.to_vec();
-        let mut table = Huffman {
-            max_code: [-1; 17],
-            min_code: [0; 17],
-            offset: [0; 17],
-            values,
-        };
-        let (mut code, mut k) = (0i32, 0usize);
-        for len in 1..=16 {
-            let n = usize::from(counts[len - 1]);
-            table.offset[len] = k;
-            table.min_code[len] = code;
-            code += n as i32;
-            k += n;
-            table.max_code[len] = if n > 0 { code - 1 } else { -1 };
-            code <<= 1;
-        }
+        let ranges = std::array::from_fn(|index| {
+            // The prefix gives the first code and symbol offset for this length.
+            let (min_code, offset) =
+                counts[..index]
+                    .iter()
+                    .fold((0i32, 0usize), |(code, offset), &count| {
+                        ((code + i32::from(count)) << 1, offset + usize::from(count))
+                    });
+            let count = i32::from(counts[index]);
+            HuffmanRange {
+                min_code,
+                max_code: if count > 0 { min_code + count - 1 } else { -1 },
+                offset,
+            }
+        });
+        let table = Huffman { ranges, values };
         let slot = usize::from(info & 15).min(3);
         if info >> 4 == 0 {
-            dc[slot] = Some(table);
+            tables.dc[slot] = Some(table);
         } else {
-            ac[slot] = Some(table);
+            tables.ac[slot] = Some(table);
         }
         p = &p[17 + total..];
     }
-    Ok(())
+    Ok(tables)
 }
 
 fn parse_scan(p: &[u8], frame: &Frame, progressive: bool) -> Result<Scan, String> {
@@ -315,24 +366,30 @@ fn parse_scan(p: &[u8], frame: &Frame, progressive: bool) -> Result<Scan, String
     if count == 0 || count > 4 {
         return Err("the JPEG scan has an invalid component count".into());
     }
-    let mut components: Vec<ScanComponent> = Vec::with_capacity(count);
-    for k in 0..count {
-        let id = *p.get(1 + 2 * k).ok_or(short)?;
-        let tables = *p.get(2 + 2 * k).ok_or(short)?;
-        let index = frame
-            .components
-            .iter()
-            .position(|c| c.id == id)
-            .ok_or_else(|| format!("the JPEG scan names unknown component {id}"))?;
-        if components.iter().any(|c| c.index == index) {
-            return Err(format!("the JPEG scan repeats component {id}"));
-        }
-        components.push(ScanComponent {
-            index,
-            dc: usize::from(tables >> 4).min(3),
-            ac: usize::from(tables & 15).min(3),
-        });
-    }
+    let components = (0..count)
+        .map(|k| {
+            let base = 1 + 2 * k;
+            let id = *p.get(base).ok_or(short)?;
+            let tables = *p.get(base + 1).ok_or(short)?;
+            let index = frame
+                .components
+                .iter()
+                .position(|component| component.id == id)
+                .ok_or_else(|| format!("the JPEG scan names unknown component {id}"))?;
+            if p[1..base]
+                .iter()
+                .step_by(2)
+                .any(|&previous_id| previous_id == id)
+            {
+                return Err(format!("the JPEG scan repeats component {id}"));
+            }
+            Ok(ScanComponent {
+                index,
+                dc: usize::from(tables >> 4).min(3),
+                ac: usize::from(tables & 15).min(3),
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let base = 1 + 2 * count;
     let ss = usize::from(*p.get(base).ok_or(short)?);
     let se = usize::from(*p.get(base + 1).ok_or(short)?);
@@ -378,14 +435,13 @@ fn record_coverage(scan: &Scan, coverage: &mut [[Option<u8>; 64]]) -> Result<Pas
         (_, _, 0) => Pass::AcFirst,
         _ => Pass::AcRefine,
     };
-    for c in &scan.components {
-        for bit in &mut coverage[c.index][scan.ss..=scan.se] {
-            let expected = if scan.ah == 0 { None } else { Some(scan.ah) };
-            if *bit != expected {
-                return Err("the JPEG scans repeat or skip part of the picture data".into());
-            }
-            *bit = Some(scan.al);
+    let expected = (scan.ah != 0).then_some(scan.ah);
+    for component in &scan.components {
+        let delivered = &mut coverage[component.index][scan.ss..=scan.se];
+        if delivered.iter().any(|bit| *bit != expected) {
+            return Err("the JPEG scans repeat or skip part of the picture data".into());
         }
+        delivered.fill(Some(scan.al));
     }
     Ok(pass)
 }
@@ -403,53 +459,92 @@ struct Bits<'a> {
 impl Bits<'_> {
     fn fill(&mut self) {
         while self.count <= 56 && !self.at_marker {
-            match (self.bytes.get(self.pos), self.bytes.get(self.pos + 1)) {
-                (Some(0xFF), Some(0x00)) => {
-                    self.acc = (self.acc << 8) | 0xFF;
-                    self.pos += 2;
+            let (byte, consumed) = match (self.bytes.get(self.pos), self.bytes.get(self.pos + 1)) {
+                (Some(0xFF), Some(0x00)) => (0xFF, 2),
+                (Some(0xFF), _) | (None, _) => {
+                    self.at_marker = true;
+                    break;
                 }
-                (Some(0xFF), _) | (None, _) => self.at_marker = true,
-                (Some(&b), _) => {
-                    self.acc = (self.acc << 8) | u64::from(b);
-                    self.pos += 1;
-                }
-            }
-            if !self.at_marker {
-                self.count += 8;
-            }
+                (Some(&byte), _) => (byte, 1),
+            };
+            self.acc = (self.acc << 8) | u64::from(byte);
+            self.pos += consumed;
+            self.count += 8;
         }
     }
 
-    fn bit(&mut self) -> Option<i32> {
+    fn consume_restart(&mut self) -> Result<(), Stop> {
+        // A restart may follow padding bits, but a whole extra byte is stray data.
+        self.fill();
+        if self.count >= 8 {
+            return Err(Stop::Corrupt);
+        }
+        let Some((0xD0..=0xD7, after_marker)) = read_marker(self.bytes, self.pos) else {
+            return Err(Stop::Incomplete);
+        };
+        self.pos = after_marker;
+        self.acc = 0;
+        self.count = 0;
+        self.at_marker = false;
+        Ok(())
+    }
+
+    fn bit(&mut self) -> Result<i32, Stop> {
         if self.count == 0 {
             self.fill();
             if self.count == 0 {
-                return None;
+                return Err(Stop::Incomplete);
             }
         }
         self.count -= 1;
-        Some(((self.acc >> self.count) & 1) as i32)
+        Ok(((self.acc >> self.count) & 1) as i32)
     }
 
     /// Reads `n` bits (at most 16) as an unsigned number.
-    fn read(&mut self, n: u32) -> Option<u32> {
-        let mut value = 0u32;
-        for _ in 0..n {
-            value = (value << 1) | self.bit()? as u32;
-        }
-        Some(value)
+    fn read(&mut self, n: u32) -> Result<u32, Stop> {
+        (0..n).try_fold(0u32, |value, _| {
+            let bit = self.bit()? as u32;
+            Ok((value << 1) | bit)
+        })
     }
 
-    fn decode(&mut self, table: &Huffman) -> Option<Result<u8, ()>> {
-        let mut code = 0i32;
-        for len in 1..=16 {
-            code = (code << 1) | self.bit()?;
-            if code <= table.max_code[len] {
-                let index = table.offset[len] + (code - table.min_code[len]) as usize;
-                return Some(table.values.get(index).copied().ok_or(()));
+    /// Reads the DC category and skips the corresponding difference bits.
+    fn skip_dc(&mut self, table: Option<&Huffman>) -> Result<(), Stop> {
+        let category = self.decode(table)?;
+        self.read(u32::from(category).min(16))?;
+        Ok(())
+    }
+
+    /// The high nibble is the zero run and the low nibble is the coefficient size.
+    fn ac_run_size(&mut self, table: Option<&Huffman>) -> Result<(usize, u32), Stop> {
+        let symbol = self.decode(table)?;
+        Ok((usize::from(symbol >> 4), u32::from(symbol & 15)))
+    }
+
+    /// Extends the prefix a bit at a time until it reaches a code range.
+    /// The symbol index is `offset + code - min_code`, as in T.81 F.2.2.3.
+    /// <https://www.w3.org/Graphics/JPEG/itu-t81#page=113>
+    fn decode(&mut self, table: Option<&Huffman>) -> Result<u8, Stop> {
+        use std::ops::ControlFlow::{Break, Continue};
+
+        let table = table.ok_or(Stop::Corrupt)?;
+        let decoded = table.ranges.iter().try_fold(0, |prefix, range| {
+            let bit = match self.bit() {
+                Ok(bit) => bit,
+                Err(stop) => return Break(Err(stop)),
+            };
+            let code = (prefix << 1) | bit;
+            if code <= range.max_code {
+                let index = range.offset + (code - range.min_code) as usize;
+                Break(table.values.get(index).copied().ok_or(Stop::Corrupt))
+            } else {
+                Continue(code)
             }
+        });
+        match decoded {
+            Break(symbol) => symbol,
+            Continue(_) => Err(Stop::Corrupt),
         }
-        Some(Err(()))
     }
 }
 
@@ -462,29 +557,31 @@ enum Stop {
     Corrupt,
 }
 
-/// Walks one scan starting at `start` and returns the offset of the marker
-/// that follows it.
-#[allow(clippy::too_many_arguments)]
+/// Reads a scan and returns the next marker offset with the updated picture.
 fn walk_scan(
     bytes: &[u8],
     start: usize,
-    frame: &Frame,
-    scan: &Scan,
-    pass: Pass,
-    dc: &[Option<Huffman>; 4],
-    ac: &[Option<Huffman>; 4],
+    payload: &[u8],
+    mut picture: Picture,
+    tables: &HuffmanTables,
     restart_interval: usize,
-    nonzero: &mut [Vec<u64>],
-) -> Result<usize, String> {
+) -> Result<(usize, Picture), String> {
+    // The scan owns the picture, so it can update coverage and per-block
+    // masks in place. Refinement revisits those masks in later scans.
+    let HuffmanTables { dc, ac } = tables;
+    let frame = &picture.frame;
+    let scan = parse_scan(payload, frame, picture.progressive)?;
+    let pass = record_coverage(&scan, &mut picture.coverage)?;
     let needs_dc = matches!(pass, Pass::Sequential | Pass::DcFirst);
     let needs_ac = matches!(pass, Pass::Sequential | Pass::AcFirst | Pass::AcRefine);
-    for c in &scan.components {
-        if (needs_dc && dc[c.dc].is_none()) || (needs_ac && ac[c.ac].is_none()) {
-            return Err(format!(
-                "the JPEG scan uses an undefined Huffman table (component {})",
-                frame.components[c.index].id
-            ));
-        }
+    let missing_table = scan.components.iter().find(|component| {
+        (needs_dc && dc[component.dc].is_none()) || (needs_ac && ac[component.ac].is_none())
+    });
+    if let Some(component) = missing_table {
+        return Err(format!(
+            "the JPEG scan uses an undefined Huffman table (component {})",
+            frame.components[component.index].id
+        ));
     }
     // A single-component scan covers only that component's real blocks, one
     // per MCU; an interleaved scan covers whole MCUs, padding included.
@@ -495,79 +592,71 @@ fn walk_scan(
         let c = &frame.components[scan.components[0].index];
         c.blocks_w * c.blocks_h
     };
-    let incomplete = |done: usize| {
-        format!(
+    let fail = |stop, done| match stop {
+        Stop::Incomplete => format!(
             "the JPEG picture is incomplete: its image data stops after {done} of {total} blocks"
-        )
+        ),
+        Stop::Corrupt => format!("the JPEG image data is corrupt at block {done} of {total}"),
     };
-    let corrupt =
-        |done: usize| format!("the JPEG image data is corrupt at block {done} of {total}");
-    let fail = |stop: Stop, done: usize| match stop {
-        Stop::Incomplete => incomplete(done),
-        Stop::Corrupt => corrupt(done),
-    };
-    let mut bits = Bits {
+    let bits = Bits {
         bytes,
         pos: start,
         acc: 0,
         count: 0,
         at_marker: false,
     };
-    let mut eobrun = 0u32;
     let mut scratch = 0u64;
-    for mcu in 0..total {
-        if restart_interval > 0 && mcu > 0 && mcu % restart_interval == 0 {
-            // Byte-align: under 8 padding bits may remain; a whole byte or
-            // more before RSTn is data that belongs to no block.
-            bits.fill();
-            if bits.count >= 8 {
-                return Err(corrupt(mcu));
-            }
-            bits.count = 0;
-            bits.acc = 0;
-            // Any number of 0xFF fill bytes may precede the marker.
-            let mut at = bits.pos;
-            while bytes.get(at) == Some(&0xFF) && bytes.get(at + 1) == Some(&0xFF) {
-                at += 1;
-            }
-            match (bytes.get(at), bytes.get(at + 1)) {
-                (Some(0xFF), Some(0xD0..=0xD7)) => {
-                    bits.pos = at + 2;
-                    bits.at_marker = false;
+    // Each MCU receives the bit cursor and end-of-band run left by the previous one.
+    let (bits, _) = (0..total).try_fold((bits, 0), |(mut bits, eobrun), mcu| {
+        let mut eobrun = if restart_interval > 0 && mcu > 0 && mcu % restart_interval == 0 {
+            bits.consume_restart().map_err(|stop| fail(stop, mcu))?;
+            0
+        } else {
+            eobrun
+        };
+
+        scan.components
+            .iter()
+            .try_for_each(|component| {
+                let fc = &frame.components[component.index];
+                let (col, row, width, height) = if interleaved {
+                    (
+                        (mcu % frame.mcu_x) * fc.h,
+                        (mcu / frame.mcu_x) * fc.v,
+                        fc.h,
+                        fc.v,
+                    )
+                } else {
+                    (mcu % fc.blocks_w, mcu / fc.blocks_w, 1, 1)
+                };
+                let mut indices = (row..row + height).flat_map(|row| {
+                    let start = row * fc.alloc_w + col;
+                    start..start + width
+                });
+                let tables = (dc[component.dc].as_ref(), ac[component.ac].as_ref());
+                let mut decode = |mask: &mut u64| {
+                    decode_block(&mut bits, pass, &scan, tables, mask, &mut eobrun)
+                };
+                match picture.nonzero.get_mut(component.index) {
+                    Some(blocks) => indices.try_for_each(|index| decode(&mut blocks[index])),
+                    None => indices.try_for_each(|_| decode(&mut scratch)),
                 }
-                _ => return Err(incomplete(mcu)),
-            }
-            eobrun = 0;
-        }
-        for c in &scan.components {
-            let fc = &frame.components[c.index];
-            let (per_x, per_y) = if interleaved { (fc.h, fc.v) } else { (1, 1) };
-            for by in 0..per_y {
-                for bx in 0..per_x {
-                    let (col, row) = if interleaved {
-                        (
-                            (mcu % frame.mcu_x) * fc.h + bx,
-                            (mcu / frame.mcu_x) * fc.v + by,
-                        )
-                    } else {
-                        (mcu % fc.blocks_w, mcu / fc.blocks_w)
-                    };
-                    let mask = match nonzero.get_mut(c.index) {
-                        Some(blocks) => &mut blocks[row * fc.alloc_w + col],
-                        None => &mut scratch,
-                    };
-                    let tables = (dc[c.dc].as_ref(), ac[c.ac].as_ref());
-                    decode_block(&mut bits, pass, scan, tables, mask, &mut eobrun)
-                        .map_err(|stop| fail(stop, mcu))?;
-                }
-            }
-        }
-    }
-    skip_entropy(bytes, bits.pos).ok_or_else(|| incomplete(total))
+            })
+            .map_err(|stop| fail(stop, mcu))?;
+        Ok::<_, String>((bits, eobrun))
+    })?;
+    let offset = skip_entropy(bytes, bits.pos).ok_or_else(|| fail(Stop::Incomplete, total))?;
+    Ok((offset, picture))
 }
 
-/// Reads one block's share of a scan. `mask` holds the block's non-zero AC
-/// coefficients (bit k = zig-zag index k) for progressive scans.
+/// Reads one block's share of a scan. Sequential scans read a DC category
+/// and AC run/size symbols. Progressive scans send coefficient bands and
+/// refinement bits across passes. See ITU-T T.81, Annexes F and G.
+/// <https://www.w3.org/Graphics/JPEG/itu-t81#page=91>
+///
+/// Each bit in `mask` marks a non-zero AC coefficient at that zig-zag index.
+/// Refinement skips zero coefficients by run length and consumes correction
+/// bits for coefficients already marked in the mask.
 fn decode_block(
     bits: &mut Bits,
     pass: Pass,
@@ -576,382 +665,228 @@ fn decode_block(
     mask: &mut u64,
     eobrun: &mut u32,
 ) -> Result<(), Stop> {
-    let bit = |bits: &mut Bits| bits.bit().ok_or(Stop::Incomplete);
-    let read = |bits: &mut Bits, n: u32| bits.read(n).ok_or(Stop::Incomplete);
-    let symbol = |bits: &mut Bits, table: Option<&Huffman>| {
-        bits.decode(table.ok_or(Stop::Corrupt)?)
-            .ok_or(Stop::Incomplete)?
-            .map_err(|_| Stop::Corrupt)
-    };
     match pass {
         Pass::Sequential => {
-            let s = symbol(bits, dc)?;
-            read(bits, u32::from(s).min(16))?;
-            let mut k = 1;
-            while k < 64 {
-                let rs = symbol(bits, ac)?;
-                let (run, size) = (usize::from(rs >> 4), u32::from(rs & 15));
-                if size == 0 {
-                    if run == 15 {
-                        k += 16;
-                        continue;
-                    }
-                    break;
-                }
-                k += run;
-                read(bits, size)?;
-                k += 1;
-            }
-            if k > 64 {
-                return Err(Stop::Corrupt);
-            }
+            bits.skip_dc(dc)?;
+            decode_sequential_ac(bits, ac)
         }
-        Pass::DcFirst => {
-            let s = symbol(bits, dc)?;
-            read(bits, u32::from(s).min(16))?;
+        Pass::DcFirst => bits.skip_dc(dc),
+        Pass::DcRefine => bits.bit().map(|_| ()),
+        Pass::AcFirst => decode_ac_first(bits, scan, ac, mask, eobrun),
+        Pass::AcRefine => decode_ac_refinement(bits, scan, ac, mask, eobrun),
+    }
+}
+
+/// Carries the coefficient index through one Huffman symbol at a time.
+/// Each symbol advances the index or returns `None` at end-of-band.
+fn fold_ac_band(
+    start: usize,
+    end: usize,
+    mut advance: impl FnMut(usize) -> Result<Option<usize>, Stop>,
+) -> Result<usize, Stop> {
+    use std::ops::ControlFlow::{Break, Continue};
+
+    let position = std::iter::repeat(()).try_fold(start, |index, ()| {
+        if index > end {
+            return Break(Ok(index));
         }
-        Pass::DcRefine => {
-            bit(bits)?;
+        match advance(index) {
+            Ok(Some(next)) => Continue(next),
+            Ok(None) => Break(Ok(index)),
+            Err(stop) => Break(Err(stop)),
         }
-        Pass::AcFirst => {
-            if *eobrun > 0 {
-                *eobrun -= 1;
-                return Ok(());
-            }
-            let mut k = scan.ss;
-            while k <= scan.se {
-                let rs = symbol(bits, ac)?;
-                let (run, size) = (usize::from(rs >> 4), u32::from(rs & 15));
-                if size == 0 {
-                    if run < 15 {
-                        *eobrun = (1u32 << run) - 1 + read(bits, run as u32)?;
-                        break;
-                    }
-                    k += 16;
-                    continue;
-                }
-                k += run;
-                if k > scan.se {
-                    return Err(Stop::Corrupt);
-                }
-                read(bits, size)?;
-                *mask |= 1u64 << k;
-                k += 1;
-            }
-            if k > scan.se + 1 {
-                return Err(Stop::Corrupt);
-            }
+    });
+    match position {
+        Break(result) => result,
+        Continue(_) => unreachable!("repeat never runs out"),
+    }
+}
+
+fn decode_sequential_ac(bits: &mut Bits, ac: Option<&Huffman>) -> Result<(), Stop> {
+    let end = fold_ac_band(1, 63, |index| match bits.ac_run_size(ac)? {
+        (15, 0) => Ok(Some(index + 16)),
+        (_, 0) => Ok(None),
+        (run, size) => {
+            bits.read(size)?;
+            Ok(Some(index + run + 1))
         }
-        Pass::AcRefine => {
-            // Mirrors libjpeg's decode_mcu_AC_refine: correction bits for
-            // already non-zero coefficients are interleaved with the run.
-            let mut k = scan.ss;
-            if *eobrun == 0 {
-                while k <= scan.se {
-                    let rs = symbol(bits, ac)?;
-                    let (mut run, size) = (i32::from(rs >> 4), rs & 15);
-                    match size {
-                        0 if run < 15 => {
-                            *eobrun = (1u32 << run) + read(bits, run as u32)?;
-                            break;
-                        }
-                        0 => {}
-                        1 => {
-                            bit(bits)?;
-                        }
-                        _ => return Err(Stop::Corrupt),
-                    }
-                    while k <= scan.se {
-                        if *mask & (1u64 << k) != 0 {
-                            bit(bits)?;
-                        } else {
-                            run -= 1;
-                            if run < 0 {
-                                break;
-                            }
-                        }
-                        k += 1;
-                    }
-                    if size != 0 {
-                        if k > scan.se {
-                            return Err(Stop::Corrupt);
-                        }
-                        *mask |= 1u64 << k;
-                    }
-                    k += 1;
-                }
-            }
-            if *eobrun > 0 {
-                while k <= scan.se {
-                    if *mask & (1u64 << k) != 0 {
-                        bit(bits)?;
-                    }
-                    k += 1;
-                }
-                *eobrun -= 1;
-            }
-        }
+    })?;
+    if end > 64 {
+        return Err(Stop::Corrupt);
     }
     Ok(())
 }
 
-/// Offset of the first marker (other than stuffing or RSTn) at or after `i`.
-fn skip_entropy(bytes: &[u8], mut i: usize) -> Option<usize> {
-    loop {
-        match (bytes.get(i), bytes.get(i + 1)) {
-            (Some(0xFF), Some(0x00 | 0xD0..=0xD7)) => i += 2,
-            (Some(0xFF), Some(0xFF)) => i += 1,
-            (Some(0xFF), Some(_)) => return Some(i),
-            (Some(_), _) => i += 1,
-            (None, _) => return None,
+fn decode_ac_first(
+    bits: &mut Bits,
+    scan: &Scan,
+    ac: Option<&Huffman>,
+    mask: &mut u64,
+    eobrun: &mut u32,
+) -> Result<(), Stop> {
+    if *eobrun > 0 {
+        *eobrun -= 1;
+        return Ok(());
+    }
+
+    let end = fold_ac_band(scan.ss, scan.se, |index| match bits.ac_run_size(ac)? {
+        (15, 0) => Ok(Some(index + 16)),
+        (run, 0) => {
+            *eobrun = (1u32 << run) - 1 + bits.read(run as u32)?;
+            Ok(None)
+        }
+        (run, size) => {
+            let coefficient = index + run;
+            if coefficient > scan.se {
+                return Err(Stop::Corrupt);
+            }
+            bits.read(size)?;
+            *mask |= 1u64 << coefficient;
+            Ok(Some(coefficient + 1))
+        }
+    })?;
+    if end > scan.se + 1 {
+        return Err(Stop::Corrupt);
+    }
+    Ok(())
+}
+
+/// Correction bits for prior non-zero coefficients are interleaved with each
+/// zero run. See T.81 G.1.2.3 and libjpeg's `decode_mcu_AC_refine`.
+/// <https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/3.0.4/jdphuff.c>
+fn decode_ac_refinement(
+    bits: &mut Bits,
+    scan: &Scan,
+    ac: Option<&Huffman>,
+    mask: &mut u64,
+    eobrun: &mut u32,
+) -> Result<(), Stop> {
+    let remaining_start = if *eobrun > 0 {
+        scan.ss
+    } else {
+        fold_ac_band(scan.ss, scan.se, |index| {
+            let (zeros, size) = bits.ac_run_size(ac)?;
+            match size {
+                0 if zeros < 15 => {
+                    *eobrun = (1u32 << zeros) + bits.read(zeros as u32)?;
+                    return Ok(None);
+                }
+                0 => {}
+                1 => {
+                    bits.bit()?;
+                }
+                _ => return Err(Stop::Corrupt),
+            }
+
+            let coefficient = refine_zero_run(bits, index, scan.se, *mask, zeros)?;
+            if size == 1 {
+                if coefficient > scan.se {
+                    return Err(Stop::Corrupt);
+                }
+                *mask |= 1u64 << coefficient;
+            }
+            Ok(Some(coefficient + 1))
+        })?
+    };
+
+    if *eobrun > 0 {
+        (remaining_start..scan.se + 1)
+            .filter(|&index| *mask & (1u64 << index) != 0)
+            .try_for_each(|_| bits.bit().map(|_| ()))?;
+        *eobrun -= 1;
+    }
+    Ok(())
+}
+
+/// Consumes correction bits until the zero run ends and returns the next zero
+/// coefficient's position. If the band runs out, returns one past its end.
+fn refine_zero_run(
+    bits: &mut Bits,
+    start: usize,
+    end: usize,
+    mask: u64,
+    zeros: usize,
+) -> Result<usize, Stop> {
+    use std::ops::ControlFlow::{Break, Continue};
+
+    let position = (start..end + 1).try_fold(zeros, |zeros, index| {
+        if mask & (1u64 << index) != 0 {
+            match bits.bit() {
+                Ok(_) => Continue(zeros),
+                Err(stop) => Break(Err(stop)),
+            }
+        } else if zeros == 0 {
+            Break(Ok(index))
+        } else {
+            Continue(zeros - 1)
+        }
+    });
+    match position {
+        Continue(_) => Ok(end + 1),
+        Break(result) => result,
+    }
+}
+
+enum Marker<'a> {
+    EndOfImage,
+    Standalone {
+        next_offset: usize,
+    },
+    Segment {
+        code: u8,
+        payload: &'a [u8],
+        end: usize,
+    },
+}
+
+fn parse_marker(bytes: &[u8], offset: usize) -> Result<Marker<'_>, String> {
+    let truncated = || {
+        String::from("the JPEG data ends before its end-of-image marker; the file is incomplete")
+    };
+    match bytes.get(offset) {
+        Some(0xFF) => {}
+        Some(_) => return Err(format!("a JPEG marker was expected at byte {offset}")),
+        None => return Err(truncated()),
+    }
+    let (code, start) = read_marker(bytes, offset).ok_or_else(truncated)?;
+    match code {
+        0xD9 => Ok(Marker::EndOfImage),
+        0x01 | 0xD0..=0xD7 => Ok(Marker::Standalone { next_offset: start }),
+        _ => {
+            let (Some(&hi), Some(&lo)) = (bytes.get(start), bytes.get(start + 1)) else {
+                return Err(truncated());
+            };
+            let length = usize::from(u16::from_be_bytes([hi, lo]));
+            if length < 2 {
+                return Err(format!(
+                    "the JPEG segment at byte {start} has an invalid length"
+                ));
+            }
+            let end = start + length;
+            let payload = bytes.get(start + 2..end).ok_or_else(truncated)?;
+            Ok(Marker::Segment { code, payload, end })
         }
     }
+}
+
+/// Reads the marker code after its 0xFF prefix and any 0xFF fill bytes.
+fn read_marker(bytes: &[u8], start: usize) -> Option<(u8, usize)> {
+    let tail = bytes.get(start..)?;
+    if tail.first() != Some(&0xFF) {
+        return None;
+    }
+    let code_offset = tail.iter().position(|&byte| byte != 0xFF)?;
+    Some((tail[code_offset], start + code_offset + 1))
+}
+
+/// Offset of the first marker (other than stuffing or RSTn) at or after `start`.
+fn skip_entropy(bytes: &[u8], start: usize) -> Option<usize> {
+    bytes
+        .get(start..)?
+        .windows(2)
+        .position(|pair| pair[0] == 0xFF && !matches!(pair[1], 0x00 | 0xD0..=0xD7 | 0xFF))
+        .map(|offset| start + offset)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn jpeg(width: u32, height: u32) -> Vec<u8> {
-        let img = image::RgbImage::from_fn(width, height, |x, y| {
-            image::Rgb([(x * 5) as u8, (y * 9) as u8, 120])
-        });
-        let mut out = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85)
-            .encode_image(&img)
-            .unwrap();
-        out
-    }
-
-    /// Offset where the first scan's entropy-coded data starts.
-    fn scan_start(b: &[u8]) -> usize {
-        let mut i = 2;
-        loop {
-            let len = usize::from(u16::from_be_bytes([b[i + 2], b[i + 3]]));
-            if b[i + 1] == 0xDA {
-                return i + 2 + len;
-            }
-            i += 2 + len;
-        }
-    }
-
-    /// The first `at` bytes followed by an EOI marker: picture data removed,
-    /// end marker kept.
-    fn cut_keep_eoi(b: &[u8], at: usize) -> Vec<u8> {
-        let mut out = b[..at].to_vec();
-        while out.last() == Some(&0xFF) {
-            out.pop();
-        }
-        out.extend_from_slice(&[0xFF, 0xD9]);
-        out
-    }
-
-    #[test]
-    fn complete_jpegs_pass() {
-        assert_eq!(check_jpeg(&jpeg(40, 30)), Ok(()));
-        assert_eq!(check_jpeg(&jpeg(1, 1)), Ok(()));
-        let gray = image::GrayImage::from_fn(33, 17, |x, _| image::Luma([(x * 7) as u8]));
-        let mut out = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
-            .encode_image(&gray)
-            .unwrap();
-        assert_eq!(check_jpeg(&out), Ok(()));
-    }
-
-    #[test]
-    fn every_truncation_fails() {
-        let full = jpeg(40, 30);
-        for cut in 2..full.len() - 1 {
-            assert!(check_jpeg(&full[..cut]).is_err(), "cut at {cut} passed");
-        }
-    }
-
-    #[test]
-    fn removed_image_data_with_end_marker_kept_fails() {
-        // Regression: picture data cut short, then an EOI appended. Decoders
-        // fill the missing area silently; the check must not accept it.
-        let full = jpeg(64, 48);
-        let start = scan_start(&full);
-        for at in start..full.len() - 2 {
-            assert!(
-                check_jpeg(&cut_keep_eoi(&full, at)).is_err(),
-                "picture cut at {at} of {} with EOI kept passed",
-                full.len()
-            );
-        }
-    }
-
-    #[test]
-    fn half_green_photo_with_most_data_removed_fails() {
-        // The reviewer's case: top half green, most image data removed, EOI kept.
-        let img = image::RgbImage::from_fn(256, 256, |_, y| {
-            if y < 128 {
-                image::Rgb([20, 200, 30])
-            } else {
-                image::Rgb([120, 90, 60])
-            }
-        });
-        let mut full = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut full, 90)
-            .encode_image(&img)
-            .unwrap();
-        let start = scan_start(&full);
-        let cut = cut_keep_eoi(&full, start + (full.len() - start) / 3);
-        let reason = check_jpeg(&cut).unwrap_err();
-        assert!(reason.contains("incomplete"), "{reason}");
-    }
-
-    /// Made with libjpeg's `cjpeg`: `-progressive -quality 90` (128x128, top
-    /// half green, 4:2:0), `-progressive -restart 2B -sample 2x2,1x1,1x1`
-    /// (45x29 gradient) and `-restart 1B -sample 2x1,1x1,1x1` (sequential).
-    const PROGRESSIVE_HALF_GREEN: &[u8] = include_bytes!("testdata/progressive_half_green.jpg");
-    const PROGRESSIVE_RESTART_ODD: &[u8] = include_bytes!("testdata/progressive_restart_odd.jpg");
-    const SEQUENTIAL_RESTART: &[u8] = include_bytes!("testdata/sequential_restart.jpg");
-
-    #[test]
-    fn progressive_and_restart_jpegs_pass() {
-        assert_eq!(check_jpeg(PROGRESSIVE_HALF_GREEN), Ok(()));
-        assert_eq!(check_jpeg(PROGRESSIVE_RESTART_ODD), Ok(()));
-        assert_eq!(check_jpeg(SEQUENTIAL_RESTART), Ok(()));
-    }
-
-    #[test]
-    fn progressive_cut_short_with_end_marker_kept_fails() {
-        // Regression: a progressive JPEG whose picture data is cut short,
-        // anywhere (inside a scan or cleanly between scans), and given an
-        // EOI must fail, like the sequential case.
-        for full in [
-            PROGRESSIVE_HALF_GREEN,
-            PROGRESSIVE_RESTART_ODD,
-            SEQUENTIAL_RESTART,
-        ] {
-            let start = scan_start(full);
-            for at in start..full.len() - 2 {
-                assert!(
-                    check_jpeg(&cut_keep_eoi(full, at)).is_err(),
-                    "picture cut at {at} of {} with EOI kept passed",
-                    full.len()
-                );
-            }
-            for cut in 2..full.len() - 1 {
-                assert!(check_jpeg(&full[..cut]).is_err(), "cut at {cut} passed");
-            }
-        }
-    }
-
-    /// `full` with `extra` inserted right before its first RSTn marker.
-    fn insert_before_first_restart(full: &[u8], extra: &[u8]) -> Vec<u8> {
-        let start = scan_start(full);
-        let at = (start..full.len() - 1)
-            .find(|&i| full[i] == 0xFF && (0xD0..=0xD7).contains(&full[i + 1]))
-            .expect("fixture has restart markers");
-        [&full[..at], extra, &full[at..]].concat()
-    }
-
-    #[test]
-    fn fill_bytes_before_a_restart_marker_are_allowed() {
-        for full in [SEQUENTIAL_RESTART, PROGRESSIVE_RESTART_ODD] {
-            let padded = insert_before_first_restart(full, &[0xFF, 0xFF]);
-            assert_eq!(check_jpeg(&padded), Ok(()));
-        }
-    }
-
-    #[test]
-    fn stray_bytes_before_a_restart_marker_fail() {
-        for full in [SEQUENTIAL_RESTART, PROGRESSIVE_RESTART_ODD] {
-            for extra in [&[0x55][..], &[0x00, 0x12, 0x34]] {
-                let stray = insert_before_first_restart(full, extra);
-                assert!(check_jpeg(&stray).is_err(), "{extra:?} before RSTn passed");
-            }
-        }
-    }
-
-    #[test]
-    fn progressive_half_green_photo_with_most_data_removed_fails() {
-        // The reviewer's progressive case: half green, most image data
-        // removed, EOI kept.
-        let full = PROGRESSIVE_HALF_GREEN;
-        let start = scan_start(full);
-        let cut = cut_keep_eoi(full, start + (full.len() - start) / 3);
-        let reason = check_jpeg(&cut).unwrap_err();
-        assert!(reason.contains("incomplete"), "{reason}");
-    }
-
-    #[test]
-    fn unverifiable_codings_are_rejected() {
-        // SOF9 (arithmetic coding) header for a 1x1 grey picture.
-        let data = [
-            0xFF, 0xD8, 0xFF, 0xC9, 0x00, 0x0B, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11,
-            0x00, 0xFF, 0xD9,
-        ];
-        assert!(check_jpeg(&data)
-            .unwrap_err()
-            .contains("cannot be verified"));
-    }
-
-    #[test]
-    fn plugin_copies_match_this_check() {
-        // The RGB plugins build on their own, so each carries a copy of this
-        // check in `src/contract_check.rs`. CI only tests this crate, so the
-        // copies are pinned here: identical to each other, containing this
-        // file's check verbatim, with the same fixtures.
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
-        let here = include_str!("jpeg_integrity.rs");
-        let start = here
-            .find("/// Checks that a JPEG holds a complete picture. Pure.")
-            .unwrap();
-        let end = here.find("\n#[cfg(test)]").unwrap();
-        let check = &here[start..end];
-        let plugins = [
-            "rgb-vegetation-detection",
-            "vegetation_coverage_analytics",
-            "vegetation_condition_analysis",
-        ];
-        let read = |path: std::path::PathBuf| {
-            std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-        };
-        let first = read(root.join(plugins[0]).join("src/contract_check.rs"));
-        for plugin in plugins {
-            let copy = read(root.join(plugin).join("src/contract_check.rs"));
-            assert!(
-                copy == first,
-                "{plugin}/src/contract_check.rs differs from {}",
-                plugins[0]
-            );
-            let text = String::from_utf8(copy).unwrap();
-            assert!(
-                text.contains(check),
-                "{plugin}/src/contract_check.rs does not contain jpeg_integrity.rs's check"
-            );
-            for (name, bytes) in [
-                ("progressive_half_green.jpg", PROGRESSIVE_HALF_GREEN),
-                ("progressive_restart_odd.jpg", PROGRESSIVE_RESTART_ODD),
-                ("sequential_restart.jpg", SEQUENTIAL_RESTART),
-            ] {
-                let fixture = read(root.join(plugin).join("testdata").join(name));
-                assert!(fixture == bytes, "{plugin}/testdata/{name} differs");
-            }
-        }
-    }
-
-    #[test]
-    fn trailing_bytes_after_eoi_are_ignored() {
-        let mut data = jpeg(8, 8);
-        data.extend_from_slice(b"\xFF\xD8 preview written by some cameras");
-        assert_eq!(check_jpeg(&data), Ok(()));
-    }
-
-    #[test]
-    fn eoi_inside_a_segment_payload_is_not_the_end() {
-        // APP1 whose payload contains FF D9, then the file stops.
-        let data = [0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x06, 0xFF, 0xD9, 0x00, 0x00];
-        assert!(check_jpeg(&data).is_err());
-    }
-
-    #[test]
-    fn header_only_and_garbage_fail() {
-        assert!(check_jpeg(b"\xFF\xD8\xFFnot a jpeg").is_err());
-        assert!(check_jpeg(b"").is_err());
-        assert!(check_jpeg(b"\x89PNG").is_err());
-    }
-}
+mod tests;
