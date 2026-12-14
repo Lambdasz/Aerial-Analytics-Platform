@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** Aggregate of one indicator across a project's plots. */
-export interface IndicatorAggregate {
+interface IndicatorAggregate {
   indicator: string;
   unit: string | null;
   plots: number;
@@ -10,7 +10,7 @@ export interface IndicatorAggregate {
   max: number;
 }
 
-export interface PluginUsage {
+interface PluginUsage {
   pluginId: string;
   /** Images with a stored full-image result from this plugin. */
   images: number;
@@ -19,7 +19,7 @@ export interface PluginUsage {
   lastRunAt: string | null;
 }
 
-export interface ComparisonRecord {
+interface ComparisonRecord {
   id: string;
   beforeDate: string;
   afterDate: string;
@@ -33,7 +33,7 @@ export interface ComparisonRecord {
   createdAt: string;
 }
 
-export interface SessionStat {
+interface SessionStat {
   sessionId: string;
   sessionName: string;
   images: number;
@@ -80,25 +80,6 @@ export interface PluginResultRow {
   value: number | null;
   textValue: string | null;
   createdAt: string;
-}
-
-const PROJECT_KEY = "m1_last_project_id";
-
-/** Project currently selected in Module 1. */
-export function currentProjectId(): string | null {
-  try {
-    const raw = window.localStorage.getItem(PROJECT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as unknown;
-    if (typeof parsed === "string" && parsed) return parsed;
-    if (parsed && typeof parsed === "object" && "id" in parsed) {
-      const id = (parsed as { id?: unknown }).id;
-      if (typeof id === "string" && id) return id;
-    }
-    return null;
-  } catch {
-    return null;
-  }
 }
 
 export function getProjectDashboard(projectId: string): Promise<ProjectDashboard> {
