@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use crate::models::background_task::{TaskSnapshot, BACKGROUND_TASK_EVENT};
+use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::assets::{self, AssetStatusDto};
 use crate::plugin_manager::error::{CommandError, PluginError};
 use crate::plugin_manager::executor::{self, JobHandleDto, JobStatusDto, StartJobRequestDto};
@@ -15,7 +16,6 @@ use crate::plugin_manager::models::{
     HealthStatusDto, PluginDetailsDto, PluginSummaryDto, StandardJobResultDto, TargetDescriptorDto,
 };
 use crate::plugin_manager::registry;
-use crate::plugin_manager::result_store::ResultStore;
 use crate::services::background_tasks::BackgroundTasks;
 use tauri::{Emitter, Manager};
 
@@ -125,8 +125,15 @@ pub async fn start_plugin_job(
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<JobHandleDto, CommandError> {
-    let result_store = app.state::<ResultStore>().inner().clone();
-    executor::start_plugin_job_internal(request, Some(app), &state, &result_store).await
+    let session_store = app
+        .try_state::<SessionStore>()
+        .ok_or_else(|| CommandError {
+            code: "STATE_ERROR".to_string(),
+            message: "SessionStore state is unavailable".to_string(),
+        })?
+        .inner()
+        .clone();
+    executor::start_plugin_job_internal(request, Some(app), &state, &session_store).await
 }
 
 /// Forcibly terminates an in-flight plugin job.
