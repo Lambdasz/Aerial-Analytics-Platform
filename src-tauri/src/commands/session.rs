@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use tauri::Manager;
 use uuid::Uuid;
 
 use crate::commands::background_tasks::spawn_blur_tasks;
@@ -129,13 +130,14 @@ pub(super) fn get_images_by_session_impl(
 pub fn assign_image_to_session(
     handle: tauri::AppHandle,
     state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
     image_id: Uuid,
 ) -> Result<(), CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    let previous = flight_session::get_image(&conn, image_id)?.session_id;
-    flight_session::assign_image_to_session(&conn, session_id, image_id)?;
-    drop(conn);
+    let guard = state.db.lock().map_err(lock_err)?;
+    let previous = store.get_image(image_id)?.session_id;
+    store.assign_image_to_session(session_id, image_id)?;
+    drop(guard);
     let sessions = if previous == session_id {
         vec![session_id]
     } else {
@@ -150,12 +152,11 @@ pub fn assign_image_to_session(
 #[tauri::command]
 pub fn recalculate_session_date_range(
     state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
 ) -> Result<(), CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::recalculate_session_date_range(
-        &conn, session_id,
-    )?)
+    let _guard = state.db.lock().map_err(lock_err)?;
+    Ok(store.recalculate_session_date_range(session_id)?)
 }
 
 /// Deletes a session, its image rows, and the copies it imported.
@@ -173,10 +174,11 @@ pub fn recalculate_session_date_range(
 #[tauri::command]
 pub fn delete_session(
     state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
     session_id: Uuid,
     confirm: bool,
 ) -> Result<DeleteOutcome, CommandError> {
-    delete_session_impl(&state, session_id, confirm)
+    delete_session_impl(&state, &store, session_id, confirm)
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -192,14 +194,22 @@ pub struct DeleteOutcome {
 /// [`AppState`], without Tauri plumbing.
 pub(crate) fn delete_session_impl(
     state: &AppState,
+    store: &SessionStore,
     session_id: Uuid,
     confirm: bool,
 ) -> Result<DeleteOutcome, CommandError> {
-    delete_session_with(state, session_id, confirm, import_io::remove_session_files)
+    delete_session_with(
+        state,
+        store,
+        session_id,
+        confirm,
+        import_io::remove_session_files,
+    )
 }
 
 pub(super) fn delete_session_with(
     state: &AppState,
+    store: &SessionStore,
     session_id: Uuid,
     confirm: bool,
     remove_session_files: impl FnOnce(&Path, &str, &str) -> bool,
@@ -211,10 +221,11 @@ pub(super) fn delete_session_with(
         });
     }
     let (project_id, images) = {
-        let conn = state.db.lock().map_err(lock_err)?;
-        let session = flight_session::get_session(&conn, session_id)?;
-        let images = flight_session::get_images_by_session(&conn, session_id)?;
-        flight_session::delete_session(&conn, session_id)?;
+        // Held across the three steps so an import or move cannot slip between.
+        let _guard = state.db.lock().map_err(lock_err)?;
+        let session = store.get_session(session_id)?;
+        let images = store.get_images_by_session(session_id)?;
+        store.delete_session(session_id)?;
         (session.project_id, images)
     };
     let cache_dir = state.library_root.join(".thumbs");
@@ -267,10 +278,13 @@ pub async fn delete_image(
     confirm: bool,
 ) -> Result<DeleteImageOutcome, CommandError> {
     let app = state.inner().clone();
-    let (outcome, session_id) =
-        tauri::async_runtime::spawn_blocking(move || delete_image_impl(&app, image_id, confirm))
-            .await
-            .map_err(join_err)??;
+    let task_app = handle.clone();
+    let (outcome, session_id) = tauri::async_runtime::spawn_blocking(move || {
+        let store = task_app.state::<SessionStore>();
+        delete_image_impl(&app, &store, image_id, confirm)
+    })
+    .await
+    .map_err(join_err)??;
     spawn_blur_tasks(&handle, vec![session_id]);
     Ok(outcome)
 }
@@ -279,6 +293,7 @@ pub async fn delete_image(
 /// [`AppState`], without Tauri plumbing.
 pub(crate) fn delete_image_impl(
     state: &AppState,
+    store: &SessionStore,
     image_id: Uuid,
     confirm: bool,
 ) -> Result<(DeleteImageOutcome, Uuid), CommandError> {
@@ -291,10 +306,10 @@ pub(crate) fn delete_image_impl(
         });
     }
     let (file_path, session_id) = {
-        let conn = state.db.lock().map_err(lock_err)?;
-        let image = flight_session::get_image(&conn, image_id)?;
-        flight_session::delete_image_row(&conn, image_id)?;
-        blur_queue::finalize_after_change(&conn, image.session_id);
+        let _guard = state.db.lock().map_err(lock_err)?;
+        let image = store.get_image(image_id)?;
+        store.delete_image_row(image_id)?;
+        store.finalize_after_change(image.session_id);
         (image.file_path, image.session_id)
     };
     // Only files inside the app-owned project layout are removed.
@@ -345,8 +360,10 @@ pub async fn move_image_to_session(
     target_session_id: Uuid,
 ) -> Result<(), CommandError> {
     let app = state.inner().clone();
+    let task_app = handle.clone();
     let source_session_id = tauri::async_runtime::spawn_blocking(move || {
-        move_image_impl(&app, image_id, target_session_id)
+        let store = task_app.state::<SessionStore>();
+        move_image_impl(&app, &store, image_id, target_session_id)
     })
     .await
     .map_err(join_err)??;
@@ -357,11 +374,13 @@ pub async fn move_image_to_session(
 /// Testable core of [`move_image_to_session`].
 pub(crate) fn move_image_impl(
     state: &AppState,
+    store: &SessionStore,
     image_id: Uuid,
     target_session_id: Uuid,
 ) -> Result<Uuid, CommandError> {
     move_image_with(
         state,
+        store,
         image_id,
         target_session_id,
         import_io::relocate_image_file,
@@ -370,12 +389,13 @@ pub(crate) fn move_image_impl(
 
 pub(super) fn move_image_with(
     state: &AppState,
+    store: &SessionStore,
     image_id: Uuid,
     target_session_id: Uuid,
     relocate_image_file: impl FnOnce(&Path, &Path) -> Result<std::path::PathBuf, SessionError>,
 ) -> Result<Uuid, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    let (image, source, target) = validate_image_and_target(&conn, image_id, target_session_id)?;
+    let _guard = state.db.lock().map_err(lock_err)?;
+    let (image, source, target) = validate_image_and_target(store, image_id, target_session_id)?;
     // Moving touches the user's disk: only the app's own copies may leave
     // their folder. A migrated row may still point at the user's original,
     // which must never be moved out from under them.
@@ -402,9 +422,7 @@ pub(super) fn move_image_with(
     // the `\\?\` prefix off on Windows, so every stored path has one shape.
     let new_path = dunce::canonicalize(&new_path).unwrap_or(new_path);
     let new_path_string = new_path.display().to_string();
-    if let Err(err) =
-        flight_session::move_image_row(&conn, image_id, target_session_id, &new_path_string)
-    {
+    if let Err(err) = store.move_image_row(image_id, target_session_id, &new_path_string) {
         // Roll the file back to the exact original path so the row and the
         // disk cannot disagree.
         if let Err(rollback_err) = std::fs::rename(&new_path, &image.file_path) {
@@ -422,8 +440,8 @@ pub(super) fn move_image_with(
     if let Some(key) = old_thumb_key {
         thumbnail::discard_by_key(&key, &cache_dir);
     }
-    blur_queue::finalize_after_change(&conn, source.id);
-    blur_queue::finalize_after_change(&conn, target_session_id);
+    store.finalize_after_change(source.id);
+    store.finalize_after_change(target_session_id);
     Ok(source.id)
 }
 
@@ -447,8 +465,10 @@ pub async fn copy_image_to_session(
     target_session_id: Uuid,
 ) -> Result<(), CommandError> {
     let app = state.inner().clone();
+    let task_app = handle.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        copy_image_impl(&app, image_id, target_session_id)
+        let store = task_app.state::<SessionStore>();
+        copy_image_impl(&app, &store, image_id, target_session_id)
     })
     .await
     .map_err(join_err)?;
@@ -461,11 +481,12 @@ pub async fn copy_image_to_session(
 /// Testable core of [`copy_image_to_session`].
 pub(crate) fn copy_image_impl(
     state: &AppState,
+    store: &SessionStore,
     image_id: Uuid,
     target_session_id: Uuid,
 ) -> Result<(), CommandError> {
     let conn = state.db.lock().map_err(lock_err)?;
-    let (image, _source, target) = validate_image_and_target(&conn, image_id, target_session_id)?;
+    let (image, _source, target) = validate_image_and_target(store, image_id, target_session_id)?;
     if !import_io::is_library_copy(&state.library_root, Path::new(&image.file_path)) {
         return Err(CommandError {
             code: "NOT_A_LIBRARY_COPY".to_string(),
@@ -495,9 +516,7 @@ pub(crate) fn copy_image_impl(
         analysis_ready: Some(image.format.as_deref() == Some("jpeg")),
         ..image
     };
-    if let Err(err) =
-        crate::modules::module_01::flight_session::insert_copied_image(&conn, &copy, source_queued)
-    {
+    if let Err(err) = store.insert_copied_image(&copy, source_queued) {
         // The row is the source of truth; a copy that never got one is
         // removed again. If even that fails, say so — the file is an orphan
         // the background sweep will collect.
@@ -509,20 +528,20 @@ pub(crate) fn copy_image_impl(
         }
         return Err(err.into());
     }
-    blur_queue::finalize_after_change(&conn, target_session_id);
+    store.finalize_after_change(target_session_id);
     Ok(())
 }
 
-/// Reads the image and both sessions under an already-acquired database lock,
+/// Reads the image and both sessions while the caller holds the database lock,
 /// enforcing the rules that need no disk: same project, different session.
 fn validate_image_and_target(
-    conn: &rusqlite::Connection,
+    store: &SessionStore,
     image_id: Uuid,
     target_session_id: Uuid,
 ) -> Result<(Image, Session, Session), CommandError> {
-    let image = flight_session::get_image(conn, image_id)?;
-    let source = flight_session::get_session(conn, image.session_id)?;
-    let target = flight_session::get_session(conn, target_session_id)?;
+    let image = store.get_image(image_id)?;
+    let source = store.get_session(image.session_id)?;
+    let target = store.get_session(target_session_id)?;
     if source.project_id != target.project_id {
         return Err(CommandError {
             code: "CROSS_PROJECT_IMAGE".to_string(),

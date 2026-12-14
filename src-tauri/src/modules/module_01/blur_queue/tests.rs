@@ -1,10 +1,13 @@
 use super::*;
 use crate::models::session::Image;
 use crate::modules::module_01::flight_session::insert_image;
-use crate::modules::module_01::test_support::{seed_project, seed_session};
+use crate::modules::module_01::test_support::{
+    copy_paired_dng_scores, delete_image_row, file_db, finalize_session, move_image_row,
+    seed_project, seed_session,
+};
 
 fn memory_db() -> Connection {
-    let conn = Connection::open_in_memory().expect("in-memory db");
+    let conn = file_db();
     crate::modules::module_01::flight_session::init_schema(&conn).expect("init schema");
     migrate_blur_queue_schema(&conn).expect("migrate blur_queue schema");
     conn
@@ -245,7 +248,7 @@ fn score_recorded_after_move_uses_the_images_current_session() {
     insert_image(&conn, &image).expect("insert image");
     enqueue(&conn, source.id, &[image_id]).expect("queue score");
 
-    super::super::flight_session::move_image_row(&conn, image_id, target.id, "/photos/moved.jpg")
+    move_image_row(&conn, image_id, target.id, "/photos/moved.jpg")
         .expect("move before score returns");
     record_score(&conn, image_id, Some(11.0)).expect("store late score");
 
@@ -265,8 +268,7 @@ fn score_returning_after_image_delete_prunes_its_orphan_queue_row() {
     insert_image(&conn, &image).expect("insert image");
     enqueue(&conn, session.id, &[image_id]).expect("queue score");
 
-    super::super::flight_session::delete_image_row(&conn, image_id)
-        .expect("delete while score is in flight");
+    delete_image_row(&conn, image_id).expect("delete while score is in flight");
     record_score(&conn, image_id, Some(11.0)).expect("discard late result");
 
     assert!(!is_queued(&conn, image_id).expect("orphan pruned"));

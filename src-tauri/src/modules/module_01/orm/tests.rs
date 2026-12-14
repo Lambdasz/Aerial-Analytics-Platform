@@ -51,7 +51,7 @@ fn routine_operations_share_projects_sessions_and_images_with_rusqlite() {
         &metadata,
     );
     flight_session::insert_image(&raw, &image).unwrap();
-    flight_session::recalculate_session_date_range(&raw, dated.id).unwrap();
+    store.recalculate_session_date_range(dated.id).unwrap();
     let listed = store.get_sessions_by_project(project.id).unwrap();
     assert_eq!(listed.len(), 2);
     assert_eq!(listed[0].id, dated.id);
@@ -196,7 +196,7 @@ fn session_create_get_round_trip() {
 
 #[test]
 fn project_crud_round_trip() {
-    let (raw, store) = memory_store();
+    let (_raw, store) = memory_store();
     let created = store
         .create_project("Survey Alpha".into(), Some("Desc".into()))
         .unwrap();
@@ -209,7 +209,7 @@ fn project_crud_round_trip() {
     assert_eq!(updated.name, "Survey Beta");
     assert_eq!(updated.description.as_deref(), Some("New Desc"));
 
-    flight_session::delete_project(&raw, created.id).unwrap();
+    store.delete_project(created.id).unwrap();
     assert!(
         matches!(store.get_project(created.id), Err(SessionError::ProjectNotFound { project_id }) if project_id == created.id)
     );
@@ -474,4 +474,81 @@ fn single_image_reads_match_the_rusqlite_versions() {
         matches!(store.get_image(absent), Err(SessionError::ImageNotFound { image_id }) if image_id == absent)
     );
     assert_eq!(store.find_image_by_path("/library/none.jpg").unwrap(), None);
+}
+
+/// A project with one image in each of two sessions.
+fn two_sessions_with_images(raw: &Connection) -> (Project, [Session; 2], [Image; 2]) {
+    let project = seed_project(raw, "Survey".into(), None).unwrap();
+    let sessions = [(); 2].map(|()| seed_session(raw, project.id, None).unwrap());
+    let images = [0, 1].map(|index| {
+        let image = flight_session::image_from_metadata(
+            Uuid::new_v4(),
+            sessions[index].id,
+            format!("/library/{}-{index}.jpg", project.id),
+            &ImageMetadata::default(),
+        );
+        flight_session::insert_image(raw, &image).unwrap();
+        image
+    });
+    (project, sessions, images)
+}
+
+#[test]
+fn delete_session_removes_only_that_session_and_its_images() {
+    let (raw, store) = memory_store();
+    let (_project, [gone, kept], [gone_image, kept_image]) = two_sessions_with_images(&raw);
+
+    store.delete_session(gone.id).unwrap();
+
+    assert!(matches!(
+        store.get_session(gone.id),
+        Err(SessionError::NotFound { .. })
+    ));
+    assert!(matches!(
+        store.get_image(gone_image.id),
+        Err(SessionError::ImageNotFound { .. })
+    ));
+    assert_eq!(store.get_images_by_session(kept.id).unwrap(), [kept_image]);
+    assert!(
+        matches!(store.delete_session(gone.id), Err(SessionError::NotFound { session_id }) if session_id == gone.id)
+    );
+    assert_eq!(store.all_image_paths().unwrap().len(), 1);
+}
+
+#[test]
+fn delete_project_cascades_and_leaves_other_projects_alone() {
+    let (raw, store) = memory_store();
+    let (gone, _, _) = two_sessions_with_images(&raw);
+    let (kept, kept_sessions, _) = two_sessions_with_images(&raw);
+
+    store.delete_project(gone.id).unwrap();
+
+    assert!(matches!(
+        store.get_project(gone.id),
+        Err(SessionError::ProjectNotFound { .. })
+    ));
+    assert_eq!(store.known_session_scopes().unwrap().len(), 2);
+    assert_eq!(store.count_images_by_project(kept.id).unwrap(), 2);
+    assert!(store.get_session(kept_sessions[0].id).is_ok());
+    assert_eq!(store.all_image_paths().unwrap().len(), 2);
+
+    let absent = Uuid::new_v4();
+    assert!(
+        matches!(store.delete_project(absent), Err(SessionError::ProjectNotFound { project_id }) if project_id == absent)
+    );
+}
+
+#[test]
+fn delete_session_that_fails_part_way_keeps_its_images() {
+    let (raw, store) = memory_store();
+    let (_project, [session, _], [image, _]) = two_sessions_with_images(&raw);
+    raw.execute_batch(
+        "CREATE TRIGGER keep_session BEFORE DELETE ON session
+         BEGIN SELECT RAISE(ABORT, 'kept'); END;",
+    )
+    .unwrap();
+
+    assert!(store.delete_session(session.id).is_err());
+
+    assert_eq!(store.get_images_by_session(session.id).unwrap(), [image]);
 }

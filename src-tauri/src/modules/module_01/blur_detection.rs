@@ -23,9 +23,9 @@
 //!
 //! Only JPEGs reach `blur_score_for_copy`: no raw decoder exists in this
 //! codebase, so a DNG's score is either mirrored from its paired JPEG
-//! sibling (`super::blur_queue::copy_paired_dng_scores`) or, for a
+//! sibling (`SessionStore::finalize_session`) or, for a
 //! standalone DNG with no sibling, left absent entirely — see
-//! [`super::flight_session::reclassify_session_blur`] and
+//! `SessionStore::finalize_session` and
 //! `super::blur_queue::standalone_dng_count`, which reports the skip to
 //! the background-task UI.
 //!
@@ -46,7 +46,7 @@
 //! # Why classification is a whole-session pass, not per-image at insert time
 //!
 //! A background worker scores each queued JPEG once. After scoring,
-//! [`super::flight_session::reclassify_session_blur`] derives the flags
+//! `SessionStore::finalize_session` derives the flags
 //! from the session's current scores so import order cannot affect them.
 
 use std::path::Path;
@@ -280,7 +280,7 @@ pub struct SessionBlurStats {
 /// function is O(n) — unlike recomputing a fresh mean/variance over a
 /// freshly collected "every other element" slice per index, which is
 /// O(n²). That used to cost ~368ms for a 3000-score session in a debug
-/// build of [`super::flight_session::reclassify_session_blur`], run under
+/// build of `SessionStore::finalize_session`, run under
 /// its write lock on every import.
 ///
 /// The shifted-data technique (subtracting the overall mean before summing)
@@ -333,7 +333,7 @@ pub(crate) fn leave_one_out_stats(scores: &[f64]) -> Vec<SessionBlurStats> {
 ///
 /// `stats` must be built from the *other* scored images in the session,
 /// excluding `raw_score` itself — see
-/// [`super::flight_session::reclassify_session_blur`], which computes this
+/// `SessionStore::finalize_session`, which computes this
 /// leave-one-out baseline for every row. Folding the candidate into its own
 /// mean/stddev caps how far its z-score can ever
 /// read (a population stddev including the point bounds `|z|` at
@@ -373,7 +373,7 @@ pub(crate) fn classify_blur(
 /// module's thresholds. Thin wrapper around `classify_blur` for callers
 /// that already have a [`SessionBlurStats`] on hand — the session-wide
 /// reclassification pass in
-/// [`super::flight_session::reclassify_session_blur`] derives its
+/// `SessionStore::finalize_session` derives its
 /// leave-one-out stats algebraically from a running sum/sum-of-squares
 /// rather than collecting a baseline `Vec` per row, so it has no slice to
 /// pass to a batch statistics function.

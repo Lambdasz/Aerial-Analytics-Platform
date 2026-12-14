@@ -21,6 +21,7 @@ use crate::modules::module_01::blur_queue;
 use crate::modules::module_01::blur_task::score_pending;
 use crate::modules::module_01::error::SessionError;
 use crate::modules::module_01::flight_session::get_session;
+use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::error::CommandError;
 use crate::services::background_tasks::BackgroundTasks;
 use crate::AppState;
@@ -41,6 +42,7 @@ const BLUR_TASK_TITLE: &str = "Menilai kualitas citra";
 /// result as the loop's `last` snapshot.
 fn run_blur_pass(
     db: &Mutex<Connection>,
+    store: &SessionStore,
     tasks: &BackgroundTasks,
     session_id: Uuid,
     emit: &(impl Fn(&TaskSnapshot) + Sync),
@@ -92,7 +94,7 @@ fn run_blur_pass(
         return Ok(finished);
     }
 
-    let outcome = score_pending(db, session_id, &started.cancel, |progress| {
+    let outcome = score_pending(db, store, session_id, &started.cancel, |progress| {
         // Workers finish out of order; progress only ever moves forward.
         let snapshot = tasks.update(&task_id, |task| {
             task.done = task.done.max(progress.done);
@@ -148,13 +150,16 @@ fn run_blur_pass(
 /// `Err`.
 pub(crate) fn run_blur_task_impl(
     db: &Mutex<Connection>,
+    store: &SessionStore,
     tasks: &BackgroundTasks,
     session_id: Uuid,
     emit: impl Fn(&TaskSnapshot) + Sync,
 ) -> Result<Option<TaskSnapshot>, CommandError> {
     let mut last = None;
     let mut skip_already_reported = false;
-    while let Some(snapshot) = run_blur_pass(db, tasks, session_id, &emit, skip_already_reported)? {
+    while let Some(snapshot) =
+        run_blur_pass(db, store, tasks, session_id, &emit, skip_already_reported)?
+    {
         skip_already_reported = true;
         let more = !matches!(snapshot.state, TaskState::Cancelled | TaskState::Failed)
             && session_has_pending_work(db, session_id)?;
@@ -191,7 +196,9 @@ fn run_sessions(
         let _ = app.emit(BACKGROUND_TASK_EVENT, snapshot);
     };
     for session_id in session_ids {
-        if let Err(err) = run_blur_task_impl(db, tasks, session_id, emit) {
+        if let Err(err) =
+            run_blur_task_impl(db, &app.state::<SessionStore>(), tasks, session_id, emit)
+        {
             // The code only: the message for a missing session carries the
             // session id, which must not reach the logs.
             eprintln!("warning: blur scoring failed to start ({})", err.code);

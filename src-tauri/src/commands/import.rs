@@ -20,9 +20,11 @@ use crate::commands::background_tasks::spawn_blur_tasks;
 use crate::models::image::{ImportError, ImportReport};
 use crate::modules::module_01::error::SessionError;
 use crate::modules::module_01::import_io::{analysis_input, run_import, ImportFailure};
+use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::error::CommandError;
 use crate::plugin_manager::payload::ImageMetadata as PluginImageMetadata;
 use crate::AppState;
+use tauri::Manager;
 
 /// Event emitted after each approved candidate.
 ///
@@ -43,6 +45,7 @@ struct ImportProgress {
 /// [`AppState`], reporting progress through `on_progress` instead of events.
 pub(crate) fn import_images_impl(
     state: &AppState,
+    store: &SessionStore,
     session_id: Uuid,
     sources: &[String],
     from_folder: bool,
@@ -50,6 +53,7 @@ pub(crate) fn import_images_impl(
 ) -> Result<ImportReport, CommandError> {
     run_import(
         &state.db,
+        store,
         &state.library_root,
         session_id,
         sources,
@@ -117,8 +121,10 @@ pub async fn import_images(
     // The pipeline runs on a thread that cannot hold the app's lock while it
     // encodes JPEGs; spawn_blocking returns the payload again.
     let report = tauri::async_runtime::spawn_blocking(move || {
+        let store = app.state::<SessionStore>();
         import_images_impl(
             &app_state,
+            &store,
             session_id,
             &sources,
             from_folder,

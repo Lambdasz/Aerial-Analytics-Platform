@@ -6,7 +6,9 @@ use super::trash::*;
 use super::*;
 use crate::models::session::SessionStatus;
 use crate::modules::module_01::flight_session::{get_images_by_session, init_schema, insert_image};
-use crate::modules::module_01::test_support::{seed_project, seed_session};
+use crate::modules::module_01::test_support::{
+    delete_image_row, file_db, finalize_session, seed_project, seed_session, store_for,
+};
 use crate::modules::module_01::{blur_detection, metadata_extractor::extract_metadata};
 
 /// Minimal little-endian TIFF with ImageWidth/ImageLength, enough for
@@ -182,8 +184,29 @@ fn write_dng_with_jpeg_preview(dir: &Path, name: &str, jpeg: &[u8]) -> PathBuf {
     path
 }
 
+/// `run_import` with the store opened on the same test database.
+fn run_import(
+    db: &Mutex<Connection>,
+    library_root: &Path,
+    session_id: Uuid,
+    sources: &[String],
+    from_folder: bool,
+    on_progress: impl FnMut(usize, usize, &str),
+) -> Result<ImportReport, ImportFailure> {
+    let store = store_for(&db.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    super::run_import(
+        db,
+        &store,
+        library_root,
+        session_id,
+        sources,
+        from_folder,
+        on_progress,
+    )
+}
+
 fn test_db() -> Mutex<Connection> {
-    let conn = Connection::open_in_memory().expect("in-memory db");
+    let conn = file_db();
     init_schema(&conn).expect("schema");
     Mutex::new(conn)
 }
@@ -204,8 +227,10 @@ fn session(db: &Mutex<Connection>) -> Uuid {
 /// Runs the deferred blur scoring to completion, as the background task
 /// does after an import.
 fn score_all(db: &Mutex<Connection>, session_id: Uuid) -> super::super::blur_task::BlurSummary {
+    let store = store_for(&db.lock().expect("db lock"));
     super::super::blur_task::score_pending(
         db,
+        &store,
         session_id,
         &std::sync::atomic::AtomicBool::new(false),
         |_| {},
@@ -617,8 +642,10 @@ fn a_cancelled_run_scores_nothing_and_keeps_the_queue() {
     )
     .expect("import");
 
+    let store = store_for(&db.lock().expect("db lock"));
     let summary = super::super::blur_task::score_pending(
         &db,
+        &store,
         session_id,
         &std::sync::atomic::AtomicBool::new(true),
         |_| {},
@@ -691,8 +718,10 @@ fn a_panicking_scorer_counts_as_unscorable_and_does_not_end_the_run() {
 
     // A decoder bug on one malformed file must not unwind out of the run
     // (that would leave the caller's task "running" forever).
+    let store = store_for(&db.lock().expect("db lock"));
     let summary = super::super::blur_task::score_pending_with(
         &db,
+        &store,
         session_id,
         &std::sync::atomic::AtomicBool::new(false),
         &|path| {
@@ -771,12 +800,10 @@ fn queue_rows_of_deleted_images_do_not_keep_a_session_pending() {
         super::super::blur_queue::pending_sessions(&conn).expect("pending"),
         vec![session_id]
     );
-    crate::modules::module_01::flight_session::delete_image_row(&conn, image_id)
-        .expect("delete row");
+    delete_image_row(&conn, image_id).expect("delete row");
     super::super::blur_queue::prune_orphaned(&conn).expect("prune orphan");
     super::super::blur_queue::prune_unscorable(&conn).expect("prune legacy rows");
-    super::super::blur_queue::finalize_session(&conn, session_id)
-        .expect("clear durable finalization");
+    finalize_session(&conn, session_id).expect("clear durable finalization");
     assert!(
         super::super::blur_queue::pending_sessions(&conn)
             .expect("pending")
@@ -1071,7 +1098,8 @@ fn record_images_rejects_a_duplicate_that_appeared_after_planning() {
     }
 
     let later = image_row(session_id, "/lib/second.jpg", "H");
-    match record_images(&db, session_id, std::slice::from_ref(&later)) {
+    let store = store_for(&db.lock().expect("db lock"));
+    match record_images(&db, &store, session_id, std::slice::from_ref(&later)) {
         Ok(Recorded::Duplicate(existing)) => {
             assert_eq!(existing.index, 0);
         }
@@ -1108,8 +1136,10 @@ fn pair_with_an_unpersistable_jpeg_still_imports_the_dng() {
     let jpeg_candidate = hash_file(&jpeg).expect("hash jpeg");
     let dng_candidate = hash_file(&dng).expect("hash dng");
     fs::remove_file(&jpeg).expect("remove jpeg source");
+    let store = store_for(&db.lock().expect("db lock"));
     let outcomes = ImportScope {
         db: &db,
+        store: &store,
         dest_dir: &dest_dir,
         session_id,
         profiles: &[],
@@ -1149,8 +1179,10 @@ fn pair_with_an_unpersistable_dng_still_imports_the_jpeg() {
     let jpeg_candidate = hash_file(&jpeg).expect("hash jpeg");
     let dng_candidate = hash_file(&dng).expect("hash dng");
     fs::remove_file(&dng).expect("remove dng source");
+    let store = store_for(&db.lock().expect("db lock"));
     let outcomes = ImportScope {
         db: &db,
+        store: &store,
         dest_dir: &dest_dir,
         session_id,
         profiles: &[],
@@ -1780,8 +1812,10 @@ fn pair_survivor_case(lossing_side: PairSide) {
         .expect("racing row in place");
     }
 
+    let store = store_for(&db.lock().expect("db lock"));
     let outcomes = ImportScope {
         db: &db,
+        store: &store,
         dest_dir: &dest_dir,
         session_id,
         profiles: &[],
@@ -2536,7 +2570,7 @@ fn session_dir_is_pure_and_nested() {
 
 #[test]
 fn legacy_dng_row_is_not_analysis_ready() {
-    let conn = Connection::open_in_memory().expect("db");
+    let conn = file_db();
     init_schema(&conn).expect("schema");
     let session = seed_session(
         &conn,
