@@ -693,8 +693,6 @@
 //! - `modules::module_09::layer` — GeoJSON import tally and the plot map layer
 //!   (popup with area, perimeter and latest indicators).
 //! - `plot` — GeoJSON parser (`plot::parse_plots`) behind `import_plots_into_project`.
-//! - `plot_api` — **deprecated** legacy contract; its functions return an error
-//!   that names the replacement command.
 //!
 //! ### Tauri Commands
 //!
@@ -717,7 +715,8 @@
 //! without that mask are not offered, since their whole-image metrics would
 //! give every plot the same value (ISU-9.4).
 //! The Plots tab is the only Module 9 UI: the former standalone "Area & Plot
-//! Analytics" page and its drawing map were removed (ISU-9.1).
+//! Analytics" page and its drawing map were removed (ISU-9.1), and so was the
+//! deprecated `plot_api` contract (ISU-9.2).
 //!
 //! ---
 //!
@@ -861,7 +860,6 @@ fn greet(name: &str) -> String {
 }
 
 pub mod models;
-pub mod plot_api;
 
 /// Discovers and registers plugins from a specified directory, restoring persisted state if present.
 pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
