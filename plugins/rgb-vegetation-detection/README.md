@@ -32,6 +32,8 @@ main(--input, --output) → run_analysis → AnalysisRequest → load_image
   → bounds → result.yaml
 ```
 
+- **AOI.** With a polygon AOI only the pixels inside it are counted and measured, and both
+  PNGs are RGBA with everything outside transparent.
 - **Input and output.** `run_analysis` takes the payload and result paths. `detect_vegetation` takes
   `&RgbArray`, the method name and a threshold, then returns `Result<Vec<u8>>`. The mask holds `0/1`
   during analysis and is written as a PNG with `0/255`. The `green_coverage` metric is the number of

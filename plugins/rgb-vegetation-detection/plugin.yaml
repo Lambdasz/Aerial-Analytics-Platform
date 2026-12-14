@@ -69,13 +69,14 @@ outputs:
       label: Green Pixel Count
       type: integer
       unit: pixels
-      description: Raw count of pixels detected as vegetation. Not a percentage - further
+      description:
+        Raw count of pixels detected as vegetation (inside the AOI when one is given). Not a percentage - further
         processed percentage figures are the responsibility of Module 5.
     - key: mean_green
       label: Mean Green Value
       type: float
       unit: ""
-      description: Mean green-channel value across the whole image.
+      description: Mean green-channel value across the whole image, or inside the AOI when one is given.
     - key: std_green
       label: Green Value Std Dev
       type: float

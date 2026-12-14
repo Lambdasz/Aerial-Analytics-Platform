@@ -114,7 +114,30 @@ pub fn count_green_pixels(mask: &[u8]) -> usize {
         .sum()
 }
 
-/// Mean, standar deviasi populasi, dan maksimum kanal hijau seluruh citra.
+/// Menolkan piksel mask yang berada di luar AOI.
+pub fn restrict_mask(mask: Vec<u8>, keep: &[bool]) -> Vec<u8> {
+    mask.into_par_iter()
+        .zip(keep.par_iter())
+        .map(|(value, &inside)| value * u8::from(inside))
+        .collect()
+}
+
+/// Piksel citra di dalam AOI saja, sebagai satu baris, untuk statistik.
+pub fn select_pixels(rgb: &RgbArray, keep: &[bool]) -> RgbArray {
+    let pixels: Vec<[f64; 3]> = rgb
+        .pixels
+        .iter()
+        .zip(keep)
+        .filter_map(|(&pixel, &inside)| inside.then_some(pixel))
+        .collect();
+    RgbArray {
+        width: pixels.len(),
+        height: 1,
+        pixels,
+    }
+}
+
+/// Mean, standar deviasi populasi, dan maksimum kanal hijau citra.
 pub fn analyze_green_pixels(rgb: &RgbArray) -> GreenStats {
     if rgb.pixels.is_empty() {
         return GreenStats {
