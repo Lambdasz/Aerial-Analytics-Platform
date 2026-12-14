@@ -1374,4 +1374,103 @@ mod tests {
         let default_ids: Vec<&str> = default_order.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(default_ids, vec!["z-producer", "a-consumer"]);
     }
+
+    #[test]
+    fn load_scope_sessions_orders_project_sessions_and_maps_missing_scopes() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("batch_scope.db");
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        crate::modules::module_01::flight_session::init_schema(&conn).unwrap();
+
+        let project_id = Uuid::new_v4();
+        let undated_s = Uuid::new_v4();
+        let late_s = Uuid::new_v4();
+        let early_s = Uuid::new_v4();
+        let img_b = Uuid::new_v4();
+        let img_a = Uuid::new_v4();
+        let paired_jpg = Uuid::new_v4();
+        let paired_dng = Uuid::new_v4();
+
+        conn.execute_batch(&format!(
+            "INSERT INTO project (id, name, created_at, updated_at)
+             VALUES ('{project_id}', 'North', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+             INSERT INTO session (id, project_id, name, date_start, status, created_at, updated_at)
+             VALUES ('{undated_s}', '{project_id}', 'Undated', NULL, 'active', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+             INSERT INTO session (id, project_id, name, date_start, status, created_at, updated_at)
+             VALUES ('{late_s}', '{project_id}', 'Late', '2026-05-02T08:00:00', 'active', '2026-01-02T00:00:00Z', '2026-01-02T00:00:00Z');
+             INSERT INTO session (id, project_id, name, date_start, status, created_at, updated_at)
+             VALUES ('{early_s}', '{project_id}', 'Early', '2026-05-01T08:00:00', 'active', '2026-01-03T00:00:00Z', '2026-01-03T00:00:00Z');
+             INSERT INTO image (id, session_id, file_path, location_lat, location_lon, width, height, gsd_m)
+             VALUES ('{img_b}', '{late_s}', '/lib/b.jpg', -1.25, 116.85, 4000, 3000, 0.03);
+             INSERT INTO image (id, session_id, file_path)
+             VALUES ('{img_a}', '{late_s}', '/lib/a.jpg');
+             INSERT INTO image (id, session_id, file_path)
+             VALUES ('{paired_jpg}', '{early_s}', '/lib/DJI_01.JPG');
+             INSERT INTO image (id, session_id, file_path, raw_sibling_id)
+             VALUES ('{paired_dng}', '{early_s}', '/lib/DJI_01.DNG', '{paired_jpg}');"
+        ))
+        .unwrap();
+
+        let store = SessionStore::new(db_path);
+
+        let (proj_key, proj_label, proj_sessions) =
+            load_scope_sessions(&store, &BatchTargetScope::Project { project_id }).unwrap();
+        assert_eq!(proj_key, format!("project:{project_id}"));
+        assert_eq!(proj_label, "Project: North");
+        let names: Vec<&str> = proj_sessions
+            .iter()
+            .map(|s| s.session_name.as_str())
+            .collect();
+        assert_eq!(names, vec!["Early", "Late", "Undated"]);
+
+        // `Session` scope preserves file_path order and computes Module 1 footprint_bounds.
+        let (sess_key, sess_label, sess_rows) =
+            load_scope_sessions(&store, &BatchTargetScope::Session { session_id: late_s }).unwrap();
+        assert_eq!(sess_key, format!("session:{late_s}"));
+        assert_eq!(sess_label, "Late");
+        assert_eq!(sess_rows.len(), 1);
+        assert_eq!(sess_rows[0].images[0].file_path, "/lib/a.jpg");
+        assert_eq!(sess_rows[0].images[1].file_path, "/lib/b.jpg");
+        assert!(sess_rows[0].images[1].footprint_bounds.is_some());
+
+        // `Image` scope resolves paired DNG to its linked JPEG sibling.
+        let (img_key, img_label, img_rows) = load_scope_sessions(
+            &store,
+            &BatchTargetScope::Image {
+                image_id: paired_dng,
+            },
+        )
+        .unwrap();
+        assert_eq!(img_key, format!("image:{paired_jpg}"));
+        assert_eq!(img_label, "Early · DJI_01.JPG");
+        assert_eq!(img_rows[0].images[0].id, paired_jpg);
+
+        // Missing IDs map to stable SessionError CommandError codes.
+        let missing_proj = load_scope_sessions(
+            &store,
+            &BatchTargetScope::Project {
+                project_id: Uuid::new_v4(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(missing_proj.code, "PROJECT_NOT_FOUND");
+
+        let missing_sess = load_scope_sessions(
+            &store,
+            &BatchTargetScope::Session {
+                session_id: Uuid::new_v4(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(missing_sess.code, "SESSION_NOT_FOUND");
+
+        let missing_img = load_scope_sessions(
+            &store,
+            &BatchTargetScope::Image {
+                image_id: Uuid::new_v4(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(missing_img.code, "IMAGE_NOT_FOUND");
+    }
 }
