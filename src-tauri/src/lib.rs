@@ -872,19 +872,18 @@ pub mod models;
 
 /// Discovers and registers plugins from a specified directory, restoring persisted state if present.
 pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
-    let mut registry = PluginRegistry::new();
-    if let Ok(bundles) = plugin_manager::registry::discover_plugins(dir) {
-        for bundle in bundles {
-            registry.register(bundle);
-        }
-    }
+    let plugins = plugin_manager::registry::discover_plugins(dir)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|bundle| (bundle.manifest.metadata.id.clone(), bundle))
+        .collect();
+    let registry = PluginRegistry { plugins };
 
     let state_file = dir.join(plugin_manager::models::STATE_FILE);
-    if let Ok(store) = plugin_manager::lifecycle::load_plugin_state(&state_file) {
-        plugin_manager::lifecycle::apply_state_to_registry(&mut registry, &store);
+    match plugin_manager::lifecycle::load_plugin_state(&state_file) {
+        Ok(store) => plugin_manager::lifecycle::with_applied_state(&registry, &store),
+        Err(_) => registry,
     }
-
-    registry
 }
 
 /// Ensures the single writable plugins directory (`<app-data-dir>/plugins`) exists.
