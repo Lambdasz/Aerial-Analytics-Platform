@@ -13,7 +13,7 @@ is confined to the file-reading and artifact-writing edges.
 
 1. Build and pack the plugin from the repository root: `npm run plugins:build && npm run plugins:pack`.
 2. Open the **Plugin Manager** in the app and install
-   `plugins/dist/vegetation-coverage-analytics-1.2.3-<os>-<arch>.zip`.
+   `plugins/dist/vegetation-coverage-analytics-1.2.4-<os>-<arch>.zip`.
 3. Run the health check before the first analysis.
 
 ## Files
