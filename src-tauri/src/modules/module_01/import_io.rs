@@ -91,7 +91,7 @@ use super::blur_queue;
 use super::drone_profile_store::load_prepared_profiles;
 use super::drone_recipe::{apply_matching_profile, PreparedProfile};
 use super::error::SessionError;
-use super::flight_session::{get_image, image_from_metadata, ExistingContent};
+use super::flight_session::{image_from_metadata, ExistingContent};
 use super::image_importer::{
     classify_file, dest_basename, find_retroactive_sibling, folding_for_os, import_images,
     pair_raw_siblings,
@@ -1056,15 +1056,15 @@ pub(crate) fn plugin_projection(image: &Image) -> PluginImageMetadata {
 ///
 /// Impure — reads the image row(s).
 pub(crate) fn analysis_input(
-    conn: &Connection,
+    store: &SessionStore,
     image_id: Uuid,
 ) -> Result<PluginImageMetadata, ImportFailure> {
-    let image = get_image(conn, image_id)?;
+    let image = store.get_image(image_id)?;
     match (
         image.format.as_deref().and_then(ImageFormat::from_db),
         image.raw_sibling_id,
     ) {
-        (Some(ImageFormat::Dng), Some(sibling_id)) => match get_image(conn, sibling_id) {
+        (Some(ImageFormat::Dng), Some(sibling_id)) => match store.get_image(sibling_id) {
             Ok(sibling) => Ok(plugin_projection(&sibling)),
             // A dangling sibling means the JPEG is gone; the DNG is just as
             // unusable as one that never had a sibling. Reporting

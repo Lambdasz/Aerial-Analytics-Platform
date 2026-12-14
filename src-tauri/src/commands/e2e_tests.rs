@@ -348,8 +348,8 @@ fn e2e_get_analysis_input_uses_jpeg_for_paired_dng() {
         "dng points at its jpeg pair"
     );
 
-    let metadata =
-        get_analysis_input_impl(&env.state, dng_row.id).expect("analysis input for the paired dng");
+    let metadata = get_analysis_input_impl(&env.state, &env.store, dng_row.id)
+        .expect("analysis input for the paired dng");
     assert_eq!(
         std::path::Path::new(&metadata.path),
         std::path::Path::new(&jpeg_row.file_path),
@@ -688,8 +688,8 @@ fn e2e_delete_session_reports_partial_rescue_when_trash_is_read_only() {
 #[test]
 fn e2e_get_analysis_input_rejects_unknown_image() {
     let env = test_env();
-    let error =
-        get_analysis_input_impl(&env.state, Uuid::new_v4()).expect_err("unknown id is rejected");
+    let error = get_analysis_input_impl(&env.state, &env.store, Uuid::new_v4())
+        .expect_err("unknown id is rejected");
     assert_eq!(error.code, "IMAGE_NOT_FOUND");
 }
 
@@ -1098,7 +1098,7 @@ fn e2e_get_image_metadata_reads_the_file_not_just_the_row() {
     .expect("import");
     let image = only_image(&env, session_id);
 
-    let metadata = get_image_metadata_impl(&env.state, image.id).expect("metadata");
+    let metadata = get_image_metadata_impl(&env.state, &env.store, image.id).expect("metadata");
     assert_eq!(metadata.width, Some(8), "the extractor read the file");
     assert_eq!(metadata.height, Some(8));
 

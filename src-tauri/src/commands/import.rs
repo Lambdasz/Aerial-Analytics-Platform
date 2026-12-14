@@ -159,13 +159,14 @@ pub async fn import_images(
 /// owned [`AppState`].
 pub(crate) fn get_analysis_input_impl(
     state: &AppState,
+    store: &SessionStore,
     image_id: Uuid,
 ) -> Result<PluginImageMetadata, CommandError> {
-    let conn = state
+    let _guard = state
         .db
         .lock()
         .map_err(|err| CommandError::from(SessionError::LockPoisoned(err.to_string())))?;
-    Ok(analysis_input(&conn, image_id)?)
+    Ok(analysis_input(store, image_id)?)
 }
 
 /// Returns the image a plugin may analyse for `image_id`.
@@ -182,6 +183,7 @@ pub(crate) fn get_analysis_input_impl(
 /// database lock.
 #[tauri::command]
 pub fn get_analysis_input(
+    store: State<'_, SessionStore>,
     state: State<'_, AppState>,
     image_id: String,
 ) -> Result<PluginImageMetadata, CommandError> {
@@ -189,5 +191,5 @@ pub fn get_analysis_input(
         code: "IMAGE_NOT_FOUND".to_string(),
         message: format!("image '{image_id}' not found"),
     })?;
-    get_analysis_input_impl(&state, image_id)
+    get_analysis_input_impl(&state, &store, image_id)
 }

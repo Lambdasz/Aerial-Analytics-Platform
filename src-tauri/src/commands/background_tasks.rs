@@ -20,7 +20,6 @@ use crate::models::background_task::{TaskKind, TaskSnapshot, TaskState, BACKGROU
 use crate::modules::module_01::blur_queue;
 use crate::modules::module_01::blur_task::score_pending;
 use crate::modules::module_01::error::SessionError;
-use crate::modules::module_01::flight_session::get_session;
 use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::error::CommandError;
 use crate::services::background_tasks::BackgroundTasks;
@@ -67,7 +66,7 @@ fn run_blur_pass(
             total,
             skipped,
             finalization_pending,
-            get_session(&conn, session_id)?.name,
+            store.get_session(session_id)?.name,
         )
     };
     let Some(started) = tasks.try_start(

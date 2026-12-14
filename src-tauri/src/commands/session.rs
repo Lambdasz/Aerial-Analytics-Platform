@@ -7,7 +7,7 @@ use crate::commands::background_tasks::spawn_blur_tasks;
 use crate::models::{Image, Session, SessionStatus};
 use crate::modules::module_01::error::SessionError;
 use crate::modules::module_01::orm::SessionStore;
-use crate::modules::module_01::{self as flight_session, blur_queue, import_io, thumbnail};
+use crate::modules::module_01::{self as blur_queue, import_io, thumbnail};
 use crate::plugin_manager::error::CommandError;
 use crate::AppState;
 
@@ -84,23 +84,27 @@ pub fn update_session_status(
 /// be read.
 #[tauri::command]
 pub async fn get_image_metadata(
+    handle: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     image_id: Uuid,
 ) -> Result<crate::models::ImageMetadata, CommandError> {
     let app = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || get_image_metadata_impl(&app, image_id))
-        .await
-        .map_err(join_err)?
+    tauri::async_runtime::spawn_blocking(move || {
+        get_image_metadata_impl(&app, &handle.state::<SessionStore>(), image_id)
+    })
+    .await
+    .map_err(join_err)?
 }
 
 /// Testable core of [`get_image_metadata`].
 pub(crate) fn get_image_metadata_impl(
     state: &AppState,
+    store: &SessionStore,
     image_id: Uuid,
 ) -> Result<crate::models::ImageMetadata, CommandError> {
     let path = {
-        let conn = state.db.lock().map_err(lock_err)?;
-        flight_session::get_image(&conn, image_id)?.file_path
+        let _guard = state.db.lock().map_err(lock_err)?;
+        store.get_image(image_id)?.file_path
     };
     Ok(crate::modules::module_01::metadata_extractor::extract_metadata(Path::new(&path))?)
 }

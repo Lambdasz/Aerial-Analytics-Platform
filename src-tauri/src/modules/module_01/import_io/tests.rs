@@ -920,7 +920,7 @@ fn dng_without_jpeg_is_imported_but_not_analysis_ready() {
         Some("dng"),
         "format comes from the classifier, not the parser"
     );
-    let error = analysis_input(&conn, images[0].id).expect_err("not ready");
+    let error = analysis_input(&store_for(&conn), images[0].id).expect_err("not ready");
     assert!(matches!(
         error,
         ImportFailure::Import(ImportError::NotAnalysisReady { .. })
@@ -964,9 +964,9 @@ fn jpeg_dng_pair_is_linked_and_analysis_uses_the_jpeg() {
     assert_eq!(jpeg_row.analysis_ready, Some(true));
     assert_eq!(dng_row.analysis_ready, Some(true));
 
-    let projection = analysis_input(&conn, dng_row.id).expect("dng input");
+    let projection = analysis_input(&store_for(&conn), dng_row.id).expect("dng input");
     assert_eq!(projection.path, jpeg_row.file_path);
-    let jpeg_projection = analysis_input(&conn, jpeg_row.id).expect("jpeg input");
+    let jpeg_projection = analysis_input(&store_for(&conn), jpeg_row.id).expect("jpeg input");
     assert_eq!(jpeg_projection.path, jpeg_row.file_path);
 }
 
@@ -1326,7 +1326,7 @@ fn dangling_raw_sibling_is_reported_as_not_ready() {
     dng.analysis_ready = Some(true);
     insert_image(&conn, &dng).expect("dng row");
 
-    let error = analysis_input(&conn, dng.id).expect_err("dangling sibling");
+    let error = analysis_input(&store_for(&conn), dng.id).expect_err("dangling sibling");
     assert!(matches!(
         error,
         ImportFailure::Import(ImportError::NotAnalysisReady { .. })
@@ -2611,7 +2611,7 @@ fn legacy_dng_row_is_not_analysis_ready() {
     };
     insert_image(&conn, &legacy).expect("legacy row");
     assert!(matches!(
-        analysis_input(&conn, legacy.id),
+        analysis_input(&store_for(&conn), legacy.id),
         Err(ImportFailure::Import(ImportError::NotAnalysisReady { .. }))
     ));
     assert_eq!(session.status, SessionStatus::Active);
@@ -2752,6 +2752,7 @@ fn profiles_preview_and_apply_to_an_imported_session() {
     let source_dir = tempfile::tempdir().expect("source dir");
     let library = tempfile::tempdir().expect("library");
     let db = test_db();
+    let store = store_for(&db.lock().unwrap());
     let session_id = session(&db);
     migrate_drone_profile_schema(&db.lock().unwrap()).expect("profile schema");
     let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:Description Camera:Yaw="300" Camera:AboveGround="+60.5" Camera:SerialNumber="SN-9"/></x:xmpmeta>"#;
@@ -2778,12 +2779,13 @@ fn profiles_preview_and_apply_to_an_imported_session() {
     .expect("import");
 
     // Imported before any profile: telemetry missing.
-    let drones = list_session_drones(&db.lock().unwrap(), session_id).expect("drones");
+    let drones = list_session_drones(&db.lock().unwrap(), &store, session_id).expect("drones");
     assert_eq!(drones.len(), 1);
     assert_eq!((drones[0].image_count, drones[0].missing_heading), (2, 2));
     assert!(drones[0].profile.is_none());
 
-    let prompt = build_session_prompt(&db, session_id, "Autel Robotics", "XT705").expect("prompt");
+    let prompt =
+        build_session_prompt(&db, &store, session_id, "Autel Robotics", "XT705").expect("prompt");
     assert!(
         prompt.contains("XMP:Camera:Yaw") && !prompt.contains("SN-9"),
         "{prompt}"
@@ -2797,7 +2799,7 @@ recipe:
   - map: { from: 'XMP:Camera:AboveGround', to: relative_altitude_m }
   - map: { from: 'XMP:Camera:Missing', to: gimbal_pitch_degree }
 ```";
-    let preview = preview_recipe(&db, session_id, recipe).expect("preview");
+    let preview = preview_recipe(&db, &store, session_id, recipe).expect("preview");
     assert_eq!((preview.matched_images, preview.sampled_images), (2, 2));
     // The synthetic images are 8 px wide, so 60 m altitude gives a GSD of
     // metres per pixel: the check must refuse it.
@@ -2818,7 +2820,7 @@ recipe:
     assert_eq!(notes.status, CheckStatus::Warn);
     // A dry run stores nothing.
     assert!(
-        list_session_drones(&db.lock().unwrap(), session_id).unwrap()[0]
+        list_session_drones(&db.lock().unwrap(), &store, session_id).unwrap()[0]
             .profile
             .is_none()
     );
@@ -2831,7 +2833,7 @@ recipe:
         "2026-12-12T00:00:00Z",
     )
     .expect("save");
-    let report = apply_profiles_to_session(&db, session_id).expect("apply");
+    let report = apply_profiles_to_session(&db, &store, session_id).expect("apply");
     assert_eq!(
         (report.updated, report.unmatched, report.unreadable),
         (2, 0, 0)
@@ -2846,7 +2848,9 @@ recipe:
         .all(|i| i.gsd_source.as_deref() == Some("unavailable")));
     // Running it again changes nothing.
     assert_eq!(
-        apply_profiles_to_session(&db, session_id).unwrap().updated,
+        apply_profiles_to_session(&db, &store, session_id)
+            .unwrap()
+            .updated,
         2
     );
     assert_eq!(
