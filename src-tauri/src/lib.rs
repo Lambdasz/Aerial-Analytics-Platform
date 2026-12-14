@@ -799,6 +799,7 @@
 //! | `get_project_dashboard` | Project summary, indicator aggregates, plugin usage, latest comparison |
 //! | `list_dashboard_plugin_results` | Flattened plugin metrics for the result explorer |
 //! | `export_dashboard_plot_csv` | Plot indicators as CSV |
+//! | `export_dashboard_images_csv` | Per-image metadata and Module 1 quality checks as CSV |
 //! | `export_dashboard_plots_geojson` | Plots as GeoJSON |
 //! | `export_dashboard_json` | Dashboard plus explorer rows as JSON |
 //! | `generate_dashboard_report` | Printable HTML report for a project, in the UI language (`lang`) |
@@ -1291,6 +1292,7 @@ pub fn run() {
             commands::dashboard::get_project_dashboard,
             commands::dashboard::list_dashboard_plugin_results,
             commands::dashboard::export_dashboard_plot_csv,
+            commands::dashboard::export_dashboard_images_csv,
             commands::dashboard::export_dashboard_plots_geojson,
             commands::dashboard::export_dashboard_json,
             commands::dashboard::generate_dashboard_report,

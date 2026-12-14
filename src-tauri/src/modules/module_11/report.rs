@@ -19,7 +19,7 @@ use super::io::{now_iso_utc, write_text_file, write_timestamped_file};
 use super::models::Module11Error;
 pub use super::models::PlotIndicatorRow;
 pub use super::report_render::{
-    html_escape, render_bar_chart, render_report_html, report_payload, ReportMeta,
+    html_escape, render_bar_chart, render_report_html, report_payload, ReportMeta, ReportTables,
 };
 pub use super::report_text::ReportLang;
 use super::repository::DashboardRepository;
@@ -75,6 +75,7 @@ fn build_report_html(
     let plots = repository.list_plots(project_id)?;
     let comparisons = repository.list_comparisons(project_id, REPORT_COMPARISON_LIMIT)?;
     let indicators = repository.list_plot_indicator_rows(project_id)?;
+    let images = repository.list_image_metadata(project_id)?;
     let explorer_rows: Vec<(String, String, String, String)> =
         list_plugin_results(conn, project_id, REPORT_RESULT_LIMIT)?
             .iter()
@@ -84,10 +85,13 @@ fn build_report_html(
     Ok(render_report_html(
         &repository.project_name(project_id),
         &dashboard,
-        &plots,
-        &comparisons,
-        &indicators,
-        &explorer_rows,
+        ReportTables {
+            plots: &plots,
+            comparisons: &comparisons,
+            plot_indicators: &indicators,
+            result_rows: &explorer_rows,
+            images: &images,
+        },
         ReportMeta {
             generated_at: &now_iso_utc(),
             text: lang.text(),
@@ -177,6 +181,9 @@ mod tests {
         assert!(html.contains("Agregat indikator"));
         assert!(html.contains("Perbandingan temporal"));
         assert!(html.contains("Hasil plugin"));
+        assert!(html.contains("Metadata dan kualitas citra"));
+        assert!(html.contains("a.jpg"));
+        assert!(html.contains("1.000000, 2.000000"));
         assert!(!html.contains('—'), "report must not contain em dashes");
         assert!(!html.contains("<script"), "report must stay asset-free");
     }
@@ -188,10 +195,12 @@ mod tests {
         assert!(english.contains("<html lang=\"en\">"));
         assert!(english.contains("Aerial Analytics Report"));
         assert!(english.contains("Indicator aggregates"));
+        assert!(english.contains("Image metadata and quality"));
         assert!(!english.contains("Agregat indikator"));
         let indonesian = render_report_string(&conn, "p1", ReportLang::Id).unwrap();
         assert!(indonesian.contains("<html lang=\"id\">"));
         assert!(indonesian.contains("Agregat indikator"));
+        assert!(indonesian.contains("Metadata dan kualitas citra"));
     }
 
     #[test]
