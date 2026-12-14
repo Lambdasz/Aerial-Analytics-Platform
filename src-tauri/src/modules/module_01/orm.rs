@@ -1,7 +1,7 @@
 //! Routine Module 1 operations on the application's existing SQLite database.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -15,7 +15,7 @@ use crate::models::duplicate_match::DuplicateMatch;
 use crate::models::session::ProjectImageStats;
 use crate::models::{Image, Project, Session, SessionStatus};
 
-use super::db_rows::{StoredImage, StoredProject, StoredSession};
+use super::db_rows::{Checked, StoredImage, StoredProject, StoredSession};
 use super::error::SessionError;
 use super::flight_session::{new_project, new_session};
 
@@ -208,6 +208,34 @@ impl SessionStore {
                 .into_iter()
                 .map(|row| row.into_model().map_err(SessionError::from))
                 .collect()
+        })
+    }
+
+    /// Every stored copy path. A file under the library root that is not in
+    /// this list has no row pointing at it.
+    pub(crate) fn all_image_paths(&self) -> Result<Vec<String>, SessionError> {
+        self.with_db(|db| {
+            // A row that cannot be read is not "no path": skipping it would make
+            // the orphan sweep delete that file, so one bad row fails the read.
+            Ok(image::table
+                .select(image::file_path)
+                .load::<Checked<String>>(db)?
+                .into_iter()
+                .map(String::from)
+                .collect())
+        })
+    }
+
+    /// `(project_id, session_id)` of every session. The orphan sweep only
+    /// touches sessions this database knows about.
+    pub(crate) fn known_session_scopes(&self) -> Result<HashSet<(String, String)>, SessionError> {
+        self.with_db(|db| {
+            Ok(session::table
+                .select((session::project_id, session::id))
+                .load::<(Checked<String>, Checked<String>)>(db)?
+                .into_iter()
+                .map(|(project, id)| (project.into(), id.into()))
+                .collect())
         })
     }
 
