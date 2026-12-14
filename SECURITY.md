@@ -2,8 +2,8 @@
 
 ## Supported Versions
 
-This project is pre-1.0 and under active development as a university PBL project. Only the latest
-commit on `main` is supported with security fixes; there are no maintained release branches.
+This project is pre-1.0 and under active development. Only the latest commit on `main` is
+supported with security fixes; there are no maintained release branches.
 
 | Version         | Supported |
 | --------------- | --------- |
@@ -25,7 +25,7 @@ When reporting, please include:
 - Steps to reproduce, and any proof-of-concept if available.
 - The potential impact as you understand it.
 
-This is a student project without a dedicated security team, so response times are best-effort. We
+This project has no dedicated security team, so response times are best-effort. We
 will acknowledge reports as soon as we're able and keep you updated as we investigate and fix the
 issue.
 

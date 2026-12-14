@@ -27,6 +27,11 @@ mod exif_bridge_tests {
         assert_eq!(meta["gps"]["lat"], -7.25);
         assert_eq!(meta["gps"]["lon"], 112.75);
         assert_eq!(meta["altitude"], 120.5);
+        // The footprint is built from the same GSD the payload carries.
+        let gsd = meta["gsd_m"].as_f64().expect("gsd_m from the GPS altitude");
+        let bounds: [f64; 4] = serde_json::from_value(meta["bounds"].clone()).unwrap();
+        let (width_m, _) = aap_geo::ground_size_m(bounds);
+        assert!((width_m - 4000.0 * gsd).abs() < 1e-6);
     }
 
     #[test]
@@ -58,7 +63,7 @@ mod exif_bridge_tests {
 
 #[cfg(test)]
 mod state_store_tests {
-    use super::super::{is_valid_plugin_id, PluginSource, PluginStateRecord, PluginStateStore};
+    use super::super::{is_valid_plugin_id, PluginStateRecord, PluginStateStore};
     use std::collections::HashMap;
 
     #[test]
@@ -80,14 +85,7 @@ mod state_store_tests {
         let inserted = initial.with_updated_record(
             "demo-plugin",
             "2026-11-02T00:00:00Z",
-            || {
-                PluginStateRecord::new_default(
-                    "1.0.0",
-                    PluginSource::User,
-                    true,
-                    "2026-11-02T00:00:00Z",
-                )
-            },
+            || PluginStateRecord::new_default("1.0.0", true, "2026-11-02T00:00:00Z"),
             |_| {},
         );
         assert!(initial.plugins.is_empty());
@@ -97,14 +95,7 @@ mod state_store_tests {
         let updated = inserted.with_updated_record(
             "demo-plugin",
             "2026-11-03T00:00:00Z",
-            || {
-                PluginStateRecord::new_default(
-                    "2.0.0",
-                    PluginSource::Builtin,
-                    false,
-                    "2026-11-03T00:00:00Z",
-                )
-            },
+            || PluginStateRecord::new_default("2.0.0", false, "2026-11-03T00:00:00Z"),
             |rec| rec.enabled = false,
         );
         assert!(inserted.plugins["demo-plugin"].enabled);
@@ -113,5 +104,53 @@ mod state_store_tests {
             updated.plugins["demo-plugin"].installed_at,
             "2026-11-02T00:00:00Z"
         );
+    }
+
+    #[test]
+    fn parses_legacy_state_records_with_source_without_dropping_fields() {
+        let legacy_yaml = r#"schema_version: 1
+updated_at: "2026-11-01T00:00:00Z"
+plugins:
+  legacy-builtin:
+    version: "1.2.0"
+    source: builtin
+    enabled: false
+    installed_at: "2026-10-01T00:00:00Z"
+    last_healthcheck:
+      status: healthy
+      checked_at: "2026-10-02T00:00:00Z"
+      message: null
+    custom_parameters:
+      threshold: 0.35
+    stats:
+      execution_count: 4
+      last_executed_at: "2026-10-03T00:00:00Z"
+  legacy-user:
+    version: "2.0.0"
+    source: user
+    enabled: true
+    installed_at: "2026-10-05T00:00:00Z"
+    custom_parameters:
+      mode: "ACCURATE"
+"#;
+
+        let store: PluginStateStore =
+            serde_yaml::from_str(legacy_yaml).expect("legacy YAML with source must deserialize");
+        let rec_builtin = &store.plugins["legacy-builtin"];
+        assert_eq!(rec_builtin.version, "1.2.0");
+        assert!(!rec_builtin.enabled);
+        assert_eq!(
+            rec_builtin
+                .last_healthcheck
+                .as_ref()
+                .map(|hc| hc.status.as_str()),
+            Some("healthy")
+        );
+        assert_eq!(rec_builtin.custom_parameters["threshold"], 0.35);
+        assert_eq!(rec_builtin.stats.execution_count, 4);
+
+        let rec_user = &store.plugins["legacy-user"];
+        assert!(rec_user.enabled);
+        assert_eq!(rec_user.custom_parameters["mode"], "ACCURATE");
     }
 }

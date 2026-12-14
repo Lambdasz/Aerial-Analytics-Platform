@@ -1,56 +1,14 @@
-//! Struct baris Diesel ORM dan konversi domain untuk tabel `photo` serta tabel baca-saja `image`.
+//! Read-only Diesel ORM row structs and domain conversions for Module 01's `image` and `session` tables.
 
 use std::path::Path;
 
 use diesel::prelude::*;
 
 use super::drone_photo_struct::PhotoMetadata;
-use crate::modules::module_03::orm_schema::{image, photo};
+use super::photo_query_logic::{RawImageCountRecord, RawSessionRecord};
+use crate::modules::module_03::orm_schema::{image, session};
 
-/// Representasi baris tabel `photo` milik Modul 03 di SQLite.
-#[derive(Debug, Clone, Queryable, Selectable, Insertable)]
-#[diesel(table_name = photo)]
-#[diesel(check_for_backend(diesel::sqlite::Sqlite))]
-pub struct PhotoRow {
-    pub id: String,
-    pub session_id: Option<String>,
-    pub image_id: Option<String>,
-    pub schema_version: i32,
-    pub file_name: String,
-    pub latitude: f64,
-    pub longitude: f64,
-    pub altitude_agl: f64,
-    pub heading_deg: f64,
-    pub thumbnail_path: String,
-    pub created_at: String,
-}
-
-impl PhotoRow {
-    /// Mengonversi baris mandiri `photo` menjadi `PhotoMetadata`.
-    pub fn into_metadata(self) -> PhotoMetadata {
-        let file_path = (!self.thumbnail_path.is_empty()).then(|| self.thumbnail_path.clone());
-        PhotoMetadata {
-            id: self.id,
-            session_id: self.session_id,
-            image_id: self.image_id,
-            schema_version: self.schema_version.max(0) as u32,
-            file_name: self.file_name,
-            latitude: self.latitude,
-            longitude: self.longitude,
-            altitude_agl: self.altitude_agl,
-            heading_deg: self.heading_deg,
-            thumbnail_path: self.thumbnail_path,
-            file_path,
-            file_size: None,
-            width: None,
-            height: None,
-            gsd_m: None,
-            created_at: self.created_at,
-        }
-    }
-}
-
-/// Proyeksi kolom baca-saja dari tabel `image` Modul 01 untuk sumber foto drone peta.
+/// Read-only column projection of Module 01's `image` table for the map's drone photo source.
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = image)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -71,7 +29,7 @@ pub struct Module1ImageRow {
 }
 
 impl Module1ImageRow {
-    /// Mengonversi baris `image` Modul 01 yang memiliki koordinat GPS menjadi `PhotoMetadata`.
+    /// Converts a Module 01 `image` row with GPS coordinates into `PhotoMetadata`.
     pub fn into_metadata(self) -> Option<PhotoMetadata> {
         let latitude = self.location_lat?;
         let longitude = self.location_lon?;
@@ -81,28 +39,83 @@ impl Module1ImageRow {
             .unwrap_or(&self.file_path)
             .to_string();
 
-        Some(PhotoMetadata {
-            id: self.id.clone(),
-            session_id: Some(self.session_id),
-            image_id: Some(self.id),
-            schema_version: 1,
-            file_name,
-            latitude,
-            longitude,
-            // Height above take-off when the drone recorded it; GPS altitude
-            // (above sea level) is only a fallback.
-            altitude_agl: self
-                .relative_altitude_m
-                .or(self.gps_altitude_m)
-                .unwrap_or(0.0),
-            heading_deg: self.heading_deg.unwrap_or(0.0),
-            thumbnail_path: self.file_path.clone(),
-            file_path: Some(self.file_path),
-            file_size: self.file_size.and_then(|v| u64::try_from(v).ok()),
-            width: self.width.and_then(|v| u32::try_from(v).ok()),
-            height: self.height.and_then(|v| u32::try_from(v).ok()),
-            gsd_m: self.gsd_m,
-            created_at: self.captured_at.unwrap_or_default(),
-        })
+        Some(
+            PhotoMetadata {
+                id: self.id.clone(),
+                session_id: Some(self.session_id),
+                image_id: Some(self.id),
+                schema_version: 1,
+                file_name,
+                latitude,
+                longitude,
+                // Height above take-off when the drone recorded it; GPS altitude
+                // (above sea level) is only a fallback.
+                altitude_agl: self
+                    .relative_altitude_m
+                    .or(self.gps_altitude_m)
+                    .unwrap_or(0.0),
+                heading_deg: self.heading_deg.unwrap_or(0.0),
+                thumbnail_path: self.file_path.clone(),
+                file_path: Some(self.file_path),
+                file_size: self.file_size.and_then(|v| u64::try_from(v).ok()),
+                width: self.width.and_then(|v| u32::try_from(v).ok()),
+                height: self.height.and_then(|v| u32::try_from(v).ok()),
+                gsd_m: self.gsd_m,
+                footprint_bounds: None,
+                created_at: self.captured_at.unwrap_or_default(),
+            }
+            .with_footprint(),
+        )
+    }
+}
+
+/// Read-only column projection of Module 01's `session` table for Session Selector summaries.
+#[derive(Debug, Clone, Queryable, Selectable)]
+#[diesel(table_name = session)]
+#[diesel(check_for_backend(diesel::sqlite::Sqlite))]
+pub struct Module1SessionRow {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    pub status: String,
+    pub date_start: Option<String>,
+    pub date_end: Option<String>,
+    pub created_at: String,
+}
+
+impl Module1SessionRow {
+    /// Converts a Diesel session row into `RawSessionRecord` for pure aggregation.
+    pub fn into_raw(self) -> RawSessionRecord {
+        RawSessionRecord {
+            id: self.id,
+            project_id: self.project_id,
+            name: self.name,
+            status: self.status,
+            date_start: self.date_start,
+            date_end: self.date_end,
+            created_at: self.created_at,
+        }
+    }
+}
+
+/// Lightweight column projection of Module 01's `image` table for counting photos per session.
+#[derive(Debug, Clone, Queryable, Selectable)]
+#[diesel(table_name = image)]
+#[diesel(check_for_backend(diesel::sqlite::Sqlite))]
+pub struct Module1ImageCountRow {
+    pub session_id: String,
+    pub location_lat: Option<f64>,
+    pub location_lon: Option<f64>,
+    pub analysis_ready: Option<i32>,
+}
+
+impl Module1ImageCountRow {
+    /// Converts a lightweight Diesel projection into `RawImageCountRecord` for pure aggregation.
+    pub fn into_raw(self) -> RawImageCountRecord {
+        RawImageCountRecord {
+            session_id: self.session_id,
+            has_gps: self.location_lat.is_some() && self.location_lon.is_some(),
+            analysis_ready: self.analysis_ready.is_none_or(|flag| flag == 1),
+        }
     }
 }

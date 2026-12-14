@@ -4,9 +4,7 @@ use crate::plugin_manager::error::PluginError;
 use crate::plugin_manager::executor::job_control::generate_job_id;
 use crate::plugin_manager::executor::process_runner::{build_plugin_command, resolve_executable};
 use crate::plugin_manager::executor::supervisor::read_and_validate_result;
-use crate::plugin_manager::executor::target_lookup::{
-    autofill_image_metadata, try_load_target_from_dir,
-};
+use crate::plugin_manager::executor::target_lookup::autofill_image_metadata;
 
 #[test]
 fn test_generate_job_id_format() {
@@ -109,46 +107,6 @@ artifacts:
     let rel_err = read_and_validate_result(&result_path, &out_dir);
     assert!(rel_err.is_err());
     assert_eq!(rel_err.unwrap_err().code(), "SECURITY_VIOLATION");
-}
-
-#[test]
-fn test_try_load_target_from_dir_reads_plugin_yaml() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let plugin_dir = temp_dir.path().join("sample-plugin");
-    std::fs::create_dir_all(&plugin_dir).unwrap();
-
-    std::fs::write(
-        plugin_dir.join("plugin.yaml"),
-        r#"manifest_version: 1
-metadata:
-  id: sample-plugin
-  name: Sample Plugin
-  version: 1.0.0
-  description: Test
-runtime:
-  type: binary
-  entrypoint: bin/worker
-execution:
-  timeout_seconds: 120
-parameters: []
-inputs:
-  granularity: single_image
-  supported_mime_types: [image/jpeg]
-outputs:
-  metrics: []
-  artifacts: []
-"#,
-    )
-    .unwrap();
-
-    let loaded = try_load_target_from_dir(&plugin_dir, "sample-plugin")
-        .expect("should load target from plugin.yaml");
-    assert_eq!(loaded.plugin_dir, plugin_dir);
-    assert_eq!(loaded.entrypoint, "bin/worker");
-    assert_eq!(loaded.runtime_type, "binary");
-    assert_eq!(loaded.timeout_seconds, 120);
-
-    assert!(try_load_target_from_dir(&plugin_dir, "other-plugin").is_none());
 }
 
 #[test]
@@ -287,4 +245,9 @@ fn test_autofill_image_metadata_from_sqlite_fixture() {
     assert_eq!(full["focal_length_35mm"], serde_json::json!(24));
     assert_eq!(full["gsd_m"], serde_json::json!(0.03));
     assert_eq!(full["gsd_source"], serde_json::json!("focal_35mm"));
+    // Module 1's footprint travels with the payload: 4000 × 0.03 m by 3000 × 0.03 m.
+    let bounds: [f64; 4] = serde_json::from_value(full["bounds"].clone()).unwrap();
+    let (width_m, height_m) = aap_geo::ground_size_m(bounds);
+    assert!((width_m - 120.0).abs() < 1e-6 && (height_m - 90.0).abs() < 1e-6);
+    assert!(bounds[0] < 116.85 && bounds[2] > 116.85);
 }

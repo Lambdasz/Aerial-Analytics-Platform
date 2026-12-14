@@ -29,19 +29,19 @@ function toDate(value: Date | string | number): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export const DATE_MEDIUM: Intl.DateTimeFormatOptions = {
+const DATE_MEDIUM: Intl.DateTimeFormatOptions = {
   day: "numeric",
   month: "short",
   year: "numeric",
 };
 
-export const DATE_TIME_MEDIUM: Intl.DateTimeFormatOptions = {
+const DATE_TIME_MEDIUM: Intl.DateTimeFormatOptions = {
   ...DATE_MEDIUM,
   hour: "2-digit",
   minute: "2-digit",
 };
 
-export const TIME_SHORT: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
+const TIME_SHORT: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
 
 /** Format a date in the UI language ("4 Dec 2026" / "4 Des 2026"). Invalid input returns `fallback`. */
 export function formatDate(

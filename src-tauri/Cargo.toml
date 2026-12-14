@@ -1,6 +1,6 @@
 [package]
 name = "aerial-analytics-platform"
-version = "2.9.0"
+version = "2.11.0"
 description = "Platform to process and analyze RGB aerial imagery captured using standard drones"
 authors = ["you"]
 edition = "2021"
@@ -18,6 +18,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+aap-geo = { path = "../crates/aap-geo" }
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
@@ -32,7 +33,7 @@ libc = "0.2"
 tokio = { version = "1", features = ["process", "time", "sync", "rt", "fs", "macros"] }
 thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 walkdir = "2"
 sha2 = "0.10"
 # Plugin asset downloads (model weights): rustls, so no system OpenSSL is needed.
@@ -44,7 +45,8 @@ rayon = "1"
 
 # Module 9 Dependencies
 geojson = "1"
-tauri-plugin-dialog = "2"
+# File dialogs go through the XDG desktop portal on Linux, so the Flatpak needs no folder access to pick files.
+tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
 
 # Module 1.4 Dependencies
 rusqlite = { version = "0.32", features = ["bundled"] }

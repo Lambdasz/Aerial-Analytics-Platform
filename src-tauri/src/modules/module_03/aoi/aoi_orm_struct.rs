@@ -1,31 +1,31 @@
-//! Struct baris Diesel ORM dan konversi domain untuk tabel `aoi`.
+//! Diesel ORM row struct and domain conversion for the `aoi` table.
 
 use diesel::prelude::*;
 
-use super::types::{AoiFeature, AoiGeometry, AoiProperties, Polygon};
+use super::aoi_entity_struct::{AoiFeature, AoiGeometry, AoiProperties, Polygon};
 use crate::modules::module_03::ipc_handler;
 use crate::modules::module_03::orm_schema::aoi;
 
-/// Representasi baris tabel `aoi` di SQLite untuk Diesel ORM.
+/// Diesel ORM representation of a row in the SQLite `aoi` table.
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = aoi)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
-pub struct AoiRow {
-    pub id: String,
-    pub project_id: Option<String>,
-    pub session_id: Option<String>,
-    pub name: String,
-    pub aoi_type: Option<String>,
-    pub calculated_area_sq_m: f64,
-    pub perimeter_m: f64,
-    pub geometry: String,
-    pub created_at: String,
-    pub updated_at: String,
+pub(super) struct AoiRow {
+    pub(super) id: String,
+    pub(super) project_id: Option<String>,
+    pub(super) session_id: Option<String>,
+    pub(super) name: String,
+    pub(super) aoi_type: Option<String>,
+    pub(super) calculated_area_sq_m: f64,
+    pub(super) perimeter_m: f64,
+    pub(super) geometry: String,
+    pub(super) created_at: String,
+    pub(super) updated_at: String,
 }
 
 impl AoiRow {
-    /// Mengonversi baris ORM `aoi` menjadi domain struct `AoiFeature`.
-    pub fn into_feature(self) -> AoiFeature {
+    /// Converts an `aoi` ORM row into the `AoiFeature` domain struct.
+    pub(super) fn into_feature(self) -> AoiFeature {
         let coordinates: Polygon =
             ipc_handler::deserialize_json(&self.geometry).unwrap_or_else(|_| vec![]);
 

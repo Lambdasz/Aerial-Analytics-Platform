@@ -21,8 +21,10 @@ use tauri::Emitter;
 
 use crate::modules::module_03::ortho_source::clipper::clip_orthomosaic_for_plot;
 use crate::modules::module_03::ortho_source::store::get_ortho_image;
+use crate::modules::module_03::MapStore;
 use crate::modules::module_09::appended;
 use crate::modules::module_09::indicators::{normalise_indicators, save_indicators};
+use crate::modules::module_09::layer::{CLASSIFICATION_KEY, FILL_COLOR_KEY};
 use crate::modules::module_09::plots::{get_plot, polygon_from_geometry, PlotRecord};
 use crate::plugin_manager::error::CommandError;
 use crate::plugin_manager::executor::{
@@ -155,6 +157,13 @@ fn aggregate_key(
     }
 }
 
+/// Metrik yang hanya berlaku untuk satu slice: warna dan kelas tutupan yang
+/// diberikan plugin per slice. Teks digabung dengan mengambil slice pertama,
+/// sehingga plot multi-slice akan mewarisi warna/kelas slice pertama saja,
+/// padahal persentasenya dihitung ulang dari semua slice. Maka keduanya
+/// dibuang; plot tampil dengan gaya bawaan layer (`layer::plot_color`).
+const SLICE_ONLY_KEYS: [&str; 2] = [FILL_COLOR_KEY, CLASSIFICATION_KEY];
+
 /// Pure: gabungan beberapa slice (minimal dua).
 fn aggregate_many(slice_metrics: &[Value]) -> Value {
     let weights: Vec<f64> = slice_metrics.iter().map(slice_weight).collect();
@@ -162,6 +171,7 @@ fn aggregate_many(slice_metrics: &[Value]) -> Value {
 
     let aggregated: serde_json::Map<String, Value> = unique_keys(slice_metrics)
         .into_iter()
+        .filter(|key| !SLICE_ONLY_KEYS.contains(&key.as_str()))
         .filter_map(|key| {
             aggregate_key(&key, slice_metrics, &weights, total_weight).map(|value| (key, value))
         })
@@ -197,6 +207,7 @@ fn aggregate_many(slice_metrics: &[Value]) -> Value {
 /// 3. Metrik bertipe rasio/persentase (misal `coverage_percentage`, `vegetation_coverage_pct`)
 ///    dihitung sebagai rata-rata terbobot (*weighted average*) menggunakan `sampled_pixels` atau `total_pixels` jika tersedia.
 /// 4. Jika jumlah piksel vegetasi dan sampel diketahui, persentase coverage dihitung ulang secara deterministik.
+/// 5. Untuk lebih dari satu slice, `fill_color` dan `classification` dibuang (`SLICE_ONLY_KEYS`).
 pub fn aggregate_slice_metrics(slice_metrics: &[Value]) -> Value {
     match slice_metrics {
         [] => json!({}),
@@ -363,6 +374,7 @@ pub async fn wait_for_job_completion(
 struct ShellContext<'a> {
     app: &'a tauri::AppHandle,
     state: &'a tauri::State<'a, crate::AppState>,
+    map_store: &'a MapStore,
     payload: &'a AnalysePlotsOrthoPayload,
     staging: &'a Path,
     total_plots: usize,
@@ -468,6 +480,7 @@ fn clip_plot(ctx: &ShellContext<'_>, plot: &PlotRecord) -> Result<Vec<PathBuf>, 
         .first()
         .ok_or_else(|| format!("{}: Poligon kosong", plot.name))?;
     clip_orthomosaic_for_plot(
+        ctx.map_store,
         &ctx.payload.ortho_id,
         exterior_coords,
         ctx.staging,
@@ -573,10 +586,11 @@ fn load_plots(
 pub async fn analyse_plots_from_ortho_impl(
     app: &tauri::AppHandle,
     state: &tauri::State<'_, crate::AppState>,
+    map_store: &MapStore,
     payload: AnalysePlotsOrthoPayload,
 ) -> Result<PlotAnalysisOutcome, CommandError> {
     // 1. Verifikasi keberadaan citra orthomosaic di Modul 03
-    let ortho_meta = get_ortho_image(&payload.ortho_id).map_err(|e| CommandError {
+    let ortho_meta = get_ortho_image(map_store, &payload.ortho_id).map_err(|e| CommandError {
         code: "ORTHO_NOT_FOUND".to_string(),
         message: format!(
             "Citra orthomosaic '{}' tidak ditemukan: {}",
@@ -612,6 +626,7 @@ pub async fn analyse_plots_from_ortho_impl(
     let ctx = ShellContext {
         app,
         state,
+        map_store,
         payload: &payload,
         staging: staging_temp.path(),
         total_plots: plots.len(),
@@ -664,6 +679,36 @@ mod tests {
     }
 
     #[test]
+    fn multi_slice_plot_drops_slice_colour_and_class() {
+        let s1 = json!({
+            "coverage_percentage": 10.0,
+            "sampled_pixels": 1000,
+            "vegetation_pixels": 100,
+            "classification": "low",
+            "fill_color": "#ef4444",
+            "method_used": "ExG"
+        });
+        let s2 = json!({
+            "coverage_percentage": 90.0,
+            "sampled_pixels": 1000,
+            "vegetation_pixels": 900,
+            "classification": "high",
+            "fill_color": "#10b981",
+            "method_used": "ExG"
+        });
+        let res = aggregate_slice_metrics(&[s1.clone(), s2]);
+        assert_eq!(res["coverage_percentage"], 50.0);
+        assert!(res.get("classification").is_none());
+        assert!(res.get("fill_color").is_none());
+        // Other text metrics are still merged.
+        assert_eq!(res["method_used"], "ExG");
+        // A single slice is the whole plot: its colour and class stay.
+        let single = aggregate_slice_metrics(&[s1]);
+        assert_eq!(single["classification"], "low");
+        assert_eq!(single["fill_color"], "#ef4444");
+    }
+
+    #[test]
     fn test_aggregate_slice_metrics_weighted_average() {
         // Slice 1: 1000 piksel sampel, 400 piksel vegetasi (40%)
         let s1 = json!({
@@ -690,11 +735,13 @@ mod tests {
 
     #[test]
     fn test_aggregate_slice_metrics_tree_counts() {
-        let s1 = json!({ "tree_count": 12, "classification": "dense" });
-        let s2 = json!({ "tree_count": 8, "classification": "dense" });
+        let s1 = json!({ "tree_count": 12, "model_name": "deepforest", "classification": "dense" });
+        let s2 = json!({ "tree_count": 8, "model_name": "deepforest", "classification": "dense" });
 
         let res = aggregate_slice_metrics(&[s1, s2]);
         assert_eq!(res["tree_count"], 20);
-        assert_eq!(res["classification"], "dense");
+        assert_eq!(res["model_name"], "deepforest");
+        // A per-slice class is not the plot's class (`SLICE_ONLY_KEYS`).
+        assert!(res.get("classification").is_none());
     }
 }

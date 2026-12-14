@@ -19,6 +19,9 @@ export const errors: Translation<typeof en> = {
   "errors.JOB_FAILED": "Pekerjaan gagal: {detail}",
   "errors.JOB_ABORTED": "Pekerjaan dihentikan.",
   "errors.PLUGIN_UNAVAILABLE": "Plugin dinonaktifkan atau belum terpasang.",
+  "errors.DEPENDENCY_ORDER_INVALID": "Urutan eksekusi plugin yang dipilih tidak valid: {detail}",
+  "errors.MISSING_UPSTREAM_ARTIFACT":
+    "Keluaran plugin hulu yang dibutuhkan belum tersedia: {detail}",
   "errors.ARTIFACT_MISSING": "Berkas output plugin tidak ditemukan di disk.",
   "errors.INVALID_ARTIFACT": "Berkas output plugin tidak valid: {detail}",
   "errors.EMPTY_ARTIFACT": "Berkas output plugin kosong.",
@@ -26,6 +29,7 @@ export const errors: Translation<typeof en> = {
   "errors.NO_MAP_OUTPUT": "Plugin tidak menghasilkan output yang dapat ditampilkan di peta.",
   "errors.INVALID_PARAMETERS": "Parameter plugin tidak valid: {detail}",
   "errors.UNSUPPORTED_MIME_TYPE": "Plugin ini tidak menerima jenis citra ini: {detail}",
+  "errors.INVALID_AOI": "Area of interest bukan poligon yang valid: {detail}",
   "errors.SPAWN_FAILED": "Proses plugin tidak dapat dijalankan: {detail}",
   "errors.SERIALIZATION_ERROR": "Data tidak dapat dibaca atau ditulis: {detail}",
   "errors.IO_ERROR": "Operasi berkas gagal: {detail}",

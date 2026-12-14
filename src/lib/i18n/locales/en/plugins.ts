@@ -250,4 +250,77 @@ export const plugins = {
   "plugins.contract.rawYaml": "View Raw YAML",
   "plugins.config.resetNotice":
     "Parameters reset to factory defaults. Click 'Save as Default' to persist these values.",
+  "plugins.action.runCount": "Run Plugin ({count})",
+  "plugins.action.enableAll": "Enable All",
+  "plugins.action.disableAll": "Disable All",
+  "plugins.notice.bulkToggleFailed": "Failed to update plugin statuses: {error}",
+  "plugins.notice.batchStarted":
+    'Analysis "{title}" ({count} runs) is running in the Background Tasks panel on the left sidebar.',
+  "plugins.notice.batchStartedSkipped":
+    'Analysis "{title}" ({count} runs, {skipped} standalone DNG skipped) is running in the Background Tasks panel on the left sidebar.',
+  "plugins.batch.titleSingle": "Run Plugin: {name}",
+  "plugins.batch.titleMulti": "Run Plugin ({count} selected)",
+  "plugins.batch.titleEmpty": "Run Plugin",
+  "plugins.batch.errorTitle": "Cannot start analysis",
+  "plugins.batch.selectPlugins": "Select Plugins to Run ({selected} of {enabled} enabled)",
+  "plugins.batch.selectPluginsOrdered":
+    "Plugins & Execution Order ({selected} of {enabled} enabled)",
+  "plugins.batch.selectAll": "Select All",
+  "plugins.batch.clearSelection": "Clear",
+  "plugins.batch.defaultOrder": "Default Order",
+  "plugins.batch.dragHint":
+    "Drag rows or use arrow buttons to set execution order per image (top runs first).",
+  "plugins.batch.dragHandle": "Drag to reorder {name}",
+  "plugins.batch.moveUp": "Move {name} earlier",
+  "plugins.batch.moveDown": "Move {name} later",
+  "plugins.batch.chainsFromStep": "Uses {artifact} from #{step} {producer}",
+  "plugins.batch.chainsFromStored":
+    "Using stored {artifact} from {producer} ({ready}/{total} images ready)",
+  "plugins.batch.checkingDependencies": "Checking upstream artifacts and dependency order…",
+  "plugins.batch.depWarningTitle": "Plugin dependency check failed",
+  "plugins.batch.depWrongOrder": "{consumer} must run after {producer} (produces {artifact}).",
+  "plugins.batch.depMissingStored": "{missing} of {total} images lack {artifact} from {producer}.",
+  "plugins.batch.depProducerUnavailable":
+    "{producer} is not installed or enabled ({missing} of {total} images lack {artifact}).",
+  "plugins.batch.fixOrder": "Fix Order",
+  "plugins.batch.enableAndMoveFirst": "Enable & Move Upstream First",
+  "plugins.batch.executionOrderLabel": "Execution order:",
+  "plugins.batch.autoChainSummaryNote":
+    "Upstream output artifacts are automatically passed downstream (e.g. mask_source: file).",
+  "plugins.batch.noEnabled": "No plugins are enabled. Enable at least one plugin first.",
+  "plugins.batch.pickOne": "Select at least one plugin above to run.",
+  "plugins.batch.scopeLabel": "Analysis Scope",
+  "plugins.batch.scopeProject": "Entire Project",
+  "plugins.batch.scopeSession": "Single Session",
+  "plugins.batch.scopeImage": "Single Image",
+  "plugins.batch.noProjects":
+    "No projects found in the database. Create a project and import images in Module 01 first.",
+  "plugins.batch.noSessions": "No sessions in this project",
+  "plugins.batch.sessionOption": "{name} ({date} · {count} ready)",
+  "plugins.batch.imageHeading": "Images ({ready} ready for analysis of {total})",
+  "plugins.batch.imageSearchPlaceholder": "Search image file name…",
+  "plugins.batch.statusStandaloneDng": "Standalone DNG (skipped)",
+  "plugins.batch.statusPairedDng": "Paired DNG (uses JPEG)",
+  "plugins.batch.statusReady": "Ready",
+  "plugins.batch.calculating": "Counting sessions and analysable images…",
+  "plugins.batch.summaryProject":
+    "{label} {sessions} sessions · {images} analysable images × {plugins} selected plugins = {runs}.",
+  "plugins.batch.summaryProjectLabel": "Project Summary:",
+  "plugins.batch.summarySession":
+    "{label} {images} analysable images × {plugins} selected plugins = {runs}.",
+  "plugins.batch.summarySessionLabel": "Session Summary:",
+  "plugins.batch.summaryImage": "{label} {name} × {plugins} plugins = {runs}.",
+  "plugins.batch.summaryImageLabel": "Selected Image:",
+  "plugins.batch.runsCount_one": "{count} analysis run",
+  "plugins.batch.runsCount_other": "{count} analysis runs",
+  "plugins.batch.skippedDngNote_one":
+    "{count} standalone DNG file without a paired JPEG will be skipped automatically.",
+  "plugins.batch.skippedDngNote_other":
+    "{count} standalone DNG files without a paired JPEG will be skipped automatically.",
+  "plugins.batch.standaloneDngBlocked":
+    "This standalone DNG file has no paired JPEG and cannot be processed by RGB plugins.",
+  "plugins.batch.chooseImagePrompt": "Select an image from the list above to start analysis.",
+  "plugins.batch.customParams": "Configure Parameters & Run...",
+  "plugins.batch.runAction": "Run Analysis",
+  "plugins.batch.runActionCount": "Run Analysis ({count})",
 };

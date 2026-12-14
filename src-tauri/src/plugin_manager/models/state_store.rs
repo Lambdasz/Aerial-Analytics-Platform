@@ -5,32 +5,8 @@ use std::collections::HashMap;
 // Plugin State Persistence Models (plugin_state.yaml)
 // ---------------------------------------------------------------------------
 
-/// Origin source classification of an installed plugin.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum PluginSource {
-    /// Shipped with core platform (cannot be uninstalled).
-    Builtin,
-    /// Uploaded as a `.zip` archive by the user.
-    User,
-}
-
-impl PluginSource {
-    /// Maps a bundle source label (`"user"` vs `"builtin"`) to [`PluginSource`].
-    ///
-    /// # Purity
-    /// Pure deterministic mapping over `&str`.
-    ///
-    /// # Complexity
-    /// Time and Space: `O(1)`.
-    pub(crate) fn from_label(label: &str) -> Self {
-        if label == "user" {
-            Self::User
-        } else {
-            Self::Builtin
-        }
-    }
-}
+/// Canonical filename for persisted plugin operational state.
+pub(crate) const STATE_FILE: &str = "plugin_state.yaml";
 
 /// Cached result of the most recent pre-flight dependency health check.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -54,7 +30,6 @@ pub struct PluginStats {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PluginStateRecord {
     pub version: String,
-    pub source: PluginSource,
     pub enabled: bool,
     pub installed_at: String,
     #[serde(default)]
@@ -89,15 +64,9 @@ impl PluginStateRecord {
     ///
     /// # Purity
     /// Pure constructor; reads no clock and performs no I/O (`installed_at` is passed explicitly).
-    pub(crate) fn new_default(
-        version: &str,
-        source: PluginSource,
-        enabled: bool,
-        installed_at: &str,
-    ) -> Self {
+    pub(crate) fn new_default(version: &str, enabled: bool, installed_at: &str) -> Self {
         Self {
             version: version.to_string(),
-            source,
             enabled,
             installed_at: installed_at.to_string(),
             last_healthcheck: None,

@@ -1,0 +1,196 @@
+//! Diesel ORM row structs for Module 9 and their conversion to the domain
+//! records ([`PlotRecord`], [`IndicatorRecord`]).
+//!
+//! Replaces the manual column-index mapping (`row.get(0)`, ...) of the old
+//! rusqlite readers. All conversions here are pure.
+
+use diesel::prelude::*;
+use serde_json::{json, Value};
+
+use super::indicators::{IndicatorInput, IndicatorRecord};
+use super::orm_schema::{plot, plot_indicator};
+use super::plots::{PlotError, PlotRecord};
+
+/// One row of the `plot` table.
+#[derive(Debug, Clone, Queryable, Selectable, Insertable)]
+#[diesel(table_name = plot)]
+#[diesel(check_for_backend(diesel::sqlite::Sqlite))]
+pub struct PlotRow {
+    pub id: String,
+    pub project_id: Option<String>,
+    pub session_id: Option<String>,
+    pub name: String,
+    pub geometry: String,
+    pub source_aoi_id: Option<String>,
+    pub area_m2: f64,
+    pub perimeter_m: f64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+impl PlotRow {
+    /// Row to store for a plot record (geometry as GeoJSON text). Pure.
+    pub fn from_record(record: &PlotRecord) -> Result<Self, PlotError> {
+        Ok(PlotRow {
+            id: record.id.clone(),
+            project_id: record.project_id.clone(),
+            session_id: record.session_id.clone(),
+            name: record.name.clone(),
+            geometry: serde_json::to_string(&record.geometry)
+                .map_err(|error| PlotError(error.to_string()))?,
+            source_aoi_id: record.source_aoi_id.clone(),
+            area_m2: record.area_m2,
+            perimeter_m: record.perimeter_m,
+            created_at: record.created_at.clone(),
+            updated_at: record.updated_at.clone(),
+        })
+    }
+
+    /// Domain record: geometry parsed back (an empty polygon when the stored
+    /// text is unreadable) and the area in hectares derived. Pure.
+    pub fn into_record(self) -> PlotRecord {
+        let geometry: Value = serde_json::from_str(&self.geometry)
+            .unwrap_or_else(|_| json!({"type": "Polygon", "coordinates": []}));
+        PlotRecord {
+            id: self.id,
+            project_id: self.project_id,
+            session_id: self.session_id,
+            name: self.name,
+            geometry,
+            source_aoi_id: self.source_aoi_id,
+            area_m2: self.area_m2,
+            area_ha: self.area_m2 / 10_000.0,
+            perimeter_m: self.perimeter_m,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        }
+    }
+}
+
+/// The columns of a `plot_indicator` row that make up an [`IndicatorRecord`].
+#[derive(Debug, Clone, Queryable, Selectable)]
+#[diesel(table_name = plot_indicator)]
+#[diesel(check_for_backend(diesel::sqlite::Sqlite))]
+pub struct IndicatorRow {
+    pub plot_id: String,
+    pub plugin_id: String,
+    pub execution_id: Option<String>,
+    pub indicator: String,
+    pub unit: Option<String>,
+    pub value: Option<f64>,
+    pub text_value: Option<String>,
+    pub created_at: String,
+}
+
+impl IndicatorRow {
+    /// Domain record of a stored indicator. Pure.
+    pub fn into_record(self) -> IndicatorRecord {
+        IndicatorRecord {
+            plot_id: self.plot_id,
+            plugin_id: self.plugin_id,
+            execution_id: self.execution_id,
+            indicator: self.indicator,
+            unit: self.unit,
+            value: self.value,
+            text_value: self.text_value,
+            created_at: self.created_at,
+        }
+    }
+}
+
+/// A `plot_indicator` row to insert (or to refresh on conflict).
+#[derive(Debug, Clone, Insertable)]
+#[diesel(table_name = plot_indicator)]
+#[diesel(check_for_backend(diesel::sqlite::Sqlite))]
+pub struct NewIndicatorRow {
+    pub id: String,
+    pub plot_id: String,
+    pub plugin_id: String,
+    pub execution_id: Option<String>,
+    pub indicator: String,
+    pub unit: Option<String>,
+    pub value: Option<f64>,
+    pub text_value: Option<String>,
+    pub created_at: String,
+}
+
+/// Stored `(value, text_value)` of an indicator: numbers in `value`, text in
+/// `text_value`, booleans in both (`1`/`0` and `"true"`/`"false"`), other
+/// values in neither. Pure.
+pub fn indicator_columns(value: &Value) -> (Option<f64>, Option<String>) {
+    match value {
+        Value::Number(number) => (number.as_f64(), None),
+        Value::String(text) => (None, Some(text.clone())),
+        Value::Bool(flag) => (Some(f64::from(u8::from(*flag))), Some(flag.to_string())),
+        _ => (None, None),
+    }
+}
+
+impl NewIndicatorRow {
+    /// Row for one indicator of one plugin run on one plot. Pure apart from
+    /// the id, which the caller passes in.
+    pub fn new(
+        id: String,
+        plot_id: &str,
+        plugin_id: &str,
+        execution_id: Option<&str>,
+        input: &IndicatorInput,
+        created_at: &str,
+    ) -> Self {
+        let (value, text_value) = indicator_columns(&input.value);
+        NewIndicatorRow {
+            id,
+            plot_id: plot_id.to_string(),
+            plugin_id: plugin_id.to_string(),
+            execution_id: execution_id.map(str::to_string),
+            indicator: input.key.clone(),
+            unit: input.unit.clone(),
+            value,
+            text_value,
+            created_at: created_at.to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plot_row_round_trips_and_derives_hectares() {
+        let record = PlotRecord {
+            id: "a".into(),
+            project_id: Some("p1".into()),
+            session_id: None,
+            name: "Plot A".into(),
+            geometry: json!({"type": "Polygon", "coordinates": [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]]}),
+            source_aoi_id: Some("aoi-1".into()),
+            area_m2: 25_000.0,
+            area_ha: 2.5,
+            perimeter_m: 640.0,
+            created_at: "2026-12-01T00:00:00.000Z".into(),
+            updated_at: "2026-12-02T00:00:00.000Z".into(),
+        };
+        let row = PlotRow::from_record(&record).unwrap();
+        assert_eq!(row.into_record(), record);
+        let broken = PlotRow {
+            geometry: "not json".into(),
+            ..PlotRow::from_record(&record).unwrap()
+        };
+        assert_eq!(broken.into_record().geometry["coordinates"], json!([]));
+    }
+
+    #[test]
+    fn indicator_values_map_to_their_columns() {
+        assert_eq!(indicator_columns(&json!(43.1)), (Some(43.1), None));
+        assert_eq!(
+            indicator_columns(&json!("medium")),
+            (None, Some("medium".into()))
+        );
+        assert_eq!(
+            indicator_columns(&json!(true)),
+            (Some(1.0), Some("true".into()))
+        );
+        assert_eq!(indicator_columns(&json!(null)), (None, None));
+    }
+}

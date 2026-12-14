@@ -16,8 +16,8 @@ export interface AnnotationModalProps {
 }
 
 /**
- * Modal dialog mandiri untuk pembuatan dan pengeditan Anotasi Spasial.
- * Menggunakan hook useAnnotationMapPicker untuk menjembatani event peta secara mulus.
+ * Standalone modal dialog for creating and editing Spatial Annotations.
+ * Uses the useAnnotationMapPicker hook to bridge map events seamlessly.
  */
 export const AnnotationModal: React.FC<AnnotationModalProps> = (props) => {
   const { isTemporarilyClosedForMap, isSubmitting, handleModalClose, formProps } =

@@ -1,45 +1,45 @@
-//! Berkas ini berisi logika matematika murni konversi dan reproyeksi koordinat geospasial ke WGS84 (dari EPSG:3857 dan UTM 1-60).
+//! Pure mathematical logic for geospatial coordinate conversion and reprojection to WGS84 (from EPSG:3857 and UTM zones 1–60).
 //!
-//! Catatan fungsi bawaan Rust: berkas ini memanfaatkan konstanta `std::f64::consts::FRAC_PI_2`,
-//! konstanta ekstrem `f64::{INFINITY, NEG_INFINITY}`, method matematika `core::f64` (`to_degrees`,
+//! Rust built-in note: uses `std::f64::consts::FRAC_PI_2`, extreme constants
+//! `f64::{INFINITY, NEG_INFINITY}`, `core::f64` math methods (`to_degrees`,
 //! `sin`, `cos`, `tan`, `atan`, `exp`, `sqrt`, `powi`, `powf`, `min`, `max`,
-//! `is_nan`, `is_infinite`), serta `Iterator::try_fold` bawaan pustaka standar Rust (stabil sejak
-//! Rust 1.7.0 untuk konversi sudut), bukan fungsi buatan sendiri.
+//! `is_nan`, `is_infinite`), and standard library `Iterator::try_fold` (stable since
+//! Rust 1.7.0 for angle conversions), rather than custom helpers.
 //!
-//! Komponen dan fungsi yang didefinisikan dalam berkas ini:
-//! - `epsg3857_to_wgs84`: Mengonversi koordinat Web Mercator meter ke WGS84 derajat desimal.
-//! - `utm_to_wgs84`: Mengonversi koordinat UTM ke WGS84 derajat desimal menggunakan deret Snyder/Karney.
-//! - `project_to_wgs84`: Router reproyeksi dari berbagai kode EPSG ke WGS84.
-//! - `compute_wgs84_envelope_from_corners`: Menghitung batas kotak (envelope) WGS84 dari titik-titik sudut raster.
+//! Components and functions defined in this file:
+//! - `epsg3857_to_wgs84`: Converts Web Mercator meter coordinates to WGS84 decimal degrees.
+//! - `utm_to_wgs84`: Converts UTM coordinates to WGS84 decimal degrees using Snyder/Karney series.
+//! - `project_to_wgs84`: Reprojection router from supported EPSG codes to WGS84.
+//! - `compute_wgs84_envelope_from_corners`: Computes a WGS84 bounding box (envelope) from raster corner points.
 
 use std::f64::consts::FRAC_PI_2;
 
 use crate::modules::module_03::error::OrthoImportError;
 
-/// Jari-jari semi-mayor elipsoid WGS84 (meter).
+/// Semi-major axis of the WGS84 ellipsoid (meters).
 pub const WGS84_A: f64 = 6378137.0;
 
-/// Inverse flattening elipsoid WGS84 (1/f).
+/// Inverse flattening of the WGS84 ellipsoid (1/f).
 pub const WGS84_INV_F: f64 = 298.257223563;
 
-/// Mengonversi koordinat Web Mercator (EPSG:3857) ke WGS84 (EPSG:4326) derajat desimal.
+/// Converts Web Mercator (EPSG:3857) coordinates to WGS84 (EPSG:4326) decimal degrees.
 ///
 /// # Returns
-/// `Ok((latitude, longitude))` dalam derajat desimal.
+/// `Ok((latitude, longitude))` in decimal degrees.
 pub fn epsg3857_to_wgs84(x: f64, y: f64) -> Result<(f64, f64), OrthoImportError> {
     if x.is_nan() || y.is_nan() || x.is_infinite() || y.is_infinite() {
         return Err(OrthoImportError::KoordinatTidakValid(
-            "Nilai koordinat EPSG:3857 tidak valid (NaN atau tak hingga)".to_string(),
+            "Invalid EPSG:3857 coordinates (NaN or infinite)".to_string(),
         ));
     }
 
     let lon = (x / WGS84_A).to_degrees();
-    // Rumus invers spherical Mercator: lat = (2 * atan(exp(y / a)) - pi / 2)
+    // Inverse spherical Mercator formula: lat = (2 * atan(exp(y / a)) - pi / 2)
     let lat = (2.0 * (y / WGS84_A).exp().atan() - FRAC_PI_2).to_degrees();
 
     if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "Hasil konversi EPSG:3857 di luar jangkauan WGS84: lat={}, lon={}",
+            "EPSG:3857 conversion result is out of WGS84 range: lat={}, lon={}",
             lat, lon
         )));
     }
@@ -47,19 +47,19 @@ pub fn epsg3857_to_wgs84(x: f64, y: f64) -> Result<(f64, f64), OrthoImportError>
     Ok((lat, lon))
 }
 
-/// Mengonversi koordinat UTM WGS84 ke WGS84 (EPSG:4326) derajat desimal.
+/// Converts UTM WGS84 coordinates to WGS84 (EPSG:4326) decimal degrees.
 ///
-/// Menggunakan formulasi invers Snyder/Karney berbasis elipsoid WGS84.
-/// Mendukung belahan bumi selatan dengan penanganan False Northing 10.000.000 meter.
+/// Uses the Snyder/Karney inverse formulation based on the WGS84 ellipsoid.
+/// Supports the southern hemisphere with a 10,000,000 m False Northing offset.
 ///
 /// # Parameters
-/// - `easting`: Koordinat X dalam meter (False Easting = 500.000 m).
-/// - `northing`: Koordinat Y dalam meter (False Northing = 10.000.000 m untuk belahan selatan).
-/// - `zone`: Zona UTM 1–60.
-/// - `is_south`: `true` jika berada di belahan bumi selatan (misal UTM 50S Indonesia).
+/// - `easting`: X coordinate in meters (False Easting = 500,000 m).
+/// - `northing`: Y coordinate in meters (False Northing = 10,000,000 m for the southern hemisphere).
+/// - `zone`: UTM zone 1–60.
+/// - `is_south`: `true` if in the southern hemisphere (e.g., UTM 50S in Indonesia).
 ///
 /// # Returns
-/// `Ok((latitude, longitude))` dalam derajat desimal.
+/// `Ok((latitude, longitude))` in decimal degrees.
 pub fn utm_to_wgs84(
     easting: f64,
     northing: f64,
@@ -68,14 +68,14 @@ pub fn utm_to_wgs84(
 ) -> Result<(f64, f64), OrthoImportError> {
     if !(1..=60).contains(&zone) {
         return Err(OrthoImportError::CrsTidakDidukung(format!(
-            "Zona UTM '{}' tidak valid. Zona harus bernilai 1 sampai 60",
+            "Invalid UTM zone '{}'. Zone must be between 1 and 60",
             zone
         )));
     }
 
     if easting.is_nan() || northing.is_nan() || easting.is_infinite() || northing.is_infinite() {
         return Err(OrthoImportError::KoordinatTidakValid(
-            "Nilai koordinat UTM tidak valid (NaN atau tak hingga)".to_string(),
+            "Invalid UTM coordinates (NaN or infinite)".to_string(),
         ));
     }
 
@@ -142,7 +142,7 @@ pub fn utm_to_wgs84(
 
     if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "Hasil konversi UTM Zona {}{} di luar jangkauan WGS84: lat={}, lon={}",
+            "UTM Zone {}{} conversion result is out of WGS84 range: lat={}, lon={}",
             zone,
             if is_south { 'S' } else { 'N' },
             lat,
@@ -153,14 +153,14 @@ pub fn utm_to_wgs84(
     Ok((lat, lon))
 }
 
-/// Memproyeksikan satu titik koordinat (X, Y) dari CRS tertentu ke WGS84 (Lat, Lon).
+/// Projects a single `(X, Y)` coordinate point from a given CRS to WGS84 `(Lat, Lon)`.
 pub fn project_to_wgs84(x: f64, y: f64, epsg_code: u32) -> Result<(f64, f64), OrthoImportError> {
     match epsg_code {
         4326 => {
-            // Sudah WGS84: perhatikan konvensi x=lon, y=lat
+            // Already WGS84: note convention x=lon, y=lat
             if !(-90.0..=90.0).contains(&y) || !(-180.0..=180.0).contains(&x) {
                 return Err(OrthoImportError::KoordinatTidakValid(format!(
-                    "Koordinat WGS84 di luar batas: lat={}, lon={}",
+                    "WGS84 coordinates out of bounds: lat={}, lon={}",
                     y, x
                 )));
             }
@@ -184,17 +184,17 @@ pub fn project_to_wgs84(x: f64, y: f64, epsg_code: u32) -> Result<(f64, f64), Or
     }
 }
 
-/// Menghitung envelope bounding box WGS84 `[[south, west], [north, east]]`
-/// dari sekumpulan titik sudut raster.
+/// Computes a WGS84 bounding box envelope `[[south, west], [north, east]]`
+/// from a set of raster corner points.
 ///
-/// Memproyeksikan setiap titik ke WGS84 lalu mengambil nilai ekstrem (min/max).
+/// Projects each point to WGS84 and takes the extreme values (min/max).
 pub fn compute_wgs84_envelope_from_corners(
     corners: &[(f64, f64)],
     epsg_code: u32,
 ) -> Result<[[f64; 2]; 2], OrthoImportError> {
     if corners.is_empty() {
         return Err(OrthoImportError::KoordinatTidakValid(
-            "Daftar titik sudut citra kosong".to_string(),
+            "Image corner list is empty".to_string(),
         ));
     }
 
@@ -218,7 +218,7 @@ pub fn compute_wgs84_envelope_from_corners(
 
     if min_lat >= max_lat || min_lon >= max_lon {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "Envelope bounds tidak valid: south={}, north={}, west={}, east={}",
+            "Invalid envelope bounds: south={}, north={}, west={}, east={}",
             min_lat, max_lat, min_lon, max_lon
         )));
     }

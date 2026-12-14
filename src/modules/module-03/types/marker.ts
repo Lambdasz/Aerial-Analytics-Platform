@@ -1,6 +1,6 @@
 export interface DroneImageMetadata {
   image_id: string;
-  /** Session ID sumber foto dari Modul 1 (opsional untuk entri mandiri). */
+  /** Source photo session ID from Module 1 (optional for standalone entries). */
   session_id?: string | null;
   file_name: string;
   latitude: number;
@@ -18,4 +18,9 @@ export interface DroneImageMetadata {
   height?: number | null;
   /** Ground sample distance (m/px) from Module 1; null when unknown. */
   gsd_m?: number | null;
+  /**
+   * North-up footprint `[min_lon, min_lat, max_lon, max_lat]` computed by the
+   * backend (`aap_geo::photo_bounds`); null when it has no position or scale.
+   */
+  footprint_bounds?: readonly [number, number, number, number] | null;
 }

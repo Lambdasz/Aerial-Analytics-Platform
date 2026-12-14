@@ -1,12 +1,12 @@
-//! Logika fungsional murni untuk menghasilkan pengidentifikasi fitur spasial (zero I/O).
+//! Pure functional logic for generating spatial feature identifiers (zero I/O).
 //!
-//! Komponen dan fungsi yang didefinisikan dalam berkas ini:
-//! - `get_feature_id`: Menentukan ID fitur yang tersanitasi untuk setiap `SpatialResult`.
+//! Components and functions defined in this file:
+//! - `get_feature_id`: Determines a sanitized feature ID for each `SpatialResult`.
 
 use super::sp_result_struct::{SpatialProperties, SpatialResult};
 use crate::modules::module_03::storage_utils::sanitize_filename;
 
-/// Menghasilkan ID unik yang bersih untuk setiap fitur spasial berdasarkan propertinya.
+/// Generates a clean unique ID for each spatial feature based on its properties.
 pub fn get_feature_id(feature: &SpatialResult, index: usize) -> String {
     match &feature.properties {
         SpatialProperties::Tree(t) => sanitize_filename(&t.tree_id),

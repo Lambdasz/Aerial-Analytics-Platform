@@ -2,7 +2,7 @@
 
 > File ini **bukan** untuk pip / package manager mana pun — sifatnya informatif, supaya tim (terutama **Module 2: Plugin System & Extension Manager**) tahu dependensi apa saja yang dipakai Module 3 tanpa perlu membuka `package.json` / `Cargo.toml` langsung. Sumber kebenaran instalasi tetap `package.json` (`npm ci`) dan `Cargo.toml` (`cargo build`).
 >
-> Status: Module 3 masih tahap desain/rules, belum implementasi (2026).
+> Status: sudah diimplementasikan. Dokumen ini mencatat dependensi dan batasan yang dipakai Module 3.
 
 ## Frontend (npm — `package.json`, root repo)
 

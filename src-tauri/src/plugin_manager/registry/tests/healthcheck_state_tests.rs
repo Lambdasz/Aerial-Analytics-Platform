@@ -6,9 +6,7 @@ use super::super::healthcheck_io::check_plugin_health_internal;
 use super::super::index::PluginRegistry;
 use super::fixtures::{mock_bundle, test_app_state};
 use crate::plugin_manager::error::PluginError;
-use crate::plugin_manager::models::{
-    CachedHealthcheck, PluginSource, PluginStateStore, PluginStats,
-};
+use crate::plugin_manager::models::{CachedHealthcheck, PluginStateStore, PluginStats};
 
 #[test]
 fn test_with_healthcheck_state_creates_updates_and_preserves_original() {
@@ -23,7 +21,6 @@ fn test_with_healthcheck_state_creates_updates_and_preserves_original() {
         &HealthcheckStateInput {
             plugin_id: "rgb-exg",
             bundle_version: "1.2.3",
-            source: PluginSource::Builtin,
             enabled: true,
             status: "healthy",
             error_msg: None,
@@ -42,7 +39,6 @@ fn test_with_healthcheck_state_creates_updates_and_preserves_original() {
         .get("rgb-exg")
         .expect("record created");
     assert_eq!(created_record.version, "1.2.3");
-    assert_eq!(created_record.source, PluginSource::Builtin);
     assert!(created_record.enabled);
     assert_eq!(created_record.installed_at, "2026-02-01T10:00:00Z");
     assert_eq!(
@@ -69,7 +65,6 @@ fn test_with_healthcheck_state_creates_updates_and_preserves_original() {
         &HealthcheckStateInput {
             plugin_id: "rgb-exg",
             bundle_version: "2.0.0",
-            source: PluginSource::User,
             enabled: false,
             status: "unhealthy",
             error_msg: Some("missing numpy"),

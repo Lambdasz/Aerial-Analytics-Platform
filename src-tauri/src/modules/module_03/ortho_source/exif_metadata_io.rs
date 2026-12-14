@@ -1,8 +1,8 @@
-//! Berkas ini berisi logika I/O pembacaan metadata EXIF citra udara menggunakan pustaka pure-Rust `kamadak-exif`.
+//! I/O logic for reading aerial image EXIF metadata using the pure-Rust `kamadak-exif` library.
 //!
-//! Daftar Fungsi:
-//! - `read_exif_metadata`: Membaca metadata EXIF kamera (make, model, timestamp, GPS camera position) secara aman.
-//! - `parse_exif_gps_coordinate`: Mengonversi representasi derajat/menit/detik (DMS) rasional EXIF ke nilai floating point desimal.
+//! Functions:
+//! - `read_exif_metadata`: Safely reads camera EXIF metadata (make, model, timestamp, GPS camera position).
+//! - `parse_dms_to_degrees`: Converts EXIF rational degrees/minutes/seconds (DMS) to decimal degrees.
 
 use std::fs::File;
 use std::io::BufReader;
@@ -13,69 +13,64 @@ use exif::{Exif, In, Reader, Tag, Value};
 use super::ortho_metadata_struct::ExifSummary;
 use crate::modules::module_03::error::OrthoImportError;
 
-/// Membaca metadata EXIF dari berkas citra JPEG atau TIFF.
-/// Mengembalikan `None` secara aman jika file tidak memuat data EXIF tanpa menggagalkan impor.
+/// Reads EXIF metadata from a JPEG or TIFF image file.
+/// Safely returns `None` if the file contains no EXIF data without failing the import.
 pub fn read_exif_metadata(image_path: &Path) -> Result<Option<ExifSummary>, OrthoImportError> {
     let file = match File::open(image_path) {
         Ok(f) => f,
         Err(_) => return Ok(None),
     };
 
+    // Technical reason for `let mut buf_reader`: `exif::Reader::read_from_container` requires `&mut (Read + Seek)`.
     let mut buf_reader = BufReader::new(file);
     let exif: Exif = match Reader::new().read_from_container(&mut buf_reader) {
         Ok(exif) => exif,
         Err(_) => return Ok(None),
     };
 
-    let mut make = None;
-    let mut model = None;
-    let mut captured_at = None;
+    let read_tag_text = |tag: Tag| -> Option<String> {
+        exif.get_field(tag, In::PRIMARY)
+            .map(|field| field.display_value().to_string().trim().replace('"', ""))
+    };
 
-    if let Some(field) = exif.get_field(Tag::Make, In::PRIMARY) {
-        make = Some(field.display_value().to_string().trim().replace('"', ""));
-    }
-    if let Some(field) = exif.get_field(Tag::Model, In::PRIMARY) {
-        model = Some(field.display_value().to_string().trim().replace('"', ""));
-    }
-    if let Some(field) = exif
-        .get_field(Tag::DateTimeOriginal, In::PRIMARY)
-        .or_else(|| exif.get_field(Tag::DateTime, In::PRIMARY))
-    {
-        captured_at = Some(field.display_value().to_string().trim().replace('"', ""));
-    }
+    let make = read_tag_text(Tag::Make);
+    let model = read_tag_text(Tag::Model);
+    let captured_at = read_tag_text(Tag::DateTimeOriginal).or_else(|| read_tag_text(Tag::DateTime));
 
-    // Ekstraksi GPS (titik tunggal kamera drone)
-    let mut lat = None;
-    let mut lon = None;
-    let mut alt = None;
+    // GPS extraction (single drone camera point)
+    let lat = exif
+        .get_field(Tag::GPSLatitude, In::PRIMARY)
+        .zip(exif.get_field(Tag::GPSLatitudeRef, In::PRIMARY))
+        .and_then(|(field, ref_field)| {
+            let deg = parse_dms_to_degrees(&field.value)?;
+            Some(if ref_field.display_value().to_string().contains('S') {
+                -deg
+            } else {
+                deg
+            })
+        });
 
-    if let Some(lat_field) = exif.get_field(Tag::GPSLatitude, In::PRIMARY) {
-        if let Some(lat_ref_field) = exif.get_field(Tag::GPSLatitudeRef, In::PRIMARY) {
-            let lat_ref = lat_ref_field.display_value().to_string();
-            if let Some(deg) = parse_dms_to_degrees(&lat_field.value) {
-                lat = Some(if lat_ref.contains('S') { -deg } else { deg });
-            }
-        }
-    }
+    let lon = exif
+        .get_field(Tag::GPSLongitude, In::PRIMARY)
+        .zip(exif.get_field(Tag::GPSLongitudeRef, In::PRIMARY))
+        .and_then(|(field, ref_field)| {
+            let deg = parse_dms_to_degrees(&field.value)?;
+            Some(if ref_field.display_value().to_string().contains('W') {
+                -deg
+            } else {
+                deg
+            })
+        });
 
-    if let Some(lon_field) = exif.get_field(Tag::GPSLongitude, In::PRIMARY) {
-        if let Some(lon_ref_field) = exif.get_field(Tag::GPSLongitudeRef, In::PRIMARY) {
-            let lon_ref = lon_ref_field.display_value().to_string();
-            if let Some(deg) = parse_dms_to_degrees(&lon_field.value) {
-                lon = Some(if lon_ref.contains('W') { -deg } else { deg });
-            }
-        }
-    }
-
-    if let Some(alt_field) = exif.get_field(Tag::GPSAltitude, In::PRIMARY) {
-        if let Value::Rational(ref rationals) = alt_field.value {
-            if let Some(r) = rationals.first() {
-                if r.denom != 0 {
-                    alt = Some(r.num as f64 / r.denom as f64);
-                }
-            }
-        }
-    }
+    let alt = exif
+        .get_field(Tag::GPSAltitude, In::PRIMARY)
+        .and_then(|field| match field.value {
+            Value::Rational(ref rationals) => rationals
+                .first()
+                .filter(|r| r.denom != 0)
+                .map(|r| r.num as f64 / r.denom as f64),
+            _ => None,
+        });
 
     if make.is_none() && model.is_none() && captured_at.is_none() && lat.is_none() && lon.is_none()
     {
@@ -92,7 +87,7 @@ pub fn read_exif_metadata(image_path: &Path) -> Result<Option<ExifSummary>, Orth
     }))
 }
 
-/// Mengonversi nilai derajat-menit-detik (DMS) dari EXIF Rational ke derajat desimal.
+/// Converts degrees-minutes-seconds (DMS) values from EXIF Rational to decimal degrees.
 fn parse_dms_to_degrees(value: &Value) -> Option<f64> {
     if let Value::Rational(ref rationals) = *value {
         if rationals.len() >= 3 {
@@ -105,10 +100,11 @@ fn parse_dms_to_degrees(value: &Value) -> Option<f64> {
     None
 }
 
-/// Memeriksa apakah EXIF memuat tag Orientation selain 1 (Normal).
-/// Jika ada, mengembalikan pesan peringatan bahwa rotasi EXIF diabaikan demi menjaga kesesuaian georeferensi.
+/// Checks whether EXIF contains an Orientation tag other than 1 (Normal).
+/// If present, returns a warning message noting that EXIF rotation is ignored to preserve georeferencing alignment.
 pub fn check_exif_orientation_warning(image_path: &Path) -> Option<String> {
     let file = File::open(image_path).ok()?;
+    // Technical reason for `let mut buf_reader`: `exif::Reader::read_from_container` requires `&mut (Read + Seek)`.
     let mut buf_reader = BufReader::new(file);
     let exif: Exif = Reader::new().read_from_container(&mut buf_reader).ok()?;
 
@@ -117,7 +113,7 @@ pub fn check_exif_orientation_warning(image_path: &Path) -> Option<String> {
             if let Some(&orient) = v.first() {
                 if orient != 1 {
                     return Some(format!(
-                        "EXIF Orientation bernilai {} (bukan 1/Normal). Rotasi EXIF diabaikan demi menjaga orientasi georeferensi North-up.",
+                        "EXIF Orientation is {} (not 1/Normal). EXIF rotation was ignored to preserve north-up georeferencing.",
                         orient
                     ));
                 }

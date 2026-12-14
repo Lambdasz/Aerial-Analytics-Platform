@@ -5,6 +5,9 @@
 //! functional style rules NFR-9.1.6–9.1.7 (`src/modules/module-09/REQUIREMENTS.md`).
 
 use crate::modules::module_03::sp_result::types::LayerPayload;
+use crate::modules::module_09::existing_results::{
+    analyse_plots_from_existing_result_impl, list_matching_results, MatchingPluginResult,
+};
 use crate::modules::module_09::indicators::{
     list_indicators, normalise_indicators, save_indicators, IndicatorRecord,
 };
@@ -209,6 +212,7 @@ fn plot_layer_inputs(
 pub fn publish_plots_layer(
     app: tauri::AppHandle,
     state: State<'_, crate::AppState>,
+    map_store: State<'_, crate::modules::module_03::MapStore>,
     project_id: Option<String>,
     layer_name: Option<String>,
 ) -> Result<LayerPayload, CommandError> {
@@ -234,7 +238,7 @@ pub fn publish_plots_layer(
         &indicators,
         chrono::Utc::now().to_rfc3339(),
     );
-    let saved = crate::modules::module_03::db_io::with_db_connection(&state, |conn| {
+    let saved = map_store.with_db(|conn| {
         crate::modules::module_03::sp_result::sqlite_store::save_spatial_result(conn, &payload)
             .map(|()| payload)
     })?;
@@ -254,10 +258,10 @@ pub fn publish_plots_layer(
 pub fn sync_plots_layer(
     app: tauri::AppHandle,
     state: State<'_, crate::AppState>,
+    map_store: State<'_, crate::modules::module_03::MapStore>,
     project_id: Option<String>,
     create_if_missing: bool,
 ) -> Result<Option<LayerPayload>, CommandError> {
-    use crate::modules::module_03::db_io::with_db_connection;
     use crate::modules::module_03::sp_result::sqlite_store;
     use tauri::Emitter;
 
@@ -268,7 +272,7 @@ pub fn sync_plots_layer(
         project,
     } = plot_layer_inputs(&state, project_id.as_deref())?;
     let layer_id = plot_layer_id(project_id.as_deref());
-    let layer_exists = with_db_connection(&state, |conn| {
+    let layer_exists = map_store.with_db(|conn| {
         Ok::<_, CommandError>(sqlite_store::get_saved_spatial_result(conn, &layer_id).is_ok())
     })?;
 
@@ -281,16 +285,14 @@ pub fn sync_plots_layer(
                 &indicators,
                 chrono::Utc::now().to_rfc3339(),
             );
-            let saved = with_db_connection(&state, |conn| {
+            let saved = map_store.with_db(|conn| {
                 sqlite_store::save_spatial_result(conn, &payload).map(|()| payload)
             })?;
             let _ = app.emit("spatial_result:saved", &saved);
             Ok(Some(saved))
         }
         LayerSync::Remove => {
-            with_db_connection(&state, |conn| {
-                sqlite_store::delete_saved_spatial_result(conn, &layer_id)
-            })?;
+            map_store.with_db(|conn| sqlite_store::delete_saved_spatial_result(conn, &layer_id))?;
             let _ = app.emit(
                 "spatial_result:deleted",
                 serde_json::json!({ "id": layer_id }),
@@ -310,8 +312,56 @@ pub fn sync_plots_layer(
 pub async fn analyse_plots_from_ortho(
     app: tauri::AppHandle,
     state: State<'_, crate::AppState>,
+    map_store: State<'_, crate::modules::module_03::MapStore>,
     payload: crate::modules::module_09::ortho_analysis::AnalysePlotsOrthoPayload,
 ) -> Result<crate::modules::module_09::ortho_analysis::PlotAnalysisOutcome, CommandError> {
-    crate::modules::module_09::ortho_analysis::analyse_plots_from_ortho_impl(&app, &state, payload)
+    crate::modules::module_09::ortho_analysis::analyse_plots_from_ortho_impl(
+        &app, &state, &map_store, payload,
+    )
+    .await
+}
+
+/// Runs database and raster work off the main thread, which a sync command
+/// would block.
+async fn run_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, CommandError> + Send + 'static,
+) -> Result<T, CommandError> {
+    tauri::async_runtime::spawn_blocking(work)
         .await
+        .map_err(|error| CommandError {
+            code: "TASK_JOIN_ERROR".to_string(),
+            message: format!("Plot analysis task failed: {error}"),
+        })?
+}
+
+/// Lists stored plugin runs (`plugin_image_result`) with a vegetation mask
+/// whose footprint overlaps at least one of the selected plots.
+#[tauri::command]
+pub async fn list_matching_plugin_results(
+    state: State<'_, crate::AppState>,
+    plot_ids: Vec<String>,
+    project_id: Option<String>,
+) -> Result<Vec<MatchingPluginResult>, CommandError> {
+    let db = state.db.clone();
+    run_blocking(move || {
+        let conn = db.lock().map_err(|_| lock_error())?;
+        Ok(list_matching_results(
+            &conn,
+            &plot_ids,
+            project_id.as_deref(),
+        )?)
+    })
+    .await
+}
+
+/// Measures the selected plots on the vegetation mask of a stored plugin run
+/// and saves their indicators, without running the plugin again.
+#[tauri::command]
+pub async fn analyse_plots_from_existing_result(
+    state: State<'_, crate::AppState>,
+    plot_ids: Vec<String>,
+    result_id: String,
+) -> Result<crate::modules::module_09::ortho_analysis::PlotAnalysisOutcome, CommandError> {
+    let db = state.db.clone();
+    run_blocking(move || analyse_plots_from_existing_result_impl(&db, &plot_ids, &result_id)).await
 }

@@ -5,6 +5,7 @@ import type { LayerPayload } from "../types/map";
 import type { LayerState } from "../types/layer";
 
 export interface SpatialResultLayerProps {
+  activeProjectId?: string | null;
   onLayersChange?: (layers: LayerPayload[]) => void;
   minPolygonZoom?: number;
   minPointZoom?: number;
@@ -12,12 +13,18 @@ export interface SpatialResultLayerProps {
 }
 
 export const SpatialResultLayer: React.FC<SpatialResultLayerProps> = ({
+  activeProjectId = null,
   onLayersChange,
   minPolygonZoom = MIN_POLYGON_FEATURE_ZOOM,
   minPointZoom = MIN_POINT_FEATURE_ZOOM,
   layers = [],
 }) => {
-  const { activeLayers } = useSpatialResultLayers(minPolygonZoom, minPointZoom, layers);
+  const { activeLayers } = useSpatialResultLayers(
+    minPolygonZoom,
+    minPointZoom,
+    layers,
+    activeProjectId,
+  );
 
   React.useEffect(() => {
     onLayersChange?.(activeLayers);

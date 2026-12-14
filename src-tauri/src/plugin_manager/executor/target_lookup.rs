@@ -1,11 +1,6 @@
 //! # Domain 3 (Imperative Shell): Target Lookup & Metadata Autofill
 //!
-//! Synchronous SQLite metadata backfill and `plugin.yaml` target probing.
-
-use std::path::{Path, PathBuf};
-
-use super::types_and_gating::PluginExecutionTarget;
-use crate::plugin_manager::error::PluginError;
+//! Synchronous SQLite metadata backfill for a plugin run.
 
 /// Builds plugin payload metadata from the imported image row.
 ///
@@ -18,119 +13,57 @@ pub(super) fn autofill_image_metadata(
     conn: &rusqlite::Connection,
     image_path: &str,
 ) -> Option<serde_json::Value> {
-    let image =
-        crate::modules::module_01::flight_session::find_image_by_path(conn, image_path).ok()??;
+    let image = crate::modules::module_01::flight_session::find_image_by_path(conn, image_path)
+        .ok()
+        .flatten()?;
 
-    let mut metadata = serde_json::Map::new();
-    if let (Some(width), Some(height)) = (image.width, image.height) {
-        metadata.insert("resolution".to_string(), serde_json::json!([width, height]));
-    }
-    if let (Some(lat), Some(lon)) = (image.location_lat, image.location_lon) {
-        metadata.insert(
-            "gps".to_string(),
-            serde_json::json!({ "lat": lat, "lon": lon }),
-        );
-    }
     // `altitude` is above sea level; only a real height above take-off is
     // sent as `relative_altitude`, which plugins treat as height above ground.
-    if let Some(altitude) = image.gps_altitude_m {
-        metadata.insert("altitude".to_string(), serde_json::json!(altitude));
-    }
-    if let Some(relative) = image.relative_altitude_m {
-        metadata.insert("relative_altitude".to_string(), serde_json::json!(relative));
-    }
-    if let Some(focal) = image.focal_length_35mm {
-        metadata.insert("focal_length_35mm".to_string(), serde_json::json!(focal));
-    }
-    if let Some(focal) = image.focal_length_mm {
-        metadata.insert("focal_length_mm".to_string(), serde_json::json!(focal));
-    }
-    // Module 1's single GSD estimate; plugins use it before their own.
-    if let Some(gsd_m) = image.gsd_m {
-        metadata.insert("gsd_m".to_string(), serde_json::json!(gsd_m));
-        if let Some(source) = &image.gsd_source {
-            metadata.insert("gsd_source".to_string(), serde_json::json!(source));
-        }
-    }
-    if let Some(captured_at) = image.captured_at {
-        metadata.insert(
-            "timestamp".to_string(),
-            serde_json::json!(captured_at.to_string()),
-        );
-    }
+    // `gsd_source` travels only together with Module 1's `gsd_m`.
+    let entries = [
+        image
+            .width
+            .zip(image.height)
+            .map(|(width, height)| ("resolution", serde_json::json!([width, height]))),
+        image
+            .location_lat
+            .zip(image.location_lon)
+            .map(|(lat, lon)| ("gps", serde_json::json!({ "lat": lat, "lon": lon }))),
+        image
+            .gps_altitude_m
+            .map(|altitude| ("altitude", serde_json::json!(altitude))),
+        image
+            .relative_altitude_m
+            .map(|relative| ("relative_altitude", serde_json::json!(relative))),
+        image
+            .focal_length_35mm
+            .map(|focal| ("focal_length_35mm", serde_json::json!(focal))),
+        image
+            .focal_length_mm
+            .map(|focal| ("focal_length_mm", serde_json::json!(focal))),
+        image.gsd_m.map(|gsd_m| ("gsd_m", serde_json::json!(gsd_m))),
+        image
+            .gsd_m
+            .and(image.gsd_source.as_ref())
+            .map(|source| ("gsd_source", serde_json::json!(source))),
+        // Module 1's north-up footprint; plugins map pixels onto it instead of
+        // rebuilding it from GPS and GSD.
+        image
+            .footprint_bounds
+            .map(|bounds| ("bounds", serde_json::json!(bounds))),
+        image
+            .captured_at
+            .map(|captured_at| ("timestamp", serde_json::json!(captured_at.to_string()))),
+    ];
+    let metadata: serde_json::Map<String, serde_json::Value> = entries
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| (key.to_string(), value))
+        .collect();
 
     if metadata.is_empty() {
         None
     } else {
         Some(serde_json::Value::Object(metadata))
     }
-}
-
-/// Attempts to read and parse `dir/plugin.yaml`, returning a [`PluginExecutionTarget`]
-/// if `metadata.id` matches `plugin_id`.
-///
-/// # Purity
-/// Impure filesystem I/O: checks `dir.is_dir()` and reads `plugin.yaml` from disk.
-pub(super) fn try_load_target_from_dir(
-    dir: &Path,
-    plugin_id: &str,
-) -> Option<PluginExecutionTarget> {
-    if !dir.is_dir() {
-        return None;
-    }
-    let manifest_path = dir.join("plugin.yaml");
-    let content = std::fs::read_to_string(&manifest_path).ok()?;
-    let val = serde_yaml::from_str::<serde_json::Value>(&content).ok()?;
-    let id = val["metadata"]["id"].as_str().unwrap_or_default();
-    if id != plugin_id {
-        return None;
-    }
-
-    Some(PluginExecutionTarget {
-        plugin_dir: dir.to_path_buf(),
-        entrypoint: val["runtime"]["entrypoint"]
-            .as_str()
-            .unwrap_or("main.py")
-            .to_string(),
-        runtime_type: val["runtime"]["type"]
-            .as_str()
-            .unwrap_or("python")
-            .to_string(),
-        timeout_seconds: val["execution"]["timeout_seconds"].as_u64().unwrap_or(60),
-    })
-}
-
-/// Locates a plugin's directory and manifest by `plugin_id`.
-///
-/// # Purity
-/// Impure filesystem I/O: scans candidate plugin directories and reads `plugin.yaml`.
-#[allow(dead_code)]
-pub(super) fn find_plugin_info(plugin_id: &str) -> Result<PluginExecutionTarget, PluginError> {
-    let possible_roots = [
-        PathBuf::from("plugins"),
-        PathBuf::from("../plugins"),
-        PathBuf::from("../../plugins"),
-    ];
-
-    for root in &possible_roots {
-        if !root.exists() {
-            continue;
-        }
-
-        // Direct directory name check: plugins/<plugin_id>/plugin.yaml
-        if let Some(target) = try_load_target_from_dir(&root.join(plugin_id), plugin_id) {
-            return Ok(target);
-        }
-
-        // Search subdirectories for matching manifest ID
-        if let Ok(entries) = std::fs::read_dir(root) {
-            for entry in entries.flatten() {
-                if let Some(target) = try_load_target_from_dir(&entry.path(), plugin_id) {
-                    return Ok(target);
-                }
-            }
-        }
-    }
-
-    Err(PluginError::PluginUnavailable(plugin_id.to_string()))
 }

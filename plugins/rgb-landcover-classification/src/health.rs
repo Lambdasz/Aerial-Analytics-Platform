@@ -8,6 +8,25 @@
 
 use serde_json::{json, Value};
 
+/// Plugin id reported when `plugin.yaml` cannot be read.
+pub const DEFAULT_PLUGIN_ID: &str = "rgb-landcover-classification";
+
+/// Plugin id and version from `plugin.yaml`, so the report matches the
+/// manifest the Plugin Manager shows. Pure.
+pub fn manifest_metadata(plugin_yaml: &str) -> (String, String) {
+    let manifest: Value = serde_yaml::from_str(plugin_yaml).unwrap_or(Value::Null);
+    let field = |key: &str, default: &str| {
+        manifest["metadata"][key]
+            .as_str()
+            .unwrap_or(default)
+            .to_string()
+    };
+    (
+        field("id", DEFAULT_PLUGIN_ID),
+        field("version", env!("CARGO_PKG_VERSION")),
+    )
+}
+
 /// What the shell found when probing the runtime.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HealthProbe {
@@ -60,6 +79,28 @@ mod tests {
             weights_path: "models/x.onnx".into(),
             weights_found: found,
         }
+    }
+
+    #[test]
+    fn manifest_metadata_matches_the_crate_version() {
+        let text = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin.yaml"),
+        )
+        .unwrap();
+        let (id, version) = manifest_metadata(&text);
+        assert_eq!(id, DEFAULT_PLUGIN_ID);
+        assert_eq!(
+            version,
+            env!("CARGO_PKG_VERSION"),
+            "plugin.yaml and Cargo.toml versions must match"
+        );
+        assert_eq!(
+            manifest_metadata("not: [valid"),
+            (
+                DEFAULT_PLUGIN_ID.to_string(),
+                env!("CARGO_PKG_VERSION").to_string(),
+            )
+        );
     }
 
     #[test]

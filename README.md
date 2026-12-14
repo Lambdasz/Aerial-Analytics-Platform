@@ -106,6 +106,7 @@ Screenshots use six photographs of Aukerman Park, Ohio, from the public OpenDron
 - **Frontend Language**: [TypeScript 6](https://www.typescriptlang.org/)
 - **Backend Language**: [Rust](https://rust-lang.org/)
 - **Database**: [SQLite](https://sqlite.org/) via [rusqlite 0.32](https://github.com/rusqlite/rusqlite) (bundled) and [Diesel 2.4](https://diesel.rs/) (Module 1 routine queries, Module 3 persistence)
+- **Shared geometry**: [`crates/aap-geo`](crates/aap-geo) — WGS84 photo footprints, pixel ↔ lon/lat and AOI masks, used by the backend and every Rust plugin
 - **UI Framework**: [React 19](https://react.dev/)
 - **UI Component Library**: [Blueprint.js](https://blueprintjs.com/)
 - **Map**: [Leaflet](https://leafletjs.com/) / [react-leaflet](https://react-leaflet.js.org/)
@@ -242,6 +243,8 @@ cargo update
 | Fix Rust formatting issues      | `npm run format:rust`                             |
 | Run frontend unit tests         | `npm run test:unit`                               |
 | Run backend tests               | `cargo test --manifest-path src-tauri/Cargo.toml` |
+| Build every Rust plugin         | `npm run plugins:build`                           |
+| Pack installable plugin zips    | `npm run plugins:pack`                            |
 | Generate Rust docs              | see below                                         |
 
 To run a single test file or test:
@@ -257,10 +260,14 @@ cargo test --manifest-path src-tauri/Cargo.toml <test_name_filter>
 > [!NOTE]
 > Vitest is not part of the pre-commit hook or CI. Run `npm run test:unit` yourself when you change code that has a `*.test.ts` next to it.
 
-Each Rust plugin under `plugins/` is its own crate, tested with
-`cargo test --manifest-path plugins/<dir>/Cargo.toml`. To use a Rust plugin in the app, build it with
-`cargo build --release --manifest-path plugins/<dir>/Cargo.toml` and copy the binary to the path in that
-plugin's `plugin.yaml` `runtime.entrypoint` (usually `bin/main`).
+Each plugin under `plugins/` is its own crate, tested with
+`cargo test --manifest-path plugins/<dir>/Cargo.toml`. Build every plugin and copy each binary to the
+path in its `plugin.yaml` `runtime.entrypoint` with `npm run plugins:build`.
+
+The released app ships without plugins. Users install them as `.zip` files from the Plugin Manager:
+`npm run plugins:build && npm run plugins:pack` writes one installable archive per plugin to
+`plugins/dist/<id>-<version>-<os>-<arch>.zip`. Model weights are not bundled; the plugin lists them
+under `assets:` and the user confirms the download in the Plugin Manager.
 
 ### Generating Rust Documentation
 
@@ -282,7 +289,7 @@ Every push and pull request targeting `main` runs the [CI workflow](.github/work
 - **Lint, format & test (Rust)**: rustfmt (`npm run format:rust:check`), Clippy (`npm run lint:rust`), and
   `cargo test --manifest-path src-tauri/Cargo.toml` on `ubuntu-24.04`.
 - **Build**: verifies the Vite build (`npm run build`) and a Tauri build without bundling
-  (`npm run tauri build -- --no-bundle`) succeed on `ubuntu-24.04` and `windows-latest`.
+  (`npm run tauri build -- --no-bundle`) succeed on `ubuntu-24.04`.
 
 Plugin crates under `plugins/` and the Vitest suite are not built or tested in CI.
 
@@ -300,10 +307,16 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │   │   └── feature_request.yml
 │   ├── pull_request_template.md
 │   └── workflows/
-│       └── ci.yml                # CI pipeline: lint + format + cross-platform build
+│       └── ci.yml                # CI pipeline: lint, format, tests and build
+├── crates/
+│   └── aap-geo/                  # Shared WGS84 geometry crate (backend + every Rust plugin)
 ├── docs/                         # Project documentation
+│   ├── dev/                      # Development notes
+│   ├── images/                   # Screenshots used by the README and the PDFs
 │   ├── modules/                  # Comprehensive module architectural documentation
 │   │   └── module_3/             # Module 3 (Map Explorer) dual-language docs (en/ & id/)
+│   ├── technical/                # Technical Reference PDF and its ReportLab source
+│   ├── user-guide/               # User Guide PDF
 │   ├── README.md                 # Documentation index
 │   └── README_m1.md              # Module 1 notes
 ├── CONTRIBUTING.md               # Contribution guidelines
@@ -317,12 +330,15 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │   ├── rgb-landcover-classification/  # Land-cover classification plugin (Rust binary, optional ONNX)
 │   ├── vegetation_coverage_analytics/ # Vegetation coverage + zonation plugin (Rust)
 │   ├── vegetation_condition_analysis/ # Vegetation condition plugin (Rust)
-│   ├── tree_detection/           # Tree detection plugin (Rust + DeepForest bridge)
+│   ├── tree_detection/           # Tree detection plugin (Rust + DeepForest via ONNX)
 │   └── template/                 # Canonical starter template for new plugins (Python)
 ├── public/                       # Static assets served directly
 │   ├── tauri.svg
 │   └── vite.svg
 ├── README.md                     # Project documentation
+├── scripts/                      # Repository tooling
+│   ├── plugins.mjs               # Builds and packs every plugin (`plugins:build`, `plugins:pack`)
+│   └── verify_docs_completeness.js
 ├── schemas/                      # YAML schemas for plugin contracts
 │   ├── plugin.schema.yaml        # plugin.yaml manifest schema
 │   ├── execution_payload.schema.yaml
@@ -348,6 +364,7 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │   ├── components/               # Shared UI — only for components used by 2+ features
 │   ├── hooks/                    # Shared React hooks
 │   ├── lib/                      # Pure helper functions (no React, no Tauri)
+│   │   └── i18n/                 # Typed English/Indonesian UI dictionary
 │   ├── types/                    # Types shared across features
 │   └── vite-env.d.ts             # Vite type definitions
 ├── src-tauri/                    # Rust backend and Tauri desktop configuration
@@ -420,9 +437,6 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 ├── SECURITY.md                   # Vulnerability reporting policy
 └── LICENSE.md                    # GNU GPL v3.0 License
 ```
-
-See [CONTRIBUTING.md § Architecture Notes](CONTRIBUTING.md#architecture-notes) for rules on where new
-commands, models, helpers, and UI belong within this layout.
 
 ## Contributing
 

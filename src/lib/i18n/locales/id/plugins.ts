@@ -249,4 +249,78 @@ export const plugins: Translation<typeof en> = {
   "plugins.contract.rawYaml": "Lihat YAML Mentah",
   "plugins.config.resetNotice":
     "Parameter dikembalikan ke bawaan pabrik. Klik 'Simpan sebagai Bawaan' untuk menyimpannya.",
+  "plugins.action.runCount": "Jalankan Plugin ({count})",
+  "plugins.action.enableAll": "Aktifkan Semua",
+  "plugins.action.disableAll": "Nonaktifkan Semua",
+  "plugins.notice.bulkToggleFailed": "Gagal memperbarui status plugin: {error}",
+  "plugins.notice.batchStarted":
+    'Analisis "{title}" ({count} proses) sedang berjalan di panel Tugas Latar Belakang di sidebar kiri.',
+  "plugins.notice.batchStartedSkipped":
+    'Analisis "{title}" ({count} proses, {skipped} berkas DNG mandiri dilewati) sedang berjalan di panel Tugas Latar Belakang di sidebar kiri.',
+  "plugins.batch.titleSingle": "Jalankan Plugin: {name}",
+  "plugins.batch.titleMulti": "Jalankan Plugin ({count} dipilih)",
+  "plugins.batch.titleEmpty": "Jalankan Plugin",
+  "plugins.batch.errorTitle": "Tidak dapat memulai analisis",
+  "plugins.batch.selectPlugins": "Pilih Plugin untuk Dijalankan ({selected} dari {enabled} aktif)",
+  "plugins.batch.selectPluginsOrdered":
+    "Plugin & Urutan Eksekusi ({selected} dari {enabled} aktif)",
+  "plugins.batch.selectAll": "Pilih Semua",
+  "plugins.batch.clearSelection": "Kosongkan",
+  "plugins.batch.defaultOrder": "Urutan Bawaan",
+  "plugins.batch.dragHint":
+    "Seret baris atau gunakan tombol panah untuk mengatur urutan eksekusi per citra (atas jalan lebih dulu).",
+  "plugins.batch.dragHandle": "Seret untuk mengurutkan {name}",
+  "plugins.batch.moveUp": "Geser {name} lebih awal",
+  "plugins.batch.moveDown": "Geser {name} lebih akhir",
+  "plugins.batch.chainsFromStep": "Memakai {artifact} dari #{step} {producer}",
+  "plugins.batch.chainsFromStored":
+    "Memakai {artifact} tersimpan dari {producer} ({ready}/{total} citra siap)",
+  "plugins.batch.checkingDependencies": "Memeriksa artifak hulu dan urutan dependensi…",
+  "plugins.batch.depWarningTitle": "Pemeriksaan dependensi plugin gagal",
+  "plugins.batch.depWrongOrder":
+    "{consumer} harus berjalan setelah {producer} (penghasil {artifact}).",
+  "plugins.batch.depMissingStored":
+    "{missing} dari {total} citra belum memiliki {artifact} dari {producer}.",
+  "plugins.batch.depProducerUnavailable":
+    "{producer} belum terpasang atau tidak aktif ({missing} dari {total} citra membutuhkan {artifact}).",
+  "plugins.batch.fixOrder": "Perbaiki Urutan",
+  "plugins.batch.enableAndMoveFirst": "Aktifkan & Taruh di Atas",
+  "plugins.batch.executionOrderLabel": "Urutan eksekusi:",
+  "plugins.batch.autoChainSummaryNote":
+    "Artifak keluaran plugin hulu otomatis diteruskan ke hilir (mis. mask_source: file).",
+  "plugins.batch.noEnabled":
+    "Tidak ada plugin aktif. Nyalakan minimal satu plugin terlebih dahulu.",
+  "plugins.batch.pickOne": "Pilih minimal satu plugin di atas untuk dijalankan.",
+  "plugins.batch.scopeLabel": "Cakupan Analisis",
+  "plugins.batch.scopeProject": "Seluruh Proyek",
+  "plugins.batch.scopeSession": "Satu Sesi",
+  "plugins.batch.scopeImage": "Satu Gambar",
+  "plugins.batch.noProjects":
+    "Belum ada proyek di database. Buat proyek dan impor citra di Modul 01 terlebih dahulu.",
+  "plugins.batch.noSessions": "Tidak ada sesi pada proyek ini",
+  "plugins.batch.sessionOption": "{name} ({date} · {count} citra siap)",
+  "plugins.batch.imageHeading": "Gambar ({ready} siap analisis dari {total})",
+  "plugins.batch.imageSearchPlaceholder": "Cari nama berkas citra…",
+  "plugins.batch.statusStandaloneDng": "DNG mandiri (dilewati)",
+  "plugins.batch.statusPairedDng": "DNG berpasangan (pakai JPEG)",
+  "plugins.batch.statusReady": "Siap",
+  "plugins.batch.calculating": "Menghitung jumlah sesi dan citra siap analisis…",
+  "plugins.batch.summaryProject":
+    "{label} {sessions} sesi · {images} citra siap analisis × {plugins} plugin dipilih = {runs}.",
+  "plugins.batch.summaryProjectLabel": "Ringkasan Proyek:",
+  "plugins.batch.summarySession":
+    "{label} {images} citra siap analisis × {plugins} plugin dipilih = {runs}.",
+  "plugins.batch.summarySessionLabel": "Ringkasan Sesi:",
+  "plugins.batch.summaryImage": "{label} {name} × {plugins} plugin = {runs}.",
+  "plugins.batch.summaryImageLabel": "Citra Terpilih:",
+  "plugins.batch.runsCount_other": "{count} proses analisis",
+  "plugins.batch.skippedDngNote_other":
+    "{count} berkas DNG mandiri tanpa pasangan JPEG akan dilewati otomatis.",
+  "plugins.batch.standaloneDngBlocked":
+    "Berkas DNG mandiri ini tidak memiliki pasangan JPEG sehingga tidak dapat diproses oleh plugin RGB.",
+  "plugins.batch.chooseImagePrompt":
+    "Pilih satu gambar dari daftar di atas untuk memulai analisis.",
+  "plugins.batch.customParams": "Atur Parameter & Jalankan...",
+  "plugins.batch.runAction": "Jalankan Analisis",
+  "plugins.batch.runActionCount": "Jalankan Analisis ({count})",
 };

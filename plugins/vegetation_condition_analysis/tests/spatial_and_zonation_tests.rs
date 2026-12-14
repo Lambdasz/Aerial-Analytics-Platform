@@ -155,3 +155,27 @@ fn plot_evaluation_and_ranking_order_descending_by_vari() {
     );
     assert_eq!(compare_plots(&[]), (None, None));
 }
+
+#[test]
+fn app_footprint_comes_after_the_aoi_and_before_gps() {
+    let metadata = json!({
+        "gps": { "lat": 0.0, "lon": 100.0 },
+        "gsd_m": 0.02,
+        "bounds": [99.9, -0.1, 100.1, 0.1]
+    });
+    let payload = json!({ "parameters": {}, "target": { "metadata": metadata } });
+    assert_eq!(
+        resolve_bounds(&payload, (4000, 3000)),
+        Some(GeoBounds([99.9, -0.1, 100.1, 0.1]))
+    );
+    let with_aoi = json!({
+        "parameters": {},
+        "aoi": { "geometry": { "type": "Polygon",
+            "coordinates": [[[1.0, 2.0], [3.0, 0.5], [2.0, 4.0]]] } },
+        "target": { "metadata": metadata }
+    });
+    assert_eq!(
+        resolve_bounds(&with_aoi, (4000, 3000)),
+        Some(GeoBounds([1.0, 0.5, 3.0, 4.0]))
+    );
+}

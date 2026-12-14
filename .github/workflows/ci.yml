@@ -58,7 +58,9 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            crates/aap-geo
 
       - name: rustfmt
         run: npm run format:rust:check
@@ -69,14 +71,13 @@ jobs:
       - name: Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
+      - name: Tests (shared geometry crate)
+        run: cargo test --manifest-path crates/aap-geo/Cargo.toml
+
   build:
-    name: Build (${{ matrix.os }})
+    name: Build (Linux)
     needs: [lint-js, lint-rust]
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -94,11 +95,43 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: ${{ matrix.os }}
 
       - name: Install Tauri system dependencies (Linux)
-        if: matrix.os == 'ubuntu-24.04'
         uses: ./.github/actions/install-tauri-linux-deps
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build frontend (tsc + vite)
+        run: npm run build
+
+      - name: Build Tauri app (no bundle)
+        run: npm run tauri build -- --no-bundle
+
+  # Informational: Linux is the supported platform, so a Windows failure shows
+  # on the pull request but does not fail the CI gate below.
+  build-windows:
+    name: Build (Windows)
+    needs: [lint-js, lint-rust]
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: windows
 
       - name: Install dependencies
         run: npm ci

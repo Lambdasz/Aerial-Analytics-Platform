@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::plugin_manager::error::PluginError;
-use crate::plugin_manager::models::{ExecutionPayload, ExecutionTarget};
+use crate::plugin_manager::models::{
+    extract_parameters_slice, ExecutionPayload, ExecutionTarget, PluginBundle, StandardJobResultDto,
+};
 use crate::plugin_manager::registry::PluginRegistry;
 
 /// Analysis request delivered by the Frontend or Modules 1 & 3.
@@ -86,6 +88,20 @@ pub enum JobStatusDto {
     Aborted,
 }
 
+impl JobStatusDto {
+    /// `true` once the job can no longer change state on its own: it
+    /// completed, failed or was aborted.
+    ///
+    /// # Purity
+    /// Pure predicate.
+    pub fn is_terminal(&self) -> bool {
+        matches!(
+            self,
+            JobStatusDto::Completed { .. } | JobStatusDto::Failed { .. } | JobStatusDto::Aborted
+        )
+    }
+}
+
 /// Resolved plugin execution metadata discovered from manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PluginExecutionTarget {
@@ -106,25 +122,85 @@ pub(super) enum KillTarget {
     Refuse(&'static str),
 }
 
-/// Execution gating predicate verifying that a plugin is both registered in the
-/// registry and currently enabled.
+/// What the supervisor's verdict means for the job record and the UI.
+#[derive(Debug, Clone)]
+pub(super) struct CompletionOutcome {
+    /// New status of the job.
+    pub status: JobStatusDto,
+    /// Result to store on the job; `None` when supervision itself failed.
+    pub result: Option<StandardJobResultDto>,
+    /// Payload of the `plugin://completed` event.
+    pub event: CompletionEvent,
+}
+
+/// Body of the `plugin://completed` event.
+#[derive(Debug, Clone)]
+pub(super) enum CompletionEvent {
+    /// The plugin wrote a result (success or reported failure).
+    Result(StandardJobResultDto),
+    /// Supervision failed before a result existed.
+    Failure(serde_json::Value),
+}
+
+/// Maps the supervisor's result to the job's final status, stored result and
+/// completion event.
 ///
 /// # Purity
-/// Pure deterministic lookup over `&PluginRegistry`; zero I/O, zero mutation.
-pub(super) fn verify_plugin_executable(
+/// Pure deterministic projection; zero I/O, zero locking, zero emission.
+pub(super) fn resolve_completion_outcome(
+    job_id: &str,
+    res: Result<StandardJobResultDto, PluginError>,
+) -> CompletionOutcome {
+    match res {
+        Ok(dto) => {
+            let status = if dto.status == "failure" {
+                JobStatusDto::Failed {
+                    error: dto
+                        .error
+                        .clone()
+                        .unwrap_or_else(|| "Plugin reported execution failure".to_string()),
+                }
+            } else {
+                JobStatusDto::Completed {
+                    execution_time_ms: dto.execution_time_ms,
+                }
+            };
+            CompletionOutcome {
+                status,
+                result: Some(dto.clone()),
+                event: CompletionEvent::Result(dto),
+            }
+        }
+        Err(err) => {
+            let error = err.to_string();
+            CompletionOutcome {
+                status: JobStatusDto::Failed {
+                    error: error.clone(),
+                },
+                result: None,
+                event: CompletionEvent::Failure(serde_json::json!({
+                    "job_id": job_id,
+                    "status": "failure",
+                    "error": error,
+                })),
+            }
+        }
+    }
+}
+
+/// The registered bundle of `plugin_id`, only when the plugin is enabled.
+///
+/// # Purity
+/// Pure deterministic lookup over `&PluginRegistry`.
+fn enabled_bundle<'a>(
     plugin_id: &str,
-    registry: &PluginRegistry,
-) -> Result<(), PluginError> {
-    let bundle = registry
+    registry: &'a PluginRegistry,
+) -> Result<&'a PluginBundle, PluginError> {
+    registry
         .plugins
         .get(plugin_id)
-        .ok_or_else(|| PluginError::PluginUnavailable(plugin_id.to_string()))?;
-
-    if !bundle.enabled {
-        return Err(PluginError::PluginUnavailable(plugin_id.to_string()));
-    }
-
-    Ok(())
+        .filter(|bundle| bundle.enabled)
+        .ok_or_else(|| PluginError::PluginUnavailable(plugin_id.to_string()))
 }
 
 /// Verifies plugin eligibility and extracts its [`PluginExecutionTarget`]
@@ -136,11 +212,7 @@ pub(super) fn extract_execution_target(
     plugin_id: &str,
     registry: &PluginRegistry,
 ) -> Result<PluginExecutionTarget, PluginError> {
-    verify_plugin_executable(plugin_id, registry)?;
-    let bundle = registry
-        .plugins
-        .get(plugin_id)
-        .ok_or_else(|| PluginError::PluginUnavailable(plugin_id.to_string()))?;
+    let bundle = enabled_bundle(plugin_id, registry)?;
     Ok(PluginExecutionTarget {
         plugin_dir: bundle.install_path.clone(),
         entrypoint: bundle.manifest.runtime.entrypoint.clone(),
@@ -152,6 +224,48 @@ pub(super) fn extract_execution_target(
             .map(|e| e.timeout_seconds)
             .unwrap_or(60),
     })
+}
+
+/// Resolves the effective parameter map for a plugin execution in three precedence layers:
+/// 1. Schema `default` values declared in `plugin.yaml` (`parameters_raw`),
+/// 2. User-persisted custom defaults from `plugin_state.yaml` (`custom_parameters`),
+/// 3. Explicit per-run `overrides` supplied by the caller.
+///
+/// # Purity
+/// Pure deterministic merge over borrowed JSON/map references; zero I/O, zero mutation.
+///
+/// # Complexity
+/// Time and Space: `O(p + c + o)` across `p` declared schema parameters, `c` custom defaults,
+/// and `o` explicit overrides.
+pub(crate) fn resolve_effective_parameters(
+    parameters_raw: &serde_json::Value,
+    custom_parameters: &serde_json::Value,
+    overrides: &HashMap<String, serde_json::Value>,
+) -> HashMap<String, serde_json::Value> {
+    let schema_defaults = extract_parameters_slice(parameters_raw)
+        .into_iter()
+        .flatten()
+        .filter_map(|param_def| {
+            let name = param_def.get("name").and_then(|v| v.as_str())?;
+            let default_val = param_def.get("default").filter(|v| !v.is_null())?;
+            Some((name.to_string(), default_val.clone()))
+        });
+
+    let custom_defaults = custom_parameters
+        .as_object()
+        .into_iter()
+        .flat_map(|obj| obj.iter())
+        .filter(|(_, value)| !value.is_null())
+        .map(|(key, value)| (key.clone(), value.clone()));
+
+    let explicit_overrides = overrides
+        .iter()
+        .map(|(key, value)| (key.clone(), value.clone()));
+
+    schema_defaults
+        .chain(custom_defaults)
+        .chain(explicit_overrides)
+        .collect()
 }
 
 /// Constructs the `ExecutionPayload` struct for a given job request.

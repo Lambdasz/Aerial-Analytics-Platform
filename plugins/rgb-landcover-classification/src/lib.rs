@@ -196,7 +196,7 @@ mod tests {
 
         // WGS84 left-half AOI
         let meta = json!({ "georeference": { "crs": "EPSG:4326", "bounds": [100.0, -2.0, 104.0, 2.0] } });
-        let georef = resolve_wgs84_georeference(&meta, None, None, 4, 4).unwrap();
+        let georef = resolve_wgs84_georeference(&meta, None, None, false, 4, 4).unwrap();
         let wgs_aoi = json!({
             "type": "Polygon",
             "coordinates": [[[100.0, 2.0], [102.0, 2.0], [102.0, -2.0], [100.0, -2.0], [100.0, 2.0]]]

@@ -3,8 +3,8 @@ manifest_version: 1
 metadata:
   id: vegetation-coverage-analytics
   name: Vegetation Coverage Analytics
-  version: 1.0.0
-  author: PBL Team 2026
+  version: 1.2.3
+  author: Lambdasz
   license: GPL-3.0
   description: "Quantifies vegetation coverage from a binary vegetation mask: coverage
     percentage, vegetated area, low/medium/high classification, NxN zonation grid
@@ -75,12 +75,12 @@ parameters:
   - name: grid_size
     label: Zonation Grid Size
     type: number
-    default: 4
-    min: 1
+    default: 0
+    min: 0
     max: 32
     step: 1
     description: Zonation divides the mask into grid_size x grid_size cells and reports
-      coverage per cell.
+      coverage per cell. 0 uses 1x1 when an AOI is provided and 4x4 for full images.
   - name: low_threshold
     label: Low Coverage Limit
     type: number
@@ -290,3 +290,10 @@ examples:
           - 115.9784
           - 29.7646
     error: null
+consumes:
+  - from_plugin: rgb-vegetation-detection
+    artifact: vegetation_mask
+    path_param: mask_path
+    format_prefix: image/
+    set_params:
+      mask_source: file

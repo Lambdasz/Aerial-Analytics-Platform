@@ -137,7 +137,8 @@ export const PluginConfigModal: React.FC<PluginConfigModalProps> = ({
       isOpen={isOpen}
       onClose={isSaving ? undefined : onClose}
       title={t("plugins.config.title", { name: pluginName ?? pluginId ?? "Plugin" })}
-      style={{ width: 560 }}
+      className="plugin-manager-dialog"
+      style={{ width: 560, maxWidth: "95vw" }}
     >
       <div className="bp6-dialog-body" style={{ maxHeight: 520, overflowY: "auto" }}>
         {notice && (
@@ -173,7 +174,13 @@ export const PluginConfigModal: React.FC<PluginConfigModalProps> = ({
       <div className="bp6-dialog-footer">
         <div
           className="bp6-dialog-footer-actions"
-          style={{ display: "flex", justifyContent: "space-between", width: "100%" }}
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8,
+            width: "100%",
+          }}
         >
           <div>
             {paramsDef.length > 0 && (

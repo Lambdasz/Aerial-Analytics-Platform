@@ -12,9 +12,6 @@ use crate::modules::module_10::analysis::coverage::{is_vegetation, MAX_ANALYSIS_
 use crate::modules::module_10::analysis::observations::ImageObservation;
 use crate::modules::module_10::errors::SpatialChangeError;
 
-const METERS_PER_DEGREE_LAT: f64 = 111_320.0;
-const ASSUMED_HFOV_DEG: f64 = 60.0;
-
 /// A vegetation mask over a WGS 84 rectangle, possibly turned.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VegetationMask {
@@ -151,31 +148,11 @@ pub struct SpatialChangeReport {
     pub after_mask_source: String,
 }
 
-/// Footprint of an observation from its GPS point and pixel size, scaled by
-/// Module 1's GSD when stored, otherwise by altitude and an assumed field of
-/// view. Pure.
+/// Footprint of an observation: [`aap_geo::photo_bounds`] over its GPS point,
+/// pixel size and Module 1's GSD (else altitude and an assumed field of
+/// view), the same box Module 1 sends plugins. Pure.
 pub fn bounds_for_observation(observation: &ImageObservation) -> Option<[f64; 4]> {
-    let lat = observation.latitude?;
-    let lon = observation.longitude?;
-    let width = observation.width.filter(|value| *value > 0)?;
-    let height = observation.height.filter(|value| *value > 0)?;
-
-    let ground_width = match observation.gsd_m.filter(|g| g.is_finite() && *g > 0.0) {
-        Some(gsd) => f64::from(width) * gsd,
-        None => {
-            let altitude = observation.altitude_m.filter(|value| *value > 0.0)?;
-            2.0 * altitude * (ASSUMED_HFOV_DEG / 2.0).to_radians().tan()
-        }
-    };
-    let ground_height = ground_width * (height as f64 / width as f64);
-    let delta_lat = (ground_height / 2.0) / METERS_PER_DEGREE_LAT;
-    let delta_lon = (ground_width / 2.0) / (METERS_PER_DEGREE_LAT * lat.to_radians().cos());
-    Some([
-        lon - delta_lon,
-        lat - delta_lat,
-        lon + delta_lon,
-        lat + delta_lat,
-    ])
+    aap_geo::photo_bounds(&observation.footprint_input())
 }
 
 /// Builds a mask from an RGB buffer over the given bounds. Pure.
@@ -338,18 +315,8 @@ pub fn pixel_area_m2(bounds: [f64; 4], width: usize, height: usize) -> f64 {
     if width == 0 || height == 0 {
         return 0.0;
     }
-    let center_lat = (bounds[1] + bounds[3]) / 2.0;
-    let width_m = (bounds[2] - bounds[0]) * METERS_PER_DEGREE_LAT * center_lat.to_radians().cos();
-    let height_m = (bounds[3] - bounds[1]) * METERS_PER_DEGREE_LAT;
+    let (width_m, height_m) = aap_geo::ground_size_m(bounds);
     (width_m * height_m) / (width as f64 * height as f64)
-}
-
-fn lon_at(bounds: [f64; 4], x: usize, width: usize) -> f64 {
-    bounds[0] + (bounds[2] - bounds[0]) * (x as f64 / width as f64)
-}
-
-fn lat_at(bounds: [f64; 4], y: usize, height: usize) -> f64 {
-    bounds[3] - (bounds[3] - bounds[1]) * (y as f64 / height as f64)
 }
 
 /// 4-neighbour connected components of one change class, filtered by area. Pure.
@@ -405,12 +372,15 @@ pub fn connected_features(
             change_type: change_type.to_string(),
             pixels,
             area_m2,
-            bbox: [
-                lon_at(grid.bounds, min_x, width),
-                lat_at(grid.bounds, max_y + 1, height),
-                lon_at(grid.bounds, max_x + 1, width),
-                lat_at(grid.bounds, min_y, height),
-            ],
+            bbox: {
+                // Pixel edges: the region's top-left and bottom-right corners.
+                let at = |x: usize, y: usize| {
+                    aap_geo::pixel_to_lon_lat(grid.bounds, width, height, x as f64, y as f64)
+                };
+                let (west, north) = at(min_x, min_y);
+                let (east, south) = at(max_x + 1, max_y + 1);
+                [west, south, east, north]
+            },
         });
     }
     features
@@ -555,8 +525,7 @@ mod footprint_tests {
     #[test]
     fn stored_gsd_sets_the_footprint_size() {
         let b = bounds_for_observation(&observation(Some(100.0), Some(0.02))).unwrap();
-        let width_m = (b[2] - b[0]) * METERS_PER_DEGREE_LAT;
-        let height_m = (b[3] - b[1]) * METERS_PER_DEGREE_LAT;
+        let (width_m, height_m) = aap_geo::ground_size_m(b);
         assert!((width_m - 80.0).abs() < 1e-6);
         assert!((height_m - 60.0).abs() < 1e-6);
     }
@@ -564,7 +533,7 @@ mod footprint_tests {
     #[test]
     fn without_gsd_the_assumed_fov_is_used() {
         let b = bounds_for_observation(&observation(Some(100.0), None)).unwrap();
-        let width_m = (b[2] - b[0]) * METERS_PER_DEGREE_LAT;
+        let (width_m, _) = aap_geo::ground_size_m(b);
         assert!((width_m - 2.0 * 100.0 * 30f64.to_radians().tan()).abs() < 1e-6);
         assert!(bounds_for_observation(&observation(None, None)).is_none());
         assert!(bounds_for_observation(&observation(None, Some(0.02))).is_some());

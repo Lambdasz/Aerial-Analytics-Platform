@@ -17,13 +17,16 @@ Domain 3 supervises asynchronous plugin subprocesses, constructs sandboxed `payl
 | :--- | :--- | :--- |
 | `src-tauri/src/commands/plugins.rs` | Imperative (IPC) | Thin Tauri command wrappers (`start_plugin_job`, `abort_plugin_job`, `get_job_status`, `get_job_result`) |
 | `src-tauri/src/plugin_manager/executor/mod.rs` | Facade | `JobRecord`, `ActiveJobTracker`, `pub use` re-exports (including `start_plugin_job` and `get_job_result` for Module 9 and rustdoc) |
-| `src-tauri/src/plugin_manager/executor/types_and_gating.rs` | Pure Core | Execution DTOs (`StartJobRequestDto`, `JobHandleDto`, `JobProgress`, `JobStatusDto`), `verify_plugin_executable`, `extract_execution_target`, `build_execution_payload` |
+| `src-tauri/src/plugin_manager/executor/types_and_gating.rs` | Pure Core | Execution DTOs (`StartJobRequestDto`, `JobHandleDto`, `JobProgress`, `JobStatusDto`), `extract_execution_target` (registry gate + target), `build_execution_payload`, `resolve_completion_outcome` (final status, stored result and `plugin://completed` payload of a job) |
+| `src-tauri/src/plugin_manager/executor/request_validation.rs` | Pure Core | Contract gate run before any sandbox or process exists: `validate_mime_type`, `validate_aoi`, `validate_parameters` (type/`min`/`max`/`options`, form strings normalised, `null` and `"auto"` numbers dropped) |
+| `src-tauri/src/plugin_manager/executor/job_retention.rs` | Pure Core | Which run folders a startup sweep may delete: `plan_job_sweep`, `referenced_job_dirs`, `retention_from_setting` (7 days unless `AAP_JOB_RETENTION_DAYS` says otherwise) |
 | `src-tauri/src/plugin_manager/executor/parsing_and_guards.rs` | Pure Core | `parse_progress_line`, `should_emit_progress`, `kill_target`, `parse_result_yaml` |
-| `src-tauri/src/plugin_manager/executor/job_launch.rs` | Imperative Shell | `start_plugin_job_internal`, target resolution, SQLite metadata autofill orchestration, sandbox `payload.yaml` creation, background Tokio task spawn |
+| `src-tauri/src/plugin_manager/executor/job_launch.rs` | Imperative Shell | `start_plugin_job_internal`, composed of `resolve_plugin_target`, `prepare_request` (contract gate + SQLite metadata autofill), `prepare_sandbox_payload`, `spawn_plugin_process` (removes the sandbox when the spawn fails), `register_job` and `spawn_supervisor_task`; `cmd_err` and `run_blocking` keep the error mapping flat |
 | `src-tauri/src/plugin_manager/executor/job_control.rs` | Imperative Shell | `abort_plugin_job_internal`, `get_job_status_internal`, `get_job_result_internal` (preserving `"RESULT_MISSING"`), `emit_job_progress`, `generate_job_id` |
-| `src-tauri/src/plugin_manager/executor/target_lookup.rs` | Imperative Shell | SQLite metadata lookup (`autofill_image_metadata`) and disk `plugin.yaml` fallback (`find_plugin_info`) |
+| `src-tauri/src/plugin_manager/executor/target_lookup.rs` | Imperative Shell | SQLite metadata lookup (`autofill_image_metadata`: resolution, GPS, altitude, `relative_altitude`, focal lengths, `gsd_m`/`gsd_source`, `bounds`, timestamp) |
+| `src-tauri/src/plugin_manager/executor/job_sweep_io.rs` | Imperative Shell | `init_job_root` / `job_root` (`<app-data-dir>/plugin_runs/`) and `sweep_stale_job_dirs`, which performs the deletions planned by `job_retention` |
 | `src-tauri/src/plugin_manager/executor/process_runner.rs` | Imperative Shell | Cross-platform command resolution (`resolve_executable`, `build_plugin_command`) and OS process-tree termination (`kill_process_tree`) |
-| `src-tauri/src/plugin_manager/executor/supervisor.rs` | Imperative Shell | Async subprocess monitoring (`supervise_execution_with_emitter`), stdout/stderr readers, timeout guard, `read_and_validate_result`, `verify_artifact_sandbox` |
+| `src-tauri/src/plugin_manager/executor/supervisor.rs` | Imperative Shell | Async subprocess monitoring (`supervise_execution_with_emitter`) built from `stream_stdout_progress`, `record_progress`, `abort_timed_out` and `collect_result`, plus `read_and_validate_result` and `verify_artifact_sandbox` |
 | `src-tauri/src/plugin_manager/executor/tests/` | Tests | Split pure, process/result, supervisor, job-lifecycle, and job-abort test suites |
 | `src-tauri/src/plugin_manager/payload.rs` / `result_handler.rs` / `result_store.rs` | Bridge / Persistence | Compatibility shims for Modules 1 & 9 and SQLite `plugin_image_result` storage |
 
@@ -33,7 +36,7 @@ Domain 3 supervises asynchronous plugin subprocesses, constructs sandboxed `payl
 
 | Function Name | Scope & Location | Input Parameters | Output Type | Purity / Category | Behavior Summary |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`start_plugin_job`** | `#[tauri::command]` (`commands/plugins.rs`, re-exported at `executor/mod.rs`) | `request: StartJobRequestDto, app: AppHandle, state: State<'_, AppState>` | `Result<JobHandleDto, CommandError>` | **Async Subprocess Spawn** | Gates plugin availability/enabled state, autofills SQLite image metadata when absent, writes sandbox `payload.yaml`, registers job in `ActiveJobTracker`, spawns supervisor task, returns handle immediately. |
+| **`start_plugin_job`** | `#[tauri::command]` (`commands/plugins.rs`, re-exported at `executor/mod.rs`) | `request: StartJobRequestDto, app: AppHandle, state: State<'_, AppState>` | `Result<JobHandleDto, CommandError>` | **Async Subprocess Spawn** | Gates plugin availability/enabled state, rejects a request the plugin's own contract forbids (`UNSUPPORTED_MIME_TYPE`, `INVALID_AOI`, `INVALID_PARAMETERS`), autofills SQLite image metadata when absent, writes sandbox `payload.yaml`, registers job in `ActiveJobTracker`, spawns supervisor task, returns handle immediately. |
 | **`abort_plugin_job`** | `#[tauri::command]` (`commands/plugins.rs`) | `job_id: String, state: State<'_, AppState>` | `Result<(), CommandError>` | **OS Signal + Blocking Cleanup** | Aborts Tokio supervisor handle, takes active PID & sandbox dir under write lock, marks `Aborted`, then kills process tree and removes temp output dir on `spawn_blocking`. |
 | **`get_job_status`** | `#[tauri::command]` (`commands/plugins.rs`) | `job_id: String, state: State<'_, AppState>` | `Result<JobStatusDto, CommandError>` | **I/O (Read Lock)** | Reads `JobStatusDto` (`Queued`, `Running`, `Completed`, `Failed`, `Aborted`) from `state.jobs`. |
 | **`get_job_result`** | `#[tauri::command]` (`commands/plugins.rs`, re-exported at `executor/mod.rs`) | `job_id: String, state: State<'_, AppState>` | `Result<StandardJobResultDto, CommandError>` | **I/O (Read Lock)** | Returns `StandardJobResultDto` for `Completed` jobs, `"JOB_NOT_COMPLETED"` while active/failed/aborted, `"JOB_NOT_FOUND"` if missing, or `"RESULT_MISSING"` if result is absent. |
@@ -95,12 +98,25 @@ sequenceDiagram
 ## 6. Subprocess Execution & Isolation Protocols
 
 - **CLI Invocation (`executor/process_runner.rs`)**:
-  - Executes `<entrypoint> --input <path_to_payload.yaml> --output <path_to_result.yaml>` directly without shell wrappers (`Stdio::piped()` stdout/stderr, `.kill_on_drop(true)`).
+  - Executes `<entrypoint> --input <path_to_payload.yaml> --output <path_to_result.yaml>` directly without shell wrappers (`Stdio::piped()` stdout/stderr). `kill_on_drop` is not set: an orphaned child is stopped by `abort_plugin_job` or the timeout path, both through `kill_process_tree`.
+  - Gives every plugin process `AAP_PLUGIN_ASSETS_DIR` (downloaded model weights) through `assets::apply_assets_env`.
   - Resolves Python `.venv` interpreters (`.venv/bin/python` on Unix, `.venv/Scripts/python.exe` on Windows, falling back to system `python3`/`python`) and binary entrypoints (supporting `.exe` on Windows).
   - On Unix, spawns the child in its own process group (`process_group(0)`).
 - **Progress Throttling & Output Verification**:
   - `should_emit_progress` throttles identical-stage updates to avoid flooding IPC; stderr is drained concurrently in a background task to prevent pipe deadlocks and attached to failure diagnostics.
   - `verify_artifact_sandbox` canonicalizes declared artifact paths and rejects any missing file or path escaping `output_dir`.
 - **Timeout & Process-Tree Cleanup**:
-  - `supervise_execution_with_emitter` enforces the plugin's `timeout_seconds` (default `300s`).
+  - `supervise_execution_with_emitter` enforces the plugin's `execution.timeout_seconds` (default `60s`, set in `models/contract.rs` and `extract_execution_target`).
   - On timeout or abort, `kill_target` guards against signalling PID `0`/`1`/own PID, and `kill_process_tree(pid)` runs on `spawn_blocking` (`SIGKILL` to `-pgid` or `pid` on Unix; `taskkill /F /T /PID` on Windows) followed by `child.kill().await`.
+
+---
+
+## 7. Run Folder Retention
+
+Every job writes into its own sandbox, `<app-data-dir>/plugin_runs/exec_<YYYYMMDD>_<id>_*` (`job_launch::prepare_sandbox_payload`).
+
+- **Failed and aborted runs** are removed at once (`spawn_plugin_process` on a failed spawn, `abort_plugin_job_internal` on abort).
+- **Successful runs are kept**, because a published result points at their artifacts (`plugin_image_result.artifacts`, read by Modules 10 and 11).
+- **Startup sweep** (`sweep_stale_job_dirs`, planned by the pure `job_retention::plan_job_sweep`): a folder is deleted only when it is older than the retention period **and** no stored result references a file inside it. A referenced folder is never deleted, however old it is.
+- **Retention period**: 7 days by default. `AAP_JOB_RETENTION_DAYS` sets another whole number of days (at least 1); an empty, zero, negative or non-numeric value keeps the default (`job_retention::retention_from_setting`).
+- Folders written to the OS temp folder before runs moved to app data are swept too, and only `exec_<date>_...` folders are ever considered.

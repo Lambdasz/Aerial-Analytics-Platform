@@ -1,11 +1,12 @@
-//! Pengujian unit Diesel ORM untuk layanan persistensi foto drone (`drone_photo_storage_io`).
+//! Diesel ORM unit tests for the drone photo and session persistence service (`drone_photo_storage_io`).
 
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
 
-use crate::modules::module_03::orm_schema::{image, photo, project, session};
-use crate::modules::module_03::photos::drone_photo_orm_struct::PhotoRow;
-use crate::modules::module_03::photos::drone_photo_storage_io::get_photos_filtered;
+use crate::modules::module_03::orm_schema::{image, project, session};
+use crate::modules::module_03::photos::drone_photo_storage_io::{
+    get_photos_filtered, get_project_photo_sessions,
+};
 use crate::modules::module_03::tests::open_in_memory_orm_db;
 
 fn insert_project(conn: &mut SqliteConnection, id: &str, name: &str) {
@@ -20,12 +21,19 @@ fn insert_project(conn: &mut SqliteConnection, id: &str, name: &str) {
         .expect("insert project");
 }
 
-fn insert_session(conn: &mut SqliteConnection, id: &str, project_id: &str, created_at: &str) {
+fn insert_session(
+    conn: &mut SqliteConnection,
+    id: &str,
+    project_id: &str,
+    status: &str,
+    created_at: &str,
+) {
     diesel::insert_into(session::table)
         .values((
             session::id.eq(id),
             session::project_id.eq(project_id),
             session::name.eq(id),
+            session::status.eq(status),
             session::created_at.eq(created_at),
             session::updated_at.eq(created_at),
         ))
@@ -33,33 +41,27 @@ fn insert_session(conn: &mut SqliteConnection, id: &str, project_id: &str, creat
         .expect("insert session");
 }
 
-#[test]
-fn test_get_photos_filtered_reads_standalone_photo_table() {
-    let mut conn = open_in_memory_orm_db();
-
-    let row = PhotoRow {
-        id: "photo_001".to_string(),
-        session_id: None,
-        image_id: None,
-        schema_version: 1,
-        file_name: "DJI_0042.JPG".to_string(),
-        latitude: -1.245,
-        longitude: 116.845,
-        altitude_agl: 85.5,
-        heading_deg: 180.0,
-        thumbnail_path: "/tmp/thumb_0042.jpg".to_string(),
-        created_at: "2026-11-15T12:00:00Z".to_string(),
-    };
-
-    diesel::insert_into(photo::table)
-        .values(&row)
-        .execute(&mut conn)
-        .expect("insert standalone photo");
-
-    let list = get_photos_filtered(&mut conn, None, None, false).expect("get_photos_filtered");
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0].file_name, "DJI_0042.JPG");
-    assert_eq!(list[0].file_path.as_deref(), Some("/tmp/thumb_0042.jpg"));
+fn insert_geotagged_image(
+    conn: &mut SqliteConnection,
+    id: &str,
+    session_id: &str,
+    path: &str,
+    captured_at: &str,
+) {
+    diesel::insert_into(image::table)
+        .values((
+            image::id.eq(id),
+            image::session_id.eq(session_id),
+            image::file_path.eq(path),
+            image::location_lat.eq(Some(-1.221)),
+            image::location_lon.eq(Some(116.859)),
+            image::captured_at.eq(Some(captured_at)),
+            image::gps_altitude_m.eq(Some(80.0)),
+            image::heading_deg.eq(Some(90.0)),
+            image::analysis_ready.eq(Some(1)),
+        ))
+        .execute(conn)
+        .expect("insert image");
 }
 
 #[test]
@@ -67,7 +69,13 @@ fn test_get_photos_reads_module_01_image_source() {
     let mut conn = open_in_memory_orm_db();
 
     insert_project(&mut conn, "proj_1", "Project A");
-    insert_session(&mut conn, "sess_1", "proj_1", "2026-11-29T00:00:00Z");
+    insert_session(
+        &mut conn,
+        "sess_1",
+        "proj_1",
+        "active",
+        "2026-11-29T00:00:00Z",
+    );
 
     diesel::insert_into(image::table)
         .values((
@@ -87,7 +95,7 @@ fn test_get_photos_reads_module_01_image_source() {
         .execute(&mut conn)
         .expect("insert module 1 image");
 
-    let list = get_photos_filtered(&mut conn, None, None, false).expect("get_photos_filtered");
+    let list = get_photos_filtered(&mut conn, None, None, None, false, false).expect("get_photos");
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].id, "img_m1_01");
     assert_eq!(list[0].image_id.as_deref(), Some("img_m1_01"));
@@ -103,47 +111,95 @@ fn test_get_photos_reads_module_01_image_source() {
     assert!((list[0].latitude - (-1.250)).abs() < 1e-6);
     assert!((list[0].altitude_agl - 95.0).abs() < 1e-6);
     assert!((list[0].heading_deg - 45.0).abs() < 1e-6);
+    let bounds = list[0].footprint_bounds.expect("footprint from altitude");
+    let (width_m, height_m) = aap_geo::ground_size_m(bounds);
+    assert!((width_m - 2.0 * 95.0 * 30f64.to_radians().tan()).abs() < 1e-6);
+    assert!((height_m / width_m - 0.75).abs() < 1e-9);
+    assert!(bounds[0] < 116.85 && bounds[2] > 116.85);
 }
 
 #[test]
-fn test_get_photos_filtered_skips_empty_newest_session() {
+fn test_get_photos_filtered_skips_empty_and_archived_newest_sessions() {
     let mut conn = open_in_memory_orm_db();
 
     insert_project(&mut conn, "proj_1", "Project A");
-    insert_session(&mut conn, "sess_old", "proj_1", "2026-11-29T08:00:00Z");
     insert_session(
         &mut conn,
-        "sess_new_empty",
+        "sess_active_old",
         "proj_1",
+        "active",
+        "2026-11-29T08:00:00Z",
+    );
+    insert_session(
+        &mut conn,
+        "sess_active_empty",
+        "proj_1",
+        "active",
         "2026-11-30T08:00:00Z",
     );
+    insert_session(
+        &mut conn,
+        "sess_archived_newest",
+        "proj_1",
+        "archived",
+        "2026-12-01T08:00:00Z",
+    );
 
-    diesel::insert_into(image::table)
-        .values((
-            image::id.eq("img_old_1"),
-            image::session_id.eq("sess_old"),
-            image::file_path.eq("/lib/projects/proj_1/sessions/sess_old/images/DJI_0001.JPG"),
-            image::location_lat.eq(Some(-1.221)),
-            image::location_lon.eq(Some(116.859)),
-            image::captured_at.eq(Some("2026-11-29T08:05:00Z")),
-            image::gps_altitude_m.eq(Some(80.0)),
-            image::heading_deg.eq(Some(90.0)),
-            image::analysis_ready.eq(Some(1)),
-        ))
-        .execute(&mut conn)
-        .expect("insert image into older session");
+    insert_geotagged_image(
+        &mut conn,
+        "img_old_1",
+        "sess_active_old",
+        "/lib/projects/proj_1/sessions/sess_active_old/images/DJI_0001.JPG",
+        "2026-11-29T08:05:00Z",
+    );
+    insert_geotagged_image(
+        &mut conn,
+        "img_arch_1",
+        "sess_archived_newest",
+        "/lib/projects/proj_1/sessions/sess_archived_newest/images/DJI_0099.JPG",
+        "2026-12-01T08:05:00Z",
+    );
 
-    let list = get_photos_filtered(&mut conn, Some("proj_1"), None, true).expect("filtered");
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0].id, "img_old_1");
-    assert_eq!(list[0].session_id.as_deref(), Some("sess_old"));
+    // Default latest_populated_session_only must pick active session, never archived
+    let latest = get_photos_filtered(&mut conn, Some("proj_1"), None, None, true, false)
+        .expect("latest active");
+    assert_eq!(latest.len(), 1);
+    assert_eq!(latest[0].id, "img_old_1");
+    assert_eq!(latest[0].session_id.as_deref(), Some("sess_active_old"));
+
+    // AllActive must exclude archived sessions
+    let all_active = get_photos_filtered(&mut conn, Some("proj_1"), None, None, false, false)
+        .expect("all active");
+    assert_eq!(all_active.len(), 1);
+    assert_eq!(all_active[0].id, "img_old_1");
+
+    // Requesting archived session explicitly with include_archived=false returns empty
+    let archived_blocked = get_photos_filtered(
+        &mut conn,
+        Some("proj_1"),
+        Some("sess_archived_newest"),
+        None,
+        false,
+        false,
+    )
+    .expect("archived blocked");
+    assert!(archived_blocked.is_empty());
+
+    // Summary lists only active sessions and tracks archived count
+    let summary = get_project_photo_sessions(&mut conn, Some("proj_1")).expect("summary");
+    assert_eq!(summary.archived_session_count, 1);
+    assert_eq!(summary.active_sessions.len(), 2);
+    assert_eq!(
+        summary.default_session_id.as_deref(),
+        Some("sess_active_old")
+    );
 }
 
 #[test]
 fn test_get_photos_filtered_isolates_by_project() {
     let mut conn = open_in_memory_orm_db();
 
-    for (pid, sid, iid, path) in [
+    [
         (
             "proj_a",
             "sess_a",
@@ -156,33 +212,37 @@ fn test_get_photos_filtered_isolates_by_project() {
             "img_b",
             "/lib/projects/proj_b/sessions/sess_b/images/B.JPG",
         ),
-    ] {
+    ]
+    .into_iter()
+    .for_each(|(pid, sid, iid, path)| {
         insert_project(&mut conn, pid, pid);
-        insert_session(&mut conn, sid, pid, "2026-11-29T08:00:00Z");
-        diesel::insert_into(image::table)
-            .values((
-                image::id.eq(iid),
-                image::session_id.eq(sid),
-                image::file_path.eq(path),
-                image::location_lat.eq(Some(-1.22)),
-                image::location_lon.eq(Some(116.86)),
-                image::captured_at.eq(Some("2026-11-29T08:10:00Z")),
-                image::gps_altitude_m.eq(Some(75.0)),
-                image::heading_deg.eq(Some(10.0)),
-                image::analysis_ready.eq(Some(1)),
-            ))
-            .execute(&mut conn)
-            .expect("insert image");
-    }
+        insert_session(&mut conn, sid, pid, "active", "2026-11-29T08:00:00Z");
+        insert_geotagged_image(&mut conn, iid, sid, path, "2026-11-29T08:10:00Z");
+    });
 
-    let only_a = get_photos_filtered(&mut conn, Some("proj_a"), None, true).expect("proj_a");
+    let only_a =
+        get_photos_filtered(&mut conn, Some("proj_a"), None, None, true, false).expect("proj_a");
     assert_eq!(only_a.len(), 1);
     assert_eq!(only_a[0].id, "img_a");
 
-    let only_b = get_photos_filtered(&mut conn, Some("proj_b"), None, true).expect("proj_b");
+    let only_b =
+        get_photos_filtered(&mut conn, Some("proj_b"), None, None, true, false).expect("proj_b");
     assert_eq!(only_b.len(), 1);
     assert_eq!(only_b[0].id, "img_b");
 
-    let none = get_photos_filtered(&mut conn, Some("proj_missing"), None, true).expect("missing");
+    // Cross-project session_id must not leak
+    let cross = get_photos_filtered(
+        &mut conn,
+        Some("proj_b"),
+        Some("sess_a"),
+        None,
+        false,
+        false,
+    )
+    .expect("cross");
+    assert!(cross.is_empty());
+
+    let none = get_photos_filtered(&mut conn, Some("proj_missing"), None, None, true, false)
+        .expect("missing");
     assert!(none.is_empty());
 }

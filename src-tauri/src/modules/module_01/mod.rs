@@ -22,6 +22,7 @@ pub mod drone_recipe;
 pub mod error;
 pub mod exposure_detection;
 pub mod flight_session;
+pub mod footprint;
 pub mod gsd;
 pub mod gsd_backfill;
 pub mod heading_backfill;

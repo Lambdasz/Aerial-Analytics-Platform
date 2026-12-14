@@ -13,20 +13,19 @@
 //! ```text
 //! src-tauri/src/modules/module_03/
 //! ├── mod.rs                        # Root facade, submodule declarations, and architectural documentation
-//! ├── db_io.rs                      # Shared Diesel ORM SQLite connection handle (WAL + FK)
-//! ├── schema.rs                     # Idempotent SQLite DDL migrations (8 Module 03 tables)
-//! ├── orm_schema.rs                 # Diesel table! macros and relational joinable! definitions
+//! ├── orm/                          # Pure Diesel ORM persistence layer (MapStore, orm_schema, type-safe DDL builder, migrations)
 //! ├── ipc_handler.rs                # Centralized IPC wrappers, primary-instance guard, and serde helpers
+//! ├── session_scope_logic.rs        # Pure project/session scope filtering for AOI & annotations
 //! ├── storage_utils.rs              # Binary asset storage root resolution and filename sanitization
 //! ├── error.rs                      # MapControllerError and OrthoImportError domain errors
 //! ├── state.rs                      # Module03State storage root and orthomosaic facade
-//! ├── aoi/                          # Area of Interest (AOI) domain (SQLite `aoi`)
-//! ├── annotations/                  # User vector annotations domain (SQLite `annotation`)
+//! ├── aoi/                          # Area of Interest (AOI) domain (ORM `aoi`)
+//! ├── annotations/                  # User vector annotations domain (ORM `annotation`)
 //! ├── geometry/                     # Pure geospatial math (Haversine, Shoelace, projection, validation)
-//! ├── layers/                       # Map layer metadata and rendering state (SQLite `layer`)
-//! ├── ortho_source/                 # Orthomosaic GeoTIFF/raster pipeline (SQLite `ortho_image`, `import_job`)
-//! ├── photos/                       # Geotagged drone photo markers (SQLite `photo` + Module 01 `image`)
-//! └── sp_result/                    # Spatial AI results domain (SQLite `sp_result`, `sp_result_feature`)
+//! ├── layers/                       # Map layer metadata and rendering state (ORM `layer`)
+//! ├── ortho_source/                 # Orthomosaic GeoTIFF/raster pipeline (ORM `ortho_image`, `import_job`)
+//! ├── photos/                       # Geotagged drone photo markers (Module 01 `image` JOIN `session`)
+//! └── sp_result/                    # Spatial AI results domain (ORM `sp_result`, `sp_result_feature`)
 //! ```
 //!
 //! ### Frontend Source Tree (`src/modules/module-03/`)
@@ -87,34 +86,32 @@
 //!
 //! ## 4. Tauri IPC Command Index
 //!
-//! The following 33 Tauri IPC commands are registered under `map_controller`:
+//! The following 32 Tauri IPC commands are registered under `map_controller`:
 //!
 //! - **Geometry & Measurement**:
 //!   - [`measure_distance`](geometry::commands::measure_distance) — Computes distance across coordinate points.
 //!   - [`measure_area`](geometry::commands::measure_area) — Computes Shoelace area for polygon coordinates.
 //!   - [`measure_perimeter`](geometry::commands::measure_perimeter) — Computes geodesic perimeter for polygon.
 //! - **Area of Interest (AOI)**:
-//!   - [`save_new_aoi_cmd`](aoi::commands::save_new_aoi_cmd) — Constructs, validates, and persists new AOI.
-//!   - [`save_aoi`](aoi::commands::save_aoi) — Persists or updates AOI feature in SQLite.
+//!   - [`save_aoi`](aoi::commands::save_aoi) — Validates, computes metrics, and upserts AOI feature in SQLite.
 //!   - [`get_saved_aois`](aoi::commands::get_saved_aois) — Lists all stored AOI polygons.
 //!   - [`delete_saved_aoi`](aoi::commands::delete_saved_aoi) — Deletes an AOI polygon from SQLite.
 //! - **Map Layers**:
 //!   - [`get_saved_layers`](layers::commands::get_saved_layers) — Lists all registered map layer records.
+//!   - [`upsert_layer_state`](layers::commands::upsert_layer_state) — Persists visibility/opacity/z-index for a single layer.
+//!   - [`save_layers_order`](layers::commands::save_layers_order) — Persists stacked layer z-index order atomically.
 //! - **Vector Annotations**:
 //!   - [`create_annotation_cmd`](annotations::commands::create_annotation_cmd) — Creates and persists user annotation.
-//!   - [`get_saved_annotations`](annotations::commands::get_saved_annotations) — Lists all stored vector annotations.
-//!   - [`get_annotation_by_id`](annotations::commands::get_annotation_by_id) — Fetches single annotation by ID.
+//!   - [`get_saved_annotations`](annotations::commands::get_saved_annotations) — Lists stored vector annotations scoped by project/session.
 //!   - [`update_annotation_cmd`](annotations::commands::update_annotation_cmd) — Updates an existing vector annotation.
 //!   - [`delete_annotation_cmd`](annotations::commands::delete_annotation_cmd) — Removes vector annotation from storage.
 //! - **Spatial AI Results**:
-//!   - [`save_spatial_result`](sp_result::commands::save_spatial_result) — Persists AI classification or detection result.
 //!   - [`get_saved_spatial_results`](sp_result::commands::get_saved_spatial_results) — Loads full spatial result trees.
 //!   - [`get_saved_spatial_results_summary`](sp_result::commands::get_saved_spatial_results_summary) — Loads lightweight result summaries.
 //!   - [`get_saved_spatial_result`](sp_result::commands::get_saved_spatial_result) — Loads single spatial result by ID.
 //!   - [`update_saved_spatial_result`](sp_result::commands::update_saved_spatial_result) — Updates result metadata and syncs photos.
 //!   - [`count_spatial_result_dependents`](sp_result::commands::count_spatial_result_dependents) — Counts dependent layers.
 //!   - [`delete_saved_spatial_result`](sp_result::commands::delete_saved_spatial_result) — Deletes spatial result from storage.
-//!   - [`check_spatial_result_manual_edits`](sp_result::commands::check_spatial_result_manual_edits) — Checks for manual edits.
 //! - **Orthomosaic Rasters**:
 //!   - [`list_ortho_images`](ortho_source::commands::list_ortho_images) — Lists all registered orthomosaics.
 //!   - [`get_ortho_image`](ortho_source::commands::get_ortho_image) — Fetches single orthomosaic metadata.
@@ -185,15 +182,14 @@
 
 pub mod annotations;
 pub mod aoi;
-pub mod db_io;
 pub mod error;
 pub mod geometry;
 pub mod ipc_handler;
 pub mod layers;
-pub mod orm_schema;
+pub mod orm;
 pub mod ortho_source;
 pub mod photos;
-pub mod schema;
+pub mod session_scope_logic;
 pub mod sp_result;
 pub mod state;
 pub mod storage_utils;
@@ -202,4 +198,4 @@ pub mod types;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub use schema::{backfill_annotation_metrics, migrate_map_schema};
+pub use orm::{db_io, orm_schema, MapStore};

@@ -31,6 +31,7 @@ fn image_row(session_id: Uuid, file_path: &str, content_hash: Option<&str>) -> I
         relative_altitude_m: None,
         gsd_m: None,
         gsd_source: None,
+        footprint_bounds: None,
     }
 }
 
@@ -62,6 +63,7 @@ fn img(captured_at: &str) -> Image {
         relative_altitude_m: None,
         gsd_m: None,
         gsd_source: None,
+        footprint_bounds: None,
     }
 }
 

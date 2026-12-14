@@ -160,7 +160,6 @@ src/modules/module-03/
 ├── store/                        # Penyimpan state lintas komponen
 │   └── ImageSyncContext.tsx      # Penyedia konteks penyorotan gambar aktif yang tersinkronisasi
 └── docs/                         # Spesifikasi internal dan dokumen referensi
-    ├── Proyek.md                 # Salinan spesifikasi proyek PBL 2026
     ├── README_UMUM.md            # Gambaran umum visualisasi aerial
     └── README_modul3.md          # Catatan teknis kebutuhan Modul 03
 ```

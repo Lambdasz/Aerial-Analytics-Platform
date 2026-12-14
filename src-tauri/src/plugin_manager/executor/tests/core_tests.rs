@@ -3,13 +3,16 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::fixtures::make_bundle;
+use crate::plugin_manager::error::PluginError;
 use crate::plugin_manager::executor::parsing_and_guards::{
     kill_target, parse_progress_line, should_emit_progress,
 };
 use crate::plugin_manager::executor::types_and_gating::{
-    build_execution_payload, extract_execution_target, verify_plugin_executable, JobProgress,
-    KillTarget, StartJobRequestDto,
+    build_execution_payload, extract_execution_target, resolve_completion_outcome,
+    resolve_effective_parameters, CompletionEvent, JobProgress, JobStatusDto, KillTarget,
+    StartJobRequestDto,
 };
+use crate::plugin_manager::models::StandardJobResultDto;
 use crate::plugin_manager::registry::PluginRegistry;
 
 mod kill_guard_tests {
@@ -175,7 +178,7 @@ fn test_build_execution_payload_conforms_to_schema() {
 #[test]
 fn test_execution_gating_unregistered_plugin_rejected() {
     let registry = PluginRegistry::new();
-    let err = verify_plugin_executable("nonexistent-plugin", &registry).unwrap_err();
+    let err = extract_execution_target("nonexistent-plugin", &registry).unwrap_err();
     assert_eq!(err.code(), "PLUGIN_UNAVAILABLE");
 }
 
@@ -184,7 +187,7 @@ fn test_execution_gating_disabled_plugin_rejected() {
     let mut registry = PluginRegistry::new();
     registry.register(make_bundle("disabled-plugin", false, None));
 
-    let err = verify_plugin_executable("disabled-plugin", &registry).unwrap_err();
+    let err = extract_execution_target("disabled-plugin", &registry).unwrap_err();
     assert_eq!(err.code(), "PLUGIN_UNAVAILABLE");
 }
 
@@ -193,7 +196,7 @@ fn test_execution_gating_enabled_plugin_accepted() {
     let mut registry = PluginRegistry::new();
     registry.register(make_bundle("enabled-plugin", true, None));
 
-    let res = verify_plugin_executable("enabled-plugin", &registry);
+    let res = extract_execution_target("enabled-plugin", &registry);
     assert!(res.is_ok());
 }
 
@@ -211,4 +214,117 @@ fn test_extract_execution_target_returns_defaults_and_custom_timeout() {
 
     let custom_target = extract_execution_target("custom-timeout", &registry).unwrap();
     assert_eq!(custom_target.timeout_seconds, 180);
+}
+
+#[test]
+fn test_job_status_is_terminal_only_after_the_job_ends() {
+    assert!(!JobStatusDto::Queued.is_terminal());
+    assert!(!JobStatusDto::Running {
+        progress_pct: 10,
+        stage: "x".to_string()
+    }
+    .is_terminal());
+    assert!(JobStatusDto::Completed {
+        execution_time_ms: 1
+    }
+    .is_terminal());
+    assert!(JobStatusDto::Failed {
+        error: "e".to_string()
+    }
+    .is_terminal());
+    assert!(JobStatusDto::Aborted.is_terminal());
+}
+
+fn result_dto(status: &str, error: Option<&str>) -> StandardJobResultDto {
+    StandardJobResultDto {
+        job_id: "exec_1".to_string(),
+        execution_time_ms: 42,
+        status: status.to_string(),
+        metrics: HashMap::new(),
+        artifacts: HashMap::new(),
+        error: error.map(str::to_string),
+    }
+}
+
+#[test]
+fn test_completion_outcome_success_is_completed_with_result() {
+    let outcome = resolve_completion_outcome("exec_1", Ok(result_dto("success", None)));
+    assert!(matches!(
+        outcome.status,
+        JobStatusDto::Completed {
+            execution_time_ms: 42
+        }
+    ));
+    assert!(outcome.result.is_some());
+    assert!(matches!(outcome.event, CompletionEvent::Result(_)));
+}
+
+#[test]
+fn test_completion_outcome_reported_failure_keeps_result_and_message() {
+    let with_msg = resolve_completion_outcome("exec_1", Ok(result_dto("failure", Some("boom"))));
+    assert!(matches!(&with_msg.status, JobStatusDto::Failed { error } if error == "boom"));
+    assert!(with_msg.result.is_some());
+
+    let without_msg = resolve_completion_outcome("exec_1", Ok(result_dto("failure", None)));
+    assert!(matches!(
+        &without_msg.status,
+        JobStatusDto::Failed { error } if error == "Plugin reported execution failure"
+    ));
+}
+
+#[test]
+fn test_completion_outcome_supervision_error_has_no_result() {
+    let err = PluginError::ArtifactMissing("gone".to_string());
+    let expected = err.to_string();
+    let outcome = resolve_completion_outcome("exec_1", Err(err));
+    assert!(matches!(&outcome.status, JobStatusDto::Failed { error } if *error == expected));
+    assert!(outcome.result.is_none());
+    match outcome.event {
+        CompletionEvent::Failure(payload) => {
+            assert_eq!(payload["job_id"], "exec_1");
+            assert_eq!(payload["status"], "failure");
+            assert_eq!(payload["error"], expected);
+        }
+        CompletionEvent::Result(_) => panic!("expected a failure event"),
+    }
+}
+
+#[test]
+fn test_resolve_effective_parameters_precedence_layers() {
+    let schema_array = serde_json::json!([
+        { "name": "threshold", "type": "number", "default": 0.1 },
+        { "name": "index", "type": "select", "default": "exg" },
+        { "name": "grid_size", "type": "number", "default": 4 },
+        { "name": "optional_note", "type": "string", "default": null }
+    ]);
+    let custom_defaults = serde_json::json!({
+        "threshold": 0.25,
+        "index": "vari"
+    });
+    let overrides = HashMap::from([
+        ("index".to_string(), serde_json::json!("exr")),
+        ("extra_flag".to_string(), serde_json::json!(true)),
+    ]);
+
+    let resolved = resolve_effective_parameters(&schema_array, &custom_defaults, &overrides);
+
+    assert_eq!(resolved.get("threshold"), Some(&serde_json::json!(0.25)));
+    assert_eq!(resolved.get("index"), Some(&serde_json::json!("exr")));
+    assert_eq!(resolved.get("grid_size"), Some(&serde_json::json!(4)));
+    assert_eq!(resolved.get("extra_flag"), Some(&serde_json::json!(true)));
+    assert!(!resolved.contains_key("optional_note"));
+
+    // Also supports wrapped `{ parameters: [...] }` schema objects
+    let schema_object = serde_json::json!({
+        "schema_version": 1,
+        "parameters": [
+            { "name": "confidence", "type": "number", "default": 0.3 }
+        ]
+    });
+    let resolved_obj =
+        resolve_effective_parameters(&schema_object, &serde_json::json!({}), &HashMap::new());
+    assert_eq!(
+        resolved_obj.get("confidence"),
+        Some(&serde_json::json!(0.3))
+    );
 }

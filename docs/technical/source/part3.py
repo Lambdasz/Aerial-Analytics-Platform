@@ -41,7 +41,7 @@ def chapter_module7():
         "as an implementation detail of the detector: the bridge reads the image path and the "
         "confidence threshold, runs the model, and writes detections back as JSON. The platform's "
         "supervisor never sees the bridge; it sees one plugin process and its progress lines, which "
-        "is exactly the isolation the brief asks for.")]
+        "is exactly the isolation the design asks for.")]
     story += [mk.table([
         ["Item", "Value"],
         ["Crate", cin("plugins/tree_detection/")],
@@ -81,7 +81,7 @@ def chapter_module7():
     ])
     story += [H2("Status and limits")]
     story += mk.bullets([
-        "All eight brief features are implemented in Rust around the detector interface.",
+        "All eight features are implemented in Rust around the detector interface.",
         "The pre-trained model is general-purpose. It was not trained on the project's study area, "
         "and no accuracy figure is claimed here; a defensible count needs a labelled sample and a "
         "stated precision and recall.",
@@ -143,7 +143,7 @@ def chapter_module8():
          "user"],
     ], [26, 74])]
     story += [P(
-        "Custom class definitions are what the brief calls project-defined categories. They are data, "
+        "Custom class definitions provide the project-defined categories. They are data, "
         "not code: a class set is a JSON document, so two projects can classify the same imagery into "
         "different vocabularies without a rebuild — provided the model has a head for those classes, "
         "which is the honest constraint behind the feature.")]
@@ -276,7 +276,7 @@ def chapter_module10():
 
     story += [H2("Structure")]
     story += mk.bullets([
-        cin("modules/module_10/analysis/") + " — the pure functions behind the brief's items 10.1 to "
+        cin("modules/module_10/analysis/") + " — the pure functions behind items 10.1 to "
         "10.7: observation periods, before/after pairing, coverage change, land-cover and tree-count "
         "comparison, magnitude, significant areas.",
         cin("modules/module_10/coverage.rs") + " — ExG coverage from an image file, the fallback when "
@@ -508,7 +508,7 @@ def chapter_verification():
     story = mk.chapter(
         "19", "Verification, Reproach and Gaps",
         "What the test suite actually covers, how a claim in this document can be checked, and where "
-        "the implementation is thinner than the brief.",
+        "the implementation is thinner than the plan.",
         "Quality")
 
     story += [H2("The test inventory")]
@@ -561,7 +561,7 @@ def chapter_verification():
 
     story += [H2("Gaps, stated plainly")]
     story += [P(
-        "The brief asks for a project that is verifiable, functionally built and ready for open "
+        "The project aims to be verifiable, functionally built and ready for open "
         "source. The first two are argued in chapters 3 and 19; the third has a list of things that a "
         "maintainer would want before publishing a release. They are listed here rather than hidden "
         "in an issue tracker.")]
@@ -623,7 +623,7 @@ def appendices():
         "Appendix")
 
     story += [P(
-        "The registry in " + cin("lib.rs") + " holds 115 entries at this commit. The counts below are "
+        "The registry in " + cin("lib.rs") + " holds 125 entries at this commit. The counts below are "
         "the " + cin("#[tauri::command]") + " functions declared per file; one of them (" +
         cin("commands/e2e_tests.rs") + ") exists only for tests. Module 3's 39 commands are declared "
         "inside " + cin("modules/module_03/") + " and listed in section 9.5.")]

@@ -347,7 +347,7 @@ def chapter_module2():
         "validation, isolated execution, progress, cancellation and result storage.",
         "Installation is a local archive, not a registry download. There is no signature check and no "
         "version resolution: the archive is trusted as delivered by the user, which is acceptable for "
-        "a course deliverable and is the first thing to harden before a public plugin ecosystem.",
+        "an early release and is the first thing to harden before a public plugin ecosystem.",
         "WASM is a declared runtime type in the schema and the manifest model, but no shipped plugin "
         "uses it; the executor's tested path is the subprocess.",
         "Health checks are only as honest as the plugin's implementation; the platform cannot verify "
@@ -556,7 +556,7 @@ def chapter_module5():
 
     story += [H2("What it does")]
     story += [P(
-        "The brief asks for coverage estimation, area calculation, classification, zonation, plot "
+        "The module asks for coverage estimation, area calculation, classification, zonation, plot "
         "analysis and multi-plot comparison. The plugin answers all six from one input — a vegetation "
         "mask — and adds the thing a percentage alone cannot give: where the coverage sits. Its "
         "zonation layer subdivides the frame into an N×N grid, measures each cell, and returns a "
@@ -682,7 +682,7 @@ def chapter_module6():
         "non-mutating MVC — " + cin("models") + ", " + cin("utils") + ", " + cin("domain") + ", " +
         cin("views") + ", " + cin("controllers") + " and external " + cin("tests/") + " — with fixed "
         "arity of at most two parameters per function, which is the crate's own statement of the "
-        "brief's functional requirement.")]
+        "functional requirement.")]
     story += [H2("Status and limits")]
     story += mk.bullets([
         "Implemented and unit-tested; integrates directly with Module 4 in " + cin("module4") +

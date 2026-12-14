@@ -1,8 +1,8 @@
-//! Berkas ini mendefinisikan tipe error terpadu untuk Map Controller (Modul 3).
+//! Unified error types for Map Controller (Module 3).
 //!
-//! Tipe Error yang Didefinisikan:
-//! - `MapControllerError`: Enum error domain untuk operasi peta, geometri, dan persistensi I/O.
-//! - `OrthoImportError`: Enum error terperinci untuk alur impor citra orthomosaic dan GeoTIFF.
+//! Defined error types:
+//! - `MapControllerError`: Domain error enum for map operations, geometry, and persistence I/O.
+//! - `OrthoImportError`: Detailed error enum for orthomosaic and GeoTIFF import workflows.
 
 use thiserror::Error;
 
@@ -32,7 +32,7 @@ pub enum MapControllerError {
     #[error("Not found: {0}")]
     NotFound(String),
 
-    /// Kesalahan khusus alur impor citra orthomosaic.
+    /// Error specific to the orthomosaic image import pipeline.
     #[error(transparent)]
     OrthoImport(#[from] OrthoImportError),
 }
@@ -64,27 +64,27 @@ impl From<MapControllerError> for crate::plugin_manager::error::CommandError {
 impl From<diesel::result::Error> for MapControllerError {
     /// Converts a Diesel ORM error into a [`MapControllerError::StorageError`].
     fn from(err: diesel::result::Error) -> Self {
-        MapControllerError::StorageError(format!("Kesalahan ORM SQLite: {err}"))
+        MapControllerError::StorageError(format!("SQLite ORM error: {err}"))
     }
 }
 
-/// Kesalahan spesifik pada alur impor citra orthomosaic dual-mode (Opsi A dan Opsi B).
+/// Specific errors for the dual-mode orthomosaic image import pipeline (Option A and Option B).
 #[derive(Error, Debug, Clone, PartialEq)]
 pub enum OrthoImportError {
-    /// Format berkas tidak dikenali atau tidak didukung.
-    #[error("Format berkas tidak dikenali atau tidak didukung: {0}")]
+    /// Unrecognized or unsupported file format.
+    #[error("Unrecognized or unsupported file format: {0}")]
     FormatTidakDidukung(String),
 
-    /// Kompresi TIFF tidak didukung (mis. JPEG-in-TIFF kompleks atau WebP).
-    #[error("Kompresi TIFF '{0}' belum didukung")]
+    /// Unsupported TIFF compression (e.g., complex JPEG-in-TIFF or WebP).
+    #[error("Unsupported TIFF compression '{0}'")]
     KompresiTidakDidukung(String),
 
-    /// Berkas terpotong atau korup.
-    #[error("Berkas citra rusak atau tidak lengkap: {0}")]
+    /// File is truncated or corrupted.
+    #[error("Image file is corrupted or incomplete: {0}")]
     FileKorup(String),
 
-    /// Dimensi, resolusi, atau ukuran berkas melampaui batas aman.
-    #[error("Melebihi batas aman: {message}")]
+    /// Image dimensions, resolution, or file size exceed safety limits.
+    #[error("Exceeds safety limit: {message}")]
     MelebihiBatas {
         width: u32,
         height: u32,
@@ -92,41 +92,41 @@ pub enum OrthoImportError {
         message: String,
     },
 
-    /// Koordinat WGS84 tidak valid (mis. south >= north atau west >= east).
-    #[error("Batas koordinat tidak valid: {0}")]
+    /// Invalid WGS84 coordinates (e.g., south >= north or west >= east).
+    #[error("Invalid coordinate bounds: {0}")]
     KoordinatTidakValid(String),
 
-    /// Kode CRS belum didukung oleh converter murni.
-    #[error("Sistem koordinat citra ({0}) belum didukung otomatis")]
+    /// CRS code is not yet supported by the pure converter.
+    #[error("Image coordinate reference system ({0}) is not automatically supported")]
     CrsTidakDidukung(String),
 
-    /// Berkas memuat nilai rotasi/shear affine non-nol.
-    #[error("Citra memiliki rotasi/kemiringan ({0} rad). Peta hanya mendukung citra tegak lurus (North-up)")]
+    /// File contains non-zero affine rotation/shear values.
+    #[error("Image contains rotation/shear ({0} rad). The map only supports north-up imagery")]
     RotasiTidakDidukung(f64),
 
-    /// Ruang hard disk tidak mencukupi.
-    #[error("Penyimpanan disk tidak mencukupi: {0}")]
+    /// Insufficient disk space.
+    #[error("Insufficient disk space: {0}")]
     DiskPenuh(String),
 
-    /// Ada job impor lain yang sedang aktif.
-    #[error("Proses impor lain sedang berlangsung (Job ID: {0})")]
+    /// Another import job is currently active.
+    #[error("Another import process is already running (Job ID: {0})")]
     JobSedangBerjalan(String),
 
-    /// Proses dibatalkan oleh pengguna via tombol Batalkan.
-    #[error("Proses impor citra telah dibatalkan oleh pengguna")]
+    /// Process was cancelled by the user via the Cancel button.
+    #[error("Image import process was cancelled by the user")]
     Dibatalkan,
 
-    /// Instansi aplikasi lain sedang berjalan dan memegang kunci eksklusif.
-    #[error("Instansi aplikasi lain sedang berjalan: {0}")]
+    /// Another application instance is running and holds the exclusive lock.
+    #[error("Another application instance is already running: {0}")]
     AplikasiSudahBerjalan(String),
 
-    /// Kesalahan internal tak terduga.
-    #[error("Terjadi kesalahan internal: {0}")]
+    /// Unexpected internal error.
+    #[error("An internal error occurred: {0}")]
     InternalError(String),
 }
 
 impl OrthoImportError {
-    /// Mengembalikan kode error standar untuk matching programmatic di frontend.
+    /// Returns a standard error code for programmatic matching on the frontend.
     pub fn code(&self) -> &'static str {
         match self {
             Self::FormatTidakDidukung(_) => "FORMAT_TIDAK_DIDUKUNG",
@@ -144,51 +144,50 @@ impl OrthoImportError {
         }
     }
 
-    /// Mengembalikan pesan ramah pengguna dalam Bahasa Indonesia sesuai matriks dokumen desain.
+    /// Returns a user-friendly message (English fallback) per the design matrix.
     pub fn user_friendly_message(&self) -> String {
         match self {
             Self::FormatTidakDidukung(_) => {
-                "Format berkas tidak dikenali atau tidak didukung. Harap gunakan berkas TIFF, Baseline JPEG, atau PNG dalam format warna RGB/RGBA.".to_string()
+                "Unrecognized or unsupported file format. Please use TIFF, Baseline JPEG, or PNG in RGB/RGBA color format.".to_string()
             }
             Self::KompresiTidakDidukung(kompresi) => {
                 format!(
-                    "Kompresi TIFF '{}' belum didukung oleh decoder pure Rust. Harap ekspor ulang berkas dengan kompresi Deflate, LZW, atau Uncompressed (Tiled GeoTIFF).",
+                    "TIFF compression '{}' is not supported by the pure Rust decoder. Please re-export the file using Deflate, LZW, or Uncompressed (Tiled GeoTIFF).",
                     kompresi
                 )
             }
             Self::FileKorup(_) => {
-                "Berkas citra rusak atau tidak lengkap sehingga tidak dapat diproses.".to_string()
+                "The image file is corrupted or incomplete and cannot be processed.".to_string()
             }
             Self::MelebihiBatas { message, .. } => message.clone(),
             Self::KoordinatTidakValid(_) => {
-                "Batas koordinat tidak valid: Lintang Selatan harus lebih kecil dari Lintang Utara, dan Bujur Barat harus lebih kecil dari Bujur Timur.".to_string()
+                "Invalid coordinate bounds: South latitude must be less than North latitude, and West longitude must be less than East longitude.".to_string()
             }
             Self::CrsTidakDidukung(crs) => {
                 format!(
-                    "Sistem koordinat citra ({}) belum didukung otomatis. Anda dapat memasukkan koordinat batas WGS84 secara manual.",
+                    "Image coordinate reference system ({}) is not automatically supported. You can enter WGS84 bounding coordinates manually.",
                     crs
                 )
             }
             Self::RotasiTidakDidukung(_) => {
-                "Citra memiliki orientasi rotasi/kemiringan. Peta hanya mendukung citra tegak lurus (North-up).".to_string()
+                "The image contains rotation or shear. The map only supports north-up imagery."
+                    .to_string()
             }
             Self::DiskPenuh(req) => {
                 format!(
-                    "Penyimpanan disk tidak mencukupi. Membutuhkan setidaknya {} ruang kosong.",
+                    "Insufficient disk space. At least {} of free space is required.",
                     req
                 )
             }
             Self::JobSedangBerjalan(_) => {
-                "Proses impor lain sedang berlangsung. Harap tunggu hingga selesai atau batalkan job aktif.".to_string()
+                "Another import process is already running. Please wait for it to finish or cancel the active job.".to_string()
             }
             Self::AplikasiSudahBerjalan(_) => {
-                "Instansi aplikasi lain sedang berjalan. Operasi penyimpanan dan impor dibatasi untuk mencegah konflik data.".to_string()
+                "Another application instance is already running. Save and import operations are restricted to prevent data conflicts.".to_string()
             }
-            Self::Dibatalkan => {
-                "Proses impor citra telah dibatalkan oleh pengguna.".to_string()
-            }
+            Self::Dibatalkan => "The image import process was cancelled by the user.".to_string(),
             Self::InternalError(d) => {
-                format!("Terjadi kesalahan internal saat memproses citra: {}", d)
+                format!("An internal error occurred while processing the image: {}", d)
             }
         }
     }
@@ -209,7 +208,7 @@ impl From<tiff::TiffError> for OrthoImportError {
     fn from(err: tiff::TiffError) -> Self {
         match err {
             tiff::TiffError::FormatError(e) => {
-                OrthoImportError::FileKorup(format!("Berkas TIFF rusak atau tidak valid: {}", e))
+                OrthoImportError::FileKorup(format!("Corrupted or invalid TIFF file: {}", e))
             }
             tiff::TiffError::UnsupportedError(e) => match e {
                 tiff::TiffUnsupportedError::UnsupportedCompressionMethod(c) => {
@@ -219,7 +218,7 @@ impl From<tiff::TiffError> for OrthoImportError {
                     OrthoImportError::FormatTidakDidukung(format!("{:?}", c))
                 }
                 other => OrthoImportError::FormatTidakDidukung(format!(
-                    "Fitur TIFF belum didukung: {}",
+                    "Unsupported TIFF feature: {}",
                     other
                 )),
             },
@@ -227,15 +226,12 @@ impl From<tiff::TiffError> for OrthoImportError {
                 width: 0,
                 height: 0,
                 max_dimension: 0,
-                message: "Ukuran atau dimensi data TIFF melebihi batas decoding internal"
-                    .to_string(),
+                message: "TIFF data size or dimensions exceed internal decoding limits".to_string(),
             },
             tiff::TiffError::IoError(e) => {
-                OrthoImportError::InternalError(format!("Kesalahan I/O berkas TIFF: {}", e))
+                OrthoImportError::InternalError(format!("TIFF file I/O error: {}", e))
             }
-            other => {
-                OrthoImportError::FileKorup(format!("Kesalahan membaca berkas TIFF: {}", other))
-            }
+            other => OrthoImportError::FileKorup(format!("Failed to read TIFF file: {}", other)),
         }
     }
 }

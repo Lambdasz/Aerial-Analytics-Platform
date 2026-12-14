@@ -91,8 +91,27 @@ export const tasks = {
     "Scoring stopped. The remaining images continue when the app is opened again.",
   "tasks.blur.work.failedSub": "Scoring failed.",
 
+  "tasks.batch.meta.nothingToRun": "No analyses to run",
+  "tasks.batch.meta.running": "{done} of {total} analyses finished · {took}",
+  "tasks.batch.meta.done": "{total} analyses finished in {took} · finished {clock}",
+  "tasks.batch.meta.warn": "{succeeded} of {total} analyses succeeded · {failed} failed",
+  "tasks.batch.meta.cancelled": "Cancelled after {took} · {done} of {total} analyses finished",
+  "tasks.batch.meta.failed": "Failed after {took} · {error}",
+  "tasks.batch.work.skippedReason_one":
+    "{count} DNG image without a paired JPEG was skipped because plugins only process RGB images.",
+  "tasks.batch.work.skippedReason_other":
+    "{count} DNG images without a paired JPEG were skipped because plugins only process RGB images.",
+  "tasks.batch.work.starting": "Starting analysis…",
+  "tasks.batch.work.progress": "{done} of {total} analyses",
+  "tasks.batch.work.doneSub": "All plugin analyses finished and saved.",
+  "tasks.batch.work.warnWithError": "Some analyses failed. Last error: {error}",
+  "tasks.batch.work.warnSub": "Some analyses failed or timed out.",
+  "tasks.batch.work.cancelledSub": "Batch analysis stopped by the user.",
+  "tasks.batch.work.failedSub": "Batch analysis failed.",
+
   "tasks.bar.ariaLabel": "Status bar",
   "tasks.bar.scoring": "Scoring quality · {done}/{total}",
+  "tasks.bar.batch": "Running analysis · {done}/{total}",
   "tasks.bar.allDone": "All tasks finished",
   "tasks.bar.moreTasks_one": ", {count} other task",
   "tasks.bar.moreTasks_other": ", {count} other tasks",

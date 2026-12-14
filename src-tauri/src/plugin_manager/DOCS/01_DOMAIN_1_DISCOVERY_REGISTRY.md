@@ -31,8 +31,8 @@ Domain 1 discovers `plugin.yaml` contracts from disk, validates them against `sc
 
 | Function Name | Scope & Location | Input Parameters | Output Type | Purity / Category | Behavior Summary |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`discover_plugins`** | `pub(crate)` (`registry/discovery_io.rs`) | `plugins_dir: &Path` | `Result<Vec<PluginBundle>, PluginError>` | **I/O (Read FS) + `rayon` pure assembly** | Scans subdirectories for `plugin.yaml` (skipping legacy `manifest.json`-only or corrupt folders with warnings) and delegates validation/sorting to `build_discovery_output`. |
-| **`parse_and_validate_plugin_yaml`** | `pub(crate)` (`registry/manifest_validator.rs`) | `raw_yaml: &str` | `Result<ValidatedPluginContract, PluginError>` | **Pure Function** | Deserializes `UnifiedPluginContract`, rejects unknown top-level keys and non-string YAML keys, validates header fields/semver/IDs, and validates `parameters`, `inputs`, and `outputs`. |
+| **`discover_plugins`** | `pub(crate)` (`registry/discovery_io.rs`) | `plugins_dir: &Path` | `Result<Vec<PluginBundle>, PluginError>` | **I/O (Read FS) + `rayon` pure assembly** | Scans subdirectories inside `<app-data-dir>/plugins/` for `plugin.yaml` (skipping legacy `manifest.json`-only or corrupt folders with warnings) and delegates validation/sorting to `build_discovery_output`. |
+| **`parse_and_validate_plugin_yaml`** | `pub(crate)` (`registry/manifest_validator.rs`) | `raw_yaml: &str` | `Result<ValidatedPluginContract, PluginError>` | **Pure Function** | Deserializes `UnifiedPluginContract`, rejects unknown top-level keys and non-string YAML keys, validates header fields/semver/IDs, and validates `parameters`, `inputs`, `outputs`, `consumes`, and `assets`. |
 | **`is_compatible`** | `pub` (`registry/index.rs`) | `spec: &InputsSpec, target: &TargetDescriptorDto` | `bool` | **Pure Function** | Case-insensitively matches MIME type and granularity, checks AOI support, and enforces required metadata flags (`gps`, `altitude`, `resolution`). |
 | **`get_installed_plugins`** | `#[tauri::command]` (`commands/plugins.rs`) | `state: State<'_, AppState>` | `Result<Vec<PluginSummaryDto>, CommandError>` | **I/O (Read Lock)** | Acquires async read lock on `state.plugins` and projects `PluginSummaryDto` items via `PluginRegistry::get_summaries`. |
 | **`reload_plugins`** | `#[tauri::command]` (`commands/plugins.rs`) | `state: State<'_, AppState>` | `Result<Vec<PluginSummaryDto>, CommandError>` | **Blocking FS + Write Lock** | Rescans plugins directory on `spawn_blocking`, swaps `state.plugins` under write lock, and returns updated summaries. |
@@ -46,7 +46,7 @@ Domain 1 discovers `plugin.yaml` contracts from disk, validates them against `sc
 
 Registry DTOs and `PluginError` / `CommandError` live in `src-tauri/src/plugin_manager/models/registry_dto.rs` and `src-tauri/src/plugin_manager/error.rs`:
 
-- **`PluginSummaryDto`**: `id`, `name`, `version`, `author`, `category`, `description`, `tags`, `runtime_type`, `enabled`, `source`, `health_status`.
+- **`PluginSummaryDto`**: `id`, `name`, `version`, `author`, `category`, `description`, `tags`, `runtime_type`, `enabled`, `health_status`, `consumes` (`Vec<PluginConsumptionSummaryDto>`).
 - **`TargetDescriptorDto`**: `granularity`, `mime_type`, `has_gps`, `has_altitude`, `has_aoi`, `has_resolution`.
 - **`PluginDetailsDto`**: `manifest`, `parameters`, `inputs`, `outputs`, `install_path`, `enabled`, `custom_parameters`.
 - **`HealthStatusDto`**: `status` (`"healthy"` / `"unhealthy"`), `plugin_id`, `version`, `details`, `error`.

@@ -1,4 +1,4 @@
-//! The impure shell: files, clock, stdout progress, the Python bridge and exit
+//! The impure shell: files, clock, stdout progress, the ONNX model and exit
 //! codes. Everything it computes it gets from the pure modules.
 
 use std::fs;
@@ -11,12 +11,13 @@ use image::{DynamicImage, ImageDecoder, ImageReader, RgbImage};
 use serde_json::{json, Value};
 
 use crate::analysis::analyze;
-use crate::bridge;
+use crate::assets::{locate_model, ModelFile, ASSETS_ENV};
+use crate::deepforest::predict_views;
 use crate::detection::{detect_trees, DetectorSettings};
 use crate::error::{PluginError, Result};
 use crate::imaging::check_jpeg_integrity;
 use crate::location::image_bounds;
-use crate::model::Detector;
+use crate::onnx::{self, Model};
 use crate::output::{execution_result, failure_result, Artifact};
 use crate::overlay::{parse_overlay_style, render_overlay};
 use crate::payload::{execution_id_of, parse_payload, RunParameters};
@@ -140,20 +141,44 @@ fn read_photo(path: &Path) -> Result<RgbImage> {
     Ok(photo.into_rgb8())
 }
 
-/// Absolute checkpoint path, `""` for the released weights.
-fn checkpoint(parameters: &RunParameters) -> Result<String> {
+/// The released DeepForest model: the app's asset folder
+/// (`AAP_PLUGIN_ASSETS_DIR`) first, then the plugin folder.
+fn released_model(root: &Path) -> ModelFile {
+    let assets = std::env::var_os(ASSETS_ENV)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .map(|dir| std::path::absolute(&dir).unwrap_or(dir));
+    let root = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
+    locate_model(assets.as_deref(), Some(&root), Path::is_file)
+}
+
+/// The `.onnx` file a `deepforest` run loads: `model_path` (a fine-tuned
+/// model exported by `training/export_onnx.py`), else the released model.
+fn model_file(root: &Path, parameters: &RunParameters) -> Result<PathBuf> {
     let raw = parameters.model_path.trim();
-    if parameters.detector != Detector::DeepForest || raw.is_empty() {
-        return Ok(String::new());
+    if raw.is_empty() {
+        let released = released_model(root);
+        return if released.found {
+            Ok(released.path)
+        } else {
+            Err(PluginError::Inference(released.missing_message()))
+        };
     }
     let path = std::path::absolute(raw).map_err(|e| io_error(Path::new(raw), e))?;
-    if path.is_file() {
-        Ok(path.to_string_lossy().into_owned())
-    } else {
-        Err(PluginError::InvalidInput(format!(
-            "DeepForest checkpoint not found: {}",
+    let is_onnx = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("onnx"));
+    match (path.is_file(), is_onnx) {
+        (true, true) => Ok(path),
+        (true, false) => Err(PluginError::InvalidInput(format!(
+            "model_path must be an .onnx file; export a DeepForest checkpoint with \
+             training/export_onnx.py first: {}",
             path.display()
-        )))
+        ))),
+        (false, _) => Err(PluginError::InvalidInput(format!(
+            "DeepForest model not found: {}",
+            path.display()
+        ))),
     }
 }
 
@@ -179,7 +204,6 @@ fn execute(root: &Path, payload: &Value, result_path: &Path, started: Instant) -
     let request = parse_payload(payload)?;
     let id = request.execution_id.as_str();
     let photo = read_photo(Path::new(&request.image_path))?;
-    let model_path = checkpoint(&request.parameters)?;
     let style = parse_overlay_style(&read_text(&root.join("config.yaml"))?)?;
     let (_, version) = manifest_metadata(&read_text(&root.join("plugin.yaml"))?);
 
@@ -191,9 +215,13 @@ fn execute(root: &Path, payload: &Value, result_path: &Path, started: Instant) -
         gsd_cm: request.georef.gsd_m * 100.0,
     };
     let detection = detect_trees(&photo, &request.image_id, settings, |enhanced, views| {
-        bridge::predict(root, &model_path, enhanced, views, |done, total| {
-            emit_progress(id, 25 + 45 * done / total, "detecting_trees");
-        })
+        let mut model = Model::load(&model_file(root, &request.parameters)?)?;
+        predict_views(
+            enhanced,
+            views,
+            |chw, width, height| model.detect(chw, width, height),
+            |done, total| emit_progress(id, 25 + 45 * done / total, "detecting_trees"),
+        )
     })?;
     let processing_time_s = detect_started.elapsed().as_secs_f64();
 
@@ -292,10 +320,11 @@ pub fn run(root: &Path, input: &Path, output: &Path) -> ExitCode {
     }
 }
 
-/// `--healthcheck`: probes the plugin files and the DeepForest bridge (I/O),
-/// then reports the pure [`health_verdict`]. The process fails only when the
-/// plugin's own files are broken; a missing DeepForest is reported as
-/// `unhealthy` on stdout, because the default `deepforest` detector cannot run.
+/// `--healthcheck`: probes the plugin files, the ONNX build and the model
+/// file (I/O), then reports the pure [`health_verdict`]. The process fails
+/// only when the plugin's own files are broken; a missing model or ONNX
+/// Runtime is reported as `unhealthy` on stdout, because the default
+/// `deepforest` detector cannot run.
 pub fn healthcheck(root: &Path) -> ExitCode {
     let manifest = read_text(&root.join("plugin.yaml"));
     let config = read_text(&root.join("config.yaml")).and_then(|text| parse_overlay_style(&text));
@@ -305,15 +334,16 @@ pub fn healthcheck(root: &Path) -> ExitCode {
         .flatten()
         .map(|e| e.to_string())
         .collect();
-    let python_bridge = bridge::probe(root);
-    let deepforest_ready = python_bridge["deepforest_ready"].as_bool().unwrap_or(false);
-    let (status, error) = health_verdict(&file_problems, deepforest_ready);
+    let model = released_model(root);
+    let (status, error) = health_verdict(&file_problems, onnx::COMPILED, &model);
     let report = json!({
         "status": status,
         "plugin_id": plugin_id,
         "version": version,
         "runtime": "rust",
-        "python_bridge": python_bridge,
+        "onnx_runtime_enabled": onnx::COMPILED,
+        "model_path": model.path.display().to_string(),
+        "model_found": model.found,
         "error": error,
     });
     let text = serde_yaml::to_string(&report).unwrap_or_else(|_| report.to_string());
@@ -328,20 +358,21 @@ pub fn healthcheck(root: &Path) -> ExitCode {
 
 /// Health verdict from what the probe found. Pure.
 ///
-/// Healthy only when the plugin's files are usable and DeepForest can run,
-/// since `deepforest` is the default detector; the `stub` detector alone is a
-/// pipeline check, not a working plugin.
+/// Healthy only when the plugin's files are usable and DeepForest can run
+/// (built with the `onnx` feature, model downloaded), since `deepforest` is
+/// the default detector; the `stub` detector alone is a pipeline check, not a
+/// working plugin.
 pub fn health_verdict(
     file_problems: &[String],
-    deepforest_ready: bool,
+    onnx_compiled: bool,
+    model: &ModelFile,
 ) -> (&'static str, Option<String>) {
     let mut problems = file_problems.to_vec();
-    if !deepforest_ready {
-        problems.push(
-            "DeepForest is not installed, so the default 'deepforest' detector cannot run \
-             (only 'stub' works); run pip install -r requirements.txt"
-                .to_string(),
-        );
+    if !onnx_compiled {
+        problems.push(onnx::NOT_COMPILED.to_string());
+    }
+    if !model.found {
+        problems.push(model.missing_message());
     }
     if problems.is_empty() {
         ("healthy", None)
@@ -353,16 +384,40 @@ pub fn health_verdict(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Detector;
+
+    fn model(found: bool) -> ModelFile {
+        ModelFile {
+            path: PathBuf::from("/assets/models/deepforest-tree.onnx"),
+            found,
+        }
+    }
 
     #[test]
-    fn health_requires_files_and_deepforest() {
-        assert_eq!(health_verdict(&[], true), ("healthy", None));
-        let (status, error) = health_verdict(&[], false);
+    fn health_requires_files_onnx_and_the_model() {
+        assert_eq!(health_verdict(&[], true, &model(true)), ("healthy", None));
+        let (status, error) = health_verdict(&[], false, &model(true));
         assert_eq!(status, "unhealthy");
-        assert!(error.unwrap().contains("DeepForest is not installed"));
-        let (status, error) = health_verdict(&["bad config".to_string()], true);
+        assert!(error.unwrap().contains("'onnx' feature"));
+        let (status, error) = health_verdict(&["bad config".to_string()], true, &model(true));
         assert_eq!(status, "unhealthy");
         assert_eq!(error.as_deref(), Some("bad config"));
+        let (status, error) = health_verdict(&[], true, &model(false));
+        assert_eq!(status, "unhealthy");
+        let error = error.unwrap();
+        assert!(error.contains("deepforest-tree.onnx") && error.contains("Plugin Manager"));
+    }
+
+    #[test]
+    fn plugin_yaml_declares_the_model_as_an_asset() {
+        let manifest = read_yaml(&root().join("plugin.yaml"));
+        let declared: Vec<&str> = manifest["assets"]
+            .as_array()
+            .expect("plugin.yaml lists the model under assets:")
+            .iter()
+            .filter_map(|asset| asset["path"].as_str())
+            .collect();
+        assert_eq!(declared, [crate::assets::MODEL]);
     }
 
     #[test]

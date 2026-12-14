@@ -1760,3 +1760,1659 @@ fn e2e_dngs_imported_after_their_jpegs_are_scored_link_retroactively_and_are_not
         "nothing left to score or report once every dng is linked"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Module 2 — Bulk Status Toggle & Batch Plugin Execution E2E Tests
+// ---------------------------------------------------------------------------
+
+fn make_e2e_python_plugin(
+    root: &std::path::Path,
+    id: &str,
+    name: &str,
+    enabled: bool,
+    script_body: &str,
+    parameters_raw: serde_json::Value,
+    custom_parameters: serde_json::Value,
+) -> crate::plugin_manager::models::PluginBundle {
+    use crate::plugin_manager::models::{
+        InputsSpec, PluginBundle, PluginExecutionConfig, PluginManifest, PluginMetadata,
+        PluginRuntime,
+    };
+
+    let plugin_dir = root.join(id);
+    std::fs::create_dir_all(&plugin_dir).expect("plugin dir");
+    std::fs::write(plugin_dir.join("main.py"), script_body).expect("plugin script");
+
+    PluginBundle {
+        install_path: plugin_dir,
+        manifest: PluginManifest {
+            schema: None,
+            manifest_version: 1,
+            metadata: PluginMetadata {
+                id: id.to_string(),
+                name: name.to_string(),
+                version: "1.0.0".to_string(),
+                author: Some("E2E".to_string()),
+                license: None,
+                description: format!("E2E plugin {name}"),
+                category: Some("Vegetation".to_string()),
+                tags: vec![],
+                min_core_version: None,
+            },
+            runtime: PluginRuntime {
+                runtime_type: "python".to_string(),
+                entrypoint: "main.py".to_string(),
+                min_python_version: None,
+                dependencies_file: None,
+                healthcheck_flag: Some("--healthcheck".to_string()),
+            },
+            execution: Some(PluginExecutionConfig {
+                timeout_seconds: 15,
+                provides_output_dir_arg: false,
+                concurrency: "single".to_string(),
+                gpu: None,
+            }),
+            assets: vec![],
+            consumes: vec![],
+        },
+        inputs_spec: InputsSpec {
+            granularity: "single_image".to_string(),
+            supported_mime_types: vec!["image/jpeg".to_string(), "image/png".to_string()],
+            requires_metadata: vec![],
+            optional_metadata: vec![],
+            supports_aoi: false,
+            aoi_format: None,
+        },
+        inputs_raw: serde_json::json!({}),
+        parameters_raw,
+        outputs_raw: serde_json::json!({}),
+        enabled,
+        health_status: "healthy".to_string(),
+        custom_parameters,
+    }
+}
+
+#[tokio::test]
+async fn e2e_set_plugins_status_persists_atomically_to_state_yaml() {
+    use super::plugin_batch::set_plugins_status_impl;
+    use crate::plugin_manager::lifecycle::load_plugin_state;
+
+    let mut env = test_env();
+    let plugins_root = tempfile::tempdir().expect("plugins root");
+    let state_path = plugins_root.path().join("plugin_state.yaml");
+    env.state.state_path = Some(state_path.clone());
+
+    {
+        let mut reg = env.state.plugins.write().await;
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "alpha-plugin",
+            "Alpha",
+            true,
+            "print('ok')\n",
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "beta-plugin",
+            "Beta",
+            true,
+            "print('ok')\n",
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+    }
+
+    // Disable both in one atomic operation
+    let summaries = set_plugins_status_impl(
+        &env.state,
+        &["alpha-plugin".to_string(), "beta-plugin".to_string()],
+        false,
+    )
+    .await
+    .expect("bulk disable succeeds");
+    assert_eq!(summaries.len(), 2);
+    assert!(summaries.iter().all(|s| !s.enabled));
+
+    let persisted = load_plugin_state(&state_path).expect("state yaml saved");
+    assert!(!persisted.plugins["alpha-plugin"].enabled);
+    assert!(!persisted.plugins["beta-plugin"].enabled);
+
+    // Rejecting an unknown plugin must leave state unchanged
+    let err = set_plugins_status_impl(
+        &env.state,
+        &["alpha-plugin".to_string(), "does-not-exist".to_string()],
+        true,
+    )
+    .await
+    .expect_err("unknown plugin must fail");
+    assert_eq!(err.code, "PLUGIN_NOT_FOUND");
+    let still_disabled = load_plugin_state(&state_path).expect("state yaml intact");
+    assert!(!still_disabled.plugins["alpha-plugin"].enabled);
+}
+
+#[tokio::test]
+async fn e2e_plugin_batch_project_scope_stores_metrics_publishes_idempotent_layers_and_skips_dng() {
+    use crate::commands::publish::MapPersistTarget;
+    use crate::modules::module_03::sp_result::sqlite_store::get_saved_spatial_results_scoped;
+    use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
+    use crate::modules::module_11::dashboard::build_project_dashboard;
+    use crate::plugin_manager::batch::{
+        run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
+    };
+    use crate::plugin_manager::result_store;
+
+    let env = test_env();
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        crate::modules::module_09::migrate_plot_schema(&conn).expect("plot schema");
+        crate::modules::module_09::indicators::migrate_indicator_schema(&conn)
+            .expect("indicator schema");
+        crate::modules::module_10::comparisons::migrate_comparison_schema(&conn)
+            .expect("comparison schema");
+        result_store::migrate_result_schema(&conn).expect("result schema");
+    }
+
+    let project = env
+        .store
+        .create_project("Kebun Utara".into(), None)
+        .expect("project");
+    let s1 = env
+        .store
+        .create_session(project.id, Some("Sesi Pagi".into()))
+        .expect("session 1");
+    let s2 = env
+        .store
+        .create_session(project.id, Some("Sesi Sore".into()))
+        .expect("session 2");
+
+    // Session 1: paired JPG + DNG plus 1 standalone DNG
+    let src_s1 = tempfile::tempdir().expect("src s1");
+    write_jpeg(src_s1.path(), "DJI_0001.JPG", 10);
+    write_dng(src_s1.path(), "DJI_0001.DNG", 4000, 3000);
+    write_dng(src_s1.path(), "DJI_0099.DNG", 4001, 3000);
+    import_images_impl(
+        &env.state,
+        s1.id,
+        &sources(&[src_s1.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import s1");
+
+    // Session 2: 2 standalone JPEGs
+    let src_s2 = tempfile::tempdir().expect("src s2");
+    write_jpeg(src_s2.path(), "DJI_0002.JPG", 20);
+    write_jpeg(src_s2.path(), "DJI_0003.JPG", 30);
+    import_images_impl(
+        &env.state,
+        s2.id,
+        &sources(&[src_s2.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import s2");
+
+    let plugins_root = tempfile::tempdir().expect("plugins root");
+
+    // Plugin A: verifies merged custom default threshold=0.42 and emits BOTH a
+    // GeoJSON vector artifact and a georeferenced PNG raster overlay artifact
+    let veg_script = r#"
+import base64, json, pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+text = in_path.read_text()
+exec_id = re.search(r"^execution_id:\s*(\S+)", text, re.MULTILINE).group(1)
+assert "0.42" in text, f"expected custom default threshold 0.42 in payload:\n{text}"
+geojson_path = out_path.parent / "zonation.geojson"
+geojson_path.write_text(json.dumps({
+    "type": "FeatureCollection",
+    "features": [{
+        "type": "Feature",
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[106.8, -6.2], [106.81, -6.2], [106.81, -6.19], [106.8, -6.2]]]
+        },
+        "properties": {"cell_id": "c1", "coverage_percentage": 68.5}
+    }]
+}))
+mask_path = out_path.parent / "vegetation_mask.png"
+# Valid 1x1 transparent PNG
+mask_path.write_bytes(base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+))
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 8\n"
+    "metrics:\n"
+    "  coverage_percentage: 68.5\n"
+    "artifacts:\n"
+    "  coverage_zonation:\n"
+    f"    file_path: \"{geojson_path.as_posix()}\"\n"
+    "    format: \"application/geo+json\"\n"
+    "  vegetation_mask:\n"
+    f"    file_path: \"{mask_path.as_posix()}\"\n"
+    "    format: \"image/png\"\n"
+    "    bounds: [106.8, -6.2, 106.81, -6.19]\n"
+    "error: null\n"
+)
+"#;
+
+    // Plugin B: succeeds with 0 map features (no artifacts), still records tree_count: 0 in SQLite
+    let zero_tree_script = r#"
+import pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+text = in_path.read_text()
+exec_id = re.search(r"^execution_id:\s*(\S+)", text, re.MULTILINE).group(1)
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  tree_count: 0\n"
+    "artifacts: {}\n"
+    "error: null\n"
+)
+"#;
+
+    {
+        let mut reg = env.state.plugins.write().await;
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "veg-coverage",
+            "Vegetation Coverage",
+            true,
+            veg_script,
+            serde_json::json!([
+                { "name": "threshold", "type": "number", "default": 0.15 }
+            ]),
+            serde_json::json!({ "threshold": 0.42 }),
+        ));
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "tree-counter",
+            "Tree Counter",
+            true,
+            zero_tree_script,
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "disabled-plugin",
+            "Disabled",
+            false,
+            "raise SystemExit(1)\n",
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+    }
+
+    let map_dir = tempfile::tempdir().expect("map storage");
+    let orm_db = Arc::new(Mutex::new(open_in_memory_orm_db()));
+    {
+        use crate::modules::module_03::tests::test_db::seed_project_and_sessions;
+        let mut orm_conn = orm_db.lock().expect("orm lock");
+        seed_project_and_sessions(
+            &mut orm_conn,
+            &project.id.to_string(),
+            &[
+                (&s1.id.to_string(), "Sesi Pagi"),
+                (&s2.id.to_string(), "Sesi Sore"),
+            ],
+        );
+    }
+    let map_target = MapPersistTarget::Custom {
+        storage_dir: map_dir.path().to_path_buf(),
+        orm_db: Arc::clone(&orm_db),
+    };
+    let tasks = BackgroundTasks::default();
+
+    let first_run = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target.clone(),
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Project {
+                project_id: project.id,
+            },
+            plugin_ids: None,
+        },
+        |_| {},
+    )
+    .await
+    .expect("first project batch runs");
+
+    assert_eq!(
+        first_run.kind,
+        crate::models::background_task::TaskKind::PluginBatch
+    );
+    assert_eq!(first_run.state, TaskState::Done);
+    assert_eq!(first_run.total, 6, "3 analysable JPEGs x 2 enabled plugins");
+    assert_eq!(first_run.done, 6);
+    assert_eq!(first_run.unscorable, 0);
+    assert_eq!(first_run.skipped, 1, "1 standalone DNG skipped");
+
+    // Verify SQLite metrics and Module 11 Dashboard aggregation
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        let dashboard = build_project_dashboard(&conn, &project.id.to_string()).expect("dashboard");
+        assert_eq!(dashboard.plugin_results, 6);
+        assert_eq!(dashboard.plugins.len(), 2);
+
+        let s1_images = flight_session::get_images_by_session(&conn, s1.id).expect("s1 imgs");
+        let jpg_s1 = s1_images
+            .iter()
+            .find(|img| img.format.as_deref() == Some("jpeg"))
+            .expect("jpeg in s1");
+        let stored =
+            result_store::latest_for_image(&conn, &jpg_s1.id.to_string()).expect("stored results");
+        assert_eq!(stored.len(), 2);
+        let tree_row = stored
+            .iter()
+            .find(|r| r.plugin_id == "tree-counter")
+            .expect("zero-feature tree result stored");
+        assert_eq!(tree_row.metrics["tree_count"], 0);
+    }
+
+    // Verify 6 per-image spatial layers were created (3 GeoJSON + 3 PNG overlays) with structured names
+    let layers_after_first = {
+        let mut orm_conn = orm_db.lock().expect("orm lock");
+        get_saved_spatial_results_scoped(&mut orm_conn, None, true).expect("saved layers")
+    };
+    assert_eq!(layers_after_first.len(), 6);
+    assert!(layers_after_first.iter().any(|layer| layer.layer_name
+        == "Vegetation Coverage · Sesi Pagi · DJI_0001.JPG · coverage_zonation"));
+    assert!(layers_after_first.iter().any(|layer| layer.layer_name
+        == "Vegetation Coverage · Sesi Pagi · DJI_0001.JPG · vegetation_mask"));
+
+    // Re-running the same Project batch must update layers in place without duplicating them
+    let second_run = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target.clone(),
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Project {
+                project_id: project.id,
+            },
+            plugin_ids: None,
+        },
+        |_| {},
+    )
+    .await
+    .expect("second project batch runs");
+    assert_eq!(second_run.state, TaskState::Done);
+
+    let layers_after_second = {
+        let mut orm_conn = orm_db.lock().expect("orm lock");
+        get_saved_spatial_results_scoped(&mut orm_conn, None, true).expect("saved layers")
+    };
+    assert_eq!(
+        layers_after_second.len(),
+        6,
+        "re-run must overwrite deterministic per-image vector & raster layers without duplicating"
+    );
+
+    // Single-image scope: standalone DNG is rejected; paired DNG resolves to its JPEG sibling
+    let (standalone_dng_id, paired_dng_id) = {
+        let conn = env.state.db.lock().expect("db lock");
+        let s1_images = flight_session::get_images_by_session(&conn, s1.id).expect("s1 imgs");
+        let standalone = s1_images
+            .iter()
+            .find(|img| img.format.as_deref() == Some("dng") && img.raw_sibling_id.is_none())
+            .expect("standalone dng")
+            .id;
+        let paired = s1_images
+            .iter()
+            .find(|img| img.format.as_deref() == Some("dng") && img.raw_sibling_id.is_some())
+            .expect("paired dng")
+            .id;
+        (standalone, paired)
+    };
+
+    let standalone_err = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target.clone(),
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Image {
+                image_id: standalone_dng_id,
+            },
+            plugin_ids: None,
+        },
+        |_| {},
+    )
+    .await
+    .expect_err("standalone DNG single-image run must reject");
+    assert_eq!(standalone_err.code, "NO_ANALYSABLE_IMAGES");
+
+    let paired_run = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target.clone(),
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Image {
+                image_id: paired_dng_id,
+            },
+            plugin_ids: Some(vec!["veg-coverage".to_string()]),
+        },
+        |_| {},
+    )
+    .await
+    .expect("paired DNG resolves to JPEG sibling");
+    assert_eq!(paired_run.state, TaskState::Done);
+    assert_eq!(paired_run.total, 1);
+    let layers_after_paired = {
+        let mut orm_conn = orm_db.lock().expect("orm lock");
+        get_saved_spatial_results_scoped(&mut orm_conn, None, true).expect("saved layers")
+    };
+    assert_eq!(
+        layers_after_paired.len(),
+        6,
+        "paired DNG run updates its JPEG sibling's deterministic layers without adding duplicates"
+    );
+}
+
+#[tokio::test]
+async fn e2e_plugin_batch_isolates_failing_plugin_and_reports_warn() {
+    use crate::commands::publish::MapPersistTarget;
+    use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
+    use crate::plugin_manager::batch::{
+        run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
+    };
+    use crate::plugin_manager::result_store;
+
+    let env = test_env();
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::migrate_result_schema(&conn).expect("result schema");
+    }
+
+    let session_id = env_session(&env);
+    write_jpeg(env.source_dir.path(), "IMG_1.JPG", 5);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[env.source_dir.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import");
+
+    let plugins_root = tempfile::tempdir().expect("plugins root");
+    let ok_script = r#"
+import pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+exec_id = re.search(r"^execution_id:\s*(\S+)", in_path.read_text(), re.MULTILINE).group(1)
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 2\n"
+    "metrics:\n"
+    "  ok: 1\n"
+    "artifacts: {}\n"
+    "error: null\n"
+)
+"#;
+    let crash_script = "import sys\nsys.stderr.write('simulated crash\\n')\nsys.exit(2)\n";
+
+    {
+        let mut reg = env.state.plugins.write().await;
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "ok-plugin",
+            "OK Plugin",
+            true,
+            ok_script,
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "crash-plugin",
+            "Crash Plugin",
+            true,
+            crash_script,
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+    }
+
+    let map_dir = tempfile::tempdir().expect("map storage");
+    let map_target = MapPersistTarget::Custom {
+        storage_dir: map_dir.path().to_path_buf(),
+        orm_db: Arc::new(Mutex::new(open_in_memory_orm_db())),
+    };
+    let tasks = BackgroundTasks::default();
+
+    let snapshot = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target,
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Session { session_id },
+            plugin_ids: None,
+        },
+        |_| {},
+    )
+    .await
+    .expect("batch completes with warn");
+
+    assert_eq!(snapshot.state, TaskState::Warn);
+    assert_eq!(snapshot.total, 2);
+    assert_eq!(snapshot.done, 2);
+    assert_eq!(snapshot.unscorable, 1);
+    assert!(snapshot.error.is_some());
+
+    // Confirm the succeeding plugin still stored its metrics
+    let conn = env.state.db.lock().expect("db lock");
+    let imgs = flight_session::get_images_by_session(&conn, session_id).expect("imgs");
+    let stored =
+        result_store::latest_for_image(&conn, &imgs[0].id.to_string()).expect("stored results");
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].plugin_id, "ok-plugin");
+}
+
+#[tokio::test]
+async fn e2e_plugin_batch_cancellation_aborts_running_job_and_reports_cancelled() {
+    use crate::commands::publish::MapPersistTarget;
+    use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
+    use crate::plugin_manager::batch::{
+        run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
+    };
+    use crate::plugin_manager::result_store;
+
+    let env = test_env();
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::migrate_result_schema(&conn).expect("result schema");
+    }
+
+    let session_id = env_session(&env);
+    write_jpeg(env.source_dir.path(), "SLOW_1.JPG", 1);
+    write_jpeg(env.source_dir.path(), "SLOW_2.JPG", 2);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[env.source_dir.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import");
+
+    let plugins_root = tempfile::tempdir().expect("plugins root");
+    let slow_script = "import time\ntime.sleep(10)\n";
+    {
+        let mut reg = env.state.plugins.write().await;
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "slow-plugin",
+            "Slow Plugin",
+            true,
+            slow_script,
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+    }
+
+    let map_dir = tempfile::tempdir().expect("map storage");
+    let map_target = MapPersistTarget::Custom {
+        storage_dir: map_dir.path().to_path_buf(),
+        orm_db: Arc::new(Mutex::new(open_in_memory_orm_db())),
+    };
+    let tasks = BackgroundTasks::default();
+    let tasks_for_cancel = tasks.clone();
+
+    let cancel_trigger = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        for task in tasks_for_cancel.list() {
+            if task.kind == crate::models::background_task::TaskKind::PluginBatch {
+                let _ = tasks_for_cancel.cancel(&task.id);
+            }
+        }
+    });
+
+    let started = std::time::Instant::now();
+    let snapshot = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target,
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Session { session_id },
+            plugin_ids: None,
+        },
+        |_| {},
+    )
+    .await
+    .expect("cancelled batch resolves cleanly");
+    let _ = cancel_trigger.await;
+
+    assert_eq!(snapshot.state, TaskState::Cancelled);
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "cancellation must terminate the running plugin subprocess promptly"
+    );
+}
+
+#[test]
+fn e2e_deterministic_vector_layer_overwrite_prunes_stale_features() {
+    use crate::commands::publish::{publish_plugin_run_with_target, MapPersistTarget};
+    use crate::modules::module_03::sp_result::sqlite_store::get_saved_spatial_result;
+    use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
+    use crate::plugin_manager::result_store;
+
+    let env = test_env();
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::migrate_result_schema(&conn).expect("result schema");
+    }
+
+    let map_dir = tempfile::tempdir().expect("map storage");
+    let orm_db = Arc::new(Mutex::new(open_in_memory_orm_db()));
+    let map_target = MapPersistTarget::Custom {
+        storage_dir: map_dir.path().to_path_buf(),
+        orm_db: Arc::clone(&orm_db),
+    };
+    let artifact_dir = tempfile::tempdir().expect("artifact dir");
+    let image_id = Uuid::new_v4().to_string();
+    let project_id = Uuid::new_v4().to_string();
+    let session_id = Uuid::new_v4().to_string();
+    let plugin_id = "tree-detection-counting";
+
+    {
+        use crate::modules::module_03::tests::test_db::seed_project_and_sessions;
+        let mut orm_conn = orm_db.lock().expect("orm lock");
+        seed_project_and_sessions(&mut orm_conn, &project_id, &[(&session_id, "E2E session")]);
+    }
+
+    let geojson_run1 = artifact_dir.path().join("run1.geojson");
+    std::fs::write(
+        &geojson_run1,
+        serde_json::json!({
+            "type": "FeatureCollection",
+            "features": [
+                { "type": "Feature", "geometry": { "type": "Point", "coordinates": [106.801, -6.201] }, "properties": { "tree_id": "t1" } },
+                { "type": "Feature", "geometry": { "type": "Point", "coordinates": [106.802, -6.202] }, "properties": { "tree_id": "t2" } },
+                { "type": "Feature", "geometry": { "type": "Point", "coordinates": [106.803, -6.203] }, "properties": { "tree_id": "t3" } }
+            ]
+        })
+        .to_string(),
+    )
+    .expect("write run1 geojson");
+
+    let run1_result = serde_json::json!({
+        "execution_id": "exec_run1",
+        "metrics": { "tree_count": 3 },
+        "artifacts": {
+            "tree_points": {
+                "file_path": geojson_run1.to_string_lossy(),
+                "format": "application/geo+json"
+            }
+        }
+    });
+
+    let first_layers = publish_plugin_run_with_target(
+        None,
+        &env.state,
+        &map_target,
+        &run1_result,
+        Some("Tree Detection · Sesi 1 · IMG_01.JPG".to_string()),
+        Some(&image_id),
+        None,
+        Some(&session_id),
+        Some(plugin_id),
+        None,
+        None,
+        None,
+    )
+    .expect("first publish succeeds");
+    assert_eq!(first_layers.len(), 1);
+    let layer_id = first_layers[0].layer_id.clone();
+
+    let loaded1 = {
+        let mut orm_conn = orm_db.lock().expect("orm lock");
+        get_saved_spatial_result(&mut orm_conn, &layer_id).expect("layer present after run 1")
+    };
+    assert_eq!(loaded1.spatial_results.len(), 3);
+
+    // Run 2 with stricter threshold: only 1 feature with a different ID
+    let geojson_run2 = artifact_dir.path().join("run2.geojson");
+    std::fs::write(
+        &geojson_run2,
+        serde_json::json!({
+            "type": "FeatureCollection",
+            "features": [
+                { "type": "Feature", "geometry": { "type": "Point", "coordinates": [106.809, -6.209] }, "properties": { "tree_id": "t_only" } }
+            ]
+        })
+        .to_string(),
+    )
+    .expect("write run2 geojson");
+
+    let run2_result = serde_json::json!({
+        "execution_id": "exec_run2",
+        "metrics": { "tree_count": 1 },
+        "artifacts": {
+            "tree_points": {
+                "file_path": geojson_run2.to_string_lossy(),
+                "format": "application/geo+json"
+            }
+        }
+    });
+
+    let second_layers = publish_plugin_run_with_target(
+        None,
+        &env.state,
+        &map_target,
+        &run2_result,
+        Some("Tree Detection · Sesi 1 · IMG_01.JPG".to_string()),
+        Some(&image_id),
+        None,
+        Some(&session_id),
+        Some(plugin_id),
+        None,
+        None,
+        None,
+    )
+    .expect("second publish succeeds");
+    assert_eq!(second_layers.len(), 1);
+    assert_eq!(second_layers[0].layer_id, layer_id);
+
+    let loaded2 = {
+        let mut orm_conn = orm_db.lock().expect("orm lock");
+        get_saved_spatial_result(&mut orm_conn, &layer_id).expect("layer present after run 2")
+    };
+    assert_eq!(
+        loaded2.spatial_results.len(),
+        1,
+        "stale feature rows from run 1 must be pruned when overwriting a deterministic layer"
+    );
+}
+
+#[tokio::test]
+async fn e2e_concurrent_bulk_toggle_and_healthcheck_do_not_lose_state_updates() {
+    use super::plugin_batch::set_plugins_status_impl;
+    use crate::plugin_manager::lifecycle::load_plugin_state;
+    use crate::plugin_manager::registry::check_plugin_health_internal;
+
+    let mut env = test_env();
+    let plugins_root = tempfile::tempdir().expect("plugins root");
+    let state_path = plugins_root.path().join("plugin_state.yaml");
+    env.state.state_path = Some(state_path.clone());
+
+    let health_script = "import json, sys\nprint(json.dumps({'status': 'healthy'}))\n";
+    let ids = vec![
+        "hc-plugin-a".to_string(),
+        "hc-plugin-b".to_string(),
+        "hc-plugin-c".to_string(),
+    ];
+
+    {
+        let mut reg = env.state.plugins.write().await;
+        for id in &ids {
+            reg.register(make_e2e_python_plugin(
+                plugins_root.path(),
+                id,
+                id,
+                true,
+                health_script,
+                serde_json::json!([]),
+                serde_json::json!({}),
+            ));
+        }
+    }
+
+    // Seed initial state file so healthcheck persistence is active
+    set_plugins_status_impl(&env.state, &ids, true)
+        .await
+        .expect("initial seed");
+
+    // Fire healthchecks concurrently with bulk disable to exercise state_file_lock
+    let (h1, h2, h3, bulk) = tokio::join!(
+        check_plugin_health_internal("hc-plugin-a", &env.state),
+        check_plugin_health_internal("hc-plugin-b", &env.state),
+        check_plugin_health_internal("hc-plugin-c", &env.state),
+        set_plugins_status_impl(&env.state, &ids, false),
+    );
+    assert_eq!(h1.expect("h1").status, "healthy");
+    assert_eq!(h2.expect("h2").status, "healthy");
+    assert_eq!(h3.expect("h3").status, "healthy");
+    assert!(bulk.expect("bulk disable").iter().all(|s| !s.enabled));
+
+    let persisted = load_plugin_state(&state_path).expect("state yaml readable");
+    for id in &ids {
+        let record = persisted.plugins.get(id).expect("plugin record present");
+        assert!(
+            !record.enabled,
+            "bulk disable must not be clobbered by concurrent healthcheck write for {id}"
+        );
+        assert_eq!(
+            record
+                .last_healthcheck
+                .as_ref()
+                .map(|hc| hc.status.as_str()),
+            Some("healthy"),
+            "healthcheck status must not be clobbered by concurrent bulk toggle for {id}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn e2e_plugin_batch_all_failing_reports_failed_and_rejects_duplicate_paired_scope() {
+    use crate::commands::publish::MapPersistTarget;
+    use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
+    use crate::plugin_manager::batch::{
+        prepare_plugin_batch, run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
+    };
+    use crate::plugin_manager::result_store;
+
+    let env = test_env();
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::migrate_result_schema(&conn).expect("result schema");
+    }
+
+    let session_id = env_session(&env);
+    write_jpeg(env.source_dir.path(), "PAIR_01.JPG", 11);
+    write_dng(env.source_dir.path(), "PAIR_01.DNG", 4000, 3000);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[env.source_dir.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import");
+
+    let (jpg_id, dng_id) = {
+        let conn = env.state.db.lock().expect("db lock");
+        let imgs = flight_session::get_images_by_session(&conn, session_id).expect("imgs");
+        let jpg = imgs
+            .iter()
+            .find(|img| img.format.as_deref() == Some("jpeg"))
+            .expect("jpg")
+            .id;
+        let dng = imgs
+            .iter()
+            .find(|img| img.format.as_deref() == Some("dng"))
+            .expect("dng")
+            .id;
+        (jpg, dng)
+    };
+
+    let plugins_root = tempfile::tempdir().expect("plugins root");
+    let fail_script = "import sys\nsys.stderr.write('boom\\n')\nsys.exit(1)\n";
+    {
+        let mut reg = env.state.plugins.write().await;
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "always-fail",
+            "Always Fail",
+            true,
+            fail_script,
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+    }
+
+    let map_dir = tempfile::tempdir().expect("map storage");
+    let map_target = MapPersistTarget::Custom {
+        storage_dir: map_dir.path().to_path_buf(),
+        orm_db: Arc::new(Mutex::new(open_in_memory_orm_db())),
+    };
+    let tasks = BackgroundTasks::default();
+
+    // 1. All-failing batch must resolve to TaskState::Failed
+    let failed_snapshot = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target.clone(),
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Session { session_id },
+            plugin_ids: None,
+        },
+        |_| {},
+    )
+    .await
+    .expect("batch finishes with Failed snapshot");
+    assert_eq!(failed_snapshot.state, TaskState::Failed);
+    assert_eq!(failed_snapshot.done, 1);
+    assert_eq!(failed_snapshot.unscorable, 1);
+    assert!(failed_snapshot.error.is_some());
+
+    // 2. Paired JPG and DNG must share the same resolved scope_key (`image:<jpg_id>`)
+    //    so a live batch on the JPEG rejects a concurrent batch on its paired DNG.
+    let jpg_plan = prepare_plugin_batch(
+        &env.state,
+        &StartPluginBatchRequest {
+            scope: BatchTargetScope::Image { image_id: jpg_id },
+            plugin_ids: None,
+        },
+    )
+    .await
+    .expect("jpg plan");
+    let dng_plan = prepare_plugin_batch(
+        &env.state,
+        &StartPluginBatchRequest {
+            scope: BatchTargetScope::Image { image_id: dng_id },
+            plugin_ids: None,
+        },
+    )
+    .await
+    .expect("dng plan");
+    assert_eq!(jpg_plan.scope_key, dng_plan.scope_key);
+    assert_eq!(jpg_plan.scope_key, format!("image:{jpg_id}"));
+
+    let live = tasks
+        .try_start(
+            crate::models::background_task::TaskKind::PluginBatch,
+            &jpg_plan.title,
+            &jpg_plan.scope_key,
+            &jpg_plan.scope_label,
+            jpg_plan.items.len(),
+            0,
+        )
+        .expect("live task registered");
+
+    let dup_err = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target,
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Image { image_id: dng_id },
+            plugin_ids: None,
+        },
+        |_| {},
+    )
+    .await
+    .expect_err("paired DNG must be rejected while its JPEG sibling has a live batch");
+    assert_eq!(dup_err.code, "BATCH_ALREADY_RUNNING");
+
+    tasks.finish(&live.snapshot.id, TaskState::Done, None);
+}
+
+fn with_consumes(
+    mut bundle: crate::plugin_manager::models::PluginBundle,
+    consumes: Vec<crate::plugin_manager::models::PluginArtifactConsumption>,
+) -> crate::plugin_manager::models::PluginBundle {
+    bundle.manifest.consumes = consumes;
+    bundle
+}
+
+fn m4_consume_rule(producer_id: &str) -> crate::plugin_manager::models::PluginArtifactConsumption {
+    let mut set_params = std::collections::BTreeMap::new();
+    set_params.insert("mask_source".to_string(), serde_json::json!("file"));
+    crate::plugin_manager::models::PluginArtifactConsumption {
+        from_plugin: producer_id.to_string(),
+        artifact: "vegetation_mask".to_string(),
+        path_param: "mask_path".to_string(),
+        set_params,
+        format_prefix: Some("image/".to_string()),
+    }
+}
+
+fn seeded_map_target(
+    env: &TestEnv,
+    session_id: Uuid,
+) -> (
+    tempfile::TempDir,
+    crate::commands::publish::MapPersistTarget,
+) {
+    use crate::commands::publish::MapPersistTarget;
+    use crate::modules::module_03::tests::test_db::{
+        open_in_memory_orm_db, seed_project_and_sessions,
+    };
+
+    let map_dir = tempfile::tempdir().expect("map storage");
+    let project_id = env_session_project(env, session_id);
+    let mut orm_conn = open_in_memory_orm_db();
+    seed_project_and_sessions(
+        &mut orm_conn,
+        &project_id,
+        &[(&session_id.to_string(), "E2E session")],
+    );
+    let target = MapPersistTarget::Custom {
+        storage_dir: map_dir.path().to_path_buf(),
+        orm_db: Arc::new(Mutex::new(orm_conn)),
+    };
+    (map_dir, target)
+}
+
+#[tokio::test]
+async fn e2e_batch_chains_upstream_artifact_overriding_saved_auto_config() {
+    use crate::plugin_manager::batch::{
+        run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
+    };
+    use crate::plugin_manager::result_store;
+
+    let env = test_env();
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::migrate_result_schema(&conn).expect("result schema");
+    }
+
+    let session_id = env_session(&env);
+    write_jpeg(env.source_dir.path(), "CHAIN_01.JPG", 15);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[env.source_dir.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import");
+
+    let image_id = {
+        let conn = env.state.db.lock().expect("db lock");
+        flight_session::get_images_by_session(&conn, session_id).expect("imgs")[0].id
+    };
+
+    let plugins_root = tempfile::tempdir().expect("plugins root");
+    let m4_script = r#"
+import base64, pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+exec_id = re.search(r"^execution_id:\s*(\S+)", in_path.read_text(), re.MULTILINE).group(1)
+mask_path = out_path.parent / "m4_vegetation_mask.png"
+mask_path.write_bytes(base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+))
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 5\n"
+    "metrics:\n"
+    "  vegetation_percentage: 55.0\n"
+    "artifacts:\n"
+    "  vegetation_mask:\n"
+    f"    file_path: \"{mask_path.as_posix()}\"\n"
+    "    format: \"image/png\"\n"
+    "    bounds: [106.8, -6.2, 106.81, -6.19]\n"
+    "error: null\n"
+)
+"#;
+
+    let m5_script = r#"
+import pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+text = in_path.read_text()
+exec_id = re.search(r"^execution_id:\s*(\S+)", text, re.MULTILINE).group(1)
+src_m = re.search(r"^\s*mask_source:\s*['\"]?([^'\"\r\n]+)['\"]?", text, re.MULTILINE)
+path_m = re.search(r"^\s*mask_path:\s*['\"]?([^'\"\r\n]+)['\"]?", text, re.MULTILINE)
+assert src_m and src_m.group(1).strip() == "file", f"expected mask_source=file in:\n{text}"
+assert path_m, f"expected mask_path in:\n{text}"
+mask_file = pathlib.Path(path_m.group(1).strip())
+assert mask_file.is_file(), f"chained mask_path missing on disk: {mask_file}"
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  coverage_percentage: 61.2\n"
+    "artifacts: {}\n"
+    "error: null\n"
+)
+"#;
+
+    let m5_params = serde_json::json!([
+        { "name": "mask_source", "type": "select", "options": ["auto", "file"], "default": "auto" },
+        { "name": "mask_path", "type": "string", "default": "" }
+    ]);
+
+    {
+        let mut reg = env.state.plugins.write().await;
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "m4-stub",
+            "M4 Stub",
+            true,
+            m4_script,
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+        // Simulate user having saved `mask_source: "auto"` in PluginConfigModal.
+        reg.register(with_consumes(
+            make_e2e_python_plugin(
+                plugins_root.path(),
+                "m5-stub",
+                "M5 Stub",
+                true,
+                m5_script,
+                m5_params,
+                serde_json::json!({ "mask_source": "auto" }),
+            ),
+            vec![m4_consume_rule("m4-stub")],
+        ));
+    }
+
+    let (_map_dir, map_target) = seeded_map_target(&env, session_id);
+    let tasks = BackgroundTasks::default();
+
+    let snapshot = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target,
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Session { session_id },
+            plugin_ids: Some(vec!["m4-stub".to_string(), "m5-stub".to_string()]),
+        },
+        |_| {},
+    )
+    .await
+    .expect("chained batch run");
+
+    assert_eq!(snapshot.state, TaskState::Done);
+    assert_eq!(snapshot.done, 2);
+    assert_eq!(snapshot.unscorable, 0);
+
+    let conn = env.state.db.lock().expect("db lock");
+    let stored = result_store::latest_for_image(&conn, &image_id.to_string()).expect("results");
+    assert_eq!(stored.len(), 2);
+    let m5_row = stored
+        .iter()
+        .find(|row| row.plugin_id == "m5-stub")
+        .expect("m5 result");
+    assert_eq!(m5_row.metrics["coverage_percentage"], 61.2);
+}
+
+#[tokio::test]
+async fn e2e_batch_chains_artifact_on_non_geotagged_image_no_map_output() {
+    use crate::plugin_manager::batch::{
+        run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
+    };
+    use crate::plugin_manager::result_store;
+
+    let env = test_env();
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::migrate_result_schema(&conn).expect("result schema");
+    }
+
+    let session_id = env_session(&env);
+    write_jpeg(env.source_dir.path(), "NOGPS_01.JPG", 22);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[env.source_dir.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import");
+
+    let plugins_root = tempfile::tempdir().expect("plugins root");
+    // No bounds => publish_batch_item returns NO_MAP_OUTPUT, must still retain artifact for downstream.
+    let m4_no_gps_script = r#"
+import base64, pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+exec_id = re.search(r"^execution_id:\s*(\S+)", in_path.read_text(), re.MULTILINE).group(1)
+mask_path = out_path.parent / "mask_nogps.png"
+mask_path.write_bytes(base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+))
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  vegetation_percentage: 42.0\n"
+    "artifacts:\n"
+    "  vegetation_mask:\n"
+    f"    file_path: \"{mask_path.as_posix()}\"\n"
+    "    format: \"image/png\"\n"
+    "error: null\n"
+)
+"#;
+    let m5_script = r#"
+import pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+text = in_path.read_text()
+exec_id = re.search(r"^execution_id:\s*(\S+)", text, re.MULTILINE).group(1)
+path_m = re.search(r"^\s*mask_path:\s*['\"]?([^'\"\r\n]+)['\"]?", text, re.MULTILINE)
+assert path_m and pathlib.Path(path_m.group(1).strip()).is_file()
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  coverage_percentage: 42.0\n"
+    "artifacts: {}\n"
+    "error: null\n"
+)
+"#;
+
+    let m5_params = serde_json::json!([
+        { "name": "mask_source", "type": "select", "options": ["auto", "file"], "default": "auto" },
+        { "name": "mask_path", "type": "string", "default": "" }
+    ]);
+
+    {
+        let mut reg = env.state.plugins.write().await;
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "m4-stub",
+            "M4 Stub",
+            true,
+            m4_no_gps_script,
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+        reg.register(with_consumes(
+            make_e2e_python_plugin(
+                plugins_root.path(),
+                "m5-stub",
+                "M5 Stub",
+                true,
+                m5_script,
+                m5_params,
+                serde_json::json!({}),
+            ),
+            vec![m4_consume_rule("m4-stub")],
+        ));
+    }
+
+    let (_map_dir, map_target) = seeded_map_target(&env, session_id);
+    let tasks = BackgroundTasks::default();
+
+    let snapshot = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target,
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Session { session_id },
+            plugin_ids: Some(vec!["m4-stub".to_string(), "m5-stub".to_string()]),
+        },
+        |_| {},
+    )
+    .await
+    .expect("batch succeeds despite NO_MAP_OUTPUT");
+
+    assert_eq!(snapshot.state, TaskState::Done);
+    assert_eq!(snapshot.done, 2);
+}
+
+#[tokio::test]
+async fn e2e_batch_consumer_alone_uses_stored_artifact_and_rejects_deleted_mask() {
+    use super::plugin_batch::inspect_plugin_batch_impl;
+    use crate::plugin_manager::batch::{
+        run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
+    };
+    use crate::plugin_manager::batch_dependencies::BatchDependencyIssueKind;
+    use crate::plugin_manager::result_store;
+
+    let env = test_env();
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::migrate_result_schema(&conn).expect("result schema");
+    }
+
+    let session_id = env_session(&env);
+    write_jpeg(env.source_dir.path(), "STORED_01.JPG", 31);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[env.source_dir.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import");
+
+    let image_id = {
+        let conn = env.state.db.lock().expect("db lock");
+        flight_session::get_images_by_session(&conn, session_id).expect("imgs")[0].id
+    };
+
+    let plugins_root = tempfile::tempdir().expect("plugins root");
+    let m4_script = r#"
+import base64, pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+exec_id = re.search(r"^execution_id:\s*(\S+)", in_path.read_text(), re.MULTILINE).group(1)
+mask_path = out_path.parent / "stored_mask.png"
+mask_path.write_bytes(base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+))
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  vegetation_percentage: 50.0\n"
+    "artifacts:\n"
+    "  vegetation_mask:\n"
+    f"    file_path: \"{mask_path.as_posix()}\"\n"
+    "    format: \"image/png\"\n"
+    "error: null\n"
+)
+"#;
+    let m5_script = r#"
+import pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+text = in_path.read_text()
+exec_id = re.search(r"^execution_id:\s*(\S+)", text, re.MULTILINE).group(1)
+path_m = re.search(r"^\s*mask_path:\s*['\"]?([^'\"\r\n]+)['\"]?", text, re.MULTILINE)
+assert path_m and pathlib.Path(path_m.group(1).strip()).is_file()
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  coverage_percentage: 77.7\n"
+    "artifacts: {}\n"
+    "error: null\n"
+)
+"#;
+    let m5_params = serde_json::json!([
+        { "name": "mask_source", "type": "select", "options": ["auto", "file"], "default": "auto" },
+        { "name": "mask_path", "type": "string", "default": "" }
+    ]);
+
+    {
+        let mut reg = env.state.plugins.write().await;
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "m4-stub",
+            "M4 Stub",
+            true,
+            m4_script,
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+        reg.register(with_consumes(
+            make_e2e_python_plugin(
+                plugins_root.path(),
+                "m5-stub",
+                "M5 Stub",
+                true,
+                m5_script,
+                m5_params,
+                serde_json::json!({}),
+            ),
+            vec![m4_consume_rule("m4-stub")],
+        ));
+    }
+
+    let (_map_dir, map_target) = seeded_map_target(&env, session_id);
+    let tasks = BackgroundTasks::default();
+
+    // First run M4 alone to store its vegetation_mask in plugin_image_result.
+    run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target.clone(),
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Session { session_id },
+            plugin_ids: Some(vec!["m4-stub".to_string()]),
+        },
+        |_| {},
+    )
+    .await
+    .expect("m4 run");
+
+    let m5_req = StartPluginBatchRequest {
+        scope: BatchTargetScope::Session { session_id },
+        plugin_ids: Some(vec!["m5-stub".to_string()]),
+    };
+
+    let report_ok = inspect_plugin_batch_impl(&env.state, m5_req.clone())
+        .await
+        .expect("preflight");
+    assert!(report_ok.ready);
+    assert_eq!(report_ok.stored_ready.len(), 1);
+    assert_eq!(report_ok.stored_ready[0].ready_image_count, 1);
+
+    let m5_snap = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target.clone(),
+        m5_req.clone(),
+        |_| {},
+    )
+    .await
+    .expect("m5 standalone using stored mask");
+    assert_eq!(m5_snap.state, TaskState::Done);
+
+    // Delete the mask PNG on disk -> preflight & batch run must detect missing file and block.
+    let mask_file = {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::latest_artifact_for_plugin(
+            &conn,
+            &image_id.to_string(),
+            "m4-stub",
+            "vegetation_mask",
+            Some("image/"),
+        )
+        .expect("lookup")
+        .expect("stored mask path")
+    };
+    std::fs::remove_file(&mask_file).expect("delete stored mask");
+
+    let report_missing = inspect_plugin_batch_impl(&env.state, m5_req.clone())
+        .await
+        .expect("preflight missing");
+    assert!(!report_missing.ready);
+    assert_eq!(
+        report_missing.issues[0].kind,
+        BatchDependencyIssueKind::MissingUpstreamArtifact
+    );
+
+    let err = run_plugin_batch_impl(None, &env.state, &tasks, map_target, m5_req, |_| {})
+        .await
+        .expect_err("deleted stored mask must fail preflight");
+    assert_eq!(err.code, "MISSING_UPSTREAM_ARTIFACT");
+}
+
+#[tokio::test]
+async fn e2e_batch_rejects_wrong_order_and_blocks_downstream_on_upstream_failure() {
+    use crate::plugin_manager::batch::{
+        run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
+    };
+    use crate::plugin_manager::result_store;
+
+    let env = test_env();
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::migrate_result_schema(&conn).expect("result schema");
+    }
+
+    let session_id = env_session(&env);
+    let img1_src = write_jpeg(env.source_dir.path(), "FAIL_IMG1.JPG", 41);
+    let _ = img1_src;
+    write_jpeg(env.source_dir.path(), "PASS_IMG2.JPG", 42);
+    import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[env.source_dir.path().to_path_buf()]),
+        true,
+        |_, _, _| {},
+    )
+    .expect("import");
+
+    let (img1_id, _img2_id) = {
+        let conn = env.state.db.lock().expect("db lock");
+        let imgs = flight_session::get_images_by_session(&conn, session_id).expect("imgs");
+        let i1 = imgs
+            .iter()
+            .find(|img| img.file_path.contains("FAIL_IMG1"))
+            .expect("img1")
+            .id;
+        let i2 = imgs
+            .iter()
+            .find(|img| img.file_path.contains("PASS_IMG2"))
+            .expect("img2")
+            .id;
+        (i1, i2)
+    };
+
+    // Plant an older stored M4 mask on img1 on disk; when M4 fails mid-batch on img1, M5 must
+    // still be blocked rather than silently falling back to this stale mask.
+    let stale_dir = tempfile::tempdir().expect("stale mask dir");
+    let stale_mask = stale_dir.path().join("stale_mask.png");
+    std::fs::write(&stale_mask, b"not_actually_used").expect("write stale mask");
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        result_store::upsert_result(
+            &conn,
+            &img1_id.to_string(),
+            Some(&session_id.to_string()),
+            "m4-stub",
+            Some("exec-old"),
+            &serde_json::json!({}),
+            &serde_json::json!({
+                "vegetation_mask": {
+                    "file_path": stale_mask.display().to_string(),
+                    "format": "image/png"
+                }
+            }),
+        )
+        .expect("seed stale result");
+    }
+
+    let spawn_log = tempfile::tempdir().expect("spawn log");
+    let m5_spawn_file = spawn_log.path().join("m5_images.txt");
+
+    let plugins_root = tempfile::tempdir().expect("plugins root");
+    let m4_conditional_script = r#"
+import base64, pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+text = in_path.read_text()
+exec_id = re.search(r"^execution_id:\s*(\S+)", text, re.MULTILINE).group(1)
+if "FAIL_IMG1" in text:
+    sys.stderr.write("synthetic m4 failure\n")
+    sys.exit(1)
+mask_path = out_path.parent / "fresh_img2.png"
+mask_path.write_bytes(base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+))
+out_path.write_text(
+    f"execution_id: {exec_id}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  vegetation_percentage: 60.0\n"
+    "artifacts:\n"
+    "  vegetation_mask:\n"
+    f"    file_path: \"{mask_path.as_posix()}\"\n"
+    "    format: \"image/png\"\n"
+    "error: null\n"
+)
+"#;
+    let m5_script = format!(
+        r#"
+import pathlib, re, sys
+in_path = pathlib.Path(sys.argv[sys.argv.index("--input") + 1])
+out_path = pathlib.Path(sys.argv[sys.argv.index("--output") + 1])
+text = in_path.read_text()
+exec_id = re.search(r"^execution_id:\s*(\S+)", text, re.MULTILINE).group(1)
+with open(r"{}", "a", encoding="utf-8") as logf:
+    logf.write(text + "\n---\n")
+out_path.write_text(
+    f"execution_id: {{exec_id}}\n"
+    "status: success\n"
+    "execution_time_ms: 4\n"
+    "metrics:\n"
+    "  coverage_percentage: 60.0\n"
+    "artifacts: {{}}\n"
+    "error: null\n"
+)
+"#,
+        m5_spawn_file.display()
+    );
+    let m5_params = serde_json::json!([
+        { "name": "mask_source", "type": "select", "options": ["auto", "file"], "default": "auto" },
+        { "name": "mask_path", "type": "string", "default": "" }
+    ]);
+
+    {
+        let mut reg = env.state.plugins.write().await;
+        reg.register(make_e2e_python_plugin(
+            plugins_root.path(),
+            "m4-stub",
+            "M4 Stub",
+            true,
+            m4_conditional_script,
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ));
+        reg.register(with_consumes(
+            make_e2e_python_plugin(
+                plugins_root.path(),
+                "m5-stub",
+                "M5 Stub",
+                true,
+                &m5_script,
+                m5_params,
+                serde_json::json!({}),
+            ),
+            vec![m4_consume_rule("m4-stub")],
+        ));
+    }
+
+    let (_map_dir, map_target) = seeded_map_target(&env, session_id);
+    let tasks = BackgroundTasks::default();
+
+    // 1. Reversed order [m5, m4] must be rejected up front with DEPENDENCY_ORDER_INVALID.
+    let order_err = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target.clone(),
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Session { session_id },
+            plugin_ids: Some(vec!["m5-stub".to_string(), "m4-stub".to_string()]),
+        },
+        |_| {},
+    )
+    .await
+    .expect_err("wrong dependency order must be rejected");
+    assert_eq!(order_err.code, "DEPENDENCY_ORDER_INVALID");
+
+    // 2. Proper order [m4, m5]: img1 fails m4 -> m5 blocked on img1; img2 succeeds both.
+    let snapshot = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &tasks,
+        map_target,
+        StartPluginBatchRequest {
+            scope: BatchTargetScope::Session { session_id },
+            plugin_ids: Some(vec!["m4-stub".to_string(), "m5-stub".to_string()]),
+        },
+        |_| {},
+    )
+    .await
+    .expect("batch finishes with partial failure");
+
+    assert_eq!(snapshot.state, TaskState::Warn);
+    assert_eq!(snapshot.done, 4);
+    assert_eq!(snapshot.unscorable, 2);
+
+    let spawned_text = std::fs::read_to_string(&m5_spawn_file).expect("m5 log exists");
+    assert!(
+        !spawned_text.contains("FAIL_IMG1"),
+        "m5-stub must not be spawned on FAIL_IMG1 when m4-stub failed:\n{spawned_text}"
+    );
+    assert!(
+        spawned_text.contains("PASS_IMG2"),
+        "m5-stub must run on PASS_IMG2:\n{spawned_text}"
+    );
+}

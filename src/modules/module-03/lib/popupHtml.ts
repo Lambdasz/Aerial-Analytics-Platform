@@ -1,17 +1,13 @@
-import type { SpatialResult } from "../types/map";
 import type { AoiFeature } from "../types/aoi";
 import type { AnnotationFeature } from "../types/layer";
 import type { StoredImageMetadata } from "../types/storage";
-
-import type { FieldDef } from "../types/spatialResult";
-import { resolveDisplayFields, formatFieldValue, resolveFeaturePhoto } from "./fieldResolution";
 import { escapeHtml, isValidHexColor } from "./fieldValidation";
 import { resolveOrthoDisplayUrl } from "./leaflet/spatialLayerBuilder";
 import { getLocale, INTL_TAG, translate } from "../../../lib/i18n";
 
 /**
- * Pembungkus kartu container umum untuk seluruh varian Leaflet popup di Modul 03.
- * Mengikuti sistem desain Modern Soft Card (iOS 18 / Apple HIG Minimalist).
+ * Shared card container wrapper for all Leaflet popup variants in Module 03.
+ * Follows the Modern Soft Card design system (iOS 18 / Apple HIG Minimalist).
  */
 export function wrapPopupCard(
   contentHtml: string,
@@ -36,7 +32,7 @@ export function wrapPopupCard(
 }
 
 /**
- * Helper untuk merender baris header popup dengan badge pill dan indikator status / tag kanan.
+ * Helper to render the popup header row with a pill badge and right-side status indicator / tag.
  */
 export function renderPopupHeader(
   badgeText: string,
@@ -44,9 +40,9 @@ export function renderPopupHeader(
   rightElementHtml: string = "",
 ): string {
   return `
-    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; padding-right: 22px;">
-      <span style="display: inline-flex; align-items: center; gap: 5px; background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 600; padding: 3px 9px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.5px;">
-        <span style="width: 6px; height: 6px; border-radius: 50%; background: ${dotColor};"></span>
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding-right: 22px;">
+      <span style="display: inline-flex; align-items: center; gap: 5px; background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 600; padding: 3px 9px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap; flex-shrink: 0;">
+        <span style="width: 6px; height: 6px; border-radius: 50%; background: ${dotColor}; flex-shrink: 0;"></span>
         ${badgeText}
       </span>
       ${rightElementHtml}
@@ -55,7 +51,7 @@ export function renderPopupHeader(
 }
 
 /**
- * Helper untuk merender judul utama dan subtitle opsional (seperti ID atau kode unik).
+ * Helper to render the main title and an optional subtitle (such as an ID or unique code).
  */
 export function renderPopupTitle(titleHtml: string, subtitleHtml: string = ""): string {
   const marginBottom = subtitleHtml ? "4px" : "10px";
@@ -68,14 +64,14 @@ export function renderPopupTitle(titleHtml: string, subtitleHtml: string = ""): 
 }
 
 /**
- * Helper untuk garis pembatas halus (divider) antar seksi di dalam popup.
+ * Helper for a subtle horizontal divider between sections inside a popup.
  */
 export function renderPopupDivider(marginBottom: number = 8): string {
   return `<div style="margin-bottom: ${marginBottom}px; border-bottom: 1px solid #f1f5f9;"></div>`;
 }
 
 /**
- * Helper untuk merender tabel atribut dua kolom.
+ * Helper to render a two-column attribute table.
  */
 export function renderPopupTable(rowsHtml: string): string {
   return `
@@ -88,7 +84,7 @@ export function renderPopupTable(rowsHtml: string): string {
 }
 
 /**
- * Helper untuk merender satu baris tabel atribut (label + nilai).
+ * Helper to render a single attribute table row (label + value).
  */
 export function renderPopupTableRow(
   label: string,
@@ -106,139 +102,156 @@ export function renderPopupTableRow(
   `;
 }
 
-/**
- * Membangun markup string HTML tabel atribut untuk popup hasil analisis spasial.
- *
- * Menerapkan resolusi field murni, pemformatan locale Indonesia, dan mitigasi XSS menyeluruh.
- */
-export function buildPopupHtml(
-  result: SpatialResult,
-  layerName: string,
-  layerImageUrl?: string | null,
-  fieldsDef?: FieldDef[] | null,
-  displayColor?: string,
-): string {
-  const props = result.properties || {};
-  const rawImageUrl =
-    result.image_url ??
-    props.image_url ??
-    props.photo_url ??
-    props.thumbnail_url ??
-    props.image ??
-    layerImageUrl;
-
-  const imageUrl = resolveFeaturePhoto(
-    typeof rawImageUrl === "string" ? rawImageUrl : null,
-    layerImageUrl,
-  );
-
-  // Resolusi field yang aktif dan dapat ditampilkan
-  const resolvedFields = resolveDisplayFields(fieldsDef, [props]).filter(
-    (f) => f.visible !== false,
-  );
-
-  const rows = resolvedFields
-    .map((field) => {
-      const val = props[field.key];
-      if (val === undefined || val === null || val === "") return "";
-      const formattedVal = formatFieldValue(val, field.unit, field.kind);
-      return renderPopupTableRow(escapeHtml(field.label), escapeHtml(formattedVal));
-    })
-    .filter(Boolean)
-    .join("");
-
-  const safeColor = displayColor && isValidHexColor(displayColor) ? displayColor : "#34c759";
-  const safeLayerName = escapeHtml(layerName);
-  const safeSource = escapeHtml(result.source || "");
-
-  const imageSection = imageUrl
-    ? `
-      <div style="
-        position: relative;
-        margin-bottom: 12px;
-        border-radius: 12px;
-        overflow: hidden;
-        background: #0f172a;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-        border: 1px solid rgba(0, 0, 0, 0.08);
-      ">
-        <img
-          src="${escapeHtml(imageUrl)}"
-          alt="${escapeHtml(translate("m03.pop.resultPreview"))}"
-          style="
-            width: 100%;
-            height: 150px;
-            object-fit: cover;
-            display: block;
-          "
-          onerror="this.onerror=null;this.parentElement.style.display='none';"
-        />
-        <div style="
-          position: absolute;
-          bottom: 6px;
-          right: 6px;
-          background: rgba(15, 23, 42, 0.75);
-          backdrop-filter: blur(4px);
-          color: #ffffff;
-          font-size: 9px;
-          font-weight: 600;
-          padding: 2px 7px;
-          border-radius: 4px;
-          text-transform: uppercase;
-          letter-spacing: 0.5px;
-        ">
-          ${escapeHtml(translate("m03.pop.aerialPhoto"))}
-        </div>
-      </div>
-    `
-    : `
-      <div style="
-        position: relative;
-        margin-bottom: 12px;
-        border-radius: 12px;
-        overflow: hidden;
-        background: rgba(143, 153, 168, 0.08);
-        border: 1px dashed rgba(143, 153, 168, 0.3);
-        height: 72px;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        color: #8a9ba8;
-        font-size: 11px;
-        font-weight: 500;
-      ">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 4px; opacity: 0.6;">
-          <rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>
-          <circle cx="9" cy="9" r="2"/>
-          <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>
-        </svg>
-        <span>${escapeHtml(translate("m03.thumb.noImage"))}</span>
-      </div>
-    `;
-
-  const header = renderPopupHeader(
-    escapeHtml(translate("m03.pop.spatialResult")),
-    safeColor,
-    `<span style="font-size: 11px; color: #94a3b8; font-weight: 500;">${safeSource}</span>`,
-  );
-  const title = renderPopupTitle(safeLayerName);
-  const divider = renderPopupDivider(8);
-  const table = renderPopupTable(rows);
-
-  return wrapPopupCard(`${header}${title}${imageSection}${divider}${table}`, {
-    minWidth: 270,
-    maxWidth: 320,
-  });
+export interface SpatialResultMiniPopupBounds {
+  minLon: number;
+  minLat: number;
+  maxLon: number;
+  maxLat: number;
 }
 
-export const buildSpatialResultPopupHtml = buildPopupHtml;
+export interface SpatialResultMiniPopupParams {
+  layerId: string;
+  layerName: string;
+  geomType: "Polygon" | "Point" | "Line" | "ImageOverlay";
+  displayColor?: string;
+  featureIndex: number;
+  featureCount: number;
+  featureLabel?: string | null;
+  aoiName?: string | null;
+  center?: [number, number] | null;
+  bounds?: SpatialResultMiniPopupBounds | null;
+  executionId?: string | null;
+}
+
+function getMiniPopupGeomLabel(geomType: SpatialResultMiniPopupParams["geomType"]): string {
+  if (geomType === "Point") return translate("m03.geom.point");
+  if (geomType === "Line") return translate("m03.geom.line");
+  if (geomType === "ImageOverlay") return translate("m03.sp.detail.geomOverlay");
+  return translate("m03.geom.polygon");
+}
+
+function renderSpatialRefRow(label: string, value: string): string {
+  return `
+    <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 10px; line-height: 1.4;">
+      <span style="color: #64748b; white-space: nowrap; flex-shrink: 0;">${escapeHtml(label)}</span>
+      <span style="font-family: monospace; color: #0f172a; text-align: right; word-break: break-all;">${escapeHtml(value)}</span>
+    </div>
+  `;
+}
 
 /**
- * Membangun markup string HTML untuk popup Area of Interest (AOI).
+ * Builds a compact mini-popup when clicking a Spatial Result on the Leaflet map:
+ * displays the geometry type badge, layer name, feature/cell label (when multi-feature),
+ * a compact Spatial Reference block (Center, WGS84 Bounds, Layer ID, Execution ID),
+ * and a Detail button that opens `SpResultDetailModal` on that feature.
+ */
+export function buildSpatialResultMiniPopupHtml(params: SpatialResultMiniPopupParams): string {
+  const safeColor =
+    params.displayColor && isValidHexColor(params.displayColor) ? params.displayColor : "#22c55e";
+  const safeLayerId = escapeHtml(params.layerId);
+  const safeLayerName = escapeHtml(params.layerName || params.layerId);
+  const safeGeomLabel = escapeHtml(getMiniPopupGeomLabel(params.geomType));
+  const safeFeatureIndex = Math.max(0, Math.trunc(params.featureIndex));
+
+  const subParts = [
+    params.featureCount > 1 && params.featureLabel ? params.featureLabel.trim() : null,
+    params.aoiName && params.aoiName.trim()
+      ? translate("m03.sp.aoiBadge", { name: params.aoiName.trim() })
+      : null,
+  ].filter((part): part is string => Boolean(part));
+
+  const subtitleHtml =
+    subParts.length > 0
+      ? `<div style="font-size: 11px; color: #64748b; margin-top: 2px; line-height: 1.35; word-break: break-word;">${subParts.map(escapeHtml).join(" · ")}</div>`
+      : "";
+
+  const trimmedExecId = params.executionId?.trim() || null;
+  const spatialRefRows = [
+    params.center
+      ? renderSpatialRefRow(
+          translate("m03.sp.detail.centerCoords"),
+          `${params.center[0].toFixed(6)}, ${params.center[1].toFixed(6)}`,
+        )
+      : null,
+    params.bounds
+      ? renderSpatialRefRow(
+          translate("m03.sp.detail.bboxCoords"),
+          `[${params.bounds.minLon.toFixed(5)}, ${params.bounds.minLat.toFixed(5)}, ${params.bounds.maxLon.toFixed(5)}, ${params.bounds.maxLat.toFixed(5)}]`,
+        )
+      : null,
+    renderSpatialRefRow(translate("m03.sp.info.layerId"), params.layerId),
+    trimmedExecId
+      ? renderSpatialRefRow(translate("m03.sp.detail.executionId"), trimmedExecId)
+      : null,
+  ]
+    .filter((row): row is string => Boolean(row))
+    .join("");
+
+  const spatialRefSection = `
+    <div style="
+      margin-top: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 10.5px;
+    ">
+      <div style="font-weight: 700; color: #334155; text-transform: uppercase; letter-spacing: 0.4px; font-size: 9.5px; margin-bottom: 1px;">
+        ${escapeHtml(translate("m03.sp.detail.spatialInfo"))}
+      </div>
+      ${spatialRefRows}
+    </div>
+  `;
+
+  const header = renderPopupHeader(safeGeomLabel, safeColor);
+  const detailBtnLabel = escapeHtml(translate("m03.sp.detailBtn"));
+
+  const body = `
+    ${header}
+    <div style="font-size: 13px; font-weight: 700; color: #0f172a; line-height: 1.35; word-break: break-word;">
+      ${safeLayerName}
+    </div>
+    ${subtitleHtml}
+    ${spatialRefSection}
+    <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #f1f5f9; display: flex; justify-content: flex-end;">
+      <button
+        type="button"
+        data-action="open-sp-result-detail"
+        data-layer-id="${safeLayerId}"
+        data-feature-index="${safeFeatureIndex}"
+        style="
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 5px;
+          background: #0f172a;
+          color: #ffffff;
+          border: none;
+          padding: 5px 12px;
+          border-radius: 999px;
+          font-size: 11px;
+          font-weight: 600;
+          cursor: pointer;
+          pointer-events: auto !important;
+          user-select: none;
+        "
+      >
+        <span style="pointer-events: none;">${detailBtnLabel}</span>
+      </button>
+    </div>
+  `;
+
+  return wrapPopupCard(body, { minWidth: 270, maxWidth: 330 });
+}
+
+/**
+ * Builds an HTML markup string for an Area of Interest (AOI) popup.
  *
- * Memiliki aksen visual biru (Apple Blue) dan badge AREA OF INTEREST (AOI)
- * sehingga secara visual terbedakan dengan jelas dari popup hasil analitik spasial.
+ * Uses a blue visual accent (Apple Blue) and an AREA OF INTEREST (AOI) badge
+ * so it is clearly distinguished visually from spatial analytics result popups.
  */
 export function buildAoiPopupHtml(aoi: AoiFeature): string {
   const { aoi_id, name, calculated_area_sq_m, perimeter_m, created_at, aoi_type, tpe } =
@@ -275,6 +288,7 @@ export function buildAoiPopupHtml(aoi: AoiFeature): string {
     // fallback
   }
 
+  const safeDateFormatted = escapeHtml(dateFormatted);
   const safeName = escapeHtml(name);
   const safeAoiId = escapeHtml(aoi_id);
   const safeTypeName = escapeHtml(typeName);
@@ -292,7 +306,7 @@ export function buildAoiPopupHtml(aoi: AoiFeature): string {
   const rows = `
     ${renderPopupTableRow(escapeHtml(translate("m03.measure.area")), `${areaFormatted} m²${haFormatted}`)}
     ${renderPopupTableRow(escapeHtml(translate("m03.measure.perimeter")), `${perimeterFormatted} m`)}
-    ${renderPopupTableRow(escapeHtml(translate("m03.pop.saved")), dateFormatted, true)}
+    ${renderPopupTableRow(escapeHtml(translate("m03.pop.saved")), safeDateFormatted, true)}
   `;
   const table = renderPopupTable(rows);
 
@@ -303,10 +317,10 @@ export function buildAoiPopupHtml(aoi: AoiFeature): string {
 }
 
 /**
- * Membangun markup string HTML untuk popup anotasi spasial (Spatial Annotation).
+ * Builds an HTML markup string for a Spatial Annotation popup.
  *
- * Memiliki aksen visual oranye/amber (Amber/Orange) dan badge ANOTASI SPASIAL
- * yang konsisten dengan gaya kartu Apple popup AOI dan Hasil Analisis Spasial.
+ * Uses an amber/orange visual accent and a SPATIAL ANNOTATION badge
+ * consistent with the Apple card style of AOI and Spatial Analysis Result popups.
  */
 export function buildAnnotationPopupHtml(annotation: AnnotationFeature): string {
   const geomType = annotation.geometry.type;
@@ -376,6 +390,7 @@ export function buildAnnotationPopupHtml(annotation: AnnotationFeature): string 
     // fallback
   }
 
+  const safeDateFormatted = escapeHtml(dateFormatted);
   const safeId = escapeHtml(annotation.id || annotation.annotation_id || "");
   const safeText = escapeHtml(annotation.text || translate("m03.pop.noDescription"));
 
@@ -391,7 +406,7 @@ export function buildAnnotationPopupHtml(annotation: AnnotationFeature): string 
   const divider = renderPopupDivider(10);
   const rows = `
     ${detailRows}
-    ${renderPopupTableRow(escapeHtml(translate("m03.pop.created")), dateFormatted, true)}
+    ${renderPopupTableRow(escapeHtml(translate("m03.pop.created")), safeDateFormatted, true)}
   `;
   const table = renderPopupTable(rows);
 
@@ -402,9 +417,9 @@ export function buildAnnotationPopupHtml(annotation: AnnotationFeature): string 
 }
 
 /**
- * Membangun markup string HTML Apple-style untuk popup citra orthomosaic drone.
+ * Builds an Apple-style HTML markup string for a drone orthomosaic imagery popup.
  *
- * Mendukung status toggle ON / OFF (Mode Hemat Memori / Hover Outline).
+ * Supports ON / OFF toggle state (Memory Saver Mode / Hover Outline).
  */
 export function buildOrthoPopupHtml(img: StoredImageMetadata, isEnabled: boolean): string {
   const imgKey = img.id || img.filename;

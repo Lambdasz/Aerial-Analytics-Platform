@@ -13,7 +13,7 @@
  *   `plugins/target`, so common crates compile once. The binary name is the
  *   entrypoint's file name, built with `--bin`, because some crates also hold
  *   an `experiment` binary. A crate can name cargo features for this build
- *   in `[package.metadata.aap] release-features` (Module 8 turns on `onnx`). With --if-missing, only plugins whose binary is
+ *   in `[package.metadata.aap] release-features` (Modules 7 and 8 turn on `onnx`). With --if-missing, only plugins whose binary is
  *   missing are built and a failure is a warning, so `npm run tauri dev`
  *   still starts.
  *

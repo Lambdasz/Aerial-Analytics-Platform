@@ -7,8 +7,6 @@
 
 use serde::{Deserialize, Serialize};
 
-const METERS_PER_DEGREE_LAT: f64 = 111_320.0;
-
 /// Centre and turn of one flight photo.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,29 +46,16 @@ impl PhotoFrame {
 
 /// Turns `point` by `degrees` clockwise about `center` (both `[lon, lat]`) in
 /// a local equirectangular frame, which keeps ground distances and angles
-/// over a photo-sized area. Pure.
+/// over a photo-sized area. Pure; see [`aap_geo::rotate_lon_lat`].
 pub fn rotate_lon_lat(point: [f64; 2], center: [f64; 2], degrees: f64) -> [f64; 2] {
-    if !degrees.is_finite() || degrees.rem_euclid(360.0) == 0.0 {
-        return point;
-    }
-    let cos_lat = center[1].to_radians().cos();
-    let east = (point[0] - center[0]) * cos_lat;
-    let north = point[1] - center[1];
-    let (sin, cos) = degrees.to_radians().sin_cos();
-    let rotated_east = east * cos + north * sin;
-    let rotated_north = -east * sin + north * cos;
-    [
-        center[0] + rotated_east / cos_lat,
-        center[1] + rotated_north,
-    ]
+    let (lon, lat) = aap_geo::rotate_lon_lat((point[0], point[1]), (center[0], center[1]), degrees);
+    [lon, lat]
 }
 
-/// Ground distance in metres between two nearby `[lon, lat]` points. Pure.
+/// Ground distance in metres between two nearby `[lon, lat]` points. Pure;
+/// see [`aap_geo::local_distance_m`].
 pub fn local_distance_m(a: [f64; 2], b: [f64; 2]) -> f64 {
-    let cos_lat = ((a[1] + b[1]) / 2.0).to_radians().cos();
-    let east = (b[0] - a[0]) * cos_lat * METERS_PER_DEGREE_LAT;
-    let north = (b[1] - a[1]) * METERS_PER_DEGREE_LAT;
-    east.hypot(north)
+    aap_geo::local_distance_m((a[0], a[1]), (b[0], b[1]))
 }
 
 #[cfg(test)]

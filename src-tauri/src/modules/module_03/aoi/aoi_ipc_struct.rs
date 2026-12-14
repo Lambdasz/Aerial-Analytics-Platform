@@ -1,91 +1,67 @@
-//! Berkas ini berisi definisi struct DTO (Data Transfer Object) untuk komunikasi IPC Area of Interest (AOI).
+//! DTO (Data Transfer Object) struct definitions for Area of Interest (AOI) IPC communication.
 //!
-//! Seluruh DTO disesuaikan dengan penyimpanan relasional SQLite (`aoi` table).
+//! All DTOs are aligned with SQLite relational storage (`aoi` table).
 
 use serde::{Deserialize, Serialize};
 
 use super::aoi_entity_struct::{AoiFeature, Polygon};
 
-/// Parameter permintaan pembuatan dan penyimpanan AOI baru secara atomik langsung ke database SQLite.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct SaveNewAoiRequest {
-    /// Pengidentifikasi unik AOI.
-    pub aoi_id: String,
-    /// ID proyek opsional pada tabel SQLite `project`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<String>,
-    /// ID sesi terbang opsional pada tabel SQLite `session`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_id: Option<String>,
-    /// Nama deskriptif area.
-    pub name: String,
-    /// Kategori atau tipe AOI opsional.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub aoi_type: Option<String>,
-    /// Koordinat batas poligon GeoJSON dalam derajat desimal WGS84.
-    pub polygon: Polygon,
-    /// Stempel waktu pembuatan opsional (jika kosong, backend akan mengisi waktu saat ini).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub created_at: Option<String>,
-}
-
-/// Parameter permintaan penyimpanan atau pembaruan entitas AOI pada database SQLite (`aoi` table).
+/// Request payload for creating or updating an AOI entity in the SQLite database (`aoi` table).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveAoiRequest {
-    /// Pengidentifikasi unik AOI pada tabel SQLite `aoi`.
+    /// Unique AOI identifier in the SQLite `aoi` table.
     pub aoi_id: String,
-    /// ID proyek opsional pada tabel SQLite `project`.
+    /// Optional project ID in the SQLite `project` table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
-    /// ID sesi terbang opsional pada tabel SQLite `session`.
+    /// Optional flight session ID in the SQLite `session` table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
-    /// Nama deskriptif area.
+    /// Descriptive name of the area.
     pub name: String,
-    /// Kategori atau tipe AOI opsional.
+    /// Optional AOI category or type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aoi_type: Option<String>,
-    /// Koordinat batas poligon WGS84.
+    /// WGS84 polygon boundary coordinates.
     pub polygon: Polygon,
-    /// Stempel waktu pembuatan format ISO 8601 (opsional, diisi waktu saat ini bila kosong).
+    /// ISO 8601 creation timestamp (optional; defaults to current time if omitted).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
 }
 
-/// Tanggapan yang membungkus objek fitur AOI tunggal.
+/// Response wrapping a single AOI feature object.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AoiFeatureResponse {
-    /// Data lengkap GeoJSON Feature AOI beserta properti kalkulasi luas dan keliling.
+    /// Complete GeoJSON AOI Feature including computed area and perimeter properties.
     pub aoi: AoiFeature,
 }
 
-/// Tanggapan daftar seluruh AOI yang tersimpan pada database SQLite.
+/// Response listing all AOIs stored in the SQLite database.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GetSavedAoisResponse {
-    /// Kumpulan fitur AOI yang berhasil dimuat dari SQLite.
+    /// Collection of AOI features loaded from SQLite.
     pub aois: Vec<AoiFeature>,
-    /// Jumlah total AOI yang tersimpan.
+    /// Total number of saved AOIs.
     pub total: usize,
 }
 
-/// Parameter permintaan penghapusan entitas AOI dari SQLite berdasarkan ID.
+/// Request payload for deleting an AOI entity from SQLite by ID.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DeleteAoiRequest {
-    /// Pengidentifikasi unik AOI yang akan dihapus dari SQLite.
+    /// Unique identifier of the AOI to delete from SQLite.
     pub aoi_id: String,
 }
 
-/// Tanggapan status hasil eksekusi penghapusan AOI.
+/// Response indicating the result of an AOI deletion operation.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DeleteAoiResponse {
-    /// Status apakah operasi penghapusan berhasil dijalankan (`true` jika berhasil).
+    /// Whether the deletion succeeded (`true` if a record was deleted).
     pub success: bool,
-    /// ID AOI yang telah dihapus.
+    /// ID of the deleted AOI.
     pub aoi_id: String,
 }

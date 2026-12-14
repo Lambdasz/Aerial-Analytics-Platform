@@ -4,8 +4,6 @@ use crate::types::PluginError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-const METERS_PER_DEG_LAT: f64 = 111_320.0;
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GeoReference {
     pub crs: String,
@@ -15,68 +13,53 @@ pub struct GeoReference {
 /// Resolve WGS84 georeference using priority:
 /// 1. Explicit `image_bounds` parameter override
 /// 2. `metadata.georeference` (`crs` in EPSG:4326 / WGS84 + 4-element `bounds`)
-/// 3. Fallback from `metadata.gps` (`lat`, `lon`) + `gsd_m_per_px` + image dimensions
+/// 3. The app's `metadata.bounds` (Module 1's footprint), unless an explicit
+///    `gsd_m_per_px` changed the scale it was built from
+/// 4. Fallback from `metadata.gps` (`lat`, `lon`) + `gsd_m_per_px` + image dimensions,
+///    via the shared `aap_geo::photo_bounds`
 pub fn resolve_wgs84_georeference(
     metadata: &Value,
     image_bounds_override: Option<[f64; 4]>,
     gsd_m_per_px: Option<f64>,
+    gsd_overridden: bool,
     width: usize,
     height: usize,
 ) -> Option<GeoReference> {
+    let wgs84 = |bounds: [f64; 4]| GeoReference {
+        crs: "EPSG:4326".into(),
+        bounds,
+    };
     if let Some(bounds) = image_bounds_override {
-        return Some(GeoReference {
-            crs: "EPSG:4326".into(),
-            bounds,
-        });
+        return Some(wgs84(bounds));
     }
 
     if let Some(geo) = metadata.get("georeference").and_then(Value::as_object) {
         let crs = geo.get("crs").and_then(Value::as_str).unwrap_or("");
         if matches!(crs, "EPSG:4326" | "WGS84") {
-            if let Some(arr) = geo.get("bounds").and_then(Value::as_array) {
-                if arr.len() == 4 {
-                    let vals: Option<Vec<f64>> = arr.iter().map(Value::as_f64).collect();
-                    if let Some(v) = vals {
-                        if v[0] < v[2] && v[1] < v[3] {
-                            return Some(GeoReference {
-                                crs: "EPSG:4326".into(),
-                                bounds: [v[0], v[1], v[2], v[3]],
-                            });
-                        }
-                    }
-                }
+            if let Some(bounds) = geo.get("bounds").and_then(aap_geo::parse_bounds_value) {
+                return Some(wgs84(bounds));
             }
         }
     }
 
-    let lat = metadata.pointer("/gps/lat").and_then(Value::as_f64)?;
-    let lon = metadata.pointer("/gps/lon").and_then(Value::as_f64)?;
-    let gsd = gsd_m_per_px.filter(|&g| g > 0.0 && g.is_finite())?;
-    if width == 0 || height == 0 {
-        return None;
-    }
-
-    let half_h_deg = (height as f64 * gsd * 0.5) / METERS_PER_DEG_LAT;
-    let cos_lat = lat.to_radians().cos().abs().max(0.01);
-    let half_w_deg = (width as f64 * gsd * 0.5) / (METERS_PER_DEG_LAT * cos_lat);
-
-    Some(GeoReference {
-        crs: "EPSG:4326".into(),
-        bounds: [
-            (lon - half_w_deg).clamp(-180.0, 180.0),
-            (lat - half_h_deg).clamp(-90.0, 90.0),
-            (lon + half_w_deg).clamp(-180.0, 180.0),
-            (lat + half_h_deg).clamp(-90.0, 90.0),
-        ],
-    })
+    let sources = aap_geo::BoundsSources {
+        payload: &Value::Null,
+        parameters: &Value::Null,
+        metadata,
+        gsd_m: gsd_m_per_px.filter(|&g| g > 0.0 && g.is_finite()),
+        gsd_overridden,
+        width_px: width,
+        height_px: height,
+    };
+    aap_geo::resolve::footprint_from_metadata(&sources).map(wgs84)
 }
 
-fn ring_looks_wgs84(ring: &[[f64; 2]], georef: &GeoReference) -> bool {
+fn ring_looks_wgs84(ring: &[(f64, f64)], georef: &GeoReference) -> bool {
     let [min_lon, min_lat, max_lon, max_lat] = georef.bounds;
     let margin_x = (max_lon - min_lon).abs().max(0.01) * 0.5;
     let margin_y = (max_lat - min_lat).abs().max(0.01) * 0.5;
     !ring.is_empty()
-        && ring.iter().all(|&[x, y]| {
+        && ring.iter().all(|&(x, y)| {
             x >= min_lon - margin_x
                 && x <= max_lon + margin_x
                 && y >= min_lat - margin_y
@@ -84,100 +67,25 @@ fn ring_looks_wgs84(ring: &[[f64; 2]], georef: &GeoReference) -> bool {
         })
 }
 
-fn wgs84_ring_to_pixel(
-    ring: &[[f64; 2]],
-    georef: &GeoReference,
-    width: usize,
-    height: usize,
-) -> Vec<[f64; 2]> {
-    let [min_lon, min_lat, max_lon, max_lat] = georef.bounds;
-    let span_x = (max_lon - min_lon).max(1e-12);
-    let span_y = (max_lat - min_lat).max(1e-12);
-    ring.iter()
-        .map(|&[lon, lat]| {
-            let px = ((lon - min_lon) / span_x) * width as f64;
-            let py = ((max_lat - lat) / span_y) * height as f64;
-            [px, py]
-        })
-        .collect()
-}
-
-fn point_in_ring(px: f64, py: f64, ring: &[[f64; 2]]) -> bool {
-    let n = ring.len();
-    if n < 3 {
-        return false;
-    }
-    let mut inside = false;
-    let mut j = n - 1;
-    for i in 0..n {
-        let (xi, yi) = (ring[i][0], ring[i][1]);
-        let (xj, yj) = (ring[j][0], ring[j][1]);
-        let intersects = ((yi > py) != (yj > py))
-            && (px < (xj - xi) * (py - yi) / ((yj - yi) + 1e-15) + xi);
-        if intersects {
-            inside = !inside;
-        }
-        j = i;
-    }
-    inside
-}
-
+/// Rings arrive either in WGS84 (mapped onto the image through `georef`) or
+/// already in pixel coordinates; the mask itself is `aap_geo`'s.
 fn rasterize_polygon_rings(
-    rings: &[Vec<[f64; 2]>],
+    rings: &[aap_geo::Ring],
     width: usize,
     height: usize,
     georef: Option<&GeoReference>,
 ) -> Vec<bool> {
-    if rings.is_empty() || width == 0 || height == 0 {
-        return vec![false; width * height];
-    }
-
-    let pixel_rings: Vec<Vec<[f64; 2]>> = rings
+    let pixel_rings: Vec<aap_geo::Ring> = rings
         .iter()
         .map(|ring| match georef {
-            Some(g) if ring_looks_wgs84(ring, g) => wgs84_ring_to_pixel(ring, g, width, height),
+            Some(g) if ring_looks_wgs84(ring, g) => ring
+                .iter()
+                .map(|&at| aap_geo::lon_lat_to_pixel(g.bounds, width, height, at))
+                .collect(),
             _ => ring.clone(),
         })
         .collect();
-
-    let outer = &pixel_rings[0];
-    let holes = &pixel_rings[1..];
-
-    let (min_x, max_x, min_y, max_y) = outer.iter().fold(
-        (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY),
-        |(mnx, mxx, mny, mxy), &[x, y]| (mnx.min(x), mxx.max(x), mny.min(y), mxy.max(y)),
-    );
-
-    let x0 = (min_x.floor().max(0.0) as usize).min(width);
-    let x1 = (max_x.ceil().max(0.0) as usize).min(width);
-    let y0 = (min_y.floor().max(0.0) as usize).min(height);
-    let y1 = (max_y.ceil().max(0.0) as usize).min(height);
-
-    let mut mask = vec![false; width * height];
-    for y in y0..y1 {
-        let cy = y as f64 + 0.5;
-        for x in x0..x1 {
-            let cx = x as f64 + 0.5;
-            if point_in_ring(cx, cy, outer) && !holes.iter().any(|h| point_in_ring(cx, cy, h)) {
-                mask[y * width + x] = true;
-            }
-        }
-    }
-    mask
-}
-
-fn parse_ring_coords(val: &Value) -> Option<Vec<[f64; 2]>> {
-    val.as_array()?
-        .iter()
-        .map(|pt| {
-            let arr = pt.as_array()?;
-            if arr.len() >= 2 {
-                Some([arr[0].as_f64()?, arr[1].as_f64()?])
-            } else {
-                None
-            }
-        })
-        .collect()
+    aap_geo::pixel_polygon_mask(width, height, &pixel_rings)
 }
 
 /// Pure rasterization of GeoJSON `Polygon`, `MultiPolygon`, `geojson_bbox`, or AOI wrapper object.
@@ -214,48 +122,75 @@ pub fn rasterize_geometry_mask(
             })
             .collect::<Result<_, _>>()?;
         let ring = vec![
-            [b[0], b[1]],
-            [b[2], b[1]],
-            [b[2], b[3]],
-            [b[0], b[3]],
-            [b[0], b[1]],
+            (b[0], b[1]),
+            (b[2], b[1]),
+            (b[2], b[3]),
+            (b[0], b[3]),
+            (b[0], b[1]),
         ];
         return Ok(rasterize_polygon_rings(&[ring], width, height, georef));
     }
 
-    let geom = if let Some(inner) = aoi_or_geom.get("geometry") {
-        inner
-    } else {
-        aoi_or_geom
-    };
-
+    let geom = aoi_or_geom.get("geometry").unwrap_or(aoi_or_geom);
     let geom_type = geom.get("type").and_then(Value::as_str).unwrap_or("");
-    let coords = geom.get("coordinates").and_then(Value::as_array);
-
-    match (geom_type, coords) {
-        ("Polygon", Some(ring_vals)) => {
-            let rings: Vec<Vec<[f64; 2]>> = ring_vals
-                .iter()
-                .filter_map(parse_ring_coords)
-                .collect();
-            Ok(rasterize_polygon_rings(&rings, width, height, georef))
-        }
-        ("MultiPolygon", Some(poly_vals)) => {
-            let combined = poly_vals.iter().fold(vec![false; width * height], |mut acc, poly| {
-                if let Some(ring_vals) = poly.as_array() {
-                    let rings: Vec<Vec<[f64; 2]>> =
-                        ring_vals.iter().filter_map(parse_ring_coords).collect();
-                    let sub = rasterize_polygon_rings(&rings, width, height, georef);
-                    for (a, s) in acc.iter_mut().zip(sub) {
-                        *a = *a || s;
-                    }
-                }
-                acc
-            });
-            Ok(combined)
-        }
-        _ => Err(PluginError::InvalidGeoReference(format!(
+    if !matches!(geom_type, "Polygon" | "MultiPolygon") {
+        return Err(PluginError::InvalidGeoReference(format!(
             "Unsupported AOI geometry type: '{geom_type}'"
-        ))),
+        )));
+    }
+    let polygons = aap_geo::geometry_polygons(geom).ok_or_else(|| {
+        PluginError::InvalidGeoReference(
+            "AOI rings need at least 3 numeric [x, y] positions".into(),
+        )
+    })?;
+    Ok(polygons
+        .iter()
+        .fold(vec![false; width * height], |mut acc, polygon| {
+            let sub = rasterize_polygon_rings(polygon, width, height, georef);
+            acc.iter_mut().zip(sub).for_each(|(a, s)| *a |= s);
+            acc
+        }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn app_footprint_is_used_unless_the_gsd_is_explicit() {
+        let meta = json!({
+            "gps": { "lat": 0.0, "lon": 100.0 },
+            "gsd_m": 0.02,
+            "bounds": [99.9, -0.1, 100.1, 0.1]
+        });
+        let app = resolve_wgs84_georeference(&meta, None, Some(0.02), false, 4000, 3000).unwrap();
+        assert_eq!(app.bounds, [99.9, -0.1, 100.1, 0.1]);
+        let own = resolve_wgs84_georeference(&meta, None, Some(0.05), true, 4000, 3000).unwrap();
+        let (width_m, _) = aap_geo::ground_size_m(own.bounds);
+        assert!((width_m - 200.0).abs() < 1e-6);
+        let forced =
+            resolve_wgs84_georeference(&meta, Some([1.0, 2.0, 3.0, 4.0]), None, false, 4, 4);
+        assert_eq!(forced.unwrap().bounds, [1.0, 2.0, 3.0, 4.0]);
+    }
+
+    #[test]
+    fn holes_and_multipolygons_rasterize() {
+        let georef = GeoReference {
+            crs: "EPSG:4326".into(),
+            bounds: [0.0, 0.0, 10.0, 10.0],
+        };
+        let square = |x: f64, y: f64, s: f64| {
+            json!([[x, y], [x + s, y], [x + s, y + s], [x, y + s], [x, y]])
+        };
+        let holed = json!({ "type": "Polygon", "coordinates": [square(0.0, 0.0, 10.0), square(4.0, 4.0, 2.0)] });
+        let mask = rasterize_geometry_mask(&holed, 10, 10, Some(&georef)).unwrap();
+        assert_eq!(mask.iter().filter(|&&b| b).count(), 96);
+        let multi = json!({ "type": "MultiPolygon",
+            "coordinates": [[square(0.0, 0.0, 1.0)], [square(9.0, 9.0, 1.0)]] });
+        let mask = rasterize_geometry_mask(&multi, 10, 10, Some(&georef)).unwrap();
+        assert_eq!(mask.iter().filter(|&&b| b).count(), 2);
+        let point = json!({ "type": "Point", "coordinates": [1.0, 1.0] });
+        assert!(rasterize_geometry_mask(&point, 10, 10, Some(&georef)).is_err());
     }
 }

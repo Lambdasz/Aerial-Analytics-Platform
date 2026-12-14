@@ -1,4 +1,4 @@
-//! Unit tests untuk domain Geometri & Pengukuran Spasial (`geometry`).
+//! Unit tests for the Geometry & Spatial Measurement domain (`geometry`).
 
 mod geometry_tests;
 mod geospatial_projection_logic_tests;

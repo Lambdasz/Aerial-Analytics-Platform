@@ -1,9 +1,8 @@
-//! Berkas ini berisi logika I/O pembacaan berkas metadata Sidecar JSON (.json atau _meta.json) untuk citra orthomosaic.
+//! I/O logic for reading Sidecar JSON metadata files (.json or _meta.json) for orthomosaic imagery.
 //!
-//! Daftar Fungsi:
-//! - `find_candidate_sidecar_file`: Mencari kandidat berkas Sidecar JSON pendamping citra di direktori sumber.
-//! - `read_sidecar_envelope`: Membaca dan mem-parse bounding box WGS84 dari berkas Sidecar JSON.
-//! - `parse_envelope_from_json_value`: Fungsi parsing murni yang mengekstrak koordinat dari struktur polimorfik JSON.
+//! Functions:
+//! - `find_candidate_sidecar_file`: Finds companion Sidecar JSON candidates in the source image directory.
+//! - `read_sidecar_envelope`: Reads and parses the WGS84 bounding box from a Sidecar JSON file.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,8 +29,8 @@ struct GenericSidecarMeta {
     north: Option<f64>,
 }
 
-/// Mencari kandidat berkas Sidecar JSON untuk citra sumber.
-/// Contoh: `ortho_01.jpg` -> `ortho_01.json`, `ortho_01_meta.json`
+/// Searches for a companion Sidecar JSON file for the source image.
+/// Example: `ortho_01.jpg` -> `ortho_01.json`, `ortho_01_meta.json`
 pub fn find_candidate_sidecar_file(image_path: &Path) -> Option<PathBuf> {
     let parent = image_path.parent()?;
     let stem = image_path.file_stem()?.to_str()?;
@@ -49,22 +48,22 @@ pub fn find_candidate_sidecar_file(image_path: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Membaca bounding box WGS84 dari berkas Sidecar JSON.
+/// Reads a WGS84 bounding box from a Sidecar JSON file.
 pub fn read_sidecar_envelope(sidecar_path: &Path) -> Result<[[f64; 2]; 2], OrthoImportError> {
     let content = fs::read_to_string(sidecar_path).map_err(|e| {
-        OrthoImportError::FileKorup(format!("Gagal membaca berkas Sidecar JSON: {}", e))
+        OrthoImportError::FileKorup(format!("Failed to read Sidecar JSON file: {}", e))
     })?;
 
     let meta: GenericSidecarMeta = serde_json::from_str(&content).map_err(|e| {
-        OrthoImportError::FileKorup(format!("Format berkas Sidecar JSON tidak valid: {}", e))
+        OrthoImportError::FileKorup(format!("Invalid Sidecar JSON file format: {}", e))
     })?;
 
-    // Format 1: field eksplisit west, south, east, north
+    // Format 1: explicit west, south, east, north fields
     if let (Some(w), Some(s), Some(e), Some(n)) = (meta.west, meta.south, meta.east, meta.north) {
         return validate_envelope(s, w, n, e);
     }
 
-    // Format 2: bounds berupa array [[south, west], [north, east]]
+    // Format 2: bounds as nested array [[south, west], [north, east]]
     if let Some(val) = meta.bounds.or(meta.envelope).or(meta.coordinates) {
         if let Some(arr) = val.as_array() {
             if arr.len() == 2 {
@@ -78,7 +77,7 @@ pub fn read_sidecar_envelope(sidecar_path: &Path) -> Result<[[f64; 2]; 2], Ortho
                     }
                 }
             } else if arr.len() == 4 {
-                // Format [west, south, east, north] (GeoJSON standard BBox)
+                // Format [west, south, east, north] (standard GeoJSON BBox)
                 let w = arr[0].as_f64().unwrap_or(f64::NAN);
                 let s = arr[1].as_f64().unwrap_or(f64::NAN);
                 let e = arr[2].as_f64().unwrap_or(f64::NAN);
@@ -97,7 +96,7 @@ pub fn read_sidecar_envelope(sidecar_path: &Path) -> Result<[[f64; 2]; 2], Ortho
     }
 
     Err(OrthoImportError::KoordinatTidakValid(
-        "Sidecar JSON tidak memuat format bounding box WGS84 yang dapat dikenali".to_string(),
+        "Sidecar JSON does not contain a recognizable WGS84 bounding box format".to_string(),
     ))
 }
 
@@ -105,30 +104,30 @@ pub fn read_sidecar_envelope(sidecar_path: &Path) -> Result<[[f64; 2]; 2], Ortho
 fn validate_envelope(s: f64, w: f64, n: f64, e: f64) -> Result<[[f64; 2]; 2], OrthoImportError> {
     if s.is_nan() || w.is_nan() || n.is_nan() || e.is_nan() {
         return Err(OrthoImportError::KoordinatTidakValid(
-            "Nilai koordinat pada Sidecar JSON memuat NaN".to_string(),
+            "Sidecar JSON coordinate values contain NaN".to_string(),
         ));
     }
     if !(-90.0..=90.0).contains(&s) || !(-90.0..=90.0).contains(&n) {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "Nilai latitude di luar rentang [-90, 90]: south={}, north={}",
+            "Latitude out of range [-90, 90]: south={}, north={}",
             s, n
         )));
     }
     if !(-180.0..=180.0).contains(&w) || !(-180.0..=180.0).contains(&e) {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "Nilai longitude di luar rentang [-180, 180]: west={}, east={}",
+            "Longitude out of range [-180, 180]: west={}, east={}",
             w, e
         )));
     }
     if s >= n {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "South ({}) harus lebih kecil dari North ({})",
+            "South ({}) must be less than North ({})",
             s, n
         )));
     }
     if w >= e {
         return Err(OrthoImportError::KoordinatTidakValid(format!(
-            "West ({}) harus lebih kecil dari East ({})",
+            "West ({}) must be less than East ({})",
             w, e
         )));
     }

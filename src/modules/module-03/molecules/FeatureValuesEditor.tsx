@@ -53,7 +53,7 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-      {/* Header Selector Fitur */}
+      {/* Feature Selector Header */}
       <div
         style={{
           display: "flex",
@@ -109,7 +109,7 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
           </select>
         </div>
 
-        {/* Paginasi jika fitur > 50 */}
+        {/* Pagination when features > 50 */}
         {isPaginated && (
           <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
             <ButtonGroup minimal>
@@ -133,7 +133,7 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
         )}
       </div>
 
-      {/* Editor Nilai Properti Per Field */}
+      {/* Per-Field Property Value Editor */}
       <div
         style={{
           maxHeight: "280px",
