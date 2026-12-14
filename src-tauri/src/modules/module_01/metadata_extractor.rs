@@ -1500,15 +1500,19 @@ fn field_presence(metadata: &ImageMetadata) -> [(&'static str, bool); 33] {
 /// by Image Quality Checking to flag images with missing metadata.
 pub fn describe_completeness(metadata: &ImageMetadata) -> MetadataCompleteness {
     let fields = field_presence(metadata);
-    let mut present = Vec::with_capacity(fields.len());
-    let mut missing = Vec::with_capacity(fields.len());
-    for (name, is_present) in fields {
-        if is_present {
-            present.push(name.to_string());
-        } else {
-            missing.push(name.to_string());
-        }
-    }
+
+    let present = fields
+        .iter()
+        .filter(|(_, is_present)| *is_present)
+        .map(|(name, _)| name.to_string())
+        .collect();
+
+    let missing = fields
+        .iter()
+        .filter(|(_, is_present)| !is_present)
+        .map(|(name, _)| name.to_string())
+        .collect();
+
     MetadataCompleteness { present, missing }
 }
 
