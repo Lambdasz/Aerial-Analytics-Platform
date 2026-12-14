@@ -822,3 +822,56 @@ fn altitude_signed_negates_only_for_reference_one() {
     assert_eq!(altitude_signed(120.0, Some(0)), 120.0);
     assert_eq!(altitude_signed(120.0, None), 120.0);
 }
+
+#[test]
+fn parse_ifd_reads_little_and_big_endian_entries() {
+    let tiff = tiff_le_with_dimensions(4000, 3000);
+    let entries = parse_ifd(&tiff, TiffEndian::Little, 8).expect("valid LE IFD");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].tag, 256);
+    assert_eq!(entries[0].typ, 4);
+    assert_eq!(entries[0].count, 1);
+    assert_eq!(entries[0].val_u32, 4000);
+    assert_eq!(entries[0].val_bytes, 4000u32.to_le_bytes());
+    assert_eq!(entries[1].tag, 257);
+    assert_eq!(entries[1].val_u32, 3000);
+
+    let be_ifd: Vec<u8> = [
+        1u16.to_be_bytes().as_slice(),
+        &256u16.to_be_bytes(),
+        &4u16.to_be_bytes(),
+        &1u32.to_be_bytes(),
+        &1920u32.to_be_bytes(),
+    ]
+    .concat();
+    let be_entries = parse_ifd(&be_ifd, TiffEndian::Big, 0).expect("valid BE IFD");
+    assert_eq!(be_entries.len(), 1);
+    assert_eq!(be_entries[0].tag, 256);
+    assert_eq!(be_entries[0].val_u32, 1920);
+    assert_eq!(be_entries[0].val_bytes, 1920u32.to_be_bytes());
+}
+
+#[test]
+fn parse_ifd_handles_empty_and_truncated_buffers() {
+    let empty_ifd = 0u16.to_le_bytes();
+    assert!(parse_ifd(&empty_ifd, TiffEndian::Little, 0)
+        .expect("zero-entry IFD")
+        .is_empty());
+
+    // Header claims 2 entries (24 bytes) but buffer only holds 12 bytes after count.
+    let truncated = [2u16.to_le_bytes().as_slice(), &[0u8; 12]].concat();
+    assert!(matches!(
+        parse_ifd(&truncated, TiffEndian::Little, 0),
+        Err(MetadataError::MalformedExif(_))
+    ));
+
+    // Offset overflow and out-of-bounds offset both return MalformedExif.
+    assert!(matches!(
+        parse_ifd(&empty_ifd, TiffEndian::Little, usize::MAX),
+        Err(MetadataError::MalformedExif(_))
+    ));
+    assert!(matches!(
+        parse_ifd(&[0u8; 1], TiffEndian::Little, 0),
+        Err(MetadataError::MalformedExif(_))
+    ));
+}

@@ -427,20 +427,30 @@ pub(super) enum TiffEndian {
     Big,
 }
 
+impl TiffEndian {
+    fn decode_u16(self, bytes: [u8; 2]) -> u16 {
+        match self {
+            Self::Little => u16::from_le_bytes(bytes),
+            Self::Big => u16::from_be_bytes(bytes),
+        }
+    }
+
+    fn decode_u32(self, bytes: [u8; 4]) -> u32 {
+        match self {
+            Self::Little => u32::from_le_bytes(bytes),
+            Self::Big => u32::from_be_bytes(bytes),
+        }
+    }
+}
+
 fn u16_at(data: &[u8], off: usize, endian: TiffEndian) -> Option<u16> {
-    let b = data.get(off..off + 2)?;
-    Some(match endian {
-        TiffEndian::Little => u16::from_le_bytes([b[0], b[1]]),
-        TiffEndian::Big => u16::from_be_bytes([b[0], b[1]]),
-    })
+    let b = data.get(off..off.checked_add(2)?)?;
+    Some(endian.decode_u16([b[0], b[1]]))
 }
 
 pub(super) fn u32_at(data: &[u8], off: usize, endian: TiffEndian) -> Option<u32> {
-    let b = data.get(off..off + 4)?;
-    Some(match endian {
-        TiffEndian::Little => u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
-        TiffEndian::Big => u32::from_be_bytes([b[0], b[1], b[2], b[3]]),
-    })
+    let b = data.get(off..off.checked_add(4)?)?;
+    Some(endian.decode_u32([b[0], b[1], b[2], b[3]]))
 }
 
 /// One 12-byte IFD entry. `val_bytes` holds the raw 4-byte value field so
@@ -465,32 +475,48 @@ fn type_size(typ: u16) -> Option<u64> {
     }
 }
 
+fn parse_ifd_entry(entry_bytes: &[u8; 12], endian: TiffEndian) -> IfdEntry {
+    let val_bytes = [
+        entry_bytes[8],
+        entry_bytes[9],
+        entry_bytes[10],
+        entry_bytes[11],
+    ];
+    IfdEntry {
+        tag: endian.decode_u16([entry_bytes[0], entry_bytes[1]]),
+        typ: endian.decode_u16([entry_bytes[2], entry_bytes[3]]),
+        count: endian.decode_u32([
+            entry_bytes[4],
+            entry_bytes[5],
+            entry_bytes[6],
+            entry_bytes[7],
+        ]),
+        val_bytes,
+        val_u32: endian.decode_u32(val_bytes),
+    }
+}
+
 pub(super) fn parse_ifd(
     tiff: &[u8],
     endian: TiffEndian,
     ifd_offset: usize,
 ) -> Result<Vec<IfdEntry>, MetadataError> {
     let bad = || MetadataError::MalformedExif("truncated IFD".to_string());
-    let count = u16_at(tiff, ifd_offset, endian).ok_or_else(bad)? as usize;
-    let mut entries = Vec::with_capacity(count.min(64));
-    for i in 0..count {
-        let base = ifd_offset.checked_add(2 + i * 12).ok_or_else(bad)?;
-        let entry_bytes = tiff.get(base..base + 12).ok_or_else(bad)?;
-        let tag = u16_at(entry_bytes, 0, endian).ok_or_else(bad)?;
-        let typ = u16_at(entry_bytes, 2, endian).ok_or_else(bad)?;
-        let cnt = u32_at(entry_bytes, 4, endian).ok_or_else(bad)?;
-        let mut val_bytes = [0u8; 4];
-        val_bytes.copy_from_slice(&entry_bytes[8..12]);
-        let val_u32 = u32_at(entry_bytes, 8, endian).ok_or_else(bad)?;
-        entries.push(IfdEntry {
-            tag,
-            typ,
-            count: cnt,
-            val_bytes,
-            val_u32,
-        });
-    }
-    Ok(entries)
+    let count = usize::from(u16_at(tiff, ifd_offset, endian).ok_or_else(bad)?);
+    let start = ifd_offset.checked_add(2).ok_or_else(bad)?;
+    let end = count
+        .checked_mul(12)
+        .and_then(|len| start.checked_add(len))
+        .ok_or_else(bad)?;
+
+    Ok(tiff
+        .get(start..end)
+        .ok_or_else(bad)?
+        .as_chunks::<12>()
+        .0
+        .iter()
+        .map(|entry_bytes| parse_ifd_entry(entry_bytes, endian))
+        .collect())
 }
 
 pub(super) fn find_entry(entries: &[IfdEntry], tag: u16) -> Option<&IfdEntry> {
@@ -572,6 +598,8 @@ pub(super) fn read_u32_val(
     }
 }
 
+/// SOURCE 1 (MAIN) : https://garykessler.net/library/file_sigs_GCK_latest.html
+/// SOURCE 2 (List) : https://en.wikipedia.org/wiki/List_of_file_signatures
 /// Validates the TIFF header and returns `(endian, ifd0_offset)`.
 pub(super) fn tiff_header(tiff: &[u8]) -> Option<(TiffEndian, usize)> {
     let magic = tiff.get(0..4)?;
