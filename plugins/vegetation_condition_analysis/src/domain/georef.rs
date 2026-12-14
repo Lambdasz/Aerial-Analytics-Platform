@@ -1,12 +1,12 @@
 //! Resolusi georeferensi spasial (terintegrasi Modul 4) dan uji *point-in-polygon* fungsional murni.
 //!
-//! Kalkulasi GSD didelegasikan kepada `rgb_vegetation` (Modul 4); kotak batas WGS84,
+//! GSD diambil dari Modul 1 (`metadata.gsd_m`); estimasi cadangan, kotak batas WGS84,
 //! urutan resolusi batas, dan *ray-casting* memakai crate bersama `aap_geo`, implementasi
 //! yang sama dengan inti aplikasi dan plugin lain.
 
 use serde_json::Value;
 
-use crate::models::{GeoBounds, GeoPoint, PluginError, RasterExtent, Result, ASSUMED_HFOV_DEG};
+use crate::models::{GeoBounds, GeoPoint, PluginError, RasterExtent, Result};
 
 /// Menghitung [`GeoBounds`] dari geometri GeoJSON Polygon/MultiPolygon melalui `aap_geo::geometry_bounds`.
 ///
@@ -35,7 +35,8 @@ pub fn bounds_from_geometry(geometry: &Value) -> Result<GeoBounds> {
         .ok_or_else(|| PluginError::Value("Invalid polygon coordinates".into()))
 }
 
-/// Menghitung *Ground Sample Distance* (meter/piksel) melalui `rgb_vegetation::calculate_gsd` atau `calculate_gsd_from_hfov`.
+/// Menentukan *Ground Sample Distance* (meter/piksel): `metadata.gsd_m` dari Modul 1, atau
+/// estimasi dari ketinggian dengan asumsi bidang pandang `aap_geo::photo_ground_size_m`.
 ///
 /// # Arguments
 /// * `metadata` - Objek `target.metadata` yang memuat ketinggian terbang drone.
@@ -68,13 +69,11 @@ pub fn resolve_gsd(metadata: &Value, image_dims: (usize, usize)) -> Option<f64> 
         return None;
     }
 
-    let gsd = match metadata["focal_length_35mm"].as_f64() {
-        Some(focal) if focal.is_finite() && focal > 0.0 => {
-            rgb_vegetation::calculate_gsd(altitude, focal, width_px, height_px)
-        }
-        _ => rgb_vegetation::calculate_gsd_from_hfov(altitude, ASSUMED_HFOV_DEG, width_px),
-    };
-    (gsd.is_finite() && gsd > 0.0).then_some(gsd)
+    aap_geo::photo_ground_size_m(&aap_geo::FootprintInput {
+        altitude_m: Some(altitude),
+        ..Default::default()
+    })
+    .map(|(width_m, _)| width_m / width_px as f64)
 }
 
 /// Menghitung kotak batas WGS84 citra dari GPS + GSD melalui `aap_geo::photo_bounds`.
