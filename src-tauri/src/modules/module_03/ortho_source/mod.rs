@@ -1,47 +1,32 @@
 //! Atomic module for orthomosaic and JPG/PNG raster imagery.
+//!
+//! Organized by domain responsibility:
+//! - [`import_raster`]: Option A import pipeline (JPG/PNG decoding, EXIF, Sidecar JSON, ESRI World File).
+//! - [`import_geotiff`]: Option B import pipeline and GeoTIFF header/tile inspection.
+//! - [`clipper`]: Georeferenced orthomosaic clipping and tiled slicing for AOIs and plots.
+//! - [`imaging`]: Shared resampling, adaptive display encoding, and preflight validation.
+//! - [`storage`]: SQLite ORM persistence, project scope rules, and layer synchronization.
+//! - [`runtime`]: Async import job lifecycle (`CancellationToken`) and `.app.lock` single-instance guard.
 
-// Modules from main
 pub mod clipper;
-pub mod clipper_struct;
+pub mod imaging;
+pub mod import_geotiff;
+pub mod import_raster;
+pub mod runtime;
+pub mod storage;
 
-// Modules from feat
-pub mod exif_metadata_io;
-pub mod geotiff_reader_io;
-pub mod geotiff_struct;
-
-pub mod job_lifecycle_io;
-pub mod jpeg_decoder_struct;
-pub mod jpeg_decoder_wrapper_io;
 pub mod ortho_constants;
 pub mod ortho_import_ipc_cmd;
 pub mod ortho_import_ipc_struct;
-pub mod ortho_layer_sync_io;
 pub mod ortho_metadata_struct;
-pub mod ortho_orm_struct;
-pub mod ortho_scope_logic;
-pub mod ortho_storage_io;
-pub mod pipeline;
-pub mod process_instance_lock_io;
-pub mod resampler_struct;
-pub mod sidecar_json_io;
-pub mod streaming_resampler_logic;
-pub mod world_file_io;
-pub mod world_file_parser_logic;
-pub mod world_file_struct;
 
 #[cfg(test)]
 mod tests;
 
-// Backwards-compatibility aliases
-pub use exif_metadata_io as exif_reader;
-pub use geotiff_reader_io as geotiff_reader;
-pub use job_lifecycle_io as job_manager;
-pub use jpeg_decoder_wrapper_io as jpeg_wrapper;
-pub use ortho_constants as constants;
+// External facade re-exports consumed outside `ortho_source`
 pub use ortho_import_ipc_cmd as commands;
 pub use ortho_metadata_struct as types;
-pub use ortho_storage_io as store;
-pub use process_instance_lock_io as instance_lock;
-pub use sidecar_json_io as sidecar_reader;
-pub use streaming_resampler_logic as streaming_resampler;
-pub use world_file_io as world_file_reader;
+pub use runtime::job_lifecycle_io as job_manager;
+pub use runtime::process_instance_lock_io as instance_lock;
+pub use storage::ortho_scope_logic;
+pub use storage::ortho_storage_io as store;

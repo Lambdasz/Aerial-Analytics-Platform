@@ -7,11 +7,11 @@ use diesel::prelude::*;
 use crate::modules::module_03::layers::layer_state_struct::LayerState;
 use crate::modules::module_03::layers::layer_storage_io as layer_store;
 use crate::modules::module_03::orm_schema::project;
-use crate::modules::module_03::ortho_source::ortho_layer_sync_io::{
-    get_ortho_cascade_summary_with_conn, reconcile_storage_layers_in_dir,
-};
 use crate::modules::module_03::ortho_source::ortho_metadata_struct::{
     ImageCategory, StoredImageMetadata,
+};
+use crate::modules::module_03::ortho_source::storage::ortho_layer_sync_io::{
+    get_ortho_cascade_summary_with_conn, reconcile_storage_layers_in_dir,
 };
 use crate::modules::module_03::tests::open_in_memory_orm_db;
 

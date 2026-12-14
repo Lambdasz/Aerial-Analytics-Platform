@@ -20,9 +20,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
 
-use super::ortho_constants::MAX_JOB_HISTORY_RETENTION;
-use super::ortho_metadata_struct::JobRecord;
-use super::ortho_orm_struct::ImportJobRow;
+use super::super::ortho_constants::MAX_JOB_HISTORY_RETENTION;
+use super::super::ortho_metadata_struct::JobRecord;
+use super::super::storage::ortho_orm_struct::ImportJobRow;
 use crate::modules::module_03::db_io::MapStore;
 use crate::modules::module_03::error::OrthoImportError;
 use crate::modules::module_03::orm_schema::import_job;
@@ -81,7 +81,8 @@ impl StagingGuard {
                 "Invalid job_id for staging folder creation".to_string(),
             ));
         }
-        let staging_dir = super::store::get_images_dir().join(format!(".staging_{}", safe_id));
+        let staging_dir =
+            super::super::store::get_images_dir().join(format!(".staging_{}", safe_id));
         Ok(Self {
             staging_dir,
             disarmed: false,
@@ -104,7 +105,7 @@ impl Drop for StagingGuard {
     fn drop(&mut self) {
         if !self.disarmed && self.staging_dir.exists() {
             // Safety boundary: only delete if directly inside images_dir and prefixed with .staging_
-            let images_dir = super::store::get_images_dir();
+            let images_dir = super::super::store::get_images_dir();
             let is_safe = self.staging_dir.starts_with(&images_dir)
                 && self
                     .staging_dir
@@ -261,6 +262,32 @@ pub fn load_job_record(
         .map_err(|e| OrthoImportError::InternalError(e.to_string()))
 }
 
+/// Pure: Checks if a directory path is an import crash staging folder (`.staging_*`).
+fn is_staging_dir(path: &Path) -> bool {
+    path.is_dir()
+        && path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| name.starts_with(".staging_"))
+}
+
+/// Removes any leftover `.staging_*` directories inside `images_dir`.
+fn remove_stale_staging_dirs(images_dir: &Path) {
+    if !images_dir.is_dir() {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(images_dir) else {
+        return;
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| is_staging_dir(path))
+        .for_each(|path| {
+            let _ = fs::remove_dir_all(path);
+        });
+}
+
 /// Startup cleanup with explicit dependency injection (SQLite connection and directory paths):
 /// 1. Marks all `"running"` jobs as `"interrupted"` in the `import_job` table.
 /// 2. Enforces retention of the latest `MAX_JOB_HISTORY_RETENTION` (20) jobs in `import_job`.
@@ -299,24 +326,7 @@ pub fn cleanup_stale_import_jobs_with_conn(
         OrthoImportError::InternalError(format!("Failed to clean up job history in SQLite: {e}"))
     })?;
 
-    if images_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(images_dir) {
-            entries
-                .flatten()
-                .map(|entry| entry.path())
-                .filter(|path| {
-                    path.is_dir()
-                        && path
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .is_some_and(|name| name.starts_with(".staging_"))
-                })
-                .for_each(|staging_path| {
-                    let _ = fs::remove_dir_all(staging_path);
-                });
-        }
-    }
-
+    remove_stale_staging_dirs(images_dir);
     if legacy_jobs_dir.exists() {
         let _ = fs::remove_dir_all(legacy_jobs_dir);
     }
@@ -326,7 +336,7 @@ pub fn cleanup_stale_import_jobs_with_conn(
 
 /// Startup cleanup for the SQLite `import_job` table, `.staging_*` directories, and legacy `.jobs/` leftovers.
 pub fn cleanup_stale_import_jobs(store: &MapStore) -> Result<(), OrthoImportError> {
-    let images_dir = super::store::get_images_dir();
+    let images_dir = super::super::store::get_images_dir();
     let legacy_jobs_dir = get_storage_root().join(".jobs");
     store
         .with_connection(|conn| {

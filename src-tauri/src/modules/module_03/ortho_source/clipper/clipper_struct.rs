@@ -1,11 +1,11 @@
 //! Data structures and error types for the raster clipping engine (`clipper`).
-//!
-//! Components defined in this file:
-//! - `ClipperError`: Error enum for orthomosaic raster clipping operations.
-//! - `PixelBBox`: Bounding box in raster pixel coordinates `[0..width, 0..height]`.
-//! - `SliceWindow`: Sub-image crop window for sequential tiled processing.
+
+use std::fs::File;
+use std::io::BufReader;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use tiff::decoder::Decoder;
 
 /// Errors occurring during orthomosaic raster clipping operations.
 #[derive(Debug, thiserror::Error)]
@@ -70,4 +70,58 @@ pub struct AoiOrthoClipResult {
     pub center_lat: f64,
     pub center_lon: f64,
     pub was_downscaled: bool,
+}
+
+/// Resolved candidate binary source file paired with its WGS84 bounds and pixel dimensions.
+pub(in crate::modules::module_03::ortho_source) struct ResolvedOrthoSource {
+    pub(in crate::modules::module_03::ortho_source) path: PathBuf,
+    pub(in crate::modules::module_03::ortho_source) bounds: [[f64; 2]; 2],
+    pub(in crate::modules::module_03::ortho_source) width: u32,
+    pub(in crate::modules::module_03::ortho_source) height: u32,
+}
+
+/// Exhaustive supported 8-bit TIFF pixel layout mapping for direct chunk blitting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PixelBlitLayout {
+    Gray8ToRgb,
+    GrayA8ToRgba,
+    Rgb8,
+    Rgba8,
+}
+
+impl PixelBlitLayout {
+    #[inline]
+    pub(super) const fn src_channels(self) -> usize {
+        match self {
+            Self::Gray8ToRgb => 1,
+            Self::GrayA8ToRgba => 2,
+            Self::Rgb8 => 3,
+            Self::Rgba8 => 4,
+        }
+    }
+
+    #[inline]
+    pub(super) const fn dst_channels(self) -> usize {
+        match self {
+            Self::Gray8ToRgb | Self::Rgb8 => 3,
+            Self::GrayA8ToRgba | Self::Rgba8 => 4,
+        }
+    }
+}
+
+/// Opened and validated TIFF decoder context for chunk-level cropping.
+pub(super) struct ValidatedTiffCrop {
+    pub(super) decoder: Decoder<BufReader<File>>,
+    pub(super) img_w: u32,
+    pub(super) img_h: u32,
+    pub(super) layout: PixelBlitLayout,
+}
+
+/// Parameters describing one decoded TIFF chunk region to blit into a crop buffer.
+pub(super) struct ChunkBlitSpec<'a> {
+    pub(super) src: &'a [u8],
+    pub(super) src_stride_px: usize,
+    pub(super) layout: PixelBlitLayout,
+    pub(super) chunk_origin: (u32, u32),
+    pub(super) chunk_valid_dims: (u32, u32),
 }

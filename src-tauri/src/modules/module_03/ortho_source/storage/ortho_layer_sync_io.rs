@@ -12,7 +12,9 @@ use diesel::dsl::exists;
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
 
-use super::ortho_metadata_struct::{DeleteOrthoSummary, StoredImageMetadata, TechnicalMetadata};
+use super::super::ortho_metadata_struct::{
+    DeleteOrthoSummary, StoredImageMetadata, TechnicalMetadata,
+};
 use super::ortho_orm_struct::OrthoImageRow;
 use super::ortho_storage_io::{get_images_dir, validate_ortho_id};
 use crate::modules::module_03::db_io::MapStore;
@@ -100,8 +102,61 @@ fn is_managed_image_folder(folder_name: &str) -> bool {
     is_ortho || is_raster
 }
 
+/// Migrates one legacy ortho folder's `meta.json` / `metadata.json` into SQLite and cleans up JSON files.
+fn migrate_single_legacy_folder(
+    conn: &mut SqliteConnection,
+    folder_name: &str,
+    path: &Path,
+    now: &str,
+) -> Result<bool, MapControllerError> {
+    let meta_file = path.join("meta.json");
+    let tech_file = path.join("metadata.json");
+    if !meta_file.is_file() {
+        if tech_file.is_file() {
+            let _ = fs::remove_file(&tech_file);
+        }
+        return Ok(false);
+    }
+
+    let parsed_meta = fs::read_to_string(&meta_file)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<StoredImageMetadata>(&raw).ok())
+        .map(|meta| {
+            if meta.id.is_empty() {
+                StoredImageMetadata {
+                    id: folder_name.to_string(),
+                    ..meta
+                }
+            } else {
+                meta
+            }
+        });
+    let Some(meta) = parsed_meta else {
+        return Ok(false);
+    };
+
+    let parsed_tech = tech_file
+        .is_file()
+        .then(|| fs::read_to_string(&tech_file).ok())
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<TechnicalMetadata>(&raw).ok());
+
+    let row = OrthoImageRow::from_metadata(&meta, parsed_tech.as_ref(), None, None, now)?;
+    let inserted = diesel::insert_into(ortho_image::table)
+        .values(&row)
+        .on_conflict(ortho_image::id)
+        .do_nothing()
+        .execute(conn)?;
+
+    let _ = fs::remove_file(&meta_file);
+    if tech_file.is_file() {
+        let _ = fs::remove_file(&tech_file);
+    }
+    Ok(inserted > 0)
+}
+
 /// One-time, idempotent migration of legacy `meta.json` / `metadata.json` files on disk
-/// into the SQLite `ortho_image` table, removing the old JSON files afterward so disk is free of JSON storage.
+/// into the SQLite `ortho_image` table, removing the old JSON files afterward.
 pub fn migrate_legacy_ortho_json_in_dir(
     conn: &mut SqliteConnection,
     images_dir: &Path,
@@ -114,7 +169,6 @@ pub fn migrate_legacy_ortho_json_in_dir(
     };
 
     let now = chrono::Utc::now().to_rfc3339();
-
     entries
         .flatten()
         .filter_map(|entry| {
@@ -123,53 +177,8 @@ pub fn migrate_legacy_ortho_json_in_dir(
             (path.is_dir() && is_managed_image_folder(&name)).then_some((name, path))
         })
         .try_fold(0usize, |migrated, (folder_name, path)| {
-            let meta_file = path.join("meta.json");
-            let tech_file = path.join("metadata.json");
-            if !meta_file.is_file() {
-                if tech_file.is_file() {
-                    let _ = fs::remove_file(&tech_file);
-                }
-                return Ok(migrated);
-            }
-
-            let parsed_meta = fs::read_to_string(&meta_file)
-                .ok()
-                .and_then(|raw| serde_json::from_str::<StoredImageMetadata>(&raw).ok())
-                .map(|meta| {
-                    if meta.id.is_empty() {
-                        StoredImageMetadata {
-                            id: folder_name.clone(),
-                            ..meta
-                        }
-                    } else {
-                        meta
-                    }
-                });
-
-            let Some(meta) = parsed_meta else {
-                return Ok(migrated);
-            };
-
-            let parsed_tech = tech_file
-                .is_file()
-                .then(|| fs::read_to_string(&tech_file).ok())
-                .flatten()
-                .and_then(|raw| serde_json::from_str::<TechnicalMetadata>(&raw).ok());
-
-            let row = OrthoImageRow::from_metadata(&meta, parsed_tech.as_ref(), None, None, &now)?;
-            let inserted = diesel::insert_into(ortho_image::table)
-                .values(&row)
-                .on_conflict(ortho_image::id)
-                .do_nothing()
-                .execute(conn)?;
-
-            // Remove legacy JSON files once data is safely stored in SQLite
-            let _ = fs::remove_file(&meta_file);
-            if tech_file.is_file() {
-                let _ = fs::remove_file(&tech_file);
-            }
-
-            Ok(migrated + usize::from(inserted > 0))
+            let inserted = migrate_single_legacy_folder(conn, &folder_name, &path, &now)?;
+            Ok(migrated + usize::from(inserted))
         })
 }
 
@@ -242,6 +251,20 @@ fn auto_heal_missing_layers(conn: &mut SqliteConnection) -> Result<(), MapContro
     Ok(())
 }
 
+/// Collects all file names inside `images/result_image/` once to avoid repeated directory reads.
+fn collect_result_image_names(result_img_dir: &Path) -> Vec<String> {
+    if !result_img_dir.is_dir() {
+        return Vec::new();
+    }
+    let Ok(entries) = fs::read_dir(result_img_dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().to_string())
+        .collect()
+}
+
 /// Deletes orphaned raster layer rows in SQLite whose IDs are no longer registered in `ortho_image`
 /// or present in `images/result_image/`.
 fn remove_orphan_raster_layers(
@@ -254,9 +277,9 @@ fn remove_orphan_raster_layers(
         .load::<String>(conn)?
         .into_iter()
         .collect();
-    let result_img_dir = images_dir.join("result_image");
+    let result_image_names = collect_result_image_names(&images_dir.join("result_image"));
 
-    let orphan_ids: Vec<String> = saved_layers
+    let orphan_ids = saved_layers
         .into_iter()
         .filter(|layer_state| {
             let is_ortho = validate_ortho_id(&layer_state.layer_id).is_ok();
@@ -265,26 +288,15 @@ fn remove_orphan_raster_layers(
         })
         .filter(|layer_state| !known_ortho_ids.contains(&layer_state.layer_id))
         .filter(|layer_state| {
-            let found_in_result = result_img_dir.is_dir()
-                && fs::read_dir(&result_img_dir)
-                    .map(|entries| {
-                        entries.flatten().any(|r_entry| {
-                            r_entry
-                                .file_name()
-                                .to_string_lossy()
-                                .starts_with(&layer_state.layer_id)
-                        })
-                    })
-                    .unwrap_or(false);
-            !found_in_result
+            !result_image_names
+                .iter()
+                .any(|name| name.starts_with(&layer_state.layer_id))
         })
-        .map(|layer_state| layer_state.layer_id)
-        .collect();
+        .map(|layer_state| layer_state.layer_id);
 
-    orphan_ids.iter().for_each(|orphan_id| {
-        let _ = layer_store::delete_saved_layer(conn, orphan_id);
+    orphan_ids.for_each(|orphan_id| {
+        let _ = layer_store::delete_saved_layer(conn, &orphan_id);
     });
-
     Ok(())
 }
 

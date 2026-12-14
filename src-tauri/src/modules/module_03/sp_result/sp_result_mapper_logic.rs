@@ -128,6 +128,14 @@ pub struct SummaryExtraMeta {
     pub metrics_count: usize,
 }
 
+/// Pure: Checks if a JSON metric value is a non-null scalar (bool, number, or string).
+fn is_scalar_metric(val: &serde_json::Value) -> bool {
+    matches!(
+        val,
+        serde_json::Value::Bool(_) | serde_json::Value::Number(_) | serde_json::Value::String(_)
+    )
+}
+
 /// Defensively parses the `sp_result.extra` JSON string to extract
 /// `aoi_name`, `plugin_execution_id`, and the count of non-null scalar metrics.
 pub fn extract_summary_extra_meta(extra_json: &str) -> SummaryExtraMeta {
@@ -143,24 +151,12 @@ pub fn extract_summary_extra_meta(extra_json: &str) -> SummaryExtraMeta {
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned)
     };
-
     let metrics_count = map
         .get("metrics")
         .and_then(serde_json::Value::as_object)
-        .map(|metrics| {
-            metrics
-                .values()
-                .filter(|v| {
-                    matches!(
-                        v,
-                        serde_json::Value::Bool(_)
-                            | serde_json::Value::Number(_)
-                            | serde_json::Value::String(_)
-                    )
-                })
-                .count()
-        })
-        .unwrap_or(0);
+        .map_or(0, |metrics| {
+            metrics.values().filter(|v| is_scalar_metric(v)).count()
+        });
 
     SummaryExtraMeta {
         aoi_name: non_empty_str("aoi_name"),
@@ -272,6 +268,70 @@ pub fn row_to_summary(row: SpResultRow, has_edited_features: bool) -> SpatialRes
     }
 }
 
+/// Pure: Updates layer display color and strips per-feature color overrides when changed.
+fn apply_display_color_update(current: &mut LayerPayload, color: String) {
+    let color_changed = match &mut current.display_preference {
+        LayerDisplayMode::Polygon { color: c, .. }
+        | LayerDisplayMode::Point { color: c, .. }
+        | LayerDisplayMode::Line { color: c, .. } => {
+            let changed = !c.eq_ignore_ascii_case(&color);
+            *c = color;
+            changed
+        }
+        LayerDisplayMode::ImageOverlay { .. } => false,
+    };
+
+    if !color_changed {
+        return;
+    }
+    current.spatial_results.iter_mut().for_each(|feat| {
+        if let SpatialProperties::Generic(ref mut map) = feat.properties {
+            map.remove("fill");
+            map.remove("stroke");
+            map.remove("marker-color");
+        }
+    });
+}
+
+/// Pure: Applies one feature's `set` and `remove` edits and updates `edited_fields`.
+fn apply_single_feature_edit(
+    feat: &mut SpatialResult,
+    set: std::collections::HashMap<String, serde_json::Value>,
+    remove: Vec<String>,
+) {
+    let prev_edited = feat.edited_fields.clone().unwrap_or_default();
+    let set_keys: Vec<String> = set
+        .into_iter()
+        .map(|(k, v)| {
+            if let SpatialProperties::Generic(ref mut map) = feat.properties {
+                map.insert(k.clone(), v);
+            }
+            k
+        })
+        .collect();
+    let remove_keys: Vec<String> = remove
+        .into_iter()
+        .inspect(|k| {
+            if let SpatialProperties::Generic(ref mut map) = feat.properties {
+                map.remove(k);
+            }
+        })
+        .collect();
+
+    let edited_list: Vec<String> = prev_edited
+        .into_iter()
+        .chain(set_keys)
+        .chain(remove_keys)
+        // Technical reason for `mut acc`: order-preserving deduplication inside `Iterator::fold`.
+        .fold(Vec::new(), |mut acc, key| {
+            if !acc.contains(&key) {
+                acc.push(key);
+            }
+            acc
+        });
+    feat.edited_fields = Some(edited_list);
+}
+
 /// Purely applies safe changes from `UpdateSpatialResultPayload` to a `LayerPayload`.
 pub fn apply_spatial_result_update(
     mut current: LayerPayload,
@@ -281,32 +341,9 @@ pub fn apply_spatial_result_update(
     if let Some(name) = payload.name {
         current.layer_name = name;
     }
-
     if let Some(color) = payload.display_color {
-        let color_changed = match &mut current.display_preference {
-            LayerDisplayMode::Polygon { color: c, .. }
-            | LayerDisplayMode::Point { color: c, .. }
-            | LayerDisplayMode::Line { color: c, .. } => {
-                let changed = !c.eq_ignore_ascii_case(&color);
-                *c = color;
-                changed
-            }
-            LayerDisplayMode::ImageOverlay { .. } => false,
-        };
-
-        // When the user explicitly changes the layer color, remove per-feature color overrides
-        // (`fill`, `stroke`, `marker-color`) so the new color applies uniformly.
-        if color_changed {
-            current.spatial_results.iter_mut().for_each(|feat| {
-                if let SpatialProperties::Generic(ref mut map) = feat.properties {
-                    map.remove("fill");
-                    map.remove("stroke");
-                    map.remove("marker-color");
-                }
-            });
-        }
+        apply_display_color_update(&mut current, color);
     }
-
     if let Some(icon) = payload.icon {
         if let LayerDisplayMode::Point { icon: i, .. } = &mut current.display_preference {
             *i = icon;
@@ -331,38 +368,7 @@ pub fn apply_spatial_result_update(
     if let Some(edits) = payload.feature_edits {
         edits.into_iter().for_each(|edit| {
             if let Some(feat) = current.spatial_results.get_mut(edit.index) {
-                let prev_edited = feat.edited_fields.clone().unwrap_or_default();
-                let set_keys: Vec<String> = edit
-                    .set
-                    .into_iter()
-                    .map(|(k, v)| {
-                        if let SpatialProperties::Generic(ref mut map) = feat.properties {
-                            map.insert(k.clone(), v);
-                        }
-                        k
-                    })
-                    .collect();
-                let remove_keys: Vec<String> = edit
-                    .remove
-                    .into_iter()
-                    .inspect(|k| {
-                        if let SpatialProperties::Generic(ref mut map) = feat.properties {
-                            map.remove(k);
-                        }
-                    })
-                    .collect();
-                let edited_list: Vec<String> = prev_edited
-                    .into_iter()
-                    .chain(set_keys)
-                    .chain(remove_keys)
-                    // Technical reason for `mut acc`: standard Rust `Iterator::fold` pattern for order-preserving deduplication.
-                    .fold(Vec::new(), |mut acc, key| {
-                        if !acc.contains(&key) {
-                            acc.push(key);
-                        }
-                        acc
-                    });
-                feat.edited_fields = Some(edited_list);
+                apply_single_feature_edit(feat, edit.set, edit.remove);
             }
         });
     }
