@@ -82,51 +82,6 @@ export type SpatialGeometry =
   | { type: "LineString"; coordinates: [number, number][] }
   | { type: "MultiLineString"; coordinates: [number, number][][] };
 
-/**
- * Union of property types for all supported analytics results.
- * Matches the `SpatialProperties` enum in the Rust backend.
- */
-export type SpatialProperties =
-  TreeProperties | VegetationProperties | LandCoverProperties | InspectionPathProperties;
-
-/** Module 7 — Tree Detection & Counting */
-export interface TreeProperties {
-  tree_id: string;
-  confidence: number;
-  height_est_m: number;
-  image_url?: string;
-}
-
-/** Module 4 — RGB Vegetation Detection */
-export interface VegetationProperties {
-  /** Index type used: "ExG", "ExR", "VARI", etc. */
-  vegetation_index_type: string;
-  mean_greenness_score: number;
-  area_sqm: number;
-  image_url?: string;
-}
-
-/**
- * Module 8 — RGB Land-Cover Classification
- *
- * Possible classes: "vegetation", "bare_soil", "water", "built_area"
- * 'built_area' is a land-cover class (not individual building detection).
- */
-export interface LandCoverProperties {
-  land_cover_class: string;
-  confidence: number;
-  area_sqm: number;
-  image_url?: string;
-}
-
-/** Inspection Path */
-export interface InspectionPathProperties {
-  path_id: string;
-  type: string;
-  length_m: number;
-  image_url?: string;
-}
-
 /** Interactive spatial measurement tool mode on the map canvas. */
 export type MeasurementMode = "off" | "distance" | "area" | "rectangle";
 

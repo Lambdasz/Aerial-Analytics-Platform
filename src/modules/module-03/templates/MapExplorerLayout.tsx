@@ -1,6 +1,6 @@
 import React from "react";
 
-export interface MapExplorerLayoutProps {
+interface MapExplorerLayoutProps {
   /** Slot for the left panel (sidebar tabs: Layers, AOI, Gallery) */
   sidebar: React.ReactNode;
   /** Slot for the basemap switcher thumbnail button (bottom left) */

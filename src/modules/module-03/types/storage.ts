@@ -2,15 +2,7 @@
  * Type contracts for image storage (Module 3 Storage).
  */
 
-export type ImageCategory = "ortho" | "raster";
-
-export interface ImportImageParams {
-  filePath: string;
-  west: number;
-  south: number;
-  east: number;
-  north: number;
-}
+type ImageCategory = "ortho" | "raster";
 
 export interface StoredImageMetadata {
   schema_version?: number;

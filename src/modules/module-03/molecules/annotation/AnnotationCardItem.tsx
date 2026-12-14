@@ -4,7 +4,7 @@ import type { AnnotationFeature } from "../../types/layer";
 import { GeomTypePill } from "../../atoms/GeomTypePill";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface AnnotationCardItemProps {
+interface AnnotationCardItemProps {
   annotation: AnnotationFeature;
   isEditing: boolean;
   hasMap: boolean;

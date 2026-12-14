@@ -13,7 +13,7 @@ import { useGalleryImages } from "../hooks/useGalleryImages";
 import "../styles/ImageGallerySidebar.css";
 import { useI18n } from "../../../lib/i18n";
 
-export interface ImageGallerySidebarProps {
+interface ImageGallerySidebarProps {
   map?: L.Map | null;
   /** Session photo markers (shared with the map). */
   markers?: ReadonlyArray<DroneImageMetadata>;

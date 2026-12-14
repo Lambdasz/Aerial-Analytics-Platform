@@ -14,7 +14,7 @@ import {
 } from "../lib/sessionOverlays";
 import { localizeError } from "../../../lib/i18n/errors";
 
-export interface UseAnnotationsOptions {
+interface UseAnnotationsOptions {
   /** Active project ID from Module 1 — isolates annotations per project. */
   activeProjectId?: string | null;
   /** Active session selection from FlightSessionSelector. */
@@ -23,7 +23,7 @@ export interface UseAnnotationsOptions {
   createScope?: EntityCreateScope;
 }
 
-export interface UseAnnotationsResult {
+interface UseAnnotationsResult {
   annotations: AnnotationFeature[];
   isLoading: boolean;
   error: string | null;

@@ -9,7 +9,7 @@ import {
 } from "../../lib/fieldValidation";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface AddCustomFieldDialogProps {
+interface AddCustomFieldDialogProps {
   isOpen: boolean;
   onClose: () => void;
   existingFields: FieldDef[];

@@ -12,7 +12,7 @@ import { showToast } from "../lib/toaster";
 import { ensureLayerPane } from "../lib/layerOrder";
 import { translate } from "../../../lib/i18n";
 
-export interface SavedOrthoImageLayerProps {
+interface SavedOrthoImageLayerProps {
   layers?: LayerState[];
   /** Orthomosaic image list already loaded at the MapExplorer level (avoids duplicate fetches). */
   orthoImages?: ReadonlyArray<StoredImageMetadata>;
@@ -316,19 +316,19 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
     });
 
     // Detach overlays and outlines that moved out of the viewport or no longer meet criteria
-    for (const [key, overlay] of activeOverlays.entries()) {
+    activeOverlays.forEach((overlay, key) => {
       if (!visibleKeys.has(key)) {
         group.removeLayer(overlay);
         activeOverlays.delete(key);
         overlayUrls.delete(key);
       }
-    }
-    for (const [key, outline] of activeOutlines.entries()) {
+    });
+    activeOutlines.forEach((outline, key) => {
       if (!visibleKeys.has(key)) {
         group.removeLayer(outline);
         activeOutlines.delete(key);
       }
-    }
+    });
   }, [displayModes, images, layers, map, storageRoot]);
 
   // Handle ON/OFF toggle button click events inside the Leaflet Popup

@@ -6,7 +6,7 @@ import { validatePropertyValueType } from "../lib/fieldValidation";
 import { getFeatureDisplayName } from "../lib/fieldResolution";
 import { useI18n } from "../../../lib/i18n";
 
-export interface FeatureValuesEditorProps {
+interface FeatureValuesEditorProps {
   features: SpatialResult[];
   fields: FieldDef[];
   selectedIndex: number;

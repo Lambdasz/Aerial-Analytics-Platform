@@ -2,7 +2,7 @@ import React from "react";
 import { Dialog, Button } from "@blueprintjs/core";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface UnsavedChangesDialogProps {
+interface UnsavedChangesDialogProps {
   isOpen: boolean;
   onCancel: () => void;
   onConfirmDiscard: () => void;

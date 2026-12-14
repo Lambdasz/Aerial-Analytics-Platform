@@ -1,7 +1,7 @@
 import React from "react";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface AoiTypeSelectorProps {
+interface AoiTypeSelectorProps {
   aoiName: string;
   setAoiName: (name: string) => void;
   aoiType: string;

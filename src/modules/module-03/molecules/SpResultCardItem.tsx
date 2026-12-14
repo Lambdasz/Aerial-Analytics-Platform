@@ -5,7 +5,7 @@ import { ResultPhoto } from "./ResultPhoto";
 import { isValidHexColor } from "../lib/fieldValidation";
 import { useI18n } from "../../../lib/i18n";
 
-export interface SpResultCardItemProps {
+interface SpResultCardItemProps {
   item: SpatialResultSummary;
   isSelected: boolean;
   isProcessing: boolean;

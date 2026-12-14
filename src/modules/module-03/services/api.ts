@@ -77,7 +77,7 @@ export async function measurePerimeter(polygon: Polygon): Promise<number> {
   return res?.perimeterMeters ?? 0;
 }
 
-export interface ScopedEntityQueryOptions {
+interface ScopedEntityQueryOptions {
   projectId?: string | null;
   sessionId?: string | null;
   projectLevelOnly?: boolean;
@@ -264,7 +264,7 @@ export async function deleteAnnotation(annotationId: string): Promise<boolean> {
   return res?.success ?? false;
 }
 
-export interface GetProjectPhotosOptions {
+interface GetProjectPhotosOptions {
   projectId?: string | null;
   sessionId?: string | null;
   sessionIds?: string[];
@@ -363,7 +363,7 @@ export async function getProjectImageMarkers(
   return rows.map(normalizePhotoMetadata);
 }
 
-export interface InstanceStatus {
+interface InstanceStatus {
   is_primary: boolean;
   is_read_only: boolean;
 }
@@ -587,7 +587,7 @@ export function getStorageRootPath(): Promise<string> {
   return invokeMap<string>("get_storage_root_path");
 }
 
-export interface AoiOrthoClipResult {
+interface AoiOrthoClipResult {
   clippedImagePath: string;
   mimeType: string;
   /** WGS84 `[min_lon, min_lat, max_lon, max_lat]` of the cropped PNG. */
@@ -615,7 +615,7 @@ export function prepareAoiOrthoClip(params: {
   });
 }
 
-export interface PublishPluginRunParams {
+interface PublishPluginRunParams {
   result: unknown;
   layerName?: string | null;
   imageId?: string | null;

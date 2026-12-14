@@ -6,7 +6,7 @@ import { buildAnnotationPopupHtml } from "../lib/popupHtml";
 import { estimatePolygonArea } from "../lib/geoJson";
 import { useI18n } from "../../../lib/i18n";
 
-export interface AnnotationMarkersProps {
+interface AnnotationMarkersProps {
   annotations: AnnotationFeature[];
   isVisible?: boolean;
   /** Leaflet pane name from the unified Layer List (`aapLayer_spatial_annotations`). */

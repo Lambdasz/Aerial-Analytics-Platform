@@ -4,7 +4,7 @@ import type { StoredImageMetadata } from "../types/storage";
 import { MAX_DISPLAY_FILE_SIZE_BYTES } from "../config/mapConfig";
 import { useI18n } from "../../../lib/i18n";
 
-export interface OrthoCardItemProps {
+interface OrthoCardItemProps {
   img: StoredImageMetadata;
   thumbnailUrl?: string;
   isSelected: boolean;

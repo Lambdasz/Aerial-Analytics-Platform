@@ -1,7 +1,7 @@
 import React from "react";
 import { useI18n } from "../../../lib/i18n";
 
-export interface LayerOpacitySliderProps {
+interface LayerOpacitySliderProps {
   opacity: number;
   isVisible: boolean;
   onChange: (opacity: number) => void;

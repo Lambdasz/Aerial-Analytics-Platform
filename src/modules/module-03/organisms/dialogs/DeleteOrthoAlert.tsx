@@ -4,7 +4,7 @@ import type { DeleteOrthoSummary, StoredImageMetadata } from "../../types/storag
 import { useI18n } from "../../../../lib/i18n";
 import { Rich } from "../../../../lib/i18n/Rich";
 
-export interface DeleteOrthoAlertProps {
+interface DeleteOrthoAlertProps {
   isOpen: boolean;
   onClose: () => void;
   image: StoredImageMetadata | null;

@@ -2,7 +2,7 @@ import React from "react";
 import type { FieldDef } from "../../types/spatialResult";
 import { FieldManagerTable } from "../FieldManagerTable";
 
-export interface SpResultFieldsTabProps {
+interface SpResultFieldsTabProps {
   fields: FieldDef[];
   onChange: (fields: FieldDef[]) => void;
   onDeleteCustomField: (field: FieldDef) => void;

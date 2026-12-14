@@ -47,12 +47,8 @@ function handleBrowserFallback<T>(cmd: string, args?: Record<string, unknown>): 
       }
 
       if (!thumbnail && layer.spatial_results.length > 0) {
-        for (const feat of layer.spatial_results) {
-          if (feat.image_url) {
-            thumbnail = feat.image_url;
-            break;
-          }
-        }
+        thumbnail =
+          layer.spatial_results.find((feat) => Boolean(feat.image_url))?.image_url ?? null;
       }
 
       return {

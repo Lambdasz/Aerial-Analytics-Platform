@@ -9,7 +9,7 @@ import { localizeError } from "../../../lib/i18n/errors";
 import { CurrentProjectContext } from "../../../shell/currentProject";
 import { readSavedProjectId } from "./useSessionImageMarkers";
 
-export interface UseImportWorkflowOptions {
+interface UseImportWorkflowOptions {
   map?: L.Map | null;
   onImportSuccess: (image: StoredImageMetadata) => void;
   onClose: () => void;

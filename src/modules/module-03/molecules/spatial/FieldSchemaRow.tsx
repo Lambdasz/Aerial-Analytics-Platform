@@ -4,7 +4,7 @@ import type { FieldDef } from "../../types/spatialResult";
 import { validateFieldLabel } from "../../lib/fieldValidation";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface FieldSchemaRowProps {
+interface FieldSchemaRowProps {
   field: FieldDef;
   index: number;
   isFirst: boolean;

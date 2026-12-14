@@ -13,7 +13,7 @@ export type Coordinate = [number, number];
 export type Polygon = Coordinate[][];
 
 /** AOI metadata (mirrors `AoiProperties` in Rust). */
-export interface AoiProperties {
+interface AoiProperties {
   aoi_id: string;
   project_id?: string | null;
   session_id?: string | null;
@@ -26,7 +26,7 @@ export interface AoiProperties {
 }
 
 /** Geometry component of an AOI GeoJSON Feature. */
-export interface AoiGeometry {
+interface AoiGeometry {
   type: "Polygon";
   coordinates: Polygon;
 }
@@ -40,14 +40,4 @@ export interface AoiFeature {
   type: "Feature";
   properties: AoiProperties;
   geometry: AoiGeometry;
-}
-
-/** Result payload for a single measurement operation. */
-export interface MeasurementResult {
-  /** The measurement mode that produced this result. */
-  mode: "distance" | "area" | "perimeter";
-  /** Numeric value (meters for distance/perimeter, m² for area). */
-  value: number;
-  /** ISO 8601 timestamp when the measurement was taken. */
-  timestamp: string;
 }

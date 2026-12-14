@@ -5,7 +5,7 @@ import { AoiCardItem } from "../molecules/AoiCardItem";
 import { useI18n } from "../../../lib/i18n";
 import { Rich } from "../../../lib/i18n/Rich";
 
-export interface AoiListSectionProps {
+interface AoiListSectionProps {
   savedAois: AoiFeature[];
   isLoadingAois: boolean;
   isModalOpen: boolean;

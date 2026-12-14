@@ -9,7 +9,7 @@ import { getLocale, INTL_TAG, translate } from "../../../lib/i18n";
  * Shared card container wrapper for all Leaflet popup variants in Module 03.
  * Follows the Modern Soft Card design system (iOS 18 / Apple HIG Minimalist).
  */
-export function wrapPopupCard(
+function wrapPopupCard(
   contentHtml: string,
   options: { minWidth?: number; maxWidth?: number } = {},
 ): string {
@@ -34,7 +34,7 @@ export function wrapPopupCard(
 /**
  * Helper to render the popup header row with a pill badge and right-side status indicator / tag.
  */
-export function renderPopupHeader(
+function renderPopupHeader(
   badgeText: string,
   dotColor: string,
   rightElementHtml: string = "",
@@ -53,7 +53,7 @@ export function renderPopupHeader(
 /**
  * Helper to render the main title and an optional subtitle (such as an ID or unique code).
  */
-export function renderPopupTitle(titleHtml: string, subtitleHtml: string = ""): string {
+function renderPopupTitle(titleHtml: string, subtitleHtml: string = ""): string {
   const marginBottom = subtitleHtml ? "4px" : "10px";
   return `
     <div style="font-size: 15px; font-weight: 700; color: #0f172a; margin-bottom: ${marginBottom}; letter-spacing: -0.2px; line-height: 1.35; word-break: break-word;">
@@ -66,14 +66,14 @@ export function renderPopupTitle(titleHtml: string, subtitleHtml: string = ""): 
 /**
  * Helper for a subtle horizontal divider between sections inside a popup.
  */
-export function renderPopupDivider(marginBottom: number = 8): string {
+function renderPopupDivider(marginBottom: number = 8): string {
   return `<div style="margin-bottom: ${marginBottom}px; border-bottom: 1px solid #f1f5f9;"></div>`;
 }
 
 /**
  * Helper to render a two-column attribute table.
  */
-export function renderPopupTable(rowsHtml: string): string {
+function renderPopupTable(rowsHtml: string): string {
   return `
     <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
       <tbody>
@@ -86,7 +86,7 @@ export function renderPopupTable(rowsHtml: string): string {
 /**
  * Helper to render a single attribute table row (label + value).
  */
-export function renderPopupTableRow(
+function renderPopupTableRow(
   label: string,
   valueHtml: string,
   isLast: boolean = false,
@@ -102,14 +102,14 @@ export function renderPopupTableRow(
   `;
 }
 
-export interface SpatialResultMiniPopupBounds {
+interface SpatialResultMiniPopupBounds {
   minLon: number;
   minLat: number;
   maxLon: number;
   maxLat: number;
 }
 
-export interface SpatialResultMiniPopupParams {
+interface SpatialResultMiniPopupParams {
   layerId: string;
   layerName: string;
   geomType: "Polygon" | "Point" | "Line" | "ImageOverlay";
