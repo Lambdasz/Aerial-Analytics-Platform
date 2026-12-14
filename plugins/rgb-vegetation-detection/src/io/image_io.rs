@@ -35,29 +35,62 @@ pub fn load_image(image_path: &str) -> Result<RgbArray> {
     })
 }
 
-/// Simpan mask sebagai PNG (nilai piksel 0/255).
+/// Simpan mask sebagai PNG (nilai piksel 0/255). Dengan AOI, piksel di luarnya
+/// transparan.
 pub fn generate_mask_artifact(
     mask: &[u8],
     width: usize,
     height: usize,
+    keep: Option<&[bool]>,
     output_path: &str,
 ) -> Result<String> {
     let visual: Vec<u8> = mask.par_iter().map(|&m| m * 255).collect();
-    image::GrayImage::from_raw(width as u32, height as u32, visual)
-        .ok_or_else(|| AnalysisError::Value("Mask size does not match image size".into()))?
-        .save(output_path)
-        .map_err(|e| AnalysisError::Io(e.to_string()))?;
-    Ok(output_path.to_string())
+    match keep {
+        Some(keep) => {
+            let gray_rgb = visual.par_iter().flat_map_iter(|&v| [v; 3]).collect();
+            save_rgb_artifact(gray_rgb, width, height, Some(keep), output_path)
+        }
+        None => save_png(
+            image::GrayImage::from_raw(width as u32, height as u32, visual),
+            output_path,
+        ),
+    }
 }
 
-/// Simpan bytes RGB sebagai PNG.
+/// Simpan bytes RGB sebagai PNG: RGB biasa, atau RGBA dengan piksel di luar AOI
+/// kosong dan transparan.
 pub fn save_rgb_artifact(
     bytes: Vec<u8>,
     width: usize,
     height: usize,
+    keep: Option<&[bool]>,
     output_path: &str,
 ) -> Result<String> {
-    image::RgbImage::from_raw(width as u32, height as u32, bytes)
+    let (width, height) = (width as u32, height as u32);
+    match keep {
+        Some(keep) => {
+            let rgba = bytes
+                .par_chunks_exact(3)
+                .zip(keep.par_iter())
+                .flat_map_iter(|(p, &inside)| {
+                    if inside {
+                        [p[0], p[1], p[2], 255]
+                    } else {
+                        [0; 4]
+                    }
+                })
+                .collect();
+            save_png(image::RgbaImage::from_raw(width, height, rgba), output_path)
+        }
+        None => save_png(image::RgbImage::from_raw(width, height, bytes), output_path),
+    }
+}
+
+fn save_png<P>(image: Option<image::ImageBuffer<P, Vec<u8>>>, output_path: &str) -> Result<String>
+where
+    P: image::PixelWithColorType<Subpixel = u8>,
+{
+    image
         .ok_or_else(|| AnalysisError::Value("Buffer size does not match image size".into()))?
         .save(output_path)
         .map_err(|e| AnalysisError::Io(e.to_string()))?;
