@@ -14,8 +14,9 @@ use std::collections::VecDeque;
 
 use rayon::prelude::*;
 
-use super::job_lifecycle_io::CancellationToken;
+use super::super::runtime::job_lifecycle_io::CancellationToken;
 pub(crate) use super::resampler_struct::ActiveRowAccumulator;
+use super::resampler_struct::VerticalRowWindow;
 pub use super::resampler_struct::{
     ChannelCount, ColMapping, HorizContribution, ResampledImage, StreamingResampler,
 };
@@ -93,6 +94,48 @@ fn write_normalized_pixel(out_px: &mut [u8], sums: &[f64], total_w: f64, channel
     }
 }
 
+/// Pure: Accumulates one horizontal row's box-filter contributions into `(sums, total_w)`.
+#[inline]
+fn accumulate_row_contributions(
+    row_slice: &[u8],
+    channels: usize,
+    wy: f64,
+    mapping: &ColMapping,
+    acc: ([f64; 4], f64),
+) -> ([f64; 4], f64) {
+    // Technical reason for `mut sums`: fixed-size `[f64; 4]` stack accumulator inside `Iterator::fold`.
+    mapping
+        .contributions
+        .iter()
+        .fold(acc, |(mut sums, total_w), contrib| {
+            let w = contrib.weight * wy;
+            let src_px = &row_slice[contrib.in_x * channels..][..channels];
+            sums.iter_mut()
+                .zip(src_px.iter())
+                .for_each(|(sum, &v)| *sum += v as f64 * w);
+            (sums, total_w + w)
+        })
+}
+
+/// Pure: Accumulates box-filter weighted pixel contributions for a single output pixel.
+#[inline]
+fn accumulate_pixel_window(
+    src: &[u8],
+    src_stride: usize,
+    channels: usize,
+    win: VerticalRowWindow,
+    mapping: &ColMapping,
+) -> ([f64; 4], f64) {
+    (win.y_start..win.y_end)
+        .filter_map(|in_y| {
+            let wy = ((in_y + 1) as f64).min(win.out_bottom) - (in_y as f64).max(win.out_top);
+            (wy > 0.0).then_some((in_y * src_stride, wy))
+        })
+        .fold(([0.0f64; 4], 0.0f64), |acc, (row_offset, wy)| {
+            accumulate_row_contributions(&src[row_offset..], channels, wy, mapping, acc)
+        })
+}
+
 /// Performs parallel box-filter resampling per output row using Rayon (`par_chunks_mut`)
 /// when the entire `u8` source buffer is already in memory.
 pub fn resample_buffer_parallel(
@@ -134,34 +177,19 @@ pub fn resample_buffer_parallel(
         .for_each(|(y_out, out_row)| {
             let out_top = y_out as f64 * scale_y;
             let out_bottom = (y_out + 1) as f64 * scale_y;
-            let y_start = out_top.floor() as usize;
-            let y_end = (out_bottom.ceil() as usize).min(src_height as usize);
+            let win = VerticalRowWindow {
+                y_start: out_top.floor() as usize,
+                y_end: (out_bottom.ceil() as usize).min(src_height as usize),
+                out_top,
+                out_bottom,
+            };
 
             out_row
                 .chunks_exact_mut(channels)
                 .zip(horiz_mappings.iter())
                 .for_each(|(out_px, mapping)| {
-                    let (sums, total_w) = (y_start..y_end)
-                        .filter_map(|in_y| {
-                            let wy =
-                                ((in_y + 1) as f64).min(out_bottom) - (in_y as f64).max(out_top);
-                            (wy > 0.0).then_some((in_y * src_stride, wy))
-                        })
-                        .fold(([0.0f64; 4], 0.0f64), |acc, (row_offset, wy)| {
-                            // Technical reason for `mut sums`: fixed-size [f64; 4] stack accumulator inside Rust `Iterator::fold`.
-                            mapping.contributions.iter().fold(
-                                acc,
-                                |(mut sums, total_w), contrib| {
-                                    let w = contrib.weight * wy;
-                                    let src_px =
-                                        &src[row_offset + contrib.in_x * channels..][..channels];
-                                    sums.iter_mut()
-                                        .zip(src_px.iter())
-                                        .for_each(|(sum, &v)| *sum += v as f64 * w);
-                                    (sums, total_w + w)
-                                },
-                            )
-                        });
+                    let (sums, total_w) =
+                        accumulate_pixel_window(src, src_stride, channels, win, mapping);
                     write_normalized_pixel(out_px, &sums, total_w, channels);
                 });
         });
@@ -299,6 +327,53 @@ impl StreamingResampler {
         })
     }
 
+    /// Accumulates one output column's horizontal contributions and returns total added weight.
+    #[inline]
+    fn accumulate_col_contributions<T, F>(
+        dst_sums: &mut [f64],
+        mapping: &ColMapping,
+        row_data: &[T],
+        channels: usize,
+        weight_y: f64,
+        to_f64: &F,
+    ) -> f64
+    where
+        F: Fn(&T) -> f64,
+    {
+        mapping.contributions.iter().fold(0.0, |w_acc, contrib| {
+            let w = contrib.weight * weight_y;
+            let src_px = &row_data[contrib.in_x * channels..][..channels];
+            dst_sums
+                .iter_mut()
+                .zip(src_px.iter())
+                .for_each(|(sum, sample)| *sum += to_f64(sample) * w);
+            w_acc + w
+        })
+    }
+
+    /// Accumulates one input row into a single active output row accumulator.
+    #[inline]
+    fn accumulate_into_row<T, F>(
+        acc: &mut ActiveRowAccumulator,
+        horiz_mappings: &[ColMapping],
+        row_data: &[T],
+        channels: usize,
+        weight_y: f64,
+        to_f64: &F,
+    ) where
+        F: Fn(&T) -> f64,
+    {
+        acc.channel_sums
+            .chunks_exact_mut(channels)
+            .zip(acc.weight_sums.iter_mut())
+            .zip(horiz_mappings.iter())
+            .for_each(|((dst_sums, weight_sum), mapping)| {
+                *weight_sum += Self::accumulate_col_contributions(
+                    dst_sums, mapping, row_data, channels, weight_y, to_f64,
+                );
+            });
+    }
+
     /// Generically processes an input row of type `T` using the conversion function `to_f64`.
     fn process_row_generic<T, F>(
         &mut self,
@@ -311,56 +386,35 @@ impl StreamingResampler {
     {
         let channels = self.channel_type.channels();
         let dst_w = self.dst_width as usize;
-
         let row_top = y_in as f64;
         let row_bottom = (y_in + 1) as f64;
 
-        // Output row range y_out intersecting this input row Y
         let y_out_start = (row_top / self.scale_y).floor() as u32;
         let y_out_end = ((row_bottom / self.scale_y).ceil() as u32).min(self.dst_height);
 
-        // Ensure active accumulators exist for the range [y_out_start..y_out_end]
         (y_out_start..y_out_end).for_each(|y_out| {
             if !self.active_rows.iter().any(|r| r.y_out == y_out) {
                 self.active_rows
                     .push_back(ActiveRowAccumulator::new(y_out, dst_w, channels));
             }
+            let out_top = y_out as f64 * self.scale_y;
+            let out_bottom = (y_out + 1) as f64 * self.scale_y;
+            let weight_y = (row_bottom.min(out_bottom) - row_top.max(out_top)).max(0.0);
+            if weight_y > 0.0 {
+                if let Some(acc) = self.active_rows.iter_mut().find(|r| r.y_out == y_out) {
+                    Self::accumulate_into_row(
+                        acc,
+                        &self.horiz_mappings,
+                        row_data,
+                        channels,
+                        weight_y,
+                        &to_f64,
+                    );
+                }
+            }
         });
 
-        // Accumulate contributions for each active output row
-        (y_out_start..y_out_end)
-            .filter_map(|y_out| {
-                let out_top = y_out as f64 * self.scale_y;
-                let out_bottom = (y_out + 1) as f64 * self.scale_y;
-                let weight_y = (row_bottom.min(out_bottom) - row_top.max(out_top)).max(0.0);
-                (weight_y > 0.0).then_some((y_out, weight_y))
-            })
-            .for_each(|(y_out, weight_y)| {
-                if let Some(acc) = self.active_rows.iter_mut().find(|r| r.y_out == y_out) {
-                    acc.channel_sums
-                        .chunks_exact_mut(channels)
-                        .zip(acc.weight_sums.iter_mut())
-                        .zip(self.horiz_mappings.iter())
-                        .for_each(|((dst_sums, weight_sum), mapping)| {
-                            let col_weight_sum =
-                                mapping.contributions.iter().fold(0.0, |w_acc, contrib| {
-                                    let w = contrib.weight * weight_y;
-                                    let src_px = &row_data[contrib.in_x * channels..][..channels];
-                                    dst_sums.iter_mut().zip(src_px.iter()).for_each(
-                                        |(sum, sample)| {
-                                            *sum += to_f64(sample) * w;
-                                        },
-                                    );
-                                    w_acc + w
-                                });
-                            *weight_sum += col_weight_sum;
-                        });
-                }
-            });
-
         self.next_expected_y_in = y_in + 1;
-
-        // Finalize and flush completed rows (once row_bottom >= out_bottom)
         let completed_count = self
             .active_rows
             .iter()

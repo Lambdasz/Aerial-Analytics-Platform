@@ -430,7 +430,7 @@
 //! - [`plugin_manager::executor`] — request validation against `plugin.yaml` (parameter types/ranges/options and MIME type, before any process starts), async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::batch`] — pure batch planner and sequential async runner across Project / Session / Image targets integrated with [`services::background_tasks`].
 //! - [`plugin_manager::result_store`] — Diesel ORM persistence (`ResultStore`) for per-image plugin metrics and artifacts (`plugin_image_result`).
-//! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale ones no stored result references (older than 7 days, or `AAP_JOB_RETENTION_DAYS`).
+//! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale unreferenced folders per `<app-data-dir>/run_retention.yaml` (`7_days`, `30_days`, or `never`, overridable by `AAP_JOB_RETENTION_DAYS`), and users can also preview/clean unreferenced runs from the Plugin Manager UI.
 //! - `commands::plugins` & `commands::plugin_batch` — thin Tauri IPC command wrappers for Module 2.
 //!
 //! ### Tauri Commands
@@ -455,6 +455,10 @@
 //! | `abort_plugin_job` | Kill a running plugin subprocess |
 //! | `get_job_status` | Poll the lifecycle state of a job |
 //! | `get_job_result` | Retrieve the full result of a completed job |
+//! | `get_job_retention_policy` | Read `run_retention.yaml` status and any `AAP_JOB_RETENTION_DAYS` override |
+//! | `set_job_retention_policy` | Persist the automatic run-folder retention policy (`7_days`, `30_days`, `never`) |
+//! | `preview_unreferenced_plugin_runs` | Dry-run count and total bytes of unreferenced run folders eligible for cleanup |
+//! | `cleanup_unreferenced_plugin_runs` | Delete unreferenced run folders while protecting DB and active-session runs |
 //!
 //! **Status**: Core plugin manager domains fully implemented: registry discovery,
 //! safe zip installation with Zip-Slip protection, lifecycle state persistence
@@ -1072,6 +1076,7 @@ pub fn run() {
             // Plugin runs are written here, not to the OS temp folder, so the
             // artifact paths stored with published results survive a reboot.
             plugin_manager::executor::init_job_root(app_data.join("plugin_runs"));
+            plugin_manager::executor::init_retention_config_path(app_data.join("run_retention.yaml"));
             let plugins_dir = resolve_plugins_dir(&app_data);
             // Downloaded model weights and other plugin assets; never inside
             // a plugin's own folder, which may be read-only.
@@ -1158,16 +1163,14 @@ pub fn run() {
             // off the startup path.
             let sweep_results = result_store.clone();
             let run_roots = vec![app_data.join("plugin_runs"), std::env::temp_dir()];
-            let retention = plugin_manager::executor::retention_from_setting(
-                std::env::var(plugin_manager::executor::JOB_RETENTION_ENV)
-                    .ok()
-                    .as_deref(),
-            );
+            let config_path = plugin_manager::executor::retention_config_path();
+            let env_raw = std::env::var(plugin_manager::executor::JOB_RETENTION_ENV).ok();
             std::thread::spawn(move || {
-                let removed = plugin_manager::executor::sweep_stale_job_dirs(
+                let removed = plugin_manager::executor::sweep_startup_job_dirs(
                     &sweep_results,
                     &run_roots,
-                    retention,
+                    config_path.as_deref(),
+                    env_raw.as_deref(),
                 );
                 if removed > 0 {
                     eprintln!("info: removed {removed} stale plugin run folder(s)");
@@ -1247,6 +1250,10 @@ pub fn run() {
             commands::plugins::abort_plugin_job,
             commands::plugins::get_job_status,
             commands::plugins::get_job_result,
+            commands::plugins::get_job_retention_policy,
+            commands::plugins::set_job_retention_policy,
+            commands::plugins::preview_unreferenced_plugin_runs,
+            commands::plugins::cleanup_unreferenced_plugin_runs,
             // Role 2 — Plugin Lifecycle & Package Manager (Discovery & Registry)
             commands::plugins::get_installed_plugins,
             commands::plugins::reload_plugins,

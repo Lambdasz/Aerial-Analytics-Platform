@@ -51,6 +51,15 @@ impl ActiveRowAccumulator {
     }
 }
 
+/// Vertical source-row range intersecting one resampled output row.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct VerticalRowWindow {
+    pub(super) y_start: usize,
+    pub(super) y_end: usize,
+    pub(super) out_top: f64,
+    pub(super) out_bottom: f64,
+}
+
 /// Final resampled image output.
 #[derive(Debug, Clone)]
 pub struct ResampledImage {

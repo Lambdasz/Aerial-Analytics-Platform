@@ -1,5 +1,5 @@
 use crate::modules::module_03::error::OrthoImportError;
-use crate::modules::module_03::ortho_source::world_file_parser_logic::compute_world_file_envelope;
+use crate::modules::module_03::ortho_source::import_raster::world_file_parser_logic::compute_world_file_envelope;
 
 #[test]
 fn test_world_file_rotation_tolerance_accepts_small_roundoff() {

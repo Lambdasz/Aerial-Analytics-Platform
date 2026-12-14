@@ -17,14 +17,14 @@ use std::path::Path;
 pub use super::adaptive_encoder_struct::{
     AdaptiveEncodeResult, CancellableWriter, PngEncodeSettings,
 };
+use super::image_resampling_logic::{
+    resample_dynamic_image_box_filter, resample_rgb_image_box_filter,
+};
 use crate::modules::module_03::error::OrthoImportError;
-use crate::modules::module_03::ortho_source::constants::{
+use crate::modules::module_03::ortho_source::job_manager::CancellationToken;
+use crate::modules::module_03::ortho_source::ortho_constants::{
     DISPLAY_MAX_BYTES_JPEG, DISPLAY_MAX_BYTES_PNG_ALPHA, DISPLAY_MIN_DIMENSION_PX,
     DISPLAY_TARGET_DIMENSION_PX, PNG_DIMENSION_LADDER,
-};
-use crate::modules::module_03::ortho_source::job_manager::CancellationToken;
-use crate::modules::module_03::ortho_source::pipeline::image_resampling_logic::{
-    resample_dynamic_image_box_filter, resample_rgb_image_box_filter,
 };
 
 /// Display file size limit in bytes (MiB, base 1024): 5 MiB for JPEG, 10 MiB for PNG with alpha.
@@ -141,9 +141,68 @@ fn encode_png_banded(
     Ok(fs::metadata(path).map(|m| m.len()).unwrap_or(0))
 }
 
+/// Pure: Builds user-facing resolution warnings for an adapted PNG preview.
+fn build_png_warnings(tw: u32, th: u32, orig_w: u32, orig_h: u32, limit_mib: f64) -> Vec<String> {
+    [
+        (tw < orig_w || th < orig_h).then(|| {
+            format!(
+                "PNG preview resolution was adjusted to {}x{} to fit within the {} MiB limit",
+                tw, th, limit_mib
+            )
+        }),
+        (tw.max(th) < 2048).then(|| {
+            format!(
+                "Warning: Final PNG preview resolution ({}x{}) is below 2,048 pixels",
+                tw, th
+            )
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// Executes one PNG ladder step, returning `Break` on finish/error or `Continue(next_dim)`.
+fn try_png_ladder_step(
+    image: &image::DynamicImage,
+    display_png: &Path,
+    cur_dim: u32,
+    limit_bytes: u64,
+    settings: PngEncodeSettings,
+    cancel_token: Option<&CancellationToken>,
+) -> ControlFlow<Result<AdaptiveEncodeResult, OrthoImportError>, u32> {
+    if cancel_token.is_some_and(CancellationToken::is_cancelled) {
+        return ControlFlow::Break(Err(OrthoImportError::Dibatalkan));
+    }
+    let (orig_w, orig_h) = (image.width(), image.height());
+    let resized = if cur_dim >= orig_w.max(orig_h) {
+        image.clone()
+    } else {
+        match resample_dynamic_image_box_filter(image, cur_dim) {
+            Ok(img) => img,
+            Err(err) => return ControlFlow::Break(Err(err)),
+        }
+    };
+    let (tw, th) = (resized.width(), resized.height());
+    let size = match encode_png_banded(&resized, display_png, settings, cancel_token) {
+        Ok(sz) => sz,
+        Err(err) => return ControlFlow::Break(Err(err)),
+    };
+
+    if size <= limit_bytes || cur_dim <= DISPLAY_MIN_DIMENSION_PX {
+        let limit_mib = limit_bytes as f64 / (1024 * 1024) as f64;
+        return ControlFlow::Break(Ok(AdaptiveEncodeResult {
+            display_size_bytes: size,
+            final_dimensions: [tw, th],
+            format: "png".to_string(),
+            warnings: build_png_warnings(tw, th, orig_w, orig_h, limit_mib),
+        }));
+    }
+    ControlFlow::Continue(png_next_dimension(cur_dim, size, limit_bytes))
+}
+
 /// Adaptive loop for alpha PNG: encode, then jump quadratically to the next rung
-/// until size <= `limit_bytes` or the 1,024 px floor is reached. Always resizes
-/// from the original in-memory canvas.
+/// until size <= `limit_bytes` or the 1,024 px floor is reached.
 fn adaptive_encode_png(
     image: &image::DynamicImage,
     target_dir: &Path,
@@ -152,62 +211,19 @@ fn adaptive_encode_png(
     settings: PngEncodeSettings,
 ) -> Result<AdaptiveEncodeResult, OrthoImportError> {
     let display_png = target_dir.join("display.png");
-    let (orig_w, orig_h) = (image.width(), image.height());
-    let max_orig_dim = orig_w.max(orig_h);
-    let limit_mib = limit_bytes as f64 / (1024 * 1024) as f64;
+    let max_orig_dim = image.width().max(image.height());
 
-    let step = std::iter::repeat(()).try_fold(
-        png_initial_dimension(max_orig_dim),
-        |cur_dim, ()| -> ControlFlow<Result<AdaptiveEncodeResult, OrthoImportError>, u32> {
-            if cancel_token.is_some_and(CancellationToken::is_cancelled) {
-                return ControlFlow::Break(Err(OrthoImportError::Dibatalkan));
-            }
-
-            let resized = if cur_dim >= max_orig_dim {
-                image.clone()
-            } else {
-                match resample_dynamic_image_box_filter(image, cur_dim) {
-                    Ok(img) => img,
-                    Err(err) => return ControlFlow::Break(Err(err)),
-                }
-            };
-            let (tw, th) = (resized.width(), resized.height());
-            let size = match encode_png_banded(&resized, &display_png, settings, cancel_token) {
-                Ok(sz) => sz,
-                Err(err) => return ControlFlow::Break(Err(err)),
-            };
-
-            if size <= limit_bytes || cur_dim <= DISPLAY_MIN_DIMENSION_PX {
-                let warnings: Vec<String> = [
-                    (tw < orig_w || th < orig_h).then(|| {
-                        format!(
-                            "PNG preview resolution was adjusted to {}x{} to fit within the {} MiB limit",
-                            tw, th, limit_mib
-                        )
-                    }),
-                    (tw.max(th) < 2048).then(|| {
-                        format!(
-                            "Warning: Final PNG preview resolution ({}x{}) is below 2,048 pixels",
-                            tw, th
-                        )
-                    }),
-                ]
-                .into_iter()
-                .flatten()
-                .collect();
-
-                return ControlFlow::Break(Ok(AdaptiveEncodeResult {
-                    display_size_bytes: size,
-                    final_dimensions: [tw, th],
-                    format: "png".to_string(),
-                    warnings,
-                }));
-            }
-
-            ControlFlow::Continue(png_next_dimension(cur_dim, size, limit_bytes))
-        },
-    );
-
+    let step =
+        std::iter::repeat(()).try_fold(png_initial_dimension(max_orig_dim), |cur_dim, ()| {
+            try_png_ladder_step(
+                image,
+                &display_png,
+                cur_dim,
+                limit_bytes,
+                settings,
+                cancel_token,
+            )
+        });
     match step {
         ControlFlow::Break(result) => result,
         ControlFlow::Continue(_) => unreachable!("PNG adaptive ladder terminates at floor"),
@@ -285,14 +301,75 @@ fn build_jpeg_result(
     }
 }
 
-/// Generates an adaptive display file (`display.jpg` or `display.png`) under strict constraints:
-/// - JPEG: maximum limit of 5 MiB (`DISPLAY_MAX_BYTES_JPEG`).
-/// - PNG (images with alpha transparency): maximum limit of 10 MiB (`DISPLAY_MAX_BYTES_PNG_ALPHA`).
-///   Reason: lossless PNG on high-entropy aerial imagery cannot fit 2,048 px within 5 MiB,
-///   whereas JPEG can.
-/// - Dimension ladder (longest side): 4096, 3584, 3072, 2560, 2304, 2048, 1792, 1536, 1280, 1024.
-/// - Quadratic estimation: see [`png_next_dimension`].
-/// - Downscaling is always performed directly from the original in-memory canvas (`image`).
+/// Tries all JPEG quality rungs at a single target dimension, short-circuiting on fit or error.
+fn try_jpeg_dimension_rung(
+    rgb_img: &image::RgbImage,
+    display_jpg: &Path,
+    dim: u32,
+    cancel_token: Option<&CancellationToken>,
+) -> ControlFlow<Result<AdaptiveEncodeResult, OrthoImportError>> {
+    if cancel_token.is_some_and(CancellationToken::is_cancelled) {
+        return ControlFlow::Break(Err(OrthoImportError::Dibatalkan));
+    }
+    let (orig_w, orig_h) = (rgb_img.width(), rgb_img.height());
+    let resized = if dim >= orig_w.max(orig_h) {
+        rgb_img.clone()
+    } else {
+        match resample_rgb_image_box_filter(rgb_img, dim) {
+            Ok(img) => img,
+            Err(err) => return ControlFlow::Break(Err(err)),
+        }
+    };
+    let (tw, th) = (resized.width(), resized.height());
+
+    [85u8, 80u8, 75u8, 70u8]
+        .into_iter()
+        .try_for_each(|quality| {
+            match encode_jpeg_attempt(&resized, display_jpg, quality, cancel_token) {
+                Err(err) => ControlFlow::Break(Err(err)),
+                Ok(size) if size <= DISPLAY_MAX_BYTES_JPEG => {
+                    ControlFlow::Break(Ok(build_jpeg_result(size, tw, th, orig_w, orig_h, quality)))
+                }
+                Ok(_) => ControlFlow::Continue(()),
+            }
+        })
+}
+
+/// Adaptive JPEG encoding: tries quality ladder first, then steps down display dimension.
+fn adaptive_encode_jpeg(
+    image: &image::DynamicImage,
+    target_dir: &Path,
+    cancel_token: Option<&CancellationToken>,
+) -> Result<AdaptiveEncodeResult, OrthoImportError> {
+    let display_jpg = target_dir.join("display.jpg");
+    let rgb_img = image.to_rgb8();
+    let (orig_w, orig_h) = (rgb_img.width(), rgb_img.height());
+    let dimension_candidates = [
+        DISPLAY_TARGET_DIMENSION_PX.min(orig_w.max(orig_h)),
+        3072,
+        2048,
+        1536,
+        1024,
+    ];
+
+    let search = dimension_candidates
+        .into_iter()
+        .try_for_each(|dim| try_jpeg_dimension_rung(&rgb_img, &display_jpg, dim, cancel_token));
+    match search {
+        ControlFlow::Break(result) => result,
+        ControlFlow::Continue(()) => {
+            let size = fs::metadata(&display_jpg).map(|m| m.len()).unwrap_or(0);
+            Ok(AdaptiveEncodeResult {
+                display_size_bytes: size,
+                final_dimensions: [orig_w, orig_h],
+                format: "jpg".to_string(),
+                warnings: Vec::new(),
+            })
+        }
+    }
+}
+
+/// Generates an adaptive display file (`display.jpg` or `display.png`) under strict size limits.
 pub fn adaptive_encode_display(
     image: &image::DynamicImage,
     target_dir: &Path,
@@ -308,57 +385,6 @@ pub fn adaptive_encode_display(
             PngEncodeSettings::default(),
         )
     } else {
-        // JPEG encoding: quality first, then dimension (lazy short-circuit via ControlFlow::Break)
-        let display_jpg = target_dir.join("display.jpg");
-        let rgb_img = image.to_rgb8();
-        let (orig_w, orig_h) = (rgb_img.width(), rgb_img.height());
-
-        let quality_candidates = [85u8, 80u8, 75u8, 70u8];
-        let dimension_candidates = [
-            DISPLAY_TARGET_DIMENSION_PX.min(orig_w.max(orig_h)),
-            3072,
-            2048,
-            1536,
-            1024,
-        ];
-
-        let search = dimension_candidates.into_iter().try_for_each(|dim| {
-            if cancel_token.is_some_and(CancellationToken::is_cancelled) {
-                return ControlFlow::Break(Err(OrthoImportError::Dibatalkan));
-            }
-
-            let resized = if dim >= orig_w.max(orig_h) {
-                rgb_img.clone()
-            } else {
-                match resample_rgb_image_box_filter(&rgb_img, dim) {
-                    Ok(img) => img,
-                    Err(err) => return ControlFlow::Break(Err(err)),
-                }
-            };
-            let (tw, th) = (resized.width(), resized.height());
-
-            quality_candidates.into_iter().try_for_each(|quality| {
-                match encode_jpeg_attempt(&resized, &display_jpg, quality, cancel_token) {
-                    Err(err) => ControlFlow::Break(Err(err)),
-                    Ok(size) if size <= DISPLAY_MAX_BYTES_JPEG => ControlFlow::Break(Ok(
-                        build_jpeg_result(size, tw, th, orig_w, orig_h, quality),
-                    )),
-                    Ok(_) => ControlFlow::Continue(()),
-                }
-            })
-        });
-
-        match search {
-            ControlFlow::Break(result) => result,
-            ControlFlow::Continue(()) => {
-                let size = fs::metadata(&display_jpg).map(|m| m.len()).unwrap_or(0);
-                Ok(AdaptiveEncodeResult {
-                    display_size_bytes: size,
-                    final_dimensions: [orig_w, orig_h],
-                    format: "jpg".to_string(),
-                    warnings: Vec::new(),
-                })
-            }
-        }
+        adaptive_encode_jpeg(image, target_dir, cancel_token)
     }
 }

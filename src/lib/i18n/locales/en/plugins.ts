@@ -323,4 +323,53 @@ export const plugins = {
   "plugins.batch.customParams": "Configure Parameters & Run...",
   "plugins.batch.runAction": "Run Analysis",
   "plugins.batch.runActionCount": "Run Analysis ({count})",
+  "plugins.retention.openButton": "Run Storage",
+  "plugins.retention.dialogTitle": "Plugin Run Storage & Retention",
+  "plugins.retention.sectionAuto": "Automatic Startup Cleanup",
+  "plugins.retention.option7Days": "7 days",
+  "plugins.retention.option30Days": "30 days",
+  "plugins.retention.optionNever": "Never",
+  "plugins.retention.autoHelp":
+    "Auto-cleanup runs when the app starts again. Run folders still referenced by saved results are never deleted.",
+  "plugins.retention.corruptTitle": "Retention settings file could not be read",
+  "plugins.retention.corruptBody":
+    "Automatic run cleanup is paused until you pick a setting below, which will repair the file.",
+  "plugins.retention.corruptWithEnvBody":
+    "The saved settings file is damaged, but {env} ({days} days) is active right now. Selecting an option below will repair the saved file.",
+  "plugins.retention.envTitle": "Overridden by environment variable",
+  "plugins.retention.envBody_one":
+    "{env} is set to {count} day and overrides the saved setting for now. Changes below are still saved and take effect once the variable is removed.",
+  "plugins.retention.envBody_other":
+    "{env} is set to {count} days and overrides the saved setting for now. Changes below are still saved and take effect once the variable is removed.",
+  "plugins.retention.savedNotice": "Retention policy saved.",
+  "plugins.retention.savedWhileEnvNotice_one":
+    "Saved to disk, but {env} ({count} day) overrides it for now.",
+  "plugins.retention.savedWhileEnvNotice_other":
+    "Saved to disk, but {env} ({count} days) overrides it for now.",
+  "plugins.retention.sectionManual": "Manual Cleanup",
+  "plugins.retention.manualNoteSession":
+    "Runs from the current app session are skipped and can only be deleted after the app restarts; runs finished less than 15 seconds ago are also skipped.",
+  "plugins.retention.manualNoteRoots":
+    "Scanning covers the app plugin_runs/ folder and legacy run folders in the system temporary (temp) directory.",
+  "plugins.retention.previewLoading": "Scanning unreferenced run folders...",
+  "plugins.retention.previewEmpty": "No unreferenced run folders are ready to remove.",
+  "plugins.retention.previewReady_one": "{count} unreferenced run folder ({size}) can be removed.",
+  "plugins.retention.previewReady_other":
+    "{count} unreferenced run folders ({size}) can be removed.",
+  "plugins.retention.cleanupAction": "Delete Unreferenced Runs",
+  "plugins.retention.cleanupActionCount": "Delete Unreferenced Runs ({count})",
+  "plugins.retention.confirmTitle": "Delete unreferenced run folders?",
+  "plugins.retention.confirmBody_one":
+    "Delete {count} unreferenced run folder ({size})? This cannot be undone.",
+  "plugins.retention.confirmBody_other":
+    "Delete {count} unreferenced run folders ({size})? This cannot be undone.",
+  "plugins.retention.confirmAction": "Delete",
+  "plugins.retention.cleanupDone_one": "Removed {count} unreferenced run folder and freed {size}.",
+  "plugins.retention.cleanupDone_other":
+    "Removed {count} unreferenced run folders and freed {size}.",
+  "plugins.retention.cleanupNoneRemoved": "No folders were removed (already deleted elsewhere).",
+  "plugins.retention.cleanupPartialFail_one":
+    "{count} folder could not be deleted (files may still be in use by another process).",
+  "plugins.retention.cleanupPartialFail_other":
+    "{count} folders could not be deleted (files may still be in use by another process).",
 };

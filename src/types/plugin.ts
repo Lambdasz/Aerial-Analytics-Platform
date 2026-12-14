@@ -187,3 +187,25 @@ export interface BatchPreflightReport {
 
 export type ValidationResult<T> =
   { isValid: true; data: T } | { isValid: false; errors: Record<string, string> };
+
+export type JobRetentionPolicy = "7_days" | "30_days" | "never";
+export type JobRetentionSource = "env" | "saved" | "default" | "paused";
+export type JobRetentionConfigStatus = "ok" | "missing" | "corrupt";
+
+export interface RetentionSettingsDto {
+  policy: JobRetentionPolicy | null;
+  env_days: number | null;
+  source: JobRetentionSource;
+  config_status: JobRetentionConfigStatus;
+}
+
+export interface RunCleanupPreviewDto {
+  candidate_count: number;
+  total_bytes: number;
+}
+
+export interface RunCleanupReportDto {
+  removed_count: number;
+  freed_bytes: number;
+  failed_count: number;
+}

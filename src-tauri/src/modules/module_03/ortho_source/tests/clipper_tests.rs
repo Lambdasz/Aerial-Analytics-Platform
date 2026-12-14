@@ -1,11 +1,11 @@
 //! Unit tests for the AOI-based orthomosaic clipping engine (`clipper`).
 
+use crate::modules::module_03::ortho_source::clipper::clipper_struct::{
+    ClipperError, PixelBBox, SliceWindow,
+};
 use crate::modules::module_03::ortho_source::clipper::{
     bounded_dimensions, calculate_slices, compute_clip_gsd_m, crop_raster_region,
     pixel_bbox_to_wgs84_bounds, polygon_to_pixel_bbox, resolve_ortho_sources_from_meta,
-};
-use crate::modules::module_03::ortho_source::clipper_struct::{
-    ClipperError, PixelBBox, SliceWindow,
 };
 use crate::modules::module_03::ortho_source::ortho_metadata_struct::{
     ImageCategory, StoredImageMetadata,
@@ -197,7 +197,7 @@ fn test_aoi_clipper_crops_exact_quadrant_pixels_and_builds_valid_plugin_payload(
 
     use crate::modules::module_03::orm_schema::project;
     use crate::modules::module_03::ortho_source::clipper::clip_orthomosaic_for_aoi_with_conn;
-    use crate::modules::module_03::ortho_source::ortho_storage_io::commit_imported_ortho_with_conn;
+    use crate::modules::module_03::ortho_source::storage::ortho_storage_io::commit_imported_ortho_with_conn;
     use crate::modules::module_03::tests::open_in_memory_orm_db;
     use crate::plugin_manager::models::{ExecutionPayload, ExecutionTarget};
 
@@ -414,7 +414,7 @@ fn test_clip_aoi_and_plot_fall_back_to_display_png_when_original_tif_is_unreadab
     use crate::modules::module_03::ortho_source::clipper::{
         clip_orthomosaic_for_aoi_with_conn, clip_orthomosaic_for_plot_with_conn,
     };
-    use crate::modules::module_03::ortho_source::ortho_storage_io::commit_imported_ortho_with_conn;
+    use crate::modules::module_03::ortho_source::storage::ortho_storage_io::commit_imported_ortho_with_conn;
     use crate::modules::module_03::tests::open_in_memory_orm_db;
 
     let mut conn = open_in_memory_orm_db();

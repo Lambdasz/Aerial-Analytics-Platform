@@ -1,4 +1,4 @@
-use crate::modules::module_03::ortho_source::geotiff_reader_io::validate_geotiff_header_fast;
+use crate::modules::module_03::ortho_source::import_geotiff::validate_geotiff_header_fast;
 
 #[test]
 fn test_detect_black_border_on_real_or_synthetic() {
