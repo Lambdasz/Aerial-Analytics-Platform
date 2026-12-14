@@ -48,11 +48,9 @@ pub(crate) fn gsd_update(metadata: &ImageMetadata) -> GsdUpdate {
 ///
 /// Impure — reads from the database.
 pub(crate) fn pending_rows(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
-    let mut stmt = conn.prepare("SELECT id, file_path FROM image WHERE gsd_source IS NULL")?;
-    let rows = stmt
+    conn.prepare("SELECT id, file_path FROM image WHERE gsd_source IS NULL")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect();
-    rows
+        .collect()
 }
 
 /// Writes one update.
