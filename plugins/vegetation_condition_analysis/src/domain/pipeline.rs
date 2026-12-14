@@ -7,7 +7,7 @@ use crate::domain::georef::polygon_pixel_mask;
 use crate::domain::greenness::{calculate_mean_canopy_vari, calculate_vari_grid};
 use crate::domain::spectral::analyze_color_characteristics;
 use crate::domain::yellowing::detect_yellowing;
-use crate::domain::zonation::{compare_plots, evaluate_plot, generate_zonation};
+use crate::domain::zonation::{compare_plots, evaluate_plot, generate_zonation_with_aoi};
 use crate::models::{
     AnalysisInput, CanopyContext, CanopyView, PlotQuery, PlotResult, PlotRingEntry, PluginError,
     RasterExtent, Result, VegetationAnalysisOutput,
@@ -172,7 +172,10 @@ pub fn analyze_vegetation_scene(input: &AnalysisInput<'_>) -> Result<VegetationA
         vari_grid: &vari_grid,
         classes: &classes,
     };
-    let cells = generate_zonation(&canopy_ctx, input.config.grid_size)?;
+    let cells = generate_zonation_with_aoi(
+        &canopy_ctx,
+        (input.config.grid_size, aoi_selector.as_deref()),
+    )?;
     let evaluated_plots = evaluate_all_plots(&canopy_ctx, (input, extent_opt.as_ref()));
     let (highest_plot_id, lowest_plot_id) = compare_plots(&evaluated_plots.plots);
 

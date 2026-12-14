@@ -4,8 +4,8 @@ use vegetation_condition::models::{BinaryMask, CanopyMaskSource, GeoBounds, Pipe
 use vegetation_condition::utils::{
     aoi_ring, canopy_hit_percentage, hsl_to_rgb, number_param, parse_bounds_override,
     parse_canopy_source, parse_pipeline_config, parse_plot_requests, pixel_brightness,
-    pixel_chromatic_exg, pixel_rbvi, pixel_vari, rgb_to_hsl, round6, round_decimals,
-    safe_pct_round6, safe_percentage, sortable_f64_key,
+    pixel_chromatic_exg, pixel_rbvi, pixel_vari, resolve_grid_size, rgb_to_hsl, round6,
+    round_decimals, safe_pct_round6, safe_percentage, sortable_f64_key,
 };
 
 #[test]
@@ -160,4 +160,10 @@ fn parameter_parsers_handle_valid_and_invalid_inputs() {
         "plots": "[{\"plot_id\":\"P1\",\"polygon\":[[0,0]]}]"
     });
     assert!(parse_plot_requests(&broken).is_err());
+
+    assert_eq!(resolve_grid_size(&json!({}), true), 1);
+    assert_eq!(resolve_grid_size(&json!({}), false), 4);
+    assert_eq!(resolve_grid_size(&json!({ "grid_size": 0 }), true), 1);
+    assert_eq!(resolve_grid_size(&json!({ "grid_size": 0 }), false), 4);
+    assert_eq!(resolve_grid_size(&json!({ "grid_size": 2 }), true), 2);
 }

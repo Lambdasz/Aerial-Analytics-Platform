@@ -158,11 +158,11 @@ parameters:
   - name: grid_size
     label: Condition Grid Size
     type: number
-    default: 4
-    min: 1
+    default: 0
+    min: 0
     max: 32
     step: 1
-    description: Zonation divides the image into grid_size × grid_size cells and reports condition per cell.
+    description: Zonation divides the image into grid_size × grid_size cells and reports condition per cell. 0 uses 1×1 when an AOI is provided and 4×4 for full images.
   - name: plots
     label: Plots (JSON)
     type: string

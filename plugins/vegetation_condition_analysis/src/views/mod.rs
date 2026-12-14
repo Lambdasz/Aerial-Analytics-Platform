@@ -7,7 +7,10 @@ pub mod panel_view;
 pub mod raster_view;
 pub mod yaml_view;
 
-pub use geojson_view::{plots_geojson, zonation_geojson};
+pub use geojson_view::{
+    clip_ring_to_rect, condition_style, plots_geojson, zonation_geojson, zonation_geojson_with_aoi,
+    ConditionStyle,
+};
 pub use panel_view::{render_multipanel_image, PanelRenderSpec};
 pub use raster_view::{condition_class_rgba, project_condition_rgba, project_tinted_mask_rgba};
 pub use yaml_view::{
