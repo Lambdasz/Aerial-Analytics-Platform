@@ -32,6 +32,5 @@ pub(crate) use operations_io::{
     install_plugin_internal, remove_plugin_internal, set_plugin_status_internal,
     set_plugins_status_internal, update_plugin_config_internal,
 };
-pub(crate) use state_io::{
-    apply_state_to_registry, load_plugin_state, save_plugin_state, with_state_file_lock,
-};
+pub(crate) use state_io::{load_plugin_state, save_plugin_state, with_state_file_lock};
+pub(crate) use state_planner::with_applied_state;

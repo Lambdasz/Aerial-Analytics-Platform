@@ -42,26 +42,23 @@ out_path.write_text(
     std::fs::write(&image_path, b"jpg").unwrap();
     let image_str = image_path.to_string_lossy().into_owned();
 
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    crate::modules::module_01::init_schema(&conn).unwrap();
-    let project_id = uuid::Uuid::new_v4().to_string();
-    let session_id = uuid::Uuid::new_v4().to_string();
-    let image_id = uuid::Uuid::new_v4().to_string();
-    conn.execute(
-        "INSERT INTO project (id, name, created_at, updated_at) VALUES (?1, 'Proj', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-        [&project_id],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO session (id, project_id, name, created_at, updated_at) VALUES (?1, ?2, 'Sess', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-        [&session_id, &project_id],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO image (id, session_id, file_path, width, height) VALUES (?1, ?2, ?3, 2000, 1500)",
-        [&image_id, &session_id, &image_str],
-    )
-    .unwrap();
+    let db_path = temp_dir.path().join("library.db");
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    crate::modules::module_01::flight_session::init_schema(&conn).unwrap();
+    let store = crate::modules::module_01::orm::SessionStore::new(db_path);
+    let project = store.create_project("Proj".into(), None).unwrap();
+    let flight = store
+        .create_session(project.id, Some("Sess".into()))
+        .unwrap();
+    let mut img = crate::modules::module_01::flight_session::image_from_metadata(
+        uuid::Uuid::new_v4(),
+        flight.id,
+        image_str.clone(),
+        &Default::default(),
+    );
+    img.width = Some(2000);
+    img.height = Some(1500);
+    crate::modules::module_01::flight_session::insert_image(&conn, &img).unwrap();
 
     let mut registry = PluginRegistry::new();
     registry.register(mock_plugin_bundle(
@@ -81,7 +78,7 @@ out_path.write_text(
         10,
     ));
 
-    let state = test_app_state(registry, conn);
+    let state = test_app_state(registry, rusqlite::Connection::open_in_memory().unwrap());
 
     let missing_err = start_plugin_job_internal(
         StartJobRequestDto {
@@ -95,6 +92,7 @@ out_path.write_text(
         },
         None,
         &state,
+        &store,
     )
     .await
     .unwrap_err();
@@ -112,6 +110,7 @@ out_path.write_text(
         },
         None,
         &state,
+        &store,
     )
     .await
     .unwrap_err();
@@ -133,6 +132,7 @@ out_path.write_text(
         },
         None,
         &state,
+        &store,
     )
     .await
     .unwrap_err();
@@ -150,6 +150,7 @@ out_path.write_text(
         },
         None,
         &state,
+        &store,
     )
     .await
     .unwrap();

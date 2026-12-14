@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** Aggregate of one indicator across a project's plots. */
-export interface IndicatorAggregate {
+interface IndicatorAggregate {
   indicator: string;
   unit: string | null;
   plots: number;
@@ -10,7 +10,7 @@ export interface IndicatorAggregate {
   max: number;
 }
 
-export interface PluginUsage {
+interface PluginUsage {
   pluginId: string;
   /** Images with a stored full-image result from this plugin. */
   images: number;
@@ -19,7 +19,7 @@ export interface PluginUsage {
   lastRunAt: string | null;
 }
 
-export interface ComparisonRecord {
+interface ComparisonRecord {
   id: string;
   beforeDate: string;
   afterDate: string;
@@ -33,7 +33,7 @@ export interface ComparisonRecord {
   createdAt: string;
 }
 
-export interface SessionStat {
+interface SessionStat {
   sessionId: string;
   sessionName: string;
   images: number;
@@ -82,25 +82,6 @@ export interface PluginResultRow {
   createdAt: string;
 }
 
-const PROJECT_KEY = "m1_last_project_id";
-
-/** Project currently selected in Module 1. */
-export function currentProjectId(): string | null {
-  try {
-    const raw = window.localStorage.getItem(PROJECT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as unknown;
-    if (typeof parsed === "string" && parsed) return parsed;
-    if (parsed && typeof parsed === "object" && "id" in parsed) {
-      const id = (parsed as { id?: unknown }).id;
-      if (typeof id === "string" && id) return id;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 export function getProjectDashboard(projectId: string): Promise<ProjectDashboard> {
   return invoke<ProjectDashboard>("get_project_dashboard", { projectId });
 }
@@ -112,11 +93,22 @@ export function listDashboardPluginResults(
   return invoke<PluginResultRow[]>("list_dashboard_plugin_results", { projectId, limit });
 }
 
+export interface PluginExportFilter {
+  plugin?: string;
+  source?: string;
+  query?: string;
+  sinceIso?: string;
+}
+
 export interface ExportOptions {
   outputPath?: string | null;
   previewOnly?: boolean;
   /** UI language for generated text (only the HTML report has any). */
   lang?: "en" | "id";
+  /** Optional subset of CSV column keys to include. */
+  columns?: string[];
+  /** Optional active explorer filter for plugin-results CSV export. */
+  filter?: PluginExportFilter;
 }
 
 export function exportDashboardCsv(
@@ -127,6 +119,20 @@ export function exportDashboardCsv(
     projectId,
     outputPath: options.outputPath ?? null,
     previewOnly: options.previewOnly ?? false,
+    columns: options.columns ?? null,
+    filter: options.filter ?? null,
+  });
+}
+
+export function exportDashboardImagesCsv(
+  projectId: string,
+  options: ExportOptions = {},
+): Promise<string> {
+  return invoke<string>("export_dashboard_images_csv", {
+    projectId,
+    outputPath: options.outputPath ?? null,
+    previewOnly: options.previewOnly ?? false,
+    columns: options.columns ?? null,
   });
 }
 

@@ -18,5 +18,5 @@ pub use math::{
 };
 pub use params::{
     aoi_ring, number_param, parse_bounds_override, parse_canopy_source, parse_pipeline_config,
-    parse_plot_requests,
+    parse_plot_requests, resolve_grid_size,
 };

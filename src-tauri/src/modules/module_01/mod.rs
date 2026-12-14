@@ -40,6 +40,7 @@ pub use flight_session::{
     get_image, get_images_by_session, get_project, get_session, image_from_metadata, init_schema,
     migrate_image_schema,
 };
+pub use orm::SessionStore;
 
 fn lock_db(db: &Mutex<Connection>) -> Result<MutexGuard<'_, Connection>, SessionError> {
     db.lock()

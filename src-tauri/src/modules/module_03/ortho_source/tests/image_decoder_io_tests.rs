@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::io::Write;
 
-use crate::modules::module_03::ortho_source::pipeline::image_decoder_io::decode_and_scale_png;
+use crate::modules::module_03::ortho_source::import_raster::image_decoder_io::decode_and_scale_png;
 
 #[test]
 fn test_decode_png_indexed_palette_normalized() {

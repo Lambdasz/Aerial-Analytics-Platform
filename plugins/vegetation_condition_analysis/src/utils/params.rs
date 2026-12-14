@@ -58,6 +58,37 @@ fn extract_lon_lat_ring(coords: &[Value]) -> Option<Vec<(f64, f64)>> {
     (points.len() >= 3).then_some(points)
 }
 
+/// Menentukan ukuran grid zonasi dari `parameters["grid_size"]`: nilai positif dipakai langsung,
+/// sedangkan `0` atau kosong memilih `1` (1×1) saat AOI aktif dan [`DEFAULT_GRID_SIZE`] (`4`) untuk citra penuh.
+///
+/// # Arguments
+/// * `parameters` - Objek parameter eksekusi.
+/// * `has_aoi` - `true` apabila payload menyertakan poligon AOI valid.
+///
+/// # Returns
+/// Jumlah partisi grid per sumbu minimal `1`.
+///
+/// # Examples
+/// ```
+/// use serde_json::json;
+/// use vegetation_condition::utils::resolve_grid_size;
+///
+/// assert_eq!(resolve_grid_size(&json!({}), true), 1);
+/// assert_eq!(resolve_grid_size(&json!({}), false), 4);
+/// assert_eq!(resolve_grid_size(&json!({ "grid_size": 0 }), true), 1);
+/// assert_eq!(resolve_grid_size(&json!({ "grid_size": 3 }), true), 3);
+/// ```
+pub fn resolve_grid_size(parameters: &Value, has_aoi: bool) -> usize {
+    let raw = number_param(parameters, ("grid_size", 0.0));
+    if raw >= 1.0 {
+        raw as usize
+    } else if has_aoi {
+        1
+    } else {
+        DEFAULT_GRID_SIZE
+    }
+}
+
 /// Mem-parsing serta memvalidasi konfigurasi hiperparameter [`PipelineConfig`] dari `parameters`.
 ///
 /// # Arguments
@@ -113,8 +144,7 @@ pub fn parse_pipeline_config(parameters: &Value) -> Result<PipelineConfig> {
                 ("browning_r_g_ratio", DEFAULT_BROWNING_R_G_RATIO),
             ),
         },
-        grid_size: number_param(parameters, ("grid_size", DEFAULT_GRID_SIZE as f64)).max(1.0)
-            as usize,
+        grid_size: resolve_grid_size(parameters, false),
     })
 }
 

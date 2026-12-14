@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
 use diesel::connection::SimpleConnection;
@@ -26,16 +26,19 @@ use schema::{image, project, session};
 
 /// Module 1's own Diesel connection to the app database, for its queries and
 /// writes. The writes that span several rows live in `orm/images.rs`.
-pub(crate) struct SessionStore {
+///
+/// Clones share that one connection, so a background task can own a handle.
+#[derive(Clone)]
+pub struct SessionStore {
     path: PathBuf,
-    connection: Mutex<Option<SqliteConnection>>,
+    connection: Arc<Mutex<Option<SqliteConnection>>>,
 }
 
 impl SessionStore {
-    pub(crate) fn new(path: PathBuf) -> Self {
+    pub fn new(path: PathBuf) -> Self {
         Self {
             path,
-            connection: Mutex::new(None),
+            connection: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -260,7 +263,6 @@ impl SessionStore {
 
     /// `None` when no row holds this library path, e.g. an image outside the
     /// app library.
-    #[allow(dead_code)]
     pub(crate) fn find_image_by_path(
         &self,
         file_path: &str,

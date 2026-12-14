@@ -248,4 +248,19 @@ fn test_with_bulk_status_update_pure_preserves_existing_and_inserts_new() {
     assert!(!inserted.enabled);
     assert_eq!(inserted.version, "0.5.0");
     assert_eq!(inserted.installed_at, t1);
+
+    // Duplicate IDs keep the first-seen version for absent entries
+    let dup_items = vec![
+        BulkStatusItem {
+            plugin_id: "dup-new-plugin",
+            version: "1.0.0",
+        },
+        BulkStatusItem {
+            plugin_id: "dup-new-plugin",
+            version: "9.9.9",
+        },
+    ];
+    let dup_next = with_bulk_status_update(&base, &dup_items, true, t1);
+    assert!(dup_next.plugins["dup-new-plugin"].enabled);
+    assert_eq!(dup_next.plugins["dup-new-plugin"].version, "1.0.0");
 }

@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+> [!NOTE]
+> This file covers releases up to 1.0.0. Releases from 2.0.0 onwards are listed on
+> [GitHub Releases](https://github.com/Lambdasz/Aerial-Analytics-Platform/releases).
+
 ## [1.0.0] — 2026-10-29
 
 First stable release. All eleven modules have working implementations; the platform covers the full flow from aerial image import to a printable analytics report.

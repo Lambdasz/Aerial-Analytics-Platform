@@ -210,7 +210,7 @@ pub fn detect_canopy_module4(
     spec: &Module4MaskSpec,
 ) -> Result<BinaryMask> {
     rgb_vegetation::calculate_vegetation_index(raw, &spec.method)
-        .and_then(|index| rgb_vegetation::apply_threshold(&index, spec.threshold))
+        .and_then(|index| rgb_vegetation::apply_threshold(&index, &spec.method, spec.threshold))
         .map(|data| BinaryMask {
             width: raw.width,
             height: raw.height,

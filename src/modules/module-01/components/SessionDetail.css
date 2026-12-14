@@ -618,6 +618,13 @@
   color: var(--m1-text-muted);
 }
 
+.m1-meta__flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
 .m1-sd-note {
   margin: 0;
   padding: 10px 14px;

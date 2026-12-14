@@ -276,6 +276,9 @@
 //!   images for a baseline — not frozen per image at insert time, so the
 //!   flag depends only on the session's current score set, not on import
 //!   order or batch boundaries.
+//! - `modules::module_01::exposure_detection` — checks for clipped highlights
+//!   and shadows in the same background pass, including JPEGs below the blur
+//!   minimum size. A one-time migration queues JPEGs missing an exposure verdict.
 //! - `modules::module_01::blur_queue` — the `blur_queue` side table of JPEGs
 //!   still waiting for a score. A queue (instead of "`blur_score IS NULL`")
 //!   because NULL also means *too small*, *undecodable* or *imported before
@@ -426,8 +429,8 @@
 //!   which every plugin process gets in `AAP_PLUGIN_ASSETS_DIR`.
 //! - [`plugin_manager::executor`] — request validation against `plugin.yaml` (parameter types/ranges/options and MIME type, before any process starts), async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::batch`] — pure batch planner and sequential async runner across Project / Session / Image targets integrated with [`services::background_tasks`].
-//! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
-//! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale ones no stored result references (older than 7 days, or `AAP_JOB_RETENTION_DAYS`).
+//! - [`plugin_manager::result_store`] — Diesel ORM persistence (`ResultStore`) for per-image plugin metrics and artifacts (`plugin_image_result`).
+//! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale unreferenced folders per `<app-data-dir>/run_retention.yaml` (`7_days`, `30_days`, or `never`, overridable by `AAP_JOB_RETENTION_DAYS`), and users can also preview/clean unreferenced runs from the Plugin Manager UI.
 //! - `commands::plugins` & `commands::plugin_batch` — thin Tauri IPC command wrappers for Module 2.
 //!
 //! ### Tauri Commands
@@ -452,6 +455,10 @@
 //! | `abort_plugin_job` | Kill a running plugin subprocess |
 //! | `get_job_status` | Poll the lifecycle state of a job |
 //! | `get_job_result` | Retrieve the full result of a completed job |
+//! | `get_job_retention_policy` | Read `run_retention.yaml` status and any `AAP_JOB_RETENTION_DAYS` override |
+//! | `set_job_retention_policy` | Persist the automatic run-folder retention policy (`7_days`, `30_days`, `never`) |
+//! | `preview_unreferenced_plugin_runs` | Dry-run count and total bytes of unreferenced run folders eligible for cleanup |
+//! | `cleanup_unreferenced_plugin_runs` | Delete unreferenced run folders while protecting DB and active-session runs |
 //!
 //! **Status**: Core plugin manager domains fully implemented: registry discovery,
 //! safe zip installation with Zip-Slip protection, lifecycle state persistence
@@ -509,8 +516,9 @@
 //!
 //! Identifies vegetation in standard RGB aerial imagery with the ExG, ExR or
 //! VARI index, producing a binary mask, a tinted overlay, and coverage/colour
-//! statistics. Footprints fall back to an assumed 60° HFOV when the image has
-//! no focal length, so artefacts are georeferenced.
+//! statistics. ExR measures excess red, so vegetation lies below the negated
+//! threshold. Footprints fall back to an assumed 60° HFOV when the app sends no
+//! GSD, so artefacts are georeferenced.
 //!
 //! ### Plugin Contract
 //!
@@ -693,8 +701,6 @@
 //! - `modules::module_09::layer` — GeoJSON import tally and the plot map layer
 //!   (popup with area, perimeter and latest indicators).
 //! - `plot` — GeoJSON parser (`plot::parse_plots`) behind `import_plots_into_project`.
-//! - `plot_api` — **deprecated** legacy contract; its functions return an error
-//!   that names the replacement command.
 //!
 //! ### Tauri Commands
 //!
@@ -717,7 +723,8 @@
 //! without that mask are not offered, since their whole-image metrics would
 //! give every plot the same value (ISU-9.4).
 //! The Plots tab is the only Module 9 UI: the former standalone "Area & Plot
-//! Analytics" page and its drawing map were removed (ISU-9.1).
+//! Analytics" page and its drawing map were removed (ISU-9.1), and so was the
+//! deprecated `plot_api` contract (ISU-9.2).
 //!
 //! ---
 //!
@@ -797,6 +804,7 @@
 //! | `get_project_dashboard` | Project summary, indicator aggregates, plugin usage, latest comparison |
 //! | `list_dashboard_plugin_results` | Flattened plugin metrics for the result explorer |
 //! | `export_dashboard_plot_csv` | Plot indicators as CSV |
+//! | `export_dashboard_images_csv` | Per-image metadata and Module 1 quality checks as CSV |
 //! | `export_dashboard_plots_geojson` | Plots as GeoJSON |
 //! | `export_dashboard_json` | Dashboard plus explorer rows as JSON |
 //! | `generate_dashboard_report` | Printable HTML report for a project, in the UI language (`lang`) |
@@ -861,23 +869,21 @@ fn greet(name: &str) -> String {
 }
 
 pub mod models;
-pub mod plot_api;
 
 /// Discovers and registers plugins from a specified directory, restoring persisted state if present.
 pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
-    let mut registry = PluginRegistry::new();
-    if let Ok(bundles) = plugin_manager::registry::discover_plugins(dir) {
-        for bundle in bundles {
-            registry.register(bundle);
-        }
-    }
+    let plugins = plugin_manager::registry::discover_plugins(dir)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|bundle| (bundle.manifest.metadata.id.clone(), bundle))
+        .collect();
+    let registry = PluginRegistry { plugins };
 
     let state_file = dir.join(plugin_manager::models::STATE_FILE);
-    if let Ok(store) = plugin_manager::lifecycle::load_plugin_state(&state_file) {
-        plugin_manager::lifecycle::apply_state_to_registry(&mut registry, &store);
+    match plugin_manager::lifecycle::load_plugin_state(&state_file) {
+        Ok(store) => plugin_manager::lifecycle::with_applied_state(&registry, &store),
+        Err(_) => registry,
     }
-
-    registry
 }
 
 /// Ensures the single writable plugins directory (`<app-data-dir>/plugins`) exists.
@@ -1069,6 +1075,7 @@ pub fn run() {
             // Plugin runs are written here, not to the OS temp folder, so the
             // artifact paths stored with published results survive a reboot.
             plugin_manager::executor::init_job_root(app_data.join("plugin_runs"));
+            plugin_manager::executor::init_retention_config_path(app_data.join("run_retention.yaml"));
             let plugins_dir = resolve_plugins_dir(&app_data);
             // Downloaded model weights and other plugin assets; never inside
             // a plugin's own folder, which may be read-only.
@@ -1127,9 +1134,8 @@ pub fn run() {
             {
                 eprintln!("warning: could not initialize the temporal comparison schema: {err}");
             }
-            if let Err(err) =
-                plugin_manager::result_store::migrate_result_schema(&db_conn)
-            {
+            let result_store = plugin_manager::result_store::ResultStore::new(db_path.clone());
+            if let Err(err) = result_store.migrate() {
                 eprintln!("warning: could not initialize the plugin result schema: {err}");
             }
             let map_store = modules::module_03::MapStore::new(db_path.clone());
@@ -1154,16 +1160,17 @@ pub fn run() {
             // Stale, unreferenced plugin run folders (including those written
             // to the OS temp folder before runs moved to app data) are removed
             // off the startup path.
-            let runs_db = Arc::clone(&db);
+            let sweep_results = result_store.clone();
             let run_roots = vec![app_data.join("plugin_runs"), std::env::temp_dir()];
-            let retention = plugin_manager::executor::retention_from_setting(
-                std::env::var(plugin_manager::executor::JOB_RETENTION_ENV)
-                    .ok()
-                    .as_deref(),
-            );
+            let config_path = plugin_manager::executor::retention_config_path();
+            let env_raw = std::env::var(plugin_manager::executor::JOB_RETENTION_ENV).ok();
             std::thread::spawn(move || {
-                let removed =
-                    plugin_manager::executor::sweep_stale_job_dirs(&runs_db, &run_roots, retention);
+                let removed = plugin_manager::executor::sweep_startup_job_dirs(
+                    &sweep_results,
+                    &run_roots,
+                    config_path.as_deref(),
+                    env_raw.as_deref(),
+                );
                 if removed > 0 {
                     eprintln!("info: removed {removed} stale plugin run folder(s)");
                 }
@@ -1193,6 +1200,7 @@ pub fn run() {
             app.manage(services::background_tasks::BackgroundTasks::default());
             app.manage(modules::module_01::orm::SessionStore::new(db_path));
             app.manage(map_store);
+            app.manage(result_store);
             app.manage(AppState {
                 plugins: Arc::new(RwLock::new(registry)),
                 jobs: Arc::new(RwLock::new(ActiveJobTracker::new())),
@@ -1241,6 +1249,10 @@ pub fn run() {
             commands::plugins::abort_plugin_job,
             commands::plugins::get_job_status,
             commands::plugins::get_job_result,
+            commands::plugins::get_job_retention_policy,
+            commands::plugins::set_job_retention_policy,
+            commands::plugins::preview_unreferenced_plugin_runs,
+            commands::plugins::cleanup_unreferenced_plugin_runs,
             // Role 2 — Plugin Lifecycle & Package Manager (Discovery & Registry)
             commands::plugins::get_installed_plugins,
             commands::plugins::reload_plugins,
@@ -1292,6 +1304,7 @@ pub fn run() {
             commands::dashboard::get_project_dashboard,
             commands::dashboard::list_dashboard_plugin_results,
             commands::dashboard::export_dashboard_plot_csv,
+            commands::dashboard::export_dashboard_images_csv,
             commands::dashboard::export_dashboard_plots_geojson,
             commands::dashboard::export_dashboard_json,
             commands::dashboard::generate_dashboard_report,
