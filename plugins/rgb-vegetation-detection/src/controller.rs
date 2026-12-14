@@ -9,7 +9,8 @@ use std::{
 use serde_json::{json, Value};
 
 use crate::domain::analysis::{
-    analyze_green_pixels, count_green_pixels, detect_vegetation, visualize_detection,
+    analyze_green_pixels, count_green_pixels, detect_vegetation, restrict_mask, select_pixels,
+    visualize_detection,
 };
 use crate::domain::models::{AnalysisError, Result};
 use crate::io::image_io::{generate_mask_artifact, load_image, save_rgb_artifact};
@@ -68,22 +69,37 @@ fn analyze(request: AnalysisRequest<'_>, output: &Path, start: Instant) -> Resul
     request.validate_parameters()?;
     let threshold = request.threshold()?;
     let rgb = load_image(request.image_path)?;
-    let mask = detect_vegetation(&rgb, request.method, threshold)?;
+    let bounds = request.bounds(rgb.width, rgb.height);
+    let keep = request.aoi_mask(bounds.as_deref(), rgb.width, rgb.height);
+    let keep = keep.as_deref();
+    let detected = detect_vegetation(&rgb, request.method, threshold)?;
+    let mask = match keep {
+        Some(keep) => restrict_mask(detected, keep),
+        None => detected,
+    };
 
     let green_coverage = count_green_pixels(&mask);
-    let stats = analyze_green_pixels(&rgb);
+    let stats = match keep {
+        Some(keep) => analyze_green_pixels(&select_pixels(&rgb, keep)),
+        None => analyze_green_pixels(&rgb),
+    };
     let mask_path = output_dir.join(format!("{id}_vegetation_mask.png"));
-    let mask_path =
-        generate_mask_artifact(&mask, rgb.width, rgb.height, &mask_path.to_string_lossy())?;
+    let mask_path = generate_mask_artifact(
+        &mask,
+        rgb.width,
+        rgb.height,
+        keep,
+        &mask_path.to_string_lossy(),
+    )?;
     let overlay_path = output_dir.join(format!("{id}_overlay.png"));
     let overlay_path = save_rgb_artifact(
         visualize_detection(&rgb, &mask)?,
         rgb.width,
         rgb.height,
+        keep,
         &overlay_path.to_string_lossy(),
     )?;
     let duration_ms = elapsed_ms(start);
-    let bounds = request.bounds(rgb.width, rgb.height);
 
     Ok(json!({
         "execution_id": id,

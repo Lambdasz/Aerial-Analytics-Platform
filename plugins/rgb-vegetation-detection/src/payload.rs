@@ -1,6 +1,9 @@
 //! Membaca kontrak JSON dan menentukan parameter analisis.
 
-use aap_geo::{photo_ground_size_m, resolve_photo_bounds, BoundsSources, FootprintInput};
+use aap_geo::{
+    aoi_polygons, photo_ground_size_m, polygons_pixel_mask, resolve_photo_bounds, BoundsSources,
+    FootprintInput,
+};
 use serde_json::Value;
 
 use crate::domain::analysis::default_threshold;
@@ -70,6 +73,19 @@ impl<'a> AnalysisRequest<'a> {
             height_px: height,
         })
         .map(|bounds| bounds.to_vec())
+    }
+
+    /// Which pixels lie inside the AOI polygons, given the `bounds` the image
+    /// covers. `None` (the whole image) without a polygon AOI or bounds.
+    pub fn aoi_mask(
+        &self,
+        bounds: Option<&[f64]>,
+        width: usize,
+        height: usize,
+    ) -> Option<Vec<bool>> {
+        let bounds = bounds.and_then(|bounds| bounds.try_into().ok())?;
+        aoi_polygons(self.payload)
+            .map(|polygons| polygons_pixel_mask(bounds, width, height, &polygons))
     }
 
     /// GSD in m/px: the app's `metadata.gsd_m` (Module 1 computes it once
