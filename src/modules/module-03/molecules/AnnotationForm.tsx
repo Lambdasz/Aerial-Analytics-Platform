@@ -12,7 +12,7 @@ import { useI18n } from "../../../lib/i18n";
 
 export type { AnnotationGeomType };
 
-export interface AnnotationFormProps {
+interface AnnotationFormProps {
   annotationText: string;
   geomType: AnnotationGeomType;
   latitude: string;

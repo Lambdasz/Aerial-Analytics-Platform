@@ -4,7 +4,7 @@ import type { DeleteSpatialResultSummary, SpatialResultSummary } from "../../typ
 import { useI18n } from "../../../../lib/i18n";
 import { Rich } from "../../../../lib/i18n/Rich";
 
-export interface DeleteSpResultAlertProps {
+interface DeleteSpResultAlertProps {
   isOpen: boolean;
   item: SpatialResultSummary | null;
   dependents: DeleteSpatialResultSummary | null;

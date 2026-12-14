@@ -23,7 +23,7 @@ import { showToast } from "../lib/toaster";
 import { translate } from "../../../lib/i18n";
 import { localizeError } from "../../../lib/i18n/errors";
 
-export interface UseGalleryImagesOptions {
+interface UseGalleryImagesOptions {
   map?: L.Map | null;
   markers?: ReadonlyArray<DroneImageMetadata>;
 }

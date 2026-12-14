@@ -10,7 +10,7 @@ import { UnsavedChangesDialog } from "../../molecules/spatial/UnsavedChangesDial
 import { useSpResultFormController } from "../../hooks/useSpResultFormController";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface EditSpResultModalProps {
+interface EditSpResultModalProps {
   isOpen: boolean;
   item: SpatialResultSummary | null;
   onClose: () => void;

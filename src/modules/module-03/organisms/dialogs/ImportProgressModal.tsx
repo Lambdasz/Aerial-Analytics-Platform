@@ -13,7 +13,7 @@ import type { JobRecord } from "../../types/storage";
 import { translate, useI18n, type MessageKey, type TFunction } from "../../../../lib/i18n";
 import { errorKeyFor } from "../../../../lib/i18n/errors";
 
-export interface ImportProgressModalProps {
+interface ImportProgressModalProps {
   isOpen: boolean;
   jobId: string | null;
   onClose: () => void;

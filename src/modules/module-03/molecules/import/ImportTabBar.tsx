@@ -1,7 +1,7 @@
 import React from "react";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface ImportTabBarProps {
+interface ImportTabBarProps {
   activeTab: "A" | "B";
   onTabChange: (tab: "A" | "B") => void;
   disabled?: boolean;

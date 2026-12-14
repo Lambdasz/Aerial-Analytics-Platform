@@ -26,7 +26,7 @@ import { showToast } from "../lib/toaster";
 import { translate, useI18n } from "../../../lib/i18n";
 import { localizeError } from "../../../lib/i18n/errors";
 
-export interface SpResultListPanelProps {
+interface SpResultListPanelProps {
   map?: L.Map | null;
   activeProjectId?: string | null;
 }

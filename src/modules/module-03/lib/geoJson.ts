@@ -70,16 +70,16 @@ export function latLngsToLineString(rawPoints: unknown): [number, number][] {
     return [];
   }
   const points = Array.isArray(rawPoints[0]) ? (rawPoints[0] as unknown[]) : rawPoints;
-  const result: [number, number][] = [];
-  for (const pt of points) {
+  return points.flatMap((pt): [number, number][] => {
     if (pt && typeof pt === "object" && "lat" in pt && "lng" in pt) {
       const ll = pt as { lat: number; lng: number };
-      result.push([Number(ll.lng), Number(ll.lat)]);
-    } else if (Array.isArray(pt) && pt.length >= 2) {
-      result.push([Number(pt[1]), Number(pt[0])]);
+      return [[Number(ll.lng), Number(ll.lat)]];
     }
-  }
-  return result;
+    if (Array.isArray(pt) && pt.length >= 2) {
+      return [[Number(pt[1]), Number(pt[0])]];
+    }
+    return [];
+  });
 }
 
 /**
@@ -87,10 +87,8 @@ export function latLngsToLineString(rawPoints: unknown): [number, number][] {
  */
 export function calculateLineLengthMeters(coords: [number, number][]): number {
   if (coords.length < 2) return 0;
-  let total = 0;
   const R = 6371000;
-  for (let i = 0; i < coords.length - 1; i++) {
-    const [lon1, lat1] = coords[i];
+  return coords.slice(0, -1).reduce((total, [lon1, lat1], i) => {
     const [lon2, lat2] = coords[i + 1];
     const phi1 = (lat1 * Math.PI) / 180;
     const phi2 = (lat2 * Math.PI) / 180;
@@ -100,9 +98,8 @@ export function calculateLineLengthMeters(coords: [number, number][]): number {
       Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
       Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    total += R * c;
-  }
-  return total;
+    return total + R * c;
+  }, 0);
 }
 
 /**
@@ -113,45 +110,15 @@ export function calculateGeodesicAreaMeters(ring: [number, number][]): number {
   const avgLat = ring.reduce((acc, c) => acc + c[1], 0) / ring.length;
   const metersPerDegreeLat = 111139;
   const metersPerDegreeLon = 111139 * Math.cos((avgLat * Math.PI) / 180);
-  let area = 0;
-  for (let i = 0; i < ring.length - 1; i++) {
-    const [x1, y1] = ring[i];
+  const signedDoubleArea = ring.slice(0, -1).reduce((area, [x1, y1], i) => {
     const [x2, y2] = ring[i + 1];
     const mx1 = x1 * metersPerDegreeLon;
     const my1 = y1 * metersPerDegreeLat;
     const mx2 = x2 * metersPerDegreeLon;
     const my2 = y2 * metersPerDegreeLat;
-    area += mx1 * my2 - mx2 * my1;
-  }
-  return Math.abs(area) / 2;
-}
-
-/**
- * Converts multi-line decimal coordinate text ("lat, lng" or "lat lng") into a GeoJSON [lng, lat] array.
- */
-export function parseCoordinatesText(text: string): [number, number][] {
-  const lines = text.split("\n");
-  const coords: [number, number][] = [];
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const parts = trimmed.split(/[\s,;]+/).filter(Boolean);
-    if (parts.length >= 2) {
-      const lat = parseFloat(parts[0]);
-      const lng = parseFloat(parts[1]);
-      if (
-        !Number.isNaN(lat) &&
-        !Number.isNaN(lng) &&
-        lat >= -90 &&
-        lat <= 90 &&
-        lng >= -180 &&
-        lng <= 180
-      ) {
-        coords.push([lng, lat]);
-      }
-    }
-  }
-  return coords;
+    return area + (mx1 * my2 - mx2 * my1);
+  }, 0);
+  return Math.abs(signedDoubleArea) / 2;
 }
 
 /**
@@ -182,24 +149,16 @@ export function formatPerimeter(meters: number): string {
  * @param ring GeoJSON polygon boundary ring `[longitude, latitude][]`.
  * @returns `true` if the point lies inside the polygon ring, otherwise `false`.
  */
-export function isPointInPolygonRing(point: [number, number], ring: [number, number][]): boolean {
+function isPointInPolygonRing(point: [number, number], ring: [number, number][]): boolean {
   if (!ring || ring.length < 3) return false;
   const [px, py] = point;
-  let isInside = false;
 
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-
+  return ring.reduce((isInside, [xi, yi], i) => {
+    const [xj, yj] = ring[i === 0 ? ring.length - 1 : i - 1];
     // Evaluate horizontal ray intersection extending to the right of the point
     const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
-
-    if (intersect) {
-      isInside = !isInside;
-    }
-  }
-
-  return isInside;
+    return intersect ? !isInside : isInside;
+  }, false);
 }
 
 /**
@@ -225,14 +184,9 @@ export function isPointInPolygon(
   }
 
   // 2. If inner rings (holes) exist, the point must not lie inside any hole
-  for (let i = 1; i < polygon.length; i++) {
-    const holeRing = polygon[i] as [number, number][];
-    if (isPointInPolygonRing(point, holeRing)) {
-      return false;
-    }
-  }
-
-  return true;
+  return !polygon
+    .slice(1)
+    .some((holeRing) => isPointInPolygonRing(point, holeRing as [number, number][]));
 }
 
 /**

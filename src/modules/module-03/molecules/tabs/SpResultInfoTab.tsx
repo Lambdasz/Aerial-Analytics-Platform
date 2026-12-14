@@ -6,7 +6,7 @@ import { ResultPhoto } from "../ResultPhoto";
 import { isValidHexColor } from "../../lib/fieldValidation";
 import { useI18n, type MessageKey } from "../../../../lib/i18n";
 
-export interface SpResultInfoTabProps {
+interface SpResultInfoTabProps {
   item: SpatialResultSummary;
   name: string;
   onNameChange: (val: string) => void;

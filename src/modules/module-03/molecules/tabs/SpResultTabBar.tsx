@@ -1,9 +1,9 @@
 import React from "react";
 import { useI18n } from "../../../../lib/i18n";
 
-export type SpResultTabKey = "general" | "fields" | "values";
+type SpResultTabKey = "general" | "fields" | "values";
 
-export interface SpResultTabBarProps {
+interface SpResultTabBarProps {
   selectedTab: SpResultTabKey;
   onSelectTab: (tab: SpResultTabKey) => void;
   fieldsCount: number;

@@ -6,7 +6,7 @@ import { AnnotationForm } from "../../molecules/AnnotationForm";
 import { useAnnotationModalForm } from "../../hooks/useAnnotationModalForm";
 import type { AnnotationGeomType } from "../../hooks/useAnnotationMapPicker";
 
-export interface AnnotationModalProps {
+interface AnnotationModalProps {
   isOpen: boolean;
   onClose: () => void;
   map: L.Map | null;

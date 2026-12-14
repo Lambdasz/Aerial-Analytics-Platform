@@ -3,7 +3,7 @@ import { GeomTypePill } from "../../atoms/GeomTypePill";
 import type { AnnotationGeomType } from "../../types/layer";
 import { useI18n, type MessageKey } from "../../../../lib/i18n";
 
-export interface AnnotationShapeSelectorProps {
+interface AnnotationShapeSelectorProps {
   geomType: AnnotationGeomType;
   onChange: (type: AnnotationGeomType) => void;
   disabled?: boolean;
@@ -76,7 +76,7 @@ export const AnnotationShapeSelector: React.FC<AnnotationShapeSelectorProps> = (
                 userSelect: "none",
               }}
             >
-              {item.label}
+              {t(item.label)}
             </button>
           );
         })}

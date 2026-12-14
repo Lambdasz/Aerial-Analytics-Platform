@@ -7,7 +7,7 @@ import { ensureLayerPane } from "../lib/layerOrder";
 import { groupAnnotationsByLayerId } from "../lib/sessionOverlays";
 import type { AnnotationFeature, LayerState } from "../types/layer";
 
-export interface AnnotationLayerProps {
+interface AnnotationLayerProps {
   annotations: AnnotationFeature[];
   /** Individual annotations hidden from the Layers panel sublist. */
   hiddenAnnotationIds?: ReadonlySet<string>;

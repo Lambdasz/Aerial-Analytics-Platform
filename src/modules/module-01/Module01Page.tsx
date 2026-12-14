@@ -35,6 +35,7 @@ import { M1_INTENT_EVENT, type M1Intent, takeM1Intent } from "./navIntent";
 import { useCurrentProject } from "../../shell/currentProject";
 
 import { calculateSessionStats, isValidUuid, parseCameraDate } from "./sessionStats";
+import { useProjectQualityStats } from "./useProjectQualityStats";
 
 import { SummaryBoxes } from "./components/SummaryBoxes";
 import { CreateProjectDialog } from "./components/CreateProjectDialog";
@@ -611,6 +612,10 @@ function Module01PageInner() {
     setCurrentPage(1);
   };
 
+  // The image stats object is replaced after every import, deletion and scoring run,
+  // so it doubles as the signal to read the per-image scores again.
+  const qualityStats = useProjectQualityStats(projectId, sessions, imageStats);
+
   // Calculate statistics across ALL sessions (labels are formatted in the UI
   // language, so `locale` is a dependency).
   const stats = useMemo(
@@ -788,6 +793,7 @@ function Module01PageInner() {
                 stats={stats}
                 sessionStatus={loading ? "loading" : sessionReadFailed ? "unavailable" : "ready"}
                 imageStats={imageStats}
+                qualityStats={qualityStats}
               />
             </section>
           )}

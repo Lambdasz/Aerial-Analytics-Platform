@@ -14,7 +14,7 @@ import "../styles/AoiContextMenu.css";
 import { useI18n } from "../../../lib/i18n";
 import { Rich } from "../../../lib/i18n/Rich";
 
-export interface AoiContextMenuProps {
+interface AoiContextMenuProps {
   request: AoiContextMenuRequest | null;
   onClose: () => void;
   onSelectPlugin: (aoi: AoiFeature, imagery: AoiMatchedImagery, plugin: PluginSummary) => void;

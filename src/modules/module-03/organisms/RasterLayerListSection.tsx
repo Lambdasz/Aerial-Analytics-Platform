@@ -14,7 +14,7 @@ import { parseAnnotationSessionLayerId, parseAoiSessionLayerId } from "../lib/se
 import { ANNOTATIONS_LAYER_ID, AOI_LAYER_ID } from "../lib/layerOrder";
 import { useI18n } from "../../../lib/i18n";
 
-export interface RasterLayerListSectionProps {
+interface RasterLayerListSectionProps {
   visibleLayers: LayerState[];
   onToggleVisibility: (layer: LayerState) => void;
   onOpacityChange: (layer: LayerState, value: number) => void;

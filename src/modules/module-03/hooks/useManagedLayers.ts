@@ -24,7 +24,7 @@ import { matchesActiveProject } from "../lib/spResultScope";
 
 const OPACITY_PERSIST_DEBOUNCE_MS = 250;
 
-export interface UseManagedLayersOptions {
+interface UseManagedLayersOptions {
   /** Active project ID from Module 1 — scopes saved ortho/raster, session, AOI & annotation layers. */
   activeProjectId?: string | null;
   /** Dynamic per-session flight-photo layers (only populated active sessions; never ghost entries). */

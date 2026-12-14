@@ -5,14 +5,14 @@ import { OrthoBoundingBoxInputs } from "../../molecules/ortho/OrthoBoundingBoxIn
 import { useI18n } from "../../../../lib/i18n";
 import { localizeError } from "../../../../lib/i18n/errors";
 
-export interface CurrentMapBounds {
+interface CurrentMapBounds {
   west: number;
   south: number;
   east: number;
   north: number;
 }
 
-export interface EditOrthoModalProps {
+interface EditOrthoModalProps {
   isOpen: boolean;
   onClose: () => void;
   image: StoredImageMetadata | null;
