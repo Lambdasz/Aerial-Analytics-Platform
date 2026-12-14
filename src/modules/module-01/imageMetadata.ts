@@ -1,4 +1,5 @@
 import type { TFunction } from "../../lib/i18n";
+import type { StoredImage } from "./sessionCommands";
 
 /**
  * Mirrors `src-tauri/src/models/image.rs`'s `ImageMetadata` struct. Every field is optional because
@@ -172,4 +173,25 @@ export function imageFormatFromDb(format: string | null): ImageMetadata["format"
   if (format === "jpeg") return "Jpeg";
   if (format === "dng") return "Dng";
   return null;
+}
+
+/**
+ * Builds the metadata view from the fields import persisted on the image row.
+ *
+ * That is the stored subset (location, capture time, dimensions, format, camera); exposure
+ * and XMP flight-telemetry fields are not persisted, so they show as unavailable. Reading
+ * them from the file needs `get_image_metadata`, which reads the stored path.
+ */
+export function metadataFromStoredImage(image: StoredImage): ImageMetadata {
+  return {
+    gpsLatitude: image.locationLat,
+    gpsLongitude: image.locationLon,
+    gpsAltitudeM: image.gpsAltitudeM,
+    dateTimeOriginal: image.capturedAt,
+    width: image.width,
+    height: image.height,
+    format: imageFormatFromDb(image.format),
+    make: image.make,
+    cameraModelName: image.cameraModel,
+  };
 }

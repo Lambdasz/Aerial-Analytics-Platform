@@ -64,6 +64,7 @@ export interface StoredImage {
   locationLon: number | null;
   capturedAt: string | null;
   exposureStatus: "over" | "under" | "normal" | null;
+  isBlurry: boolean | null;
   /** Sharpness score; `null` until the background scoring has run. */
   blurScore?: number | null;
   gpsAltitudeM: number | null;

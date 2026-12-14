@@ -26,6 +26,14 @@ pub(crate) struct ValidatedPluginContract {
     pub outputs_raw: serde_json::Value,
 }
 
+/// Constructs a `PluginError::ManifestInvalid` for the given contract path and error message.
+fn manifest_err(path_label: &str, message: impl Into<String>) -> PluginError {
+    PluginError::ManifestInvalid {
+        path: path_label.to_string(),
+        message: message.into(),
+    }
+}
+
 /// Validates manifest header fields (`manifest_version`, `metadata`, `runtime`) of a `plugin.yaml` contract.
 ///
 /// # Purity
@@ -35,25 +43,19 @@ fn validate_manifest_header(
     path_label: &str,
 ) -> Result<(), PluginError> {
     if manifest.manifest_version < 1 {
-        return Err(PluginError::ManifestInvalid {
-            path: path_label.to_string(),
-            message: "manifest_version must be >= 1".to_string(),
-        });
+        return Err(manifest_err(path_label, "manifest_version must be >= 1"));
     }
 
     let id = &manifest.metadata.id;
     if !is_valid_plugin_id(id) {
-        return Err(PluginError::ManifestInvalid {
-            path: path_label.to_string(),
-            message: format!("Plugin id '{}' must match ^[a-z0-9-_]+$", id),
-        });
+        return Err(manifest_err(
+            path_label,
+            format!("Plugin id '{id}' must match ^[a-z0-9-_]+$"),
+        ));
     }
 
     if manifest.metadata.name.trim().is_empty() {
-        return Err(PluginError::ManifestInvalid {
-            path: path_label.to_string(),
-            message: "metadata.name must not be empty".to_string(),
-        });
+        return Err(manifest_err(path_label, "metadata.name must not be empty"));
     }
 
     let version = &manifest.metadata.version;
@@ -65,13 +67,10 @@ fn validate_manifest_header(
         }
     }) == Some(3);
     if !valid_semver {
-        return Err(PluginError::ManifestInvalid {
-            path: path_label.to_string(),
-            message: format!(
-                "Version '{}' does not conform to semver (\\d+\\.\\d+\\.\\d+)",
-                version
-            ),
-        });
+        return Err(manifest_err(
+            path_label,
+            format!("Version '{version}' does not conform to semver (\\d+\\.\\d+\\.\\d+)"),
+        ));
     }
 
     const VALID_CATEGORIES: &[&str] = &[
@@ -85,39 +84,36 @@ fn validate_manifest_header(
         "utility",
         "general",
     ];
-    if let Some(ref cat) = manifest.metadata.category {
-        if !VALID_CATEGORIES.contains(&cat.as_str()) {
-            return Err(PluginError::ManifestInvalid {
-                path: path_label.to_string(),
-                message: format!(
-                    "Invalid category '{}', must be one of: {:?}",
-                    cat, VALID_CATEGORIES
-                ),
-            });
-        }
+    if let Some(cat) = manifest
+        .metadata
+        .category
+        .as_deref()
+        .filter(|c| !VALID_CATEGORIES.contains(c))
+    {
+        return Err(manifest_err(
+            path_label,
+            format!("Invalid category '{cat}', must be one of: {VALID_CATEGORIES:?}"),
+        ));
     }
 
     let rt = manifest.runtime.runtime_type.as_str();
-    if rt != "python" && rt != "binary" && rt != "wasm" {
-        return Err(PluginError::ManifestInvalid {
-            path: path_label.to_string(),
-            message: format!(
-                "Unsupported runtime type '{}', must be 'python', 'binary', or 'wasm'",
-                rt
-            ),
-        });
+    if !matches!(rt, "python" | "binary" | "wasm") {
+        return Err(manifest_err(
+            path_label,
+            format!("Unsupported runtime type '{rt}', must be 'python', 'binary', or 'wasm'"),
+        ));
     }
 
     if manifest.runtime.entrypoint.trim().is_empty()
         || !is_safe_relative_path(&manifest.runtime.entrypoint)
     {
-        return Err(PluginError::ManifestInvalid {
-            path: path_label.to_string(),
-            message: format!(
+        return Err(manifest_err(
+            path_label,
+            format!(
                 "runtime.entrypoint '{}' must be a safe non-empty relative path without parent traversal",
                 manifest.runtime.entrypoint
             ),
-        });
+        ));
     }
 
     Ok(())
