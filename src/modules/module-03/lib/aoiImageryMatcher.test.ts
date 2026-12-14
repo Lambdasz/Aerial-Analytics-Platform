@@ -5,6 +5,7 @@ import type { StoredImageMetadata } from "../types/storage";
 import {
   doesRectIntersectPolygon,
   estimateBboxOverlapRatio,
+  estimateRingOverlapRatio,
   findImageryForAoi,
   toTargetDescriptor,
 } from "./aoiImageryMatcher";
@@ -134,5 +135,114 @@ describe("aoiImageryMatcher", () => {
       has_aoi: true,
       has_resolution: true,
     });
+  });
+
+  it("computes exact polygon overlap for triangular AOIs instead of AABB overlap", () => {
+    // Right triangle with vertices (0, 0), (2, 0), (0, 2) scaled to small degrees.
+    // Left half x in [0, 1] holds 75% of the triangle area; right half x in [1, 2] holds 25%.
+    const triangle = makeAoi([
+      [116.85, -1.245],
+      [116.852, -1.245],
+      [116.85, -1.243],
+      [116.85, -1.245],
+    ]);
+
+    expect(
+      estimateBboxOverlapRatio([116.85, -1.245, 116.851, -1.243], triangle.geometry.coordinates),
+    ).toBeCloseTo(0.75, 4);
+    expect(
+      estimateBboxOverlapRatio([116.851, -1.245, 116.852, -1.243], triangle.geometry.coordinates),
+    ).toBeCloseTo(0.25, 4);
+  });
+
+  it("computes exact overlap for rotated footprints regardless of clip ring winding order", () => {
+    // Square AOI centered at (116.853, -1.244) with side 0.002 deg.
+    // Inscribed diamond (45° rotated square) has half the area of the bounding square.
+    const diamondCcw: [number, number][] = [
+      [116.853, -1.245],
+      [116.854, -1.244],
+      [116.853, -1.243],
+      [116.852, -1.244],
+    ];
+    const diamondCw = [...diamondCcw].reverse();
+
+    expect(estimateRingOverlapRatio(diamondCcw, aoi.geometry.coordinates)).toBeCloseTo(0.5, 4);
+    expect(estimateRingOverlapRatio(diamondCw, aoi.geometry.coordinates)).toBeCloseTo(0.5, 4);
+    expect(
+      estimateRingOverlapRatio(
+        [
+          [116.86, -1.245],
+          [116.862, -1.245],
+          [116.862, -1.243],
+          [116.86, -1.243],
+        ],
+        aoi.geometry.coordinates,
+      ),
+    ).toBe(0);
+  });
+
+  it("computes exact overlap for concave AOI polygons", () => {
+    // L-shaped polygon occupying 3 of 4 unit cells (missing top-right quadrant).
+    const lShape = makeAoi([
+      [116.85, -1.246],
+      [116.852, -1.246],
+      [116.852, -1.245],
+      [116.851, -1.245],
+      [116.851, -1.244],
+      [116.85, -1.244],
+      [116.85, -1.246],
+    ]);
+
+    // Covering only the missing top-right quadrant yields 0% overlap.
+    expect(
+      estimateBboxOverlapRatio([116.851, -1.245, 116.852, -1.244], lShape.geometry.coordinates),
+    ).toBeCloseTo(0, 5);
+    // Covering the right half hits only the bottom-right cell = 1/3 of L-shape area.
+    expect(
+      estimateBboxOverlapRatio([116.851, -1.246, 116.852, -1.244], lShape.geometry.coordinates),
+    ).toBeCloseTo(1 / 3, 4);
+  });
+
+  it("does not report 100% coverage when a rotated photo barely clips a triangular AOI", () => {
+    // Reproduces the 123°-heading photo near a triangle AOI where the photo's
+    // axis-aligned bounding box encloses the entire triangle (old AABB logic -> 100%),
+    // while the actual rotated frame only grazes one corner of the triangle.
+    const triangleAoi = makeAoi([
+      [98.9841, -1.1058],
+      [98.9841, -1.108],
+      [98.9862, -1.1072],
+      [98.9841, -1.1058],
+    ]);
+
+    // 4:3 photo centered at (-1.1089, 98.9871) rotated 123°:
+    // its rotated AABB spans ~[98.9838..98.9904, -1.1124..-1.1054] (enclosing the whole AOI),
+    // yet only the SE tip (98.9862, -1.1072) crosses inside the rotated NW edge.
+    const grazingPhoto = makeMarker({
+      image_id: "img-grazing",
+      file_name: "DJI_0068.JPG",
+      latitude: -1.1089,
+      longitude: 98.9871,
+      altitude_agl: 500,
+      heading_deg: 123,
+      footprint_bounds: [98.9843, -1.111, 98.9899, -1.1068],
+    });
+
+    // Photo centered directly over the triangle covering the full AOI.
+    const centeredPhoto = makeMarker({
+      image_id: "img-centered",
+      file_name: "DJI_0070.JPG",
+      latitude: -1.107,
+      longitude: 98.9848,
+      altitude_agl: 500,
+      heading_deg: 123,
+      footprint_bounds: [98.982, -1.1091, 98.9876, -1.1049],
+    });
+
+    const matched = findImageryForAoi(triangleAoi, [grazingPhoto, centeredPhoto], undefined, []);
+
+    expect(matched.map((item) => item.id)).toEqual(["img-centered", "img-grazing"]);
+    expect(matched[0].overlapRatio).toBeGreaterThan(0.95);
+    expect(matched[1].overlapRatio).toBeGreaterThan(0);
+    expect(matched[1].overlapRatio).toBeLessThan(0.25);
   });
 });
