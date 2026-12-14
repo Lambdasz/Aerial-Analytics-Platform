@@ -68,15 +68,32 @@ pub(crate) fn is_job_dir_name(name: &str) -> bool {
     bytes.len() > 9 && bytes[..8].iter().all(u8::is_ascii_digit) && bytes[8] == b'_'
 }
 
-/// Folders that hold at least one artifact of a stored result: the parent of
-/// every `file_path` in every `artifacts` object.
+/// Whether `path` is a run folder, judged by its own name.
+fn is_run_folder(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(is_job_dir_name)
+}
+
+/// The run folder an artifact file belongs to: the nearest enclosing folder
+/// named like a run folder, so an artifact written to a sub-folder still
+/// protects the whole run. Falls back to the file's own folder when none of
+/// its ancestors is a run folder.
+fn run_folder_of(file: &Path) -> Option<PathBuf> {
+    let parent = file.parent()?;
+    let run = parent.ancestors().find(|dir| is_run_folder(dir));
+    Some(run.unwrap_or(parent).to_path_buf())
+}
+
+/// Run folders that hold at least one artifact of a stored result: the run
+/// folder of every `file_path` in every `artifacts` object.
 pub(crate) fn referenced_job_dirs(artifacts: &[Value]) -> HashSet<PathBuf> {
     artifacts
         .iter()
         .filter_map(Value::as_object)
         .flat_map(|map| map.values())
         .filter_map(|artifact| artifact.get("file_path").and_then(Value::as_str))
-        .filter_map(|path| Path::new(path).parent().map(Path::to_path_buf))
+        .filter_map(|path| run_folder_of(Path::new(path)))
         .collect()
 }
 
@@ -89,13 +106,7 @@ pub(crate) fn plan_job_sweep(
 ) -> Vec<PathBuf> {
     entries
         .iter()
-        .filter(|entry| {
-            entry
-                .path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(is_job_dir_name)
-        })
+        .filter(|entry| is_run_folder(&entry.path))
         .filter(|entry| entry.age >= retention)
         .filter(|entry| !referenced.contains(&entry.path))
         .map(|entry| entry.path.clone())

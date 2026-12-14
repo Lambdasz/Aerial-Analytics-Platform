@@ -15,6 +15,7 @@ use crate::plugin_manager::models::{
     HealthStatusDto, PluginDetailsDto, PluginSummaryDto, StandardJobResultDto, TargetDescriptorDto,
 };
 use crate::plugin_manager::registry;
+use crate::plugin_manager::result_store::ResultStore;
 use crate::services::background_tasks::BackgroundTasks;
 use tauri::{Emitter, Manager};
 
@@ -124,7 +125,8 @@ pub async fn start_plugin_job(
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<JobHandleDto, CommandError> {
-    executor::start_plugin_job_internal(request, Some(app), &state).await
+    let result_store = app.state::<ResultStore>().inner().clone();
+    executor::start_plugin_job_internal(request, Some(app), &state, &result_store).await
 }
 
 /// Forcibly terminates an in-flight plugin job.

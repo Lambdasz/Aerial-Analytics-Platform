@@ -1,22 +1,18 @@
 //! # Domain 3 (Imperative Shell): Target Lookup & Metadata Autofill
 //!
-//! Synchronous SQLite metadata backfill for a plugin run.
+//! Synchronous Diesel ORM metadata backfill for a plugin run.
 
-/// Builds plugin payload metadata from the imported image row.
+use crate::models::Image;
+use crate::plugin_manager::result_store::ResultStore;
+
+/// Projects plugin payload metadata from an imported [`Image`] record.
 ///
-/// Returns `None` when the path is not a tracked library image or when the row
-/// carries no usable values, so plugins keep their own fallbacks.
+/// Returns `None` when the record carries no usable values so plugins keep
+/// their own fallbacks.
 ///
 /// # Purity
-/// Impure: performs a synchronous SQLite query against an already-open `&rusqlite::Connection`.
-pub(super) fn autofill_image_metadata(
-    conn: &rusqlite::Connection,
-    image_path: &str,
-) -> Option<serde_json::Value> {
-    let image = crate::modules::module_01::flight_session::find_image_by_path(conn, image_path)
-        .ok()
-        .flatten()?;
-
+/// Pure deterministic projection over `&Image`; zero I/O.
+pub(super) fn build_image_metadata(image: &Image) -> Option<serde_json::Value> {
     // `altitude` is above sea level; only a real height above take-off is
     // sent as `relative_altitude`, which plugins treat as height above ground.
     // `gsd_source` travels only together with Module 1's `gsd_m`.
@@ -66,4 +62,19 @@ pub(super) fn autofill_image_metadata(
     } else {
         Some(serde_json::Value::Object(metadata))
     }
+}
+
+/// Looks up the imported image row via [`ResultStore`] and builds plugin payload metadata.
+///
+/// Returns `None` when the path is not a tracked library image or when the row
+/// carries no usable values, so plugins keep their own fallbacks.
+///
+/// # Purity
+/// Impure: performs a synchronous Diesel query through [`ResultStore`].
+pub(super) fn autofill_image_metadata(
+    store: &ResultStore,
+    image_path: &str,
+) -> Option<serde_json::Value> {
+    let image = store.find_image_by_path(image_path).ok().flatten()?;
+    build_image_metadata(&image)
 }

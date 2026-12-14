@@ -66,6 +66,25 @@ pub fn migrate_blur_queue_schema(conn: &Connection) -> Result<(), SessionError> 
     Ok(())
 }
 
+/// Queues older JPEGs once so the background worker can fill missing exposure verdicts.
+pub(super) fn queue_legacy_exposure_backfill(conn: &Connection) -> Result<(), SessionError> {
+    super::flight_session::with_immediate_transaction(conn, |conn| {
+        let first_run = conn.execute(
+            "INSERT OR IGNORE INTO schema_migration(name) VALUES ('image_exposure_backfill_v1')",
+            [],
+        )?;
+        if first_run != 0 {
+            conn.execute(
+                "INSERT OR IGNORE INTO blur_queue(image_id, session_id, queued_at)
+                 SELECT id, session_id, ?1 FROM image
+                 WHERE format = 'jpeg' AND exposure_status IS NULL",
+                params![Utc::now().to_rfc3339()],
+            )?;
+        }
+        Ok(())
+    })
+}
+
 /// Queues `image_ids` of `session_id` for background scoring.
 ///
 /// Idempotent: an id that is already queued is left alone. The stored
@@ -264,8 +283,9 @@ pub(crate) fn record_exposure(
 /// Stores `score` (`None` = unscorable) for `image_id` and dequeues it.
 ///
 /// A `None` score is final: the row leaves the queue, so an image that is too
-/// small or cannot be decoded is not retried on every launch. The two
-/// score, dequeue, and durable finalization marker commit together.
+/// small or cannot be decoded is not retried on every launch. A failed read
+/// during the exposure backfill preserves any existing blur score. The score,
+/// dequeue, and durable finalization marker commit together.
 pub(crate) fn record_score(
     conn: &Connection,
     image_id: Uuid,
@@ -285,7 +305,7 @@ pub(crate) fn record_score(
             return Ok(());
         };
         conn.execute(
-            "UPDATE image SET blur_score = ?1 WHERE id = ?2",
+            "UPDATE image SET blur_score = COALESCE(?1, blur_score) WHERE id = ?2",
             params![score, id],
         )?;
         conn.execute("DELETE FROM blur_queue WHERE image_id = ?1", params![id])?;

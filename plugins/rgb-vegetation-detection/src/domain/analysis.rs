@@ -27,7 +27,7 @@ impl VegetationIndex {
         match self {
             Self::ExG => 0.10,
             Self::ExR => 0.0,
-            Self::Vari => 0.03,
+            Self::Vari => 0.08,
         }
     }
 
@@ -39,7 +39,7 @@ impl VegetationIndex {
                 let (rn, gn, bn) = (r / total, g / total, b / total);
                 match self {
                     Self::ExG => 2.0 * gn - rn - bn,
-                    _ => gn - 1.4 * rn,
+                    _ => 1.4 * rn - gn,
                 }
             }
             Self::Vari => {
@@ -71,10 +71,6 @@ fn validate_threshold(threshold: f64) -> Result<()> {
     }
 }
 
-fn mask_value(index: f64, threshold: f64) -> u8 {
-    u8::from(index > threshold)
-}
-
 /// Menghitung indeks per piksel dalam urutan citra.
 pub fn calculate_vegetation_index(rgb: &RgbArray, method: &str) -> Result<Vec<f64>> {
     let index = VegetationIndex::parse(method)?;
@@ -86,37 +82,62 @@ pub fn calculate_vegetation_index(rgb: &RgbArray, method: &str) -> Result<Vec<f6
         .collect())
 }
 
-/// Mengubah indeks menjadi mask biner 0/1.
-pub fn apply_threshold(index: &[f64], threshold: f64) -> Result<Vec<u8>> {
+/// Mengubah indeks menjadi mask biner 0/1. ExG dan VARI: vegetasi bila indeks
+/// di atas threshold. ExR mengukur kelebihan merah, jadi tandanya dibalik:
+/// vegetasi bila indeks di bawah `-threshold`.
+pub fn apply_threshold(index: &[f64], method: &str, threshold: f64) -> Result<Vec<u8>> {
+    let sign = match VegetationIndex::parse(method)? {
+        VegetationIndex::ExR => -1.0,
+        VegetationIndex::ExG | VegetationIndex::Vari => 1.0,
+    };
     validate_threshold(threshold)?;
     Ok(index
         .par_iter()
         .with_min_len(PIXELS_PER_CHUNK)
-        .map(|&value| mask_value(value, threshold))
+        .map(|&value| sign * value > threshold)
+        .map(u8::from)
         .collect())
 }
 
-/// Menghitung indeks dan threshold dalam satu lintasan tanpa buffer indeks.
+/// Menghitung indeks lalu menerapkan threshold metodenya.
 pub fn detect_vegetation(rgb: &RgbArray, method: &str, threshold: f64) -> Result<Vec<u8>> {
-    let index = VegetationIndex::parse(method)?;
-    validate_threshold(threshold)?;
-    Ok(rgb
-        .pixels
-        .par_iter()
-        .with_min_len(PIXELS_PER_CHUNK)
-        .map(|&pixel| mask_value(index.evaluate(pixel), threshold))
-        .collect())
+    calculate_vegetation_index(rgb, method)
+        .and_then(|index| apply_threshold(&index, method, threshold))
 }
 
 /// Jumlah mentah piksel bernilai 1 pada mask biner.
 pub fn count_green_pixels(mask: &[u8]) -> usize {
     mask.par_iter()
         .with_min_len(PIXELS_PER_CHUNK)
-        .map(|&value| usize::from(value))
+        .copied()
+        .map(usize::from)
         .sum()
 }
 
-/// Mean, standar deviasi populasi, dan maksimum kanal hijau seluruh citra.
+/// Menolkan piksel mask yang berada di luar AOI.
+pub fn restrict_mask(mask: Vec<u8>, keep: &[bool]) -> Vec<u8> {
+    mask.into_par_iter()
+        .zip(keep.par_iter())
+        .map(|(value, &inside)| value * u8::from(inside))
+        .collect()
+}
+
+/// Piksel citra di dalam AOI saja, sebagai satu baris, untuk statistik.
+pub fn select_pixels(rgb: &RgbArray, keep: &[bool]) -> RgbArray {
+    let pixels: Vec<[f64; 3]> = rgb
+        .pixels
+        .iter()
+        .zip(keep)
+        .filter_map(|(&pixel, &inside)| inside.then_some(pixel))
+        .collect();
+    RgbArray {
+        width: pixels.len(),
+        height: 1,
+        pixels,
+    }
+}
+
+/// Mean, standar deviasi populasi, dan maksimum kanal hijau citra.
 pub fn analyze_green_pixels(rgb: &RgbArray) -> GreenStats {
     if rgb.pixels.is_empty() {
         return GreenStats {

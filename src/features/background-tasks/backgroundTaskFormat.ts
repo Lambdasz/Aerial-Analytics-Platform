@@ -1,6 +1,6 @@
 import { getLocale, type MessageKey, type TFunction } from "../../lib/i18n";
 import { formatBytes, formatTime } from "../../lib/i18n/format";
-import { isLive, type TaskSnapshot, type TaskState } from "../../lib/backgroundTasks";
+import { type TaskSnapshot, type TaskState } from "../../lib/backgroundTasks";
 
 /** Which panel group a task state belongs to. */
 export type TaskGroup = "running" | "queued" | "finished";
@@ -299,42 +299,4 @@ export function currentWork(task: TaskSnapshot, t: TFunction): { title: string; 
     case "failed":
       return { title: idle, sub: task.error ?? t("tasks.blur.work.failedSub") };
   }
-}
-
-/** What the status bar button says, and how much is going on behind it. */
-export type BarSummary = {
-  text: string;
-  /** No task exists at all (as opposed to every task being finished). */
-  empty: boolean;
-  /** The task whose progress the bar shows, if any are live. */
-  primary: TaskSnapshot | null;
-  /** Live tasks beyond the primary one. */
-  others: number;
-  failed: number;
-};
-
-export function summarize(tasks: TaskSnapshot[], t: TFunction): BarSummary {
-  const live = tasks.filter((task) => isLive(task.state));
-  const primary = live.find((task) => task.state === "running") ?? live[0] ?? null;
-  return {
-    text: primary
-      ? primary.kind === "blur_scoring"
-        ? t("tasks.bar.scoring", { done: primary.done, total: primary.total })
-        : primary.kind === "plugin_batch"
-          ? t("tasks.bar.batch", { done: primary.done, total: primary.total })
-          : taskTitle(primary, t)
-      : tasks.length === 0
-        ? t("tasks.empty.title")
-        : t("tasks.bar.allDone"),
-    empty: tasks.length === 0,
-    primary,
-    others: live.length - (primary ? 1 : 0),
-    failed: tasks.filter((task) => task.state === "failed").length,
-  };
-}
-
-/** The accessible name of the status bar button. */
-export function barLabel(summary: BarSummary, open: boolean, t: TFunction): string {
-  const more = summary.others > 0 ? t("tasks.bar.moreTasks", { count: summary.others }) : "";
-  return t(open ? "tasks.bar.labelOpen" : "tasks.bar.labelClosed", { text: summary.text, more });
 }

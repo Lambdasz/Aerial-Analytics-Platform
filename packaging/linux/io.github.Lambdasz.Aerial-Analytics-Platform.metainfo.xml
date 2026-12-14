@@ -52,6 +52,11 @@
     <binary>aerial-analytics-platform</binary>
   </provides>
   <releases>
+    <release version="2.11.3" date="2026-12-14">
+      <description>
+        <p>Release v2.11.3</p>
+      </description>
+    </release>
     <release version="2.9.6" date="2026-12-13">
       <description>
         <p>Move to Portal to avoid unnecessary permission</p>

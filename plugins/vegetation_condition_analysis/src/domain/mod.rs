@@ -32,5 +32,6 @@ pub use pipeline::analyze_vegetation_scene;
 pub use spectral::analyze_color_characteristics;
 pub use yellowing::{detect_yellowing, make_yellowing_predicate};
 pub use zonation::{
-    cell_dominant, compare_plots, evaluate_plot, generate_zonation, rank_plots_descending,
+    cell_dominant, compare_plots, evaluate_plot, generate_zonation, generate_zonation_with_aoi,
+    rank_plots_descending,
 };

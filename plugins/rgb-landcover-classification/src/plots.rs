@@ -188,6 +188,7 @@ pub fn build_grid_plots(
 }
 
 /// Pure plot-level land-cover composition and cross-plot comparison.
+#[allow(clippy::too_many_arguments)]
 pub fn analyze_plots(
     labels: &[u8],
     confidences: &[f32],

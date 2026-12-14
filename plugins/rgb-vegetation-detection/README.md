@@ -13,19 +13,17 @@ contract in `plugins/template` and supports the ExG / ExR / VARI vegetation indi
 
 ## Structure and analysis flow
 
-| File                                    | Responsibility                                                                                                                                                                                                                                                                                      |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `plugin.yaml`                           | Plugin contract with Module 2, plus sample payload and result.                                                                                                                                                                                                                                      |
-| `src/main.rs` and `src/cli.rs`          | Read the CLI flags and pass `--input` and `--output` to the controller.                                                                                                                                                                                                                             |
-| `src/controller.rs`                     | Read the payload, call the calculation and I/O functions, write the YAML result.                                                                                                                                                                                                                    |
-| `src/payload.rs`                        | Read parameters and metadata from the payload. The bounds order is `image_bounds`, AOI, `metadata.bounds` (the app footprint), then GPS and GSD; the geometry comes from the shared `aap-geo` crate (`crates/aap-geo`). GSD comes from `metadata.gsd_m` (computed by Module 1), else from altitude. |
-| `src/domain/analysis.rs`                | Compute the ExG, ExR or VARI index, threshold it into a mask, compute statistics and build the overlay.                                                                                                                                                                                             |
-| `src/domain/geometry.rs`                | Compute the polygon bounds, or the photo bounds, from GPS and GSD.                                                                                                                                                                                                                                  |
-| `src/io/image_io.rs`                    | Open a JPEG, PNG or TIFF and save the mask and overlay as PNG.                                                                                                                                                                                                                                      |
-| `src/contract_check.rs`                 | Pure input checks copied identically into each RGB plugin: payload parameters against the embedded `plugin.yaml`, and rejection of JPEGs whose picture is incomplete. Called by `payload.rs` and `io/image_io.rs`.                                                                                  |
-| `src/domain/models.rs` and `src/lib.rs` | Define the image, statistics and error types, then export the functions both binaries use.                                                                                                                                                                                                          |
-| `src/io/health.rs`                      | Read the plugin identity and build the `--healthcheck` response.                                                                                                                                                                                                                                    |
-| `src/bin/experiment.rs`                 | Test the mask over one folder of images with the same `detect_vegetation` the controller uses.                                                                                                                                                                                                      |
+| File                                    | Responsibility                                                                                                                                                                                                                                                                  |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugin.yaml`                           | Plugin contract with Module 2, plus sample payload and result.                                                                                                                                                                                                                  |
+| `src/main.rs`                           | Read the CLI flags and pass `--input` and `--output` to the controller.                                                                                                                                                                                                         |
+| `src/controller.rs`                     | Read the payload, call the calculation and I/O functions, write the YAML result.                                                                                                                                                                                                |
+| `src/payload.rs`                        | Read parameters and metadata from the payload. Image bounds come from `aap_geo::resolve_photo_bounds` (`image_bounds`, AOI, `metadata.bounds`, then GPS and GSD). GSD comes from `metadata.gsd_m` (computed by Module 1), else from altitude with an assumed 60° field of view. |
+| `src/domain/analysis.rs`                | Compute the ExG, ExR or VARI index, threshold it into a mask, compute statistics and build the overlay.                                                                                                                                                                         |
+| `src/io/image_io.rs`                    | Open a JPEG, PNG or TIFF and save the mask and overlay as PNG.                                                                                                                                                                                                                  |
+| `src/contract_check.rs`                 | Pure input checks copied identically into each RGB plugin: payload parameters against the embedded `plugin.yaml`, and rejection of JPEGs whose picture is incomplete. Called by `payload.rs` and `io/image_io.rs`.                                                              |
+| `src/domain/models.rs` and `src/lib.rs` | Define the image, statistics and error types, then export the functions other plugins use.                                                                                                                                                                                      |
+| `src/io/health.rs`                      | Read the plugin identity and build the `--healthcheck` response.                                                                                                                                                                                                                |
 
 ```text
 main(--input, --output) → run_analysis → AnalysisRequest → load_image
@@ -34,14 +32,15 @@ main(--input, --output) → run_analysis → AnalysisRequest → load_image
   → bounds → result.yaml
 ```
 
+- **AOI.** With a polygon AOI only the pixels inside it are counted and measured, and both
+  PNGs are RGBA with everything outside transparent.
 - **Input and output.** `run_analysis` takes the payload and result paths. `detect_vegetation` takes
   `&RgbArray`, the method name and a threshold, then returns `Result<Vec<u8>>`. The mask holds `0/1`
   during analysis and is written as a PNG with `0/255`. The `green_coverage` metric is the number of
   vegetation pixels. Green statistics cover the whole image.
 - **Borrowing and lifetime.** `AnalysisRequest<'a>` borrows data from the controller's
   `serde_json::Value`. Rust keeps the request alive while that JSON is alive. The analysis reads the
-  image and the mask through `&RgbArray` and `&[u8]`. When the experiment reads a PNG mask,
-  `into_raw()` moves the image buffer instead of copying it.
+  image and the mask through `&RgbArray` and `&[u8]`.
 - **Pure functions, side effects and derives.** The calculation uses `map`, `fold` and `collect`
   without shared mutable state. File I/O lives in the controller, `image_io` and the manifest read.
   `#[derive]` sits on the types that need it. `Copy` keeps the small method enum cheap for workers.

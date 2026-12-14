@@ -17,13 +17,15 @@ import type L from "leaflet";
 
 /** The parts of a Leaflet `ImageOverlay`, public and internal, this module uses. */
 interface RotatableOverlay {
-  _map?: L.Map | null;
+  _map?: (L.Map & { _animatingZoom?: boolean }) | null;
   _reset(): void;
   _animateZoom(event: L.ZoomAnimEvent): void;
+  onRemove(map: L.Map): unknown;
   getEvents(): L.LeafletEventHandlerFnMap;
   getElement(): HTMLImageElement | undefined;
   _aapRotationDeg?: number;
   _aapPatched?: boolean;
+  _aapPostZoomRaf?: number | null;
 }
 
 /**
@@ -38,13 +40,47 @@ export function rotationTransformSuffix(width: number, height: number, degrees: 
   return ` translate(${cx}px, ${cy}px) rotate(${degrees}deg) translate(${-cx}px, ${-cy}px)`;
 }
 
-function appendRotation(overlay: RotatableOverlay): void {
+/**
+ * Builds the full CSS `transform` value for a rotated overlay so that `_reset`
+ * and `_animateZoom` always share the exact same transform function list
+ * (`translate3d` -> `scale` -> `translate` -> `rotate` -> `translate`),
+ * preventing Chromium/WebView2 compositor zoom scale desyncs. Pure.
+ */
+export function composeRotatedTransform(
+  baseTransform: string,
+  width: number,
+  height: number,
+  degrees: number,
+  ensureUnitScale: boolean,
+): string {
+  const suffix = rotationTransformSuffix(width, height, degrees);
+  if (!suffix) return baseTransform;
+  const trimmed = baseTransform.trim();
+  const hasScale = /\bscale(?:3d)?\s*\(/i.test(trimmed);
+  const scalePart = ensureUnitScale && !hasScale ? " scale(1)" : "";
+  return `${trimmed}${scalePart}${suffix}`;
+}
+
+function cancelPostZoomSync(overlay: RotatableOverlay): void {
+  if (overlay._aapPostZoomRaf != null && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(overlay._aapPostZoomRaf);
+  }
+  overlay._aapPostZoomRaf = null;
+}
+
+function appendRotation(overlay: RotatableOverlay, ensureUnitScale: boolean): void {
   const image = overlay.getElement();
   if (!image) return;
   image.style.transformOrigin = "0 0";
   const width = Number.parseFloat(image.style.width) || 0;
   const height = Number.parseFloat(image.style.height) || 0;
-  image.style.transform += rotationTransformSuffix(width, height, overlay._aapRotationDeg ?? 0);
+  image.style.transform = composeRotatedTransform(
+    image.style.transform,
+    width,
+    height,
+    overlay._aapRotationDeg ?? 0,
+    ensureUnitScale,
+  );
 }
 
 /**
@@ -61,13 +97,40 @@ export function setOverlayRotation(overlay: L.ImageOverlay, degrees: number): vo
     // The map keeps the handlers it got from getEvents() when the overlay was
     // added; swap them for the patched ones.
     const previous = map ? target.getEvents() : null;
-    target._reset = function reset(this: RotatableOverlay) {
+    const resetWithRotation = function reset(this: RotatableOverlay) {
       proto._reset.call(this);
-      appendRotation(this);
+      appendRotation(this, true);
     };
+    const syncAfterZoomEnd = function onZoomEnd(this: RotatableOverlay) {
+      cancelPostZoomSync(this);
+      if (typeof requestAnimationFrame !== "function") {
+        if (this._map && !this._map._animatingZoom) this._reset();
+        return;
+      }
+      // Re-commit the settled transform on the next compositor frame once
+      // Leaflet has removed `.leaflet-zoom-anim`, clearing any stale GPU scale.
+      this._aapPostZoomRaf = requestAnimationFrame(() => {
+        this._aapPostZoomRaf = null;
+        if (this._map && !this._map._animatingZoom) {
+          this._reset();
+        }
+      });
+    };
+    target._reset = resetWithRotation;
     target._animateZoom = function animateZoom(this: RotatableOverlay, event: L.ZoomAnimEvent) {
+      cancelPostZoomSync(this);
       proto._animateZoom.call(this, event);
-      appendRotation(this);
+      appendRotation(this, false);
+    };
+    target.onRemove = function onRemove(this: RotatableOverlay, activeMap: L.Map) {
+      cancelPostZoomSync(this);
+      return proto.onRemove.call(this, activeMap);
+    };
+    target.getEvents = function getEvents(this: RotatableOverlay) {
+      return {
+        ...proto.getEvents.call(this),
+        zoomend: syncAfterZoomEnd,
+      };
     };
     target._aapPatched = true;
     if (map && previous) {

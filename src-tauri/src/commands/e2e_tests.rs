@@ -41,6 +41,7 @@ fn resolved(path: &std::path::Path) -> std::path::PathBuf {
 struct TestEnv {
     state: AppState,
     store: SessionStore,
+    result_store: crate::plugin_manager::result_store::ResultStore,
     /// Owns the database file and the library root (dropped last).
     #[allow(dead_code)]
     _root: TempDir,
@@ -75,7 +76,8 @@ where
     let source_dir = tempfile::tempdir().expect("source dir");
     TestEnv {
         state,
-        store: SessionStore::new(db_path),
+        store: SessionStore::new(db_path.clone()),
+        result_store: crate::plugin_manager::result_store::ResultStore::new(db_path),
         _root: root,
         source_dir,
     }
@@ -943,7 +945,8 @@ fn e2e_delete_image_works_when_the_library_root_is_a_symlink() {
             db: Arc::new(Mutex::new(conn)),
             library_root: Arc::new(link_library),
         },
-        store: SessionStore::new(db_path),
+        store: SessionStore::new(db_path.clone()),
+        result_store: crate::plugin_manager::result_store::ResultStore::new(db_path),
         _root: root,
         source_dir: tempfile::tempdir().expect("source dir"),
     };
@@ -1473,6 +1476,66 @@ fn e2e_import_then_blur_task_scores_every_image_and_reports_progress() {
 }
 
 #[test]
+fn e2e_upgrading_an_already_imported_jpeg_fills_exposure_for_the_ui() {
+    let env = test_env();
+    let session_id = env_session(&env);
+    let small_jpeg = env.source_dir.path().join("overexposed.jpg");
+    image::GrayImage::from_pixel(32, 32, image::Luma([255]))
+        .save(&small_jpeg)
+        .expect("create JPEG");
+    let missing_jpeg = write_jpeg(env.source_dir.path(), "missing.jpg", 17);
+    let report = import_images_impl(
+        &env.state,
+        session_id,
+        &sources(&[small_jpeg, missing_jpeg]),
+        false,
+        |_, _, _| {},
+    )
+    .expect("import JPEG");
+    assert_eq!(report.imported_image_ids.len(), 2);
+
+    {
+        let conn = env.state.db.lock().expect("db lock");
+        let missing_path: String = conn
+            .query_row(
+                "UPDATE image SET blur_score = 42 WHERE source_path LIKE '%missing.jpg'
+                 RETURNING file_path",
+                [],
+                |row| row.get(0),
+            )
+            .expect("record a pre-existing blur score");
+        std::fs::remove_file(missing_path).expect("simulate missing JPEG");
+        conn.execute_batch(
+            "DELETE FROM blur_queue;
+             DELETE FROM blur_finalize_queue;
+             DELETE FROM schema_migration WHERE name = 'image_exposure_backfill_v1';",
+        )
+        .expect("simulate JPEG already processed before exposure scoring");
+        flight_session::init_schema(&conn).expect("upgrade");
+        flight_session::init_schema(&conn).expect("repeat upgrade");
+    }
+    assert_eq!(queued(&env), 2);
+    run_blur_task_impl(
+        &env.state.db,
+        &BackgroundTasks::default(),
+        session_id,
+        |_| {},
+    )
+    .expect("run backfill")
+    .expect("backfill work");
+
+    let rows = get_images_by_session_impl(&env.state, &env.store, session_id)
+        .expect("read images through the command");
+    let rows = serde_json::to_value(rows).expect("serializable image rows");
+    assert!(rows[0]["exposureStatus"].is_null());
+    assert_eq!(rows[0]["blurScore"], 42.0);
+    assert_eq!(rows[1]["exposureStatus"], "over");
+    assert!(rows[1]["blurScore"].is_null());
+    flight_session::init_schema(&env.state.db.lock().expect("db lock")).expect("repeat upgrade");
+    assert_eq!(queued(&env), 0);
+}
+
+#[test]
 fn e2e_cancelling_a_blur_task_keeps_the_rest_queued_for_the_next_launch() {
     let env = test_env();
     let session_id = env_session(&env);
@@ -1916,7 +1979,6 @@ async fn e2e_plugin_batch_project_scope_stores_metrics_publishes_idempotent_laye
     use crate::plugin_manager::batch::{
         run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
     };
-    use crate::plugin_manager::result_store;
 
     let env = test_env();
     {
@@ -1926,8 +1988,8 @@ async fn e2e_plugin_batch_project_scope_stores_metrics_publishes_idempotent_laye
             .expect("indicator schema");
         crate::modules::module_10::comparisons::migrate_comparison_schema(&conn)
             .expect("comparison schema");
-        result_store::migrate_result_schema(&conn).expect("result schema");
     }
+    env.result_store.migrate().expect("result schema");
 
     let project = env
         .store
@@ -2089,6 +2151,7 @@ out_path.write_text(
     let first_run = run_plugin_batch_impl(
         None,
         &env.state,
+        &env.result_store,
         &tasks,
         map_target.clone(),
         StartPluginBatchRequest {
@@ -2124,8 +2187,10 @@ out_path.write_text(
             .iter()
             .find(|img| img.format.as_deref() == Some("jpeg"))
             .expect("jpeg in s1");
-        let stored =
-            result_store::latest_for_image(&conn, &jpg_s1.id.to_string()).expect("stored results");
+        let stored = env
+            .result_store
+            .latest_for_image(&jpg_s1.id.to_string())
+            .expect("stored results");
         assert_eq!(stored.len(), 2);
         let tree_row = stored
             .iter()
@@ -2149,6 +2214,7 @@ out_path.write_text(
     let second_run = run_plugin_batch_impl(
         None,
         &env.state,
+        &env.result_store,
         &tasks,
         map_target.clone(),
         StartPluginBatchRequest {
@@ -2193,6 +2259,7 @@ out_path.write_text(
     let standalone_err = run_plugin_batch_impl(
         None,
         &env.state,
+        &env.result_store,
         &tasks,
         map_target.clone(),
         StartPluginBatchRequest {
@@ -2210,6 +2277,7 @@ out_path.write_text(
     let paired_run = run_plugin_batch_impl(
         None,
         &env.state,
+        &env.result_store,
         &tasks,
         map_target.clone(),
         StartPluginBatchRequest {
@@ -2242,13 +2310,9 @@ async fn e2e_plugin_batch_isolates_failing_plugin_and_reports_warn() {
     use crate::plugin_manager::batch::{
         run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
     };
-    use crate::plugin_manager::result_store;
 
     let env = test_env();
-    {
-        let conn = env.state.db.lock().expect("db lock");
-        result_store::migrate_result_schema(&conn).expect("result schema");
-    }
+    env.result_store.migrate().expect("result schema");
 
     let session_id = env_session(&env);
     write_jpeg(env.source_dir.path(), "IMG_1.JPG", 5);
@@ -2311,6 +2375,7 @@ out_path.write_text(
     let snapshot = run_plugin_batch_impl(
         None,
         &env.state,
+        &env.result_store,
         &tasks,
         map_target,
         StartPluginBatchRequest {
@@ -2331,8 +2396,10 @@ out_path.write_text(
     // Confirm the succeeding plugin still stored its metrics
     let conn = env.state.db.lock().expect("db lock");
     let imgs = flight_session::get_images_by_session(&conn, session_id).expect("imgs");
-    let stored =
-        result_store::latest_for_image(&conn, &imgs[0].id.to_string()).expect("stored results");
+    let stored = env
+        .result_store
+        .latest_for_image(&imgs[0].id.to_string())
+        .expect("stored results");
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].plugin_id, "ok-plugin");
 }
@@ -2344,13 +2411,9 @@ async fn e2e_plugin_batch_cancellation_aborts_running_job_and_reports_cancelled(
     use crate::plugin_manager::batch::{
         run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
     };
-    use crate::plugin_manager::result_store;
 
     let env = test_env();
-    {
-        let conn = env.state.db.lock().expect("db lock");
-        result_store::migrate_result_schema(&conn).expect("result schema");
-    }
+    env.result_store.migrate().expect("result schema");
 
     let session_id = env_session(&env);
     write_jpeg(env.source_dir.path(), "SLOW_1.JPG", 1);
@@ -2400,6 +2463,7 @@ async fn e2e_plugin_batch_cancellation_aborts_running_job_and_reports_cancelled(
     let snapshot = run_plugin_batch_impl(
         None,
         &env.state,
+        &env.result_store,
         &tasks,
         map_target,
         StartPluginBatchRequest {
@@ -2420,17 +2484,133 @@ async fn e2e_plugin_batch_cancellation_aborts_running_job_and_reports_cancelled(
 }
 
 #[test]
+fn e2e_published_layers_survive_deleting_their_run_folder_but_image_results_stay_referenced() {
+    use crate::commands::publish::{publish_plugin_run_with_target, MapPersistTarget};
+    use crate::modules::module_03::sp_result::sqlite_store::get_saved_spatial_result;
+    use crate::modules::module_03::tests::test_db::{
+        open_in_memory_orm_db, seed_project_and_sessions,
+    };
+    use crate::plugin_manager::executor::sweep_stale_job_dirs;
+
+    let env = test_env();
+    env.result_store.migrate().expect("result schema");
+    let map_dir = tempfile::tempdir().expect("map storage");
+    let orm_db = Arc::new(Mutex::new(open_in_memory_orm_db()));
+    let map_target = MapPersistTarget::Custom {
+        storage_dir: map_dir.path().to_path_buf(),
+        orm_db: Arc::clone(&orm_db),
+    };
+    let project_id = Uuid::new_v4().to_string();
+    let session_id = Uuid::new_v4().to_string();
+    seed_project_and_sessions(
+        &mut orm_db.lock().expect("orm lock"),
+        &project_id,
+        &[(&session_id, "E2E session")],
+    );
+
+    let runs = tempfile::tempdir().expect("plugin_runs");
+    let write_run = |name: &str| {
+        let dir = runs.path().join(name);
+        std::fs::create_dir_all(&dir).expect("run folder");
+        std::fs::write(dir.join("mask.png"), b"png-bytes").expect("png");
+        std::fs::write(
+            dir.join("zones.geojson"),
+            serde_json::json!({
+                "type": "FeatureCollection",
+                "features": [{ "type": "Feature",
+                    "geometry": { "type": "Point", "coordinates": [106.8, -6.2] },
+                    "properties": { "zone": "a" } }]
+            })
+            .to_string(),
+        )
+        .expect("geojson");
+        dir
+    };
+    let result_for = |dir: &std::path::Path, execution_id: &str| {
+        serde_json::json!({
+            "execution_id": execution_id,
+            "metrics": { "coverage": 0.5 },
+            "artifacts": {
+                "mask": { "file_path": dir.join("mask.png").to_string_lossy(),
+                          "format": "image/png", "bounds": [106.0, -6.3, 106.1, -6.2] },
+                "zones": { "file_path": dir.join("zones.geojson").to_string_lossy(),
+                           "format": "application/geo+json" }
+            }
+        })
+    };
+
+    // An AOI run: its layers must not depend on the run folder afterwards.
+    let aoi_dir = write_run("exec_20261101_aoirun_1");
+    let aoi_layers = publish_plugin_run_with_target(
+        None,
+        &env.result_store,
+        &map_target,
+        &result_for(&aoi_dir, "exec_20261101_aoirun_1"),
+        None,
+        Some("img-aoi"),
+        None,
+        Some(&session_id),
+        Some("vegetation"),
+        Some("aoi-1"),
+        Some("AOI 1"),
+        None,
+    )
+    .expect("AOI publish");
+    assert_eq!(aoi_layers.len(), 2);
+    std::fs::remove_dir_all(&aoi_dir).expect("delete the run folder");
+    for layer in &aoi_layers {
+        let loaded =
+            get_saved_spatial_result(&mut orm_db.lock().expect("orm lock"), &layer.layer_id)
+                .expect("layer still loads without its run folder");
+        assert!(!loaded.spatial_results.is_empty());
+    }
+    let overlays: Vec<_> = std::fs::read_dir(map_dir.path().join("overlays"))
+        .expect("overlays folder")
+        .flatten()
+        .collect();
+    assert_eq!(overlays.len(), 1, "the PNG was copied into map storage");
+
+    // A whole-image run: its artifacts are referenced, so the sweep keeps it.
+    let image_dir = write_run("exec_20261101_imagerun_2");
+    let unreferenced_dir = write_run("exec_20261101_orphan_3");
+    publish_plugin_run_with_target(
+        None,
+        &env.result_store,
+        &map_target,
+        &result_for(&image_dir, "exec_20261101_imagerun_2"),
+        None,
+        Some("img-full"),
+        None,
+        Some(&session_id),
+        Some("vegetation"),
+        None,
+        None,
+        None,
+    )
+    .expect("image publish");
+
+    // Zero retention: every unreferenced run folder is old enough to delete.
+    let removed = sweep_stale_job_dirs(
+        &env.result_store,
+        &[runs.path().to_path_buf()],
+        Duration::ZERO,
+    );
+    assert_eq!(removed, 1, "only the unreferenced run folder is removed");
+    assert!(!unreferenced_dir.exists());
+    assert!(
+        image_dir.join("mask.png").exists(),
+        "a referenced run folder survives the sweep"
+    );
+}
+
+#[test]
 fn e2e_deterministic_vector_layer_overwrite_prunes_stale_features() {
     use crate::commands::publish::{publish_plugin_run_with_target, MapPersistTarget};
     use crate::modules::module_03::sp_result::sqlite_store::get_saved_spatial_result;
     use crate::modules::module_03::tests::test_db::open_in_memory_orm_db;
-    use crate::plugin_manager::result_store;
 
     let env = test_env();
-    {
-        let conn = env.state.db.lock().expect("db lock");
-        result_store::migrate_result_schema(&conn).expect("result schema");
-    }
+    env.result_store.migrate().expect("result schema");
 
     let map_dir = tempfile::tempdir().expect("map storage");
     let orm_db = Arc::new(Mutex::new(open_in_memory_orm_db()));
@@ -2478,7 +2658,7 @@ fn e2e_deterministic_vector_layer_overwrite_prunes_stale_features() {
 
     let first_layers = publish_plugin_run_with_target(
         None,
-        &env.state,
+        &env.result_store,
         &map_target,
         &run1_result,
         Some("Tree Detection · Sesi 1 · IMG_01.JPG".to_string()),
@@ -2527,7 +2707,7 @@ fn e2e_deterministic_vector_layer_overwrite_prunes_stale_features() {
 
     let second_layers = publish_plugin_run_with_target(
         None,
-        &env.state,
+        &env.result_store,
         &map_target,
         &run2_result,
         Some("Tree Detection · Sesi 1 · IMG_01.JPG".to_string()),
@@ -2629,13 +2809,9 @@ async fn e2e_plugin_batch_all_failing_reports_failed_and_rejects_duplicate_paire
     use crate::plugin_manager::batch::{
         prepare_plugin_batch, run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
     };
-    use crate::plugin_manager::result_store;
 
     let env = test_env();
-    {
-        let conn = env.state.db.lock().expect("db lock");
-        result_store::migrate_result_schema(&conn).expect("result schema");
-    }
+    env.result_store.migrate().expect("result schema");
 
     let session_id = env_session(&env);
     write_jpeg(env.source_dir.path(), "PAIR_01.JPG", 11);
@@ -2691,6 +2867,7 @@ async fn e2e_plugin_batch_all_failing_reports_failed_and_rejects_duplicate_paire
     let failed_snapshot = run_plugin_batch_impl(
         None,
         &env.state,
+        &env.result_store,
         &tasks,
         map_target.clone(),
         StartPluginBatchRequest {
@@ -2710,6 +2887,7 @@ async fn e2e_plugin_batch_all_failing_reports_failed_and_rejects_duplicate_paire
     //    so a live batch on the JPEG rejects a concurrent batch on its paired DNG.
     let jpg_plan = prepare_plugin_batch(
         &env.state,
+        &env.result_store,
         &StartPluginBatchRequest {
             scope: BatchTargetScope::Image { image_id: jpg_id },
             plugin_ids: None,
@@ -2719,6 +2897,7 @@ async fn e2e_plugin_batch_all_failing_reports_failed_and_rejects_duplicate_paire
     .expect("jpg plan");
     let dng_plan = prepare_plugin_batch(
         &env.state,
+        &env.result_store,
         &StartPluginBatchRequest {
             scope: BatchTargetScope::Image { image_id: dng_id },
             plugin_ids: None,
@@ -2743,6 +2922,7 @@ async fn e2e_plugin_batch_all_failing_reports_failed_and_rejects_duplicate_paire
     let dup_err = run_plugin_batch_impl(
         None,
         &env.state,
+        &env.result_store,
         &tasks,
         map_target,
         StartPluginBatchRequest {
@@ -2810,13 +2990,9 @@ async fn e2e_batch_chains_upstream_artifact_overriding_saved_auto_config() {
     use crate::plugin_manager::batch::{
         run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
     };
-    use crate::plugin_manager::result_store;
 
     let env = test_env();
-    {
-        let conn = env.state.db.lock().expect("db lock");
-        result_store::migrate_result_schema(&conn).expect("result schema");
-    }
+    env.result_store.migrate().expect("result schema");
 
     let session_id = env_session(&env);
     write_jpeg(env.source_dir.path(), "CHAIN_01.JPG", 15);
@@ -2919,6 +3095,7 @@ out_path.write_text(
     let snapshot = run_plugin_batch_impl(
         None,
         &env.state,
+        &env.result_store,
         &tasks,
         map_target,
         StartPluginBatchRequest {
@@ -2934,8 +3111,10 @@ out_path.write_text(
     assert_eq!(snapshot.done, 2);
     assert_eq!(snapshot.unscorable, 0);
 
-    let conn = env.state.db.lock().expect("db lock");
-    let stored = result_store::latest_for_image(&conn, &image_id.to_string()).expect("results");
+    let stored = env
+        .result_store
+        .latest_for_image(&image_id.to_string())
+        .expect("results");
     assert_eq!(stored.len(), 2);
     let m5_row = stored
         .iter()
@@ -2949,13 +3128,9 @@ async fn e2e_batch_chains_artifact_on_non_geotagged_image_no_map_output() {
     use crate::plugin_manager::batch::{
         run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
     };
-    use crate::plugin_manager::result_store;
 
     let env = test_env();
-    {
-        let conn = env.state.db.lock().expect("db lock");
-        result_store::migrate_result_schema(&conn).expect("result schema");
-    }
+    env.result_store.migrate().expect("result schema");
 
     let session_id = env_session(&env);
     write_jpeg(env.source_dir.path(), "NOGPS_01.JPG", 22);
@@ -3047,6 +3222,7 @@ out_path.write_text(
     let snapshot = run_plugin_batch_impl(
         None,
         &env.state,
+        &env.result_store,
         &tasks,
         map_target,
         StartPluginBatchRequest {
@@ -3069,13 +3245,9 @@ async fn e2e_batch_consumer_alone_uses_stored_artifact_and_rejects_deleted_mask(
         run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
     };
     use crate::plugin_manager::batch_dependencies::BatchDependencyIssueKind;
-    use crate::plugin_manager::result_store;
 
     let env = test_env();
-    {
-        let conn = env.state.db.lock().expect("db lock");
-        result_store::migrate_result_schema(&conn).expect("result schema");
-    }
+    env.result_store.migrate().expect("result schema");
 
     let session_id = env_session(&env);
     write_jpeg(env.source_dir.path(), "STORED_01.JPG", 31);
@@ -3171,6 +3343,7 @@ out_path.write_text(
     run_plugin_batch_impl(
         None,
         &env.state,
+        &env.result_store,
         &tasks,
         map_target.clone(),
         StartPluginBatchRequest {
@@ -3187,7 +3360,7 @@ out_path.write_text(
         plugin_ids: Some(vec!["m5-stub".to_string()]),
     };
 
-    let report_ok = inspect_plugin_batch_impl(&env.state, m5_req.clone())
+    let report_ok = inspect_plugin_batch_impl(&env.state, &env.result_store, m5_req.clone())
         .await
         .expect("preflight");
     assert!(report_ok.ready);
@@ -3197,6 +3370,7 @@ out_path.write_text(
     let m5_snap = run_plugin_batch_impl(
         None,
         &env.state,
+        &env.result_store,
         &tasks,
         map_target.clone(),
         m5_req.clone(),
@@ -3207,21 +3381,19 @@ out_path.write_text(
     assert_eq!(m5_snap.state, TaskState::Done);
 
     // Delete the mask PNG on disk -> preflight & batch run must detect missing file and block.
-    let mask_file = {
-        let conn = env.state.db.lock().expect("db lock");
-        result_store::latest_artifact_for_plugin(
-            &conn,
+    let mask_file = env
+        .result_store
+        .latest_artifact_for_plugin(
             &image_id.to_string(),
             "m4-stub",
             "vegetation_mask",
             Some("image/"),
         )
         .expect("lookup")
-        .expect("stored mask path")
-    };
+        .expect("stored mask path");
     std::fs::remove_file(&mask_file).expect("delete stored mask");
 
-    let report_missing = inspect_plugin_batch_impl(&env.state, m5_req.clone())
+    let report_missing = inspect_plugin_batch_impl(&env.state, &env.result_store, m5_req.clone())
         .await
         .expect("preflight missing");
     assert!(!report_missing.ready);
@@ -3230,9 +3402,17 @@ out_path.write_text(
         BatchDependencyIssueKind::MissingUpstreamArtifact
     );
 
-    let err = run_plugin_batch_impl(None, &env.state, &tasks, map_target, m5_req, |_| {})
-        .await
-        .expect_err("deleted stored mask must fail preflight");
+    let err = run_plugin_batch_impl(
+        None,
+        &env.state,
+        &env.result_store,
+        &tasks,
+        map_target,
+        m5_req,
+        |_| {},
+    )
+    .await
+    .expect_err("deleted stored mask must fail preflight");
     assert_eq!(err.code, "MISSING_UPSTREAM_ARTIFACT");
 }
 
@@ -3241,13 +3421,9 @@ async fn e2e_batch_rejects_wrong_order_and_blocks_downstream_on_upstream_failure
     use crate::plugin_manager::batch::{
         run_plugin_batch_impl, BatchTargetScope, StartPluginBatchRequest,
     };
-    use crate::plugin_manager::result_store;
 
     let env = test_env();
-    {
-        let conn = env.state.db.lock().expect("db lock");
-        result_store::migrate_result_schema(&conn).expect("result schema");
-    }
+    env.result_store.migrate().expect("result schema");
 
     let session_id = env_session(&env);
     let img1_src = write_jpeg(env.source_dir.path(), "FAIL_IMG1.JPG", 41);
@@ -3283,10 +3459,8 @@ async fn e2e_batch_rejects_wrong_order_and_blocks_downstream_on_upstream_failure
     let stale_dir = tempfile::tempdir().expect("stale mask dir");
     let stale_mask = stale_dir.path().join("stale_mask.png");
     std::fs::write(&stale_mask, b"not_actually_used").expect("write stale mask");
-    {
-        let conn = env.state.db.lock().expect("db lock");
-        result_store::upsert_result(
-            &conn,
+    env.result_store
+        .upsert_result(
             &img1_id.to_string(),
             Some(&session_id.to_string()),
             "m4-stub",
@@ -3300,7 +3474,6 @@ async fn e2e_batch_rejects_wrong_order_and_blocks_downstream_on_upstream_failure
             }),
         )
         .expect("seed stale result");
-    }
 
     let spawn_log = tempfile::tempdir().expect("spawn log");
     let m5_spawn_file = spawn_log.path().join("m5_images.txt");
@@ -3390,6 +3563,7 @@ out_path.write_text(
     let order_err = run_plugin_batch_impl(
         None,
         &env.state,
+        &env.result_store,
         &tasks,
         map_target.clone(),
         StartPluginBatchRequest {
@@ -3406,6 +3580,7 @@ out_path.write_text(
     let snapshot = run_plugin_batch_impl(
         None,
         &env.state,
+        &env.result_store,
         &tasks,
         map_target,
         StartPluginBatchRequest {

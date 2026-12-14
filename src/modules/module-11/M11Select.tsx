@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "@blueprintjs/core";
 
-export interface SelectOption {
+interface SelectOption {
   value: string;
   label: string;
 }

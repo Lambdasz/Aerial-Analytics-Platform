@@ -3,7 +3,7 @@ manifest_version: 1
 metadata:
   id: rgb-vegetation-detection
   name: RGB Vegetation Detection
-  version: 1.2.1
+  version: 1.2.2
   author: Lambdasz
   license: GPL-3.0
   description: Extracts vegetation masks and calculates coverage using RGB Excess
@@ -46,9 +46,9 @@ parameters:
     min: 0.0
     max: 1.0
     step: 0.01
-    description: "Index cutoff: pixels with an index above this value count as vegetation.
-      Range 0.0-1.0. Suggested starting values per method: ExG 0.10, ExR 0.00, VARI
-      0.03."
+    description: "Index cutoff: for ExG and VARI, pixels above this value count as
+      vegetation; for ExR (excess red), pixels below its negative do. Range 0.0-1.0.
+      Suggested starting values per method: ExG 0.10, ExR 0.00, VARI 0.08."
 inputs:
   granularity: single_image
   supported_mime_types:
@@ -69,13 +69,14 @@ outputs:
       label: Green Pixel Count
       type: integer
       unit: pixels
-      description: Raw count of pixels detected as vegetation. Not a percentage - further
+      description:
+        Raw count of pixels detected as vegetation (inside the AOI when one is given). Not a percentage - further
         processed percentage figures are the responsibility of Module 5.
     - key: mean_green
       label: Mean Green Value
       type: float
       unit: ""
-      description: Mean green-channel value across the whole image.
+      description: Mean green-channel value across the whole image, or inside the AOI when one is given.
     - key: std_green
       label: Green Value Std Dev
       type: float

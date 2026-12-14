@@ -40,9 +40,9 @@ pub use domain::{
     calculate_mean_canopy_vari, calculate_vari_grid, cell_dominant, classify_condition_grid,
     classify_vegetation_condition, compare_plots, denormalize_rgb, detect_browning,
     detect_canopy_chromatic, detect_canopy_module4, detect_yellowing, dominant_condition,
-    evaluate_plot, generate_zonation, is_active_canopy_pixel, make_browning_predicate,
-    make_condition_classifier, make_yellowing_predicate, normalize_rgb, point_in_polygon,
-    polygon_pixel_mask, rank_plots_descending, resolve_bounds, resolve_gsd,
+    evaluate_plot, generate_zonation, generate_zonation_with_aoi, is_active_canopy_pixel,
+    make_browning_predicate, make_condition_classifier, make_yellowing_predicate, normalize_rgb,
+    point_in_polygon, polygon_pixel_mask, rank_plots_descending, resolve_bounds, resolve_gsd,
     summarize_condition_stats, summarize_module4_metrics, validate_mask_dimensions,
     Module4MaskSpec,
 };
@@ -50,12 +50,13 @@ pub use models::*;
 pub use utils::{
     aoi_ring, canopy_hit_percentage, hsl_to_rgb, number_param, parse_bounds_override,
     parse_canopy_source, parse_pipeline_config, parse_plot_requests, pixel_brightness,
-    pixel_chromatic_exg, pixel_rbvi, pixel_vari, rgb_to_hsl, round6, round_decimals,
-    safe_pct_round6, safe_percentage, sortable_f64_key,
+    pixel_chromatic_exg, pixel_rbvi, pixel_vari, resolve_grid_size, rgb_to_hsl, round6,
+    round_decimals, safe_pct_round6, safe_percentage, sortable_f64_key,
 };
 pub use views::{
-    build_execution_result_value, condition_class_rgba, failure_result, format_progress_line,
-    format_summary_csv, healthcheck_payload, plots_geojson, project_condition_rgba,
-    project_tinted_mask_rgba, render_multipanel_image, zonation_geojson, ExperimentSummaryRow,
-    PanelRenderSpec, ResultBuildSpec,
+    build_execution_result_value, clip_ring_to_rect, condition_class_rgba, condition_style,
+    failure_result, format_progress_line, format_summary_csv, healthcheck_payload, plots_geojson,
+    project_condition_rgba, project_tinted_mask_rgba, render_multipanel_image, zonation_geojson,
+    zonation_geojson_with_aoi, ConditionStyle, ExperimentSummaryRow, PanelRenderSpec,
+    ResultBuildSpec,
 };
