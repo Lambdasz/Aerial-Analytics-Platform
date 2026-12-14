@@ -2469,6 +2469,126 @@ async fn e2e_plugin_batch_cancellation_aborts_running_job_and_reports_cancelled(
 }
 
 #[test]
+fn e2e_published_layers_survive_deleting_their_run_folder_but_image_results_stay_referenced() {
+    use crate::commands::publish::{publish_plugin_run_with_target, MapPersistTarget};
+    use crate::modules::module_03::sp_result::sqlite_store::get_saved_spatial_result;
+    use crate::modules::module_03::tests::test_db::{
+        open_in_memory_orm_db, seed_project_and_sessions,
+    };
+    use crate::plugin_manager::executor::sweep_stale_job_dirs;
+
+    let env = test_env();
+    env.result_store.migrate().expect("result schema");
+    let map_dir = tempfile::tempdir().expect("map storage");
+    let orm_db = Arc::new(Mutex::new(open_in_memory_orm_db()));
+    let map_target = MapPersistTarget::Custom {
+        storage_dir: map_dir.path().to_path_buf(),
+        orm_db: Arc::clone(&orm_db),
+    };
+    let project_id = Uuid::new_v4().to_string();
+    let session_id = Uuid::new_v4().to_string();
+    seed_project_and_sessions(
+        &mut orm_db.lock().expect("orm lock"),
+        &project_id,
+        &[(&session_id, "E2E session")],
+    );
+
+    let runs = tempfile::tempdir().expect("plugin_runs");
+    let write_run = |name: &str| {
+        let dir = runs.path().join(name);
+        std::fs::create_dir_all(&dir).expect("run folder");
+        std::fs::write(dir.join("mask.png"), b"png-bytes").expect("png");
+        std::fs::write(
+            dir.join("zones.geojson"),
+            serde_json::json!({
+                "type": "FeatureCollection",
+                "features": [{ "type": "Feature",
+                    "geometry": { "type": "Point", "coordinates": [106.8, -6.2] },
+                    "properties": { "zone": "a" } }]
+            })
+            .to_string(),
+        )
+        .expect("geojson");
+        dir
+    };
+    let result_for = |dir: &std::path::Path, execution_id: &str| {
+        serde_json::json!({
+            "execution_id": execution_id,
+            "metrics": { "coverage": 0.5 },
+            "artifacts": {
+                "mask": { "file_path": dir.join("mask.png").to_string_lossy(),
+                          "format": "image/png", "bounds": [106.0, -6.3, 106.1, -6.2] },
+                "zones": { "file_path": dir.join("zones.geojson").to_string_lossy(),
+                           "format": "application/geo+json" }
+            }
+        })
+    };
+
+    // An AOI run: its layers must not depend on the run folder afterwards.
+    let aoi_dir = write_run("exec_20261101_aoirun_1");
+    let aoi_layers = publish_plugin_run_with_target(
+        None,
+        &env.result_store,
+        &map_target,
+        &result_for(&aoi_dir, "exec_20261101_aoirun_1"),
+        None,
+        Some("img-aoi"),
+        None,
+        Some(&session_id),
+        Some("vegetation"),
+        Some("aoi-1"),
+        Some("AOI 1"),
+        None,
+    )
+    .expect("AOI publish");
+    assert_eq!(aoi_layers.len(), 2);
+    std::fs::remove_dir_all(&aoi_dir).expect("delete the run folder");
+    for layer in &aoi_layers {
+        let loaded =
+            get_saved_spatial_result(&mut orm_db.lock().expect("orm lock"), &layer.layer_id)
+                .expect("layer still loads without its run folder");
+        assert!(!loaded.spatial_results.is_empty());
+    }
+    let overlays: Vec<_> = std::fs::read_dir(map_dir.path().join("overlays"))
+        .expect("overlays folder")
+        .flatten()
+        .collect();
+    assert_eq!(overlays.len(), 1, "the PNG was copied into map storage");
+
+    // A whole-image run: its artifacts are referenced, so the sweep keeps it.
+    let image_dir = write_run("exec_20261101_imagerun_2");
+    let unreferenced_dir = write_run("exec_20261101_orphan_3");
+    publish_plugin_run_with_target(
+        None,
+        &env.result_store,
+        &map_target,
+        &result_for(&image_dir, "exec_20261101_imagerun_2"),
+        None,
+        Some("img-full"),
+        None,
+        Some(&session_id),
+        Some("vegetation"),
+        None,
+        None,
+        None,
+    )
+    .expect("image publish");
+
+    // Zero retention: every unreferenced run folder is old enough to delete.
+    let removed = sweep_stale_job_dirs(
+        &env.result_store,
+        &[runs.path().to_path_buf()],
+        Duration::ZERO,
+    );
+    assert_eq!(removed, 1, "only the unreferenced run folder is removed");
+    assert!(!unreferenced_dir.exists());
+    assert!(
+        image_dir.join("mask.png").exists(),
+        "a referenced run folder survives the sweep"
+    );
+}
+
+#[test]
 fn e2e_deterministic_vector_layer_overwrite_prunes_stale_features() {
     use crate::commands::publish::{publish_plugin_run_with_target, MapPersistTarget};
     use crate::modules::module_03::sp_result::sqlite_store::get_saved_spatial_result;
