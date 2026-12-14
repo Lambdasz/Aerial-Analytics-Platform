@@ -191,7 +191,7 @@ export const MetadataExtractorPanel: FC<MetadataExtractorPanelProps> = ({ image,
             )}
             {fact(
               t("m01.meta.field.blurScore"),
-              image.blurScore !== null
+              image.blurScore != null
                 ? `${image.blurScore.toFixed(1)}${image.isBlurry ? ` · ${t("m01.detail.blurry")}` : ""}`
                 : null,
             )}
