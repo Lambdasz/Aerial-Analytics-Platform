@@ -27,6 +27,9 @@ jobs:
       - name: Build plugins
         run: npm run plugins:build
 
+      - name: Install zip
+        run: choco install zip -y
+
       - name: Pack plugins
         run: npm run plugins:pack
 
