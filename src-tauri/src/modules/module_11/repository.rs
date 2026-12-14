@@ -19,7 +19,8 @@ use diesel::Connection as _;
 use rusqlite::Connection;
 
 use super::models::{
-    IndicatorAggregate, Module11Error, PlotIndicatorRow, RawPluginRun, SessionStat, UsageCount,
+    ImageMetadataRow, IndicatorAggregate, Module11Error, PlotIndicatorRow, RawPluginRun,
+    SessionStat, UsageCount,
 };
 use super::transform::clamp_result_limit;
 use crate::modules::module_09::plots::{self, PlotRecord};
@@ -42,6 +43,23 @@ mod schema {
             file_path -> Text,
             location_lat -> Nullable<Double>,
             location_lon -> Nullable<Double>,
+            captured_at -> Nullable<Text>,
+            gps_altitude_m -> Nullable<Double>,
+            width -> Nullable<BigInt>,
+            height -> Nullable<BigInt>,
+            format -> Nullable<Text>,
+            make -> Nullable<Text>,
+            camera_model -> Nullable<Text>,
+            analysis_ready -> Nullable<BigInt>,
+            blur_score -> Nullable<Double>,
+            is_blurry -> Nullable<BigInt>,
+            heading_deg -> Nullable<Double>,
+            exposure_status -> Nullable<Text>,
+            focal_length_mm -> Nullable<Double>,
+            focal_length_35mm -> Nullable<BigInt>,
+            relative_altitude_m -> Nullable<Double>,
+            gsd_m -> Nullable<Double>,
+            gsd_source -> Nullable<Text>,
         }
     }
 
@@ -494,6 +512,113 @@ impl<'conn> DashboardRepository<'conn> {
                     geotagged_images,
                     date_start,
                 }
+            })
+            .collect())
+    }
+
+    /// Per-image metadata (GPS, altitude, camera, GSD) and Module 1 quality-check
+    /// results for every image in the project, ordered by session and capture time.
+    pub fn list_image_metadata(
+        &self,
+        project_id: &str,
+    ) -> Result<Vec<ImageMetadataRow>, Module11Error> {
+        type IdentityPart = (
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<i64>,
+            Option<i64>,
+        );
+        type GeoPart = (
+            Option<f64>,
+            Option<f64>,
+            Option<f64>,
+            Option<f64>,
+            Option<f64>,
+            Option<f64>,
+            Option<String>,
+        );
+        type CameraQualityPart = (
+            Option<String>,
+            Option<String>,
+            Option<f64>,
+            Option<i64>,
+            Option<f64>,
+            Option<i64>,
+            Option<String>,
+            Option<i64>,
+        );
+
+        let rows = with_orm_for(self.conn, |orm| {
+            Ok(image::table
+                .inner_join(session::table)
+                .filter(session::project_id.eq(project_id))
+                .order((session::name, image::captured_at, image::file_path))
+                .select((
+                    (
+                        image::id,
+                        image::session_id,
+                        session::name,
+                        image::file_path,
+                        image::captured_at,
+                        image::format,
+                        image::width,
+                        image::height,
+                    ),
+                    (
+                        image::location_lat,
+                        image::location_lon,
+                        image::gps_altitude_m,
+                        image::relative_altitude_m,
+                        image::heading_deg,
+                        image::gsd_m,
+                        image::gsd_source,
+                    ),
+                    (
+                        image::make,
+                        image::camera_model,
+                        image::focal_length_mm,
+                        image::focal_length_35mm,
+                        image::blur_score,
+                        image::is_blurry,
+                        image::exposure_status,
+                        image::analysis_ready,
+                    ),
+                ))
+                .load::<(IdentityPart, GeoPart, CameraQualityPart)>(orm)?)
+        })?;
+
+        let project_name = self.project_name(project_id);
+        Ok(rows
+            .into_iter()
+            .map(|(ident, geo, quality)| ImageMetadataRow {
+                id: ident.0,
+                project_name: project_name.clone(),
+                session_id: ident.1,
+                session_name: ident.2,
+                filename: super::transform::extract_filename(&ident.3).to_string(),
+                captured_at: ident.4,
+                format: ident.5,
+                width: ident.6,
+                height: ident.7,
+                latitude: geo.0,
+                longitude: geo.1,
+                gps_altitude_m: geo.2,
+                relative_altitude_m: geo.3,
+                heading_deg: geo.4,
+                gsd_m: geo.5,
+                gsd_source: geo.6,
+                make: quality.0,
+                camera_model: quality.1,
+                focal_length_mm: quality.2,
+                focal_length_35mm: quality.3,
+                blur_score: quality.4,
+                is_blurry: quality.5.map(|flag| flag != 0),
+                exposure_status: quality.6,
+                analysis_ready: quality.7.map(|flag| flag != 0),
             })
             .collect())
     }
