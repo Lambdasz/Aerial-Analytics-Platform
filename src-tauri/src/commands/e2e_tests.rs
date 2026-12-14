@@ -401,7 +401,12 @@ fn e2e_sweep_trashes_orphan_in_known_session_only() {
     std::fs::write(&other_library_file, b"not ours").expect("stray");
 
     // First run: nothing unreferenced within known scopes yet.
-    let trashed = crate::run_library_sweep(&env.state.db, &env.state.library_root, Duration::ZERO);
+    let trashed = crate::run_library_sweep(
+        &env.state.db,
+        &env.store,
+        &env.state.library_root,
+        Duration::ZERO,
+    );
     assert_eq!(trashed, 0, "nothing unreferenced in known scopes");
 
     // Now stage a real orphan in the known session and re-run.
@@ -413,7 +418,12 @@ fn e2e_sweep_trashes_orphan_in_known_session_only() {
     );
     let orphan = known_images.join("orphan.JPG");
     std::fs::write(&orphan, b"orphaned").expect("orphan file");
-    let trashed = crate::run_library_sweep(&env.state.db, &env.state.library_root, Duration::ZERO);
+    let trashed = crate::run_library_sweep(
+        &env.state.db,
+        &env.store,
+        &env.state.library_root,
+        Duration::ZERO,
+    );
     assert_eq!(trashed, 1, "the real orphan moved to .trash");
 
     let referenced = {
@@ -501,7 +511,12 @@ fn e2e_sweep_skips_symlinked_known_scope_directories() {
     std::fs::write(&sentinel, b"outside library").expect("sentinel");
     symlink(&outside, &session_dir).expect("symlink session outside library");
 
-    let moved = crate::run_library_sweep(&env.state.db, &env.state.library_root, Duration::ZERO);
+    let moved = crate::run_library_sweep(
+        &env.state.db,
+        &env.store,
+        &env.state.library_root,
+        Duration::ZERO,
+    );
     assert_eq!(moved, 0);
     assert_eq!(
         std::fs::read(&sentinel).expect("outside data survives"),
@@ -2137,6 +2152,7 @@ out_path.write_text(
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target.clone(),
         StartPluginBatchRequest {
@@ -2200,6 +2216,7 @@ out_path.write_text(
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target.clone(),
         StartPluginBatchRequest {
@@ -2245,6 +2262,7 @@ out_path.write_text(
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target.clone(),
         StartPluginBatchRequest {
@@ -2263,6 +2281,7 @@ out_path.write_text(
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target.clone(),
         StartPluginBatchRequest {
@@ -2361,6 +2380,7 @@ out_path.write_text(
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target,
         StartPluginBatchRequest {
@@ -2449,6 +2469,7 @@ async fn e2e_plugin_batch_cancellation_aborts_running_job_and_reports_cancelled(
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target,
         StartPluginBatchRequest {
@@ -2853,6 +2874,7 @@ async fn e2e_plugin_batch_all_failing_reports_failed_and_rejects_duplicate_paire
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target.clone(),
         StartPluginBatchRequest {
@@ -2873,6 +2895,7 @@ async fn e2e_plugin_batch_all_failing_reports_failed_and_rejects_duplicate_paire
     let jpg_plan = prepare_plugin_batch(
         &env.state,
         &env.result_store,
+        &env.store,
         &StartPluginBatchRequest {
             scope: BatchTargetScope::Image { image_id: jpg_id },
             plugin_ids: None,
@@ -2883,6 +2906,7 @@ async fn e2e_plugin_batch_all_failing_reports_failed_and_rejects_duplicate_paire
     let dng_plan = prepare_plugin_batch(
         &env.state,
         &env.result_store,
+        &env.store,
         &StartPluginBatchRequest {
             scope: BatchTargetScope::Image { image_id: dng_id },
             plugin_ids: None,
@@ -2908,6 +2932,7 @@ async fn e2e_plugin_batch_all_failing_reports_failed_and_rejects_duplicate_paire
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target,
         StartPluginBatchRequest {
@@ -3081,6 +3106,7 @@ out_path.write_text(
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target,
         StartPluginBatchRequest {
@@ -3208,6 +3234,7 @@ out_path.write_text(
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target,
         StartPluginBatchRequest {
@@ -3329,6 +3356,7 @@ out_path.write_text(
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target.clone(),
         StartPluginBatchRequest {
@@ -3345,9 +3373,10 @@ out_path.write_text(
         plugin_ids: Some(vec!["m5-stub".to_string()]),
     };
 
-    let report_ok = inspect_plugin_batch_impl(&env.state, &env.result_store, m5_req.clone())
-        .await
-        .expect("preflight");
+    let report_ok =
+        inspect_plugin_batch_impl(&env.state, &env.result_store, &env.store, m5_req.clone())
+            .await
+            .expect("preflight");
     assert!(report_ok.ready);
     assert_eq!(report_ok.stored_ready.len(), 1);
     assert_eq!(report_ok.stored_ready[0].ready_image_count, 1);
@@ -3356,6 +3385,7 @@ out_path.write_text(
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target.clone(),
         m5_req.clone(),
@@ -3378,9 +3408,10 @@ out_path.write_text(
         .expect("stored mask path");
     std::fs::remove_file(&mask_file).expect("delete stored mask");
 
-    let report_missing = inspect_plugin_batch_impl(&env.state, &env.result_store, m5_req.clone())
-        .await
-        .expect("preflight missing");
+    let report_missing =
+        inspect_plugin_batch_impl(&env.state, &env.result_store, &env.store, m5_req.clone())
+            .await
+            .expect("preflight missing");
     assert!(!report_missing.ready);
     assert_eq!(
         report_missing.issues[0].kind,
@@ -3391,6 +3422,7 @@ out_path.write_text(
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target,
         m5_req,
@@ -3549,6 +3581,7 @@ out_path.write_text(
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target.clone(),
         StartPluginBatchRequest {
@@ -3566,6 +3599,7 @@ out_path.write_text(
         None,
         &env.state,
         &env.result_store,
+        &env.store,
         &tasks,
         map_target,
         StartPluginBatchRequest {
