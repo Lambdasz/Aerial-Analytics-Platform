@@ -12,7 +12,7 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use aerial_analytics_platform_lib::models::Image;
-use aerial_analytics_platform_lib::modules::module_01::{flight_session, SessionStore};
+use aerial_analytics_platform_lib::modules::module_01::flight_session;
 use aerial_analytics_platform_lib::modules::module_09::{indicators, plots};
 use aerial_analytics_platform_lib::modules::module_10::analysis::ImageObservation;
 use aerial_analytics_platform_lib::modules::module_10::comparisons;
@@ -24,7 +24,6 @@ use aerial_analytics_platform_lib::AppState;
 /// Isolated temporary database + AppState harness (never touches production DB).
 pub struct TestEnv {
     pub state: AppState,
-    pub store: SessionStore,
     pub root: TempDir,
 }
 
@@ -38,7 +37,6 @@ pub fn create_test_env() -> TestEnv {
     comparisons::migrate_comparison_schema(&conn).expect("m10 comparisons");
     result_store::migrate_result_schema(&conn).expect("m2 result_store");
 
-    let store = SessionStore::new(db_path);
     let state = AppState {
         plugins: Arc::new(RwLock::new(PluginRegistry::new())),
         jobs: Arc::new(RwLock::new(ActiveJobTracker::new())),
@@ -47,7 +45,7 @@ pub fn create_test_env() -> TestEnv {
         library_root: Arc::new(root.path().join("library")),
     };
 
-    TestEnv { state, store, root }
+    TestEnv { state, root }
 }
 
 pub fn dt(year: i32, month: u32, day: u32, hour: u32) -> NaiveDateTime {

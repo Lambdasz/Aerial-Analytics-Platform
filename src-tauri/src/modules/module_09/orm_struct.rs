@@ -1,16 +1,15 @@
 //! Diesel ORM row structs for Module 9 and their conversion to the domain
-//! records ([`PlotRecord`], [`IndicatorRecord`], [`ImagePluginResult`]).
+//! records ([`PlotRecord`], [`IndicatorRecord`]).
 //!
 //! Replaces the manual column-index mapping (`row.get(0)`, ...) of the old
 //! rusqlite readers. All conversions here are pure.
 
 use diesel::prelude::*;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use super::indicators::{IndicatorInput, IndicatorRecord};
-use super::orm_schema::{ortho_image, plot, plot_indicator, plugin_image_result};
+use super::orm_schema::{plot, plot_indicator};
 use super::plots::{PlotError, PlotRecord};
-use crate::plugin_manager::result_store::ImagePluginResult;
 
 /// One row of the `plot` table.
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
@@ -153,119 +152,9 @@ impl NewIndicatorRow {
     }
 }
 
-/// One row of Module 2's `plugin_image_result` table (read-only here).
-#[derive(Debug, Clone, Queryable, Selectable)]
-#[diesel(table_name = plugin_image_result)]
-#[diesel(check_for_backend(diesel::sqlite::Sqlite))]
-pub struct PluginResultRow {
-    pub id: String,
-    pub image_id: String,
-    pub session_id: Option<String>,
-    pub plugin_id: String,
-    pub execution_id: Option<String>,
-    pub metrics: String,
-    pub artifacts: String,
-    pub created_at: String,
-}
-
-/// JSON text parsed back; unreadable text reads as an empty object, as
-/// `result_store` does. Pure.
-fn json_object(text: &str) -> Value {
-    serde_json::from_str(text).unwrap_or_else(|_| Value::Object(Map::new()))
-}
-
-impl PluginResultRow {
-    /// Domain record with `metrics` and `artifacts` parsed. Pure.
-    pub fn into_result(self) -> ImagePluginResult {
-        ImagePluginResult {
-            metrics: json_object(&self.metrics),
-            artifacts: json_object(&self.artifacts),
-            id: self.id,
-            image_id: self.image_id,
-            session_id: self.session_id,
-            plugin_id: self.plugin_id,
-            execution_id: self.execution_id,
-            created_at: self.created_at,
-        }
-    }
-}
-
-/// The columns of Module 3's `ortho_image` that place an orthomosaic.
-#[derive(Debug, Clone, Queryable, Selectable)]
-#[diesel(table_name = ortho_image)]
-#[diesel(check_for_backend(diesel::sqlite::Sqlite))]
-pub struct OrthoSourceRow {
-    pub filename: String,
-    pub project_id: Option<String>,
-    pub bounds_west: Option<f64>,
-    pub bounds_south: Option<f64>,
-    pub bounds_east: Option<f64>,
-    pub bounds_north: Option<f64>,
-}
-
-impl OrthoSourceRow {
-    /// `[west, south, east, north]` when all four are stored and valid. Pure.
-    pub fn bounds(&self) -> Option<[f64; 4]> {
-        match (
-            self.bounds_west,
-            self.bounds_south,
-            self.bounds_east,
-            self.bounds_north,
-        ) {
-            (Some(west), Some(south), Some(east), Some(north))
-                if aap_geo::bounds_valid([west, south, east, north]) =>
-            {
-                Some([west, south, east, north])
-            }
-            _ => None,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn plugin_result_row_parses_json_and_tolerates_broken_text() {
-        let row = PluginResultRow {
-            id: "r1".into(),
-            image_id: "img".into(),
-            session_id: None,
-            plugin_id: "veg".into(),
-            execution_id: Some("exec".into()),
-            metrics: r#"{"coverage_percentage": 50.0}"#.into(),
-            artifacts: "not json".into(),
-            created_at: "2026-12-01T00:00:00Z".into(),
-        };
-        let result = row.into_result();
-        assert_eq!(result.metrics["coverage_percentage"], json!(50.0));
-        assert_eq!(result.artifacts, json!({}));
-        assert_eq!(result.execution_id.as_deref(), Some("exec"));
-    }
-
-    #[test]
-    fn ortho_bounds_need_all_four_valid_sides() {
-        let row = OrthoSourceRow {
-            filename: "field.tif".into(),
-            project_id: None,
-            bounds_west: Some(100.0),
-            bounds_south: Some(0.0),
-            bounds_east: Some(100.01),
-            bounds_north: Some(0.01),
-        };
-        assert_eq!(row.bounds(), Some([100.0, 0.0, 100.01, 0.01]));
-        let missing = OrthoSourceRow {
-            bounds_north: None,
-            ..row.clone()
-        };
-        assert_eq!(missing.bounds(), None);
-        let inverted = OrthoSourceRow {
-            bounds_west: Some(100.02),
-            ..row
-        };
-        assert_eq!(inverted.bounds(), None);
-    }
 
     #[test]
     fn plot_row_round_trips_and_derives_hectares() {

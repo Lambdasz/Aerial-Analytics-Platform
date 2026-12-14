@@ -6,8 +6,8 @@
 use rusqlite::Connection;
 use uuid::Uuid;
 
-use crate::models::{Image, Session, SessionStatus};
-use crate::modules::module_01::SessionStore;
+use crate::models::{Image, Session};
+use crate::modules::module_01::flight_session;
 use crate::modules::module_09::{
     indicators::{self as plot_indicators, IndicatorRecord},
     plots::{self as plot_store, PlotRecord},
@@ -16,24 +16,24 @@ use crate::modules::module_10::errors::storage_err;
 use crate::plugin_manager::error::CommandError;
 use crate::plugin_manager::result_store::{self, ImagePluginResult};
 
-/// Loads a session together with its images via Module 1's ORM [`SessionStore`]. Impure.
+/// Loads a session together with its images. Impure.
 pub fn load_session_with_images(
-    store: &SessionStore,
+    conn: &Connection,
     session_id: Uuid,
 ) -> Result<(Session, Vec<Image>), CommandError> {
-    let session = store.get_session(session_id)?;
-    let images = store.get_images_by_session(session_id)?;
+    let session = flight_session::get_session(conn, session_id)?;
+    let images = flight_session::get_images_by_session(conn, session_id)?;
     Ok((session, images))
 }
 
 /// Loads two sessions and verifies they belong to the same project. Impure.
 pub fn load_verified_session_pair(
-    store: &SessionStore,
+    conn: &Connection,
     before_session_id: Uuid,
     after_session_id: Uuid,
 ) -> Result<(String, Vec<Image>, Vec<Image>), CommandError> {
-    let (before_session, before_images) = load_session_with_images(store, before_session_id)?;
-    let (after_session, after_images) = load_session_with_images(store, after_session_id)?;
+    let (before_session, before_images) = load_session_with_images(conn, before_session_id)?;
+    let (after_session, after_images) = load_session_with_images(conn, after_session_id)?;
     if before_session.project_id != after_session.project_id {
         return Err(CommandError {
             code: "TEMPORAL_SESSION_MISMATCH".to_string(),
@@ -47,20 +47,34 @@ pub fn load_verified_session_pair(
     ))
 }
 
-/// Lists active sessions of a project with their images via Module 1's ORM [`SessionStore`]. Impure.
+/// Lists active sessions of a project with their images using a parameterized query. Impure.
 pub fn list_active_project_sessions(
-    store: &SessionStore,
+    conn: &Connection,
     project_id: Uuid,
 ) -> Result<Vec<(Uuid, String, Vec<Image>)>, CommandError> {
-    store
-        .get_sessions_by_project(project_id)?
-        .into_iter()
-        .filter(|session| session.status == SessionStatus::Active)
-        .map(|session| {
-            let images = store.get_images_by_session(session.id)?;
-            Ok((session.id, session.name, images))
+    let mut stmt = conn
+        .prepare("SELECT id, name FROM session WHERE project_id = ?1 AND status = 'active'")
+        .map_err(storage_err)?;
+    let rows: Vec<(Uuid, String)> = stmt
+        .query_map([project_id.to_string()], |row| {
+            let id_str: String = row.get(0)?;
+            let name: String = row.get(1)?;
+            Ok((id_str, name))
         })
-        .collect()
+        .map_err(storage_err)?
+        .filter_map(|row| {
+            let (id_str, name) = row.ok()?;
+            let id = Uuid::parse_str(&id_str).ok()?;
+            Some((id, name))
+        })
+        .collect();
+
+    let mut sessions = Vec::with_capacity(rows.len());
+    for (sess_id, sess_name) in rows {
+        let images = flight_session::get_images_by_session(conn, sess_id)?;
+        sessions.push((sess_id, sess_name, images));
+    }
+    Ok(sessions)
 }
 
 /// Loads all stored plugin results for a single representative `image_id`. Impure.

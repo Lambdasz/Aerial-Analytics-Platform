@@ -370,6 +370,79 @@ fn malformed_json_in_stored_row_falls_back_to_empty_object() {
 }
 
 #[test]
+fn find_image_by_path_computes_footprint_and_decodes_metadata() {
+    use crate::modules::module_01::error::SessionError;
+    use crate::modules::module_01::footprint::footprint_for;
+    use diesel::connection::SimpleConnection;
+    use uuid::Uuid;
+
+    let store = ResultStore::in_memory_with_library();
+    let project_id = Uuid::new_v4();
+    let session_id = Uuid::new_v4();
+    let image_id = Uuid::new_v4();
+    store
+        .with_connection(|conn| {
+            conn.batch_execute(&format!(
+                "INSERT INTO project (id, name, created_at, updated_at) VALUES ('{project_id}', 'P', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+                 INSERT INTO session (id, project_id, name, status, created_at, updated_at) VALUES ('{session_id}', '{project_id}', 'S', 'active', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+                 INSERT INTO image (id, session_id, file_path, location_lat, location_lon, width, height, gsd_m, gsd_source)
+                 VALUES ('{image_id}', '{session_id}', '/lib/aerial.jpg', -1.25, 116.85, 4000, 3000, 0.03, 'focal_35mm');"
+            ))?;
+            Ok(())
+        })
+        .unwrap();
+
+    let found = store
+        .find_image_by_path("/lib/aerial.jpg")
+        .unwrap()
+        .expect("image expected");
+    assert_eq!(found.id, image_id);
+    assert!(found.footprint_bounds.is_some());
+    assert_eq!(found.footprint_bounds, footprint_for(&found));
+
+    let missing = store.get_image(Uuid::new_v4()).unwrap_err();
+    assert!(matches!(missing, SessionError::ImageNotFound { .. }));
+}
+
+#[test]
+fn scope_read_queries_order_sessions_and_report_missing_ids() {
+    use crate::modules::module_01::error::SessionError;
+    use diesel::connection::SimpleConnection;
+    use uuid::Uuid;
+
+    let store = ResultStore::in_memory_with_library();
+    let project_id = Uuid::new_v4();
+    let undated_s = Uuid::new_v4();
+    let late_s = Uuid::new_v4();
+    let early_s = Uuid::new_v4();
+    store
+        .with_connection(|conn| {
+            conn.batch_execute(&format!(
+                "INSERT INTO project (id, name, created_at, updated_at) VALUES ('{project_id}', 'North', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+                 INSERT INTO session (id, project_id, name, date_start, status, created_at, updated_at) VALUES ('{undated_s}', '{project_id}', 'Undated', NULL, 'active', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+                 INSERT INTO session (id, project_id, name, date_start, status, created_at, updated_at) VALUES ('{late_s}', '{project_id}', 'Late', '2026-05-02T08:00:00', 'active', '2026-01-02T00:00:00Z', '2026-01-02T00:00:00Z');
+                 INSERT INTO session (id, project_id, name, date_start, status, created_at, updated_at) VALUES ('{early_s}', '{project_id}', 'Early', '2026-05-01T08:00:00', 'active', '2026-01-03T00:00:00Z', '2026-01-03T00:00:00Z');"
+            ))?;
+            Ok(())
+        })
+        .unwrap();
+
+    assert_eq!(store.get_project_name(project_id).unwrap(), "North");
+    let ordered = store.list_project_sessions(project_id).unwrap();
+    let names: Vec<&str> = ordered.iter().map(|(_, n)| n.as_str()).collect();
+    assert_eq!(names, vec!["Early", "Late", "Undated"]);
+
+    assert!(matches!(
+        store.get_project_name(Uuid::new_v4()).unwrap_err(),
+        SessionError::ProjectNotFound { .. }
+    ));
+    assert!(matches!(
+        store.get_session_name(Uuid::new_v4()).unwrap_err(),
+        SessionError::NotFound { .. }
+    ));
+}
+
+#[test]
 fn legacy_compat_refuses_in_memory_rusqlite_connection() {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     let err = super::migrate_result_schema(&conn).unwrap_err();

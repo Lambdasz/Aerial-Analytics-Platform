@@ -2121,13 +2121,7 @@ fn trash_files(library_root: &Path) -> Vec<PathBuf> {
 fn orphan_sweep_keeps_rows_and_deletes_unreferenced_copies() {
     let source_dir = tempfile::tempdir().expect("source dir");
     let library = tempfile::tempdir().expect("library");
-    // A file database: the sweep reads through the ORM's own connection.
-    let data = tempfile::tempdir().expect("data dir");
-    let db_path = data.path().join("aerial.db");
-    let conn = Connection::open(&db_path).expect("db");
-    init_schema(&conn).expect("schema");
-    let db = Mutex::new(conn);
-    let store = crate::modules::module_01::orm::SessionStore::new(db_path);
+    let db = test_db();
     let session_id = session(&db);
     let source = write_jpeg(source_dir.path(), "DJI_0008.JPG");
     run_import(
@@ -2155,8 +2149,9 @@ fn orphan_sweep_keeps_rows_and_deletes_unreferenced_copies() {
     fs::write(&stray, b"ownerless").expect("stray");
 
     let conn = db.lock().expect("db lock");
-    let paths = store.all_image_paths().expect("paths");
-    let scopes = store.known_session_scopes().expect("scopes");
+    let paths = crate::modules::module_01::flight_session::all_image_paths(&conn).expect("paths");
+    let scopes =
+        crate::modules::module_01::flight_session::known_session_scopes(&conn).expect("scopes");
     let removed = cleanup_orphaned_copies_older_than(
         &paths,
         &scopes,

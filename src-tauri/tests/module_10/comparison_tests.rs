@@ -67,8 +67,7 @@ fn compares_before_after_sessions_persists_history_and_valid_zero_tree_count() {
         (proj, sess_b, sess_a)
     };
 
-    let result = compare_sessions_impl(&env.state, &env.store, sess_b, sess_a, Some(10.0))
-        .expect("comparison");
+    let result = compare_sessions_impl(&env.state, sess_b, sess_a, Some(10.0)).expect("comparison");
     assert_eq!(result.interval_days, 36);
     assert!((result.change.change - (-30.0)).abs() < 1e-6);
     assert!(result.tree_count_available);
@@ -145,8 +144,7 @@ fn ignores_warning_and_stub_m7_runs_in_full_session_comparison() {
         (sess_b, sess_a)
     };
 
-    let res =
-        compare_sessions_impl(&env.state, &env.store, sess_b, sess_a, None).expect("comparison");
+    let res = compare_sessions_impl(&env.state, sess_b, sess_a, None).expect("comparison");
     assert!(!res.tree_count_available);
     assert!(res
         .tree_count_unavailable_reason
@@ -203,14 +201,13 @@ fn rejects_cross_project_same_session_or_non_chronological_sessions() {
         (p1_s1, p2_s1, p1_s2)
     };
 
-    let same_err = compare_sessions_impl(&env.state, &env.store, p1_s1, p1_s1, None).unwrap_err();
+    let same_err = compare_sessions_impl(&env.state, p1_s1, p1_s1, None).unwrap_err();
     assert_eq!(same_err.code, "TEMPORAL_ANALYSIS_ERROR");
 
-    let cross_err = compare_sessions_impl(&env.state, &env.store, p1_s1, p2_s1, None).unwrap_err();
+    let cross_err = compare_sessions_impl(&env.state, p1_s1, p2_s1, None).unwrap_err();
     assert_eq!(cross_err.code, "TEMPORAL_SESSION_MISMATCH");
 
-    let reverse_err =
-        compare_sessions_impl(&env.state, &env.store, p1_s2, p1_s1, None).unwrap_err();
+    let reverse_err = compare_sessions_impl(&env.state, p1_s2, p1_s1, None).unwrap_err();
     assert!(!reverse_err.code.is_empty());
 }
 
@@ -259,15 +256,14 @@ fn lists_observation_periods_intra_session_report_and_project_timeline() {
         (proj, s1, s3)
     };
 
-    let periods = get_observation_periods_impl(&env.store, s_multi).expect("periods");
+    let periods = get_observation_periods_impl(&env.state, s_multi).expect("periods");
     assert_eq!(periods.periods.len(), 2);
 
-    let intra = get_vegetation_change_impl(&env.store, s_multi).expect("intra report");
+    let intra = get_vegetation_change_impl(&env.state, s_multi).expect("intra report");
     assert_eq!(intra.interval_days, 14);
     assert!((intra.change.change - (-30.0)).abs() < 1e-6);
 
-    let timeline =
-        compare_project_timeline_impl(&env.state, &env.store, proj, Some(10.0)).expect("timeline");
+    let timeline = compare_project_timeline_impl(&env.state, proj, Some(10.0)).expect("timeline");
     assert_eq!(timeline.len(), 1);
     assert_eq!(timeline[0].interval_days, 45);
     assert!(timeline[0].significant);

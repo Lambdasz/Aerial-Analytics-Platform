@@ -21,8 +21,8 @@ use super::types_and_gating::{
     PluginExecutionTarget, StartJobRequestDto,
 };
 use super::{ActiveJobTracker, JobRecord};
-use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::error::CommandError;
+use crate::plugin_manager::result_store::ResultStore;
 
 /// Builds a [`CommandError`] from a stable code and a message.
 ///
@@ -64,11 +64,11 @@ pub(crate) async fn start_plugin_job_internal(
     request: StartJobRequestDto,
     app: Option<tauri::AppHandle>,
     state: &crate::AppState,
-    session_store: &SessionStore,
+    result_store: &ResultStore,
 ) -> Result<JobHandleDto, CommandError> {
     let (target, contract, effective_parameters) =
         resolve_plugin_target_and_params(&request.plugin_id, &request.parameters, state).await?;
-    let request = prepare_request(request, &contract, &effective_parameters, session_store).await?;
+    let request = prepare_request(request, &contract, &effective_parameters, result_store).await?;
 
     let job_id = generate_job_id();
     let (output_dir, payload_path, result_path) =
@@ -148,7 +148,7 @@ async fn prepare_request(
     request: StartJobRequestDto,
     contract: &RequestContract,
     effective_parameters: &std::collections::HashMap<String, serde_json::Value>,
-    session_store: &SessionStore,
+    result_store: &ResultStore,
 ) -> Result<StartJobRequestDto, CommandError> {
     validate_mime_type(&contract.supported_mime_types, &request.mime_type)?;
     validate_aoi(request.aoi.as_ref())?;
@@ -158,7 +158,7 @@ async fn prepare_request(
             parameters,
             ..request
         },
-        session_store,
+        result_store,
     )
     .await
 }
@@ -175,12 +175,12 @@ async fn ensure_target_image_exists(path: &str) -> Result<(), CommandError> {
     ))
 }
 
-/// Runs [`autofill_image_metadata`] via Diesel [`SessionStore`] on a blocking thread.
+/// Runs [`autofill_image_metadata`] via Diesel [`ResultStore`] on a blocking thread.
 async fn lookup_image_metadata(
     image_path: &str,
-    session_store: &SessionStore,
+    result_store: &ResultStore,
 ) -> Result<Option<serde_json::Value>, CommandError> {
-    let store = session_store.clone();
+    let store = result_store.clone();
     let path = image_path.to_string();
     run_blocking("STATE_ERROR", "Image metadata lookup", move || {
         Ok(autofill_image_metadata(&store, &path))
@@ -189,10 +189,10 @@ async fn lookup_image_metadata(
 }
 
 /// Validates target image existence on disk and backfills missing EXIF/image
-/// metadata via [`SessionStore`] when the caller omitted `request.metadata`.
+/// metadata via Diesel when the caller omitted `request.metadata`.
 async fn validate_and_autofill_request(
     request: StartJobRequestDto,
-    session_store: &SessionStore,
+    result_store: &ResultStore,
 ) -> Result<StartJobRequestDto, CommandError> {
     ensure_target_image_exists(&request.target_image_path).await?;
 
@@ -201,7 +201,7 @@ async fn validate_and_autofill_request(
     if request.metadata.is_some() {
         return Ok(request);
     }
-    let metadata = lookup_image_metadata(&request.target_image_path, session_store).await?;
+    let metadata = lookup_image_metadata(&request.target_image_path, result_store).await?;
     Ok(StartJobRequestDto {
         metadata,
         ..request

@@ -13,9 +13,13 @@ use diesel::connection::SimpleConnection;
 use diesel::sqlite::SqliteConnection;
 use diesel::Connection;
 use serde_json::Value;
+use uuid::Uuid;
 
+use super::library_read;
 use super::models::{ImagePluginResult, ResultStoreError, StoredArtifact};
 use super::queries;
+use crate::models::Image;
+use crate::modules::module_01::error::SessionError;
 
 const ORM_PRAGMAS_SQL: &str = "
     PRAGMA busy_timeout = 5000;
@@ -80,10 +84,23 @@ impl ResultStore {
         Self::from_connection(conn)
     }
 
-    /// Runs `operation` against the lazily opened and migrated Diesel connection.
-    pub fn with_connection<T, F>(&self, operation: F) -> Result<T, ResultStoreError>
+    /// Creates an isolated in-memory Diesel `ResultStore` with both `plugin_image_result`
+    /// and Module 1's `project`/`session`/`image` tables initialized for unit tests.
+    #[cfg(test)]
+    pub fn in_memory_with_library() -> Self {
+        let mut conn =
+            SqliteConnection::establish(":memory:").expect("in-memory Diesel SQLite connection");
+        queries::migrate_result_schema(&mut conn).expect("migrate plugin_image_result schema");
+        library_read::init_library_tables_for_test(&mut conn).expect("init test library tables");
+        Self::from_connection(conn)
+    }
+
+    /// Runs `operation` against the lazily opened and migrated Diesel connection,
+    /// mapping connection/lock errors into caller error type `E`.
+    fn with_conn_as<T, E, F>(&self, operation: F) -> Result<T, E>
     where
-        F: FnOnce(&mut SqliteConnection) -> Result<T, ResultStoreError>,
+        E: From<ResultStoreError>,
+        F: FnOnce(&mut SqliteConnection) -> Result<T, E>,
     {
         let mut guard = self
             .connection
@@ -94,6 +111,14 @@ impl ResultStore {
             slot => slot.insert(open_and_migrate(&self.path)?),
         };
         operation(conn)
+    }
+
+    /// Runs `operation` against the lazily opened and migrated Diesel connection.
+    pub fn with_connection<T, F>(&self, operation: F) -> Result<T, ResultStoreError>
+    where
+        F: FnOnce(&mut SqliteConnection) -> Result<T, ResultStoreError>,
+    {
+        self.with_conn_as(operation)
     }
 
     /// Ensures the `plugin_image_result` table and index exist on disk.
@@ -198,5 +223,47 @@ impl ResultStore {
     /// Deletes stored plugin results for an image.
     pub fn delete_for_image(&self, image_id: &str) -> Result<usize, ResultStoreError> {
         self.with_connection(|conn| queries::delete_for_image(conn, image_id))
+    }
+
+    /// Finds an imported image row by its stored library `file_path`.
+    pub(crate) fn find_image_by_path(
+        &self,
+        file_path: &str,
+    ) -> Result<Option<Image>, SessionError> {
+        self.with_conn_as(|conn| library_read::find_image_by_path(conn, file_path))
+    }
+
+    /// Fetches a project's display name by `project_id`.
+    pub(crate) fn get_project_name(&self, project_id: Uuid) -> Result<String, SessionError> {
+        self.with_conn_as(|conn| library_read::get_project_name(conn, project_id))
+    }
+
+    /// Lists `(session_id, session_name)` pairs for a project in Module 1's capture-date order.
+    pub(crate) fn list_project_sessions(
+        &self,
+        project_id: Uuid,
+    ) -> Result<Vec<(Uuid, String)>, SessionError> {
+        self.with_conn_as(|conn| library_read::list_project_sessions(conn, project_id))
+    }
+
+    /// Fetches `(session_id, session_name)` for a session by id.
+    pub(crate) fn get_session_name(
+        &self,
+        session_id: Uuid,
+    ) -> Result<(Uuid, String), SessionError> {
+        self.with_conn_as(|conn| library_read::get_session_name(conn, session_id))
+    }
+
+    /// Lists every persisted image belonging to `session_id` ordered by `file_path`.
+    pub(crate) fn get_images_by_session(
+        &self,
+        session_id: Uuid,
+    ) -> Result<Vec<Image>, SessionError> {
+        self.with_conn_as(|conn| library_read::get_images_by_session(conn, session_id))
+    }
+
+    /// Fetches a single persisted image by `image_id`.
+    pub(crate) fn get_image(&self, image_id: Uuid) -> Result<Image, SessionError> {
+        self.with_conn_as(|conn| library_read::get_image(conn, image_id))
     }
 }

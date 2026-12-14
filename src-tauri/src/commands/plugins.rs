@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::models::background_task::{TaskSnapshot, BACKGROUND_TASK_EVENT};
-use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::assets::{self, AssetStatusDto};
 use crate::plugin_manager::error::{CommandError, PluginError};
 use crate::plugin_manager::executor::{
@@ -130,15 +129,8 @@ pub async fn start_plugin_job(
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<JobHandleDto, CommandError> {
-    let session_store = app
-        .try_state::<SessionStore>()
-        .ok_or_else(|| CommandError {
-            code: "STATE_ERROR".to_string(),
-            message: "SessionStore state is unavailable".to_string(),
-        })?
-        .inner()
-        .clone();
-    executor::start_plugin_job_internal(request, Some(app), &state, &session_store).await
+    let result_store = app.state::<ResultStore>().inner().clone();
+    executor::start_plugin_job_internal(request, Some(app), &state, &result_store).await
 }
 
 /// Forcibly terminates an in-flight plugin job.
