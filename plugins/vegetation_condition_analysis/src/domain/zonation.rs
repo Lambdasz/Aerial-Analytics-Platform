@@ -10,28 +10,86 @@ use crate::models::{
 };
 use crate::utils::{cartesian, safe_percentage, sortable_f64_key};
 
-/// Menghitung rentang indeks piksel `[awal, akhir)` pada partisi grid satu dimensi.
-fn axis_bounds(total: usize, parts: (usize, usize)) -> (usize, usize) {
-    let (grid_size, index) = parts;
-    (index * total / grid_size, (index + 1) * total / grid_size)
+/// Kotak batas piksel `[min_x, max_x) × [min_y, max_y)` bagi area partisi zonasi.
+struct PixelWindow {
+    min_x: usize,
+    min_y: usize,
+    max_x: usize,
+    max_y: usize,
 }
 
-/// Mengagregasikan satu sel zonasi grid menggunakan produk Kartesius piksel dan *fold*.
-fn summarize_grid_cell(ctx: &CanopyContext<'_>, loc: (&GridSpec, GridCoord)) -> GridCell {
-    let (spec, coord) = loc;
-    let (y0, y1) = axis_bounds(spec.height, (spec.grid_size, coord.row));
-    let (x0, x1) = axis_bounds(spec.width, (spec.grid_size, coord.col));
-    let total_pixels = (y1.saturating_sub(y0)) * (x1.saturating_sub(x0));
+/// Konteks internal partisi grid (jendela piksel, spesifikasi grid, dan selektor AOI opsional).
+struct CellTarget<'a> {
+    window: PixelWindow,
+    spec: &'a GridSpec,
+    keep: Option<&'a [bool]>,
+}
 
-    let acc = cartesian(y0..y1, x0..x1)
-        .map(|(y, x)| y * spec.width + x)
-        .map(|idx| {
-            (
-                ctx.canopy.data.get(idx).copied().unwrap_or(0),
-                ctx.classes.get(idx).copied().unwrap_or(0),
-            )
+/// Menghitung rentang indeks piksel `[awal, akhir)` pada partisi grid satu dimensi berawal dari `origin`.
+fn span_bounds(origin_and_len: (usize, usize), parts: (usize, usize)) -> (usize, usize) {
+    let (origin, len) = origin_and_len;
+    let (grid_size, index) = parts;
+    (
+        origin + index * len / grid_size,
+        origin + (index + 1) * len / grid_size,
+    )
+}
+
+/// Menghitung kotak batas piksel ketat (*tight bounding box*) seluruh piksel aktif pada selektor AOI.
+fn selector_pixel_window(selector: &[bool], dims: (usize, usize)) -> Option<PixelWindow> {
+    let (width, height) = dims;
+    let (min_x, min_y, max_x, max_y) = selector
+        .iter()
+        .enumerate()
+        .take(width * height)
+        .filter(|&(_, &inside)| inside)
+        .fold(
+            (width, height, 0usize, 0usize),
+            |(x0, y0, x1, y1), (i, _)| {
+                let x = i % width;
+                let y = i / width;
+                (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1))
+            },
+        );
+    (min_x < max_x && min_y < max_y).then_some(PixelWindow {
+        min_x,
+        min_y,
+        max_x,
+        max_y,
+    })
+}
+
+/// Mengagregasikan satu sel zonasi grid menggunakan produk Kartesius piksel, filter AOI, dan *fold*.
+fn summarize_grid_cell(ctx: &CanopyContext<'_>, loc: (&CellTarget<'_>, GridCoord)) -> GridCell {
+    let (target, coord) = loc;
+    let span_w = target.window.max_x.saturating_sub(target.window.min_x);
+    let span_h = target.window.max_y.saturating_sub(target.window.min_y);
+    let (y0, y1) = span_bounds(
+        (target.window.min_y, span_h),
+        (target.spec.grid_size, coord.row),
+    );
+    let (x0, x1) = span_bounds(
+        (target.window.min_x, span_w),
+        (target.spec.grid_size, coord.col),
+    );
+
+    let (evaluated_pixels, acc) = cartesian(y0..y1, x0..x1)
+        .map(|(y, x)| y * target.spec.width + x)
+        .filter(|&idx| {
+            target
+                .keep
+                .is_none_or(|selector| selector.get(idx).copied().unwrap_or(false))
         })
-        .fold(ConditionAccumulator::ZERO, ConditionAccumulator::next);
+        .fold(
+            (0usize, ConditionAccumulator::ZERO),
+            |(evaluated, cond), idx| {
+                let sample = (
+                    ctx.canopy.data.get(idx).copied().unwrap_or(0),
+                    ctx.classes.get(idx).copied().unwrap_or(0),
+                );
+                (evaluated + 1, cond.next(sample))
+            },
+        );
 
     GridCell {
         row: coord.row,
@@ -41,21 +99,102 @@ fn summarize_grid_cell(ctx: &CanopyContext<'_>, loc: (&GridSpec, GridCoord)) -> 
         x1,
         y1,
         canopy_pixels: acc.canopy,
-        total_pixels,
+        total_pixels: evaluated_pixels,
         vigorous: acc.vigorous,
         moderate: acc.moderate,
         severe: acc.severe,
     }
 }
 
-/// Membagi citra menjadi `grid_size x grid_size` sel zonasi dan merangkum distribusi kelas tiap sel.
+/// Membagi area evaluasi (citra penuh atau kotak ketat AOI) menjadi `grid_size x grid_size` sel zonasi.
+///
+/// Ketika selektor AOI diberikan, partisi grid hanya mencakup kotak piksel AOI, `total_pixels`
+/// mencatat jumlah piksel ter-evaluasi di dalam AOI, dan sel dengan `0` piksel AOI dihilangkan.
+///
+/// # Arguments
+/// * `ctx` - Konteks kanopi, grid VARI, dan kelas kondisi ([`CanopyContext`]).
+/// * `grid_and_keep` - Pasangan `(grid_size, aoi_selector_opt)`.
+///
+/// # Returns
+/// Daftar [`GridCell`] aktif yang memiliki minimal satu piksel ter-evaluasi.
+///
+/// # Errors
+/// Mengembalikan [`PluginError::Value`] jika `grid_size` di luar `1..=64` atau citra kosong.
+///
+/// # Examples
+/// ```
+/// use vegetation_condition::domain::generate_zonation_with_aoi;
+/// use vegetation_condition::models::{BinaryMask, CanopyContext};
+///
+/// let canopy = BinaryMask { width: 4, height: 4, data: vec![1; 16] };
+/// let vari = vec![0.4; 16];
+/// let classes = vec![3; 16];
+/// let ctx = CanopyContext { canopy: &canopy, vari_grid: &vari, classes: &classes };
+/// let keep = [
+///     true, true, false, false,
+///     true, true, false, false,
+///     false, false, false, false,
+///     false, false, false, false,
+/// ];
+/// let cells = generate_zonation_with_aoi(&ctx, (1, Some(&keep)))?;
+/// assert_eq!(cells.len(), 1);
+/// assert_eq!(cells[0].total_pixels, 4);
+/// # Ok::<(), vegetation_condition::models::PluginError>(())
+/// ```
+pub fn generate_zonation_with_aoi(
+    ctx: &CanopyContext<'_>,
+    grid_and_keep: (usize, Option<&[bool]>),
+) -> Result<Vec<GridCell>> {
+    let (grid_size, keep) = grid_and_keep;
+    if grid_size == 0 || grid_size > MAX_GRID_SIZE {
+        return Err(PluginError::Value(format!(
+            "grid_size must be between 1 and {MAX_GRID_SIZE}, got {grid_size}"
+        )));
+    }
+    if ctx.canopy.width == 0 || ctx.canopy.height == 0 {
+        return Err(PluginError::Value("image has no pixels".into()));
+    }
+    let window = match keep {
+        Some(selector) => {
+            let Some(tight) =
+                selector_pixel_window(selector, (ctx.canopy.width, ctx.canopy.height))
+            else {
+                return Ok(Vec::new());
+            };
+            tight
+        }
+        None => PixelWindow {
+            min_x: 0,
+            min_y: 0,
+            max_x: ctx.canopy.width,
+            max_y: ctx.canopy.height,
+        },
+    };
+    let spec = GridSpec {
+        width: ctx.canopy.width,
+        height: ctx.canopy.height,
+        grid_size,
+    };
+    let target = CellTarget {
+        window,
+        spec: &spec,
+        keep,
+    };
+    Ok(cartesian(0..grid_size, 0..grid_size)
+        .map(|(row, col)| GridCoord { row, col })
+        .map(|coord| summarize_grid_cell(ctx, (&target, coord)))
+        .filter(|cell| cell.total_pixels > 0)
+        .collect())
+}
+
+/// Membagi citra penuh menjadi `grid_size x grid_size` sel zonasi dan merangkum distribusi kelas tiap sel.
 ///
 /// # Arguments
 /// * `ctx` - Konteks kanopi, grid VARI, dan kelas kondisi ([`CanopyContext`]).
 /// * `grid_size` - Jumlah partisi per sumbu pada rentang `1..=64`.
 ///
 /// # Returns
-/// Daftar [`GridCell`] berjumlah `grid_size * grid_size`.
+/// Daftar [`GridCell`] berjumlah hingga `grid_size * grid_size`.
 ///
 /// # Errors
 /// Mengembalikan [`PluginError::Value`] jika `grid_size` di luar `1..=64` atau citra kosong.
@@ -73,23 +212,7 @@ fn summarize_grid_cell(ctx: &CanopyContext<'_>, loc: (&GridSpec, GridCoord)) -> 
 /// # Ok::<(), vegetation_condition::models::PluginError>(())
 /// ```
 pub fn generate_zonation(ctx: &CanopyContext<'_>, grid_size: usize) -> Result<Vec<GridCell>> {
-    if grid_size == 0 || grid_size > MAX_GRID_SIZE {
-        return Err(PluginError::Value(format!(
-            "grid_size must be between 1 and {MAX_GRID_SIZE}, got {grid_size}"
-        )));
-    }
-    if ctx.canopy.width == 0 || ctx.canopy.height == 0 {
-        return Err(PluginError::Value("image has no pixels".into()));
-    }
-    let spec = GridSpec {
-        width: ctx.canopy.width,
-        height: ctx.canopy.height,
-        grid_size,
-    };
-    Ok(cartesian(0..grid_size, 0..grid_size)
-        .map(|(row, col)| GridCoord { row, col })
-        .map(|coord| summarize_grid_cell(ctx, (&spec, coord)))
-        .collect())
+    generate_zonation_with_aoi(ctx, (grid_size, None))
 }
 
 /// Menentukan kelas kondisi dominan beserta persentase porsinya pada satu sel zonasi.

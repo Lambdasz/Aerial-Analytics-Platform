@@ -152,39 +152,58 @@ pub(super) fn resolve_completion_outcome(
     res: Result<StandardJobResultDto, PluginError>,
 ) -> CompletionOutcome {
     match res {
-        Ok(dto) => {
-            let status = if dto.status == "failure" {
-                JobStatusDto::Failed {
-                    error: dto
-                        .error
-                        .clone()
-                        .unwrap_or_else(|| "Plugin reported execution failure".to_string()),
-                }
-            } else {
-                JobStatusDto::Completed {
-                    execution_time_ms: dto.execution_time_ms,
-                }
-            };
-            CompletionOutcome {
-                status,
-                result: Some(dto.clone()),
-                event: CompletionEvent::Result(dto),
-            }
-        }
-        Err(err) => {
-            let error = err.to_string();
-            CompletionOutcome {
-                status: JobStatusDto::Failed {
-                    error: error.clone(),
-                },
-                result: None,
-                event: CompletionEvent::Failure(serde_json::json!({
-                    "job_id": job_id,
-                    "status": "failure",
-                    "error": error,
-                })),
-            }
-        }
+        Ok(dto) => outcome_from_result(dto),
+        Err(err) => outcome_from_supervision_error(job_id, &err),
+    }
+}
+
+/// Final status for a result the plugin wrote: failed when it reported
+/// `"failure"`, completed otherwise.
+///
+/// # Purity
+/// Pure projection over `&StandardJobResultDto`.
+fn status_from_result(dto: &StandardJobResultDto) -> JobStatusDto {
+    if dto.status != "failure" {
+        return JobStatusDto::Completed {
+            execution_time_ms: dto.execution_time_ms,
+        };
+    }
+    JobStatusDto::Failed {
+        error: dto
+            .error
+            .clone()
+            .unwrap_or_else(|| "Plugin reported execution failure".to_string()),
+    }
+}
+
+/// Outcome when the plugin produced a result (success or reported failure).
+///
+/// # Purity
+/// Pure constructor.
+fn outcome_from_result(dto: StandardJobResultDto) -> CompletionOutcome {
+    CompletionOutcome {
+        status: status_from_result(&dto),
+        result: Some(dto.clone()),
+        event: CompletionEvent::Result(dto),
+    }
+}
+
+/// Outcome when supervision failed before any result existed.
+///
+/// # Purity
+/// Pure constructor.
+fn outcome_from_supervision_error(job_id: &str, err: &PluginError) -> CompletionOutcome {
+    let error = err.to_string();
+    CompletionOutcome {
+        status: JobStatusDto::Failed {
+            error: error.clone(),
+        },
+        result: None,
+        event: CompletionEvent::Failure(serde_json::json!({
+            "job_id": job_id,
+            "status": "failure",
+            "error": error,
+        })),
     }
 }
 

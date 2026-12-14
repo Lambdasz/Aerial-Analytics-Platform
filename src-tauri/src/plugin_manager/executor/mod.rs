@@ -11,8 +11,8 @@
 //! Pure domain logic (execution DTOs, gating, target extraction, payload
 //! construction, progress parsing/throttling, kill-target guards, and YAML
 //! result parsing) lives in `types_and_gating` and `parsing_and_guards`.
-//! All `AppState` / `tokio::sync::RwLock` state synchronization, `rusqlite`
-//! metadata lookups, filesystem I/O, sandbox creation, subprocess
+//! All `AppState` / `tokio::sync::RwLock` state synchronization, Diesel
+//! `ResultStore` metadata lookups, filesystem I/O, sandbox creation, subprocess
 //! spawning/supervision, and OS process-tree signaling live in `job_launch`,
 //! `job_control`, `target_lookup`, `process_runner`, and `supervisor`.
 //! Tauri IPC command wrappers live in `commands::plugins`.

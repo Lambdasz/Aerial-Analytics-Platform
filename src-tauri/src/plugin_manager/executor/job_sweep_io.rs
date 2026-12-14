@@ -8,12 +8,11 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
-use rusqlite::Connection;
-
 use super::job_retention::{plan_job_sweep, referenced_job_dirs, JobDirEntry};
+use crate::plugin_manager::result_store::ResultStore;
 
 static JOB_ROOT: OnceLock<PathBuf> = OnceLock::new();
 
@@ -51,14 +50,13 @@ fn list_entries(root: &Path, now: SystemTime) -> Vec<JobDirEntry> {
         .collect()
 }
 
-/// Artifact maps of every stored plugin result, or `None` when the database
+/// Artifact maps of every stored plugin result, or `None` when the store
 /// cannot be locked or read. The lock is released before returning.
 ///
 /// # Purity
-/// Impure: takes the database mutex and runs a synchronous query.
-fn stored_artifacts(db: &Mutex<Connection>) -> Option<Vec<serde_json::Value>> {
-    let conn = db.lock().ok()?;
-    crate::plugin_manager::result_store::all_artifacts(&conn).ok()
+/// Impure: reads [`ResultStore`] synchronously via Diesel ORM.
+fn stored_artifacts(store: &ResultStore) -> Option<Vec<serde_json::Value>> {
+    store.all_artifacts().ok()
 }
 
 /// Deletes run folders under `roots` that are older than `retention` and not
@@ -67,13 +65,9 @@ fn stored_artifacts(db: &Mutex<Connection>) -> Option<Vec<serde_json::Value>> {
 /// `roots` normally holds the app-data run folder and the OS temp folder,
 /// where runs were written before they moved; only `exec_<date>_…` folders
 /// are ever considered.
-pub fn sweep_stale_job_dirs(
-    db: &Mutex<Connection>,
-    roots: &[PathBuf],
-    retention: Duration,
-) -> usize {
+pub fn sweep_stale_job_dirs(store: &ResultStore, roots: &[PathBuf], retention: Duration) -> usize {
     // Without the references nothing can be deleted safely.
-    let Some(artifacts) = stored_artifacts(db) else {
+    let Some(artifacts) = stored_artifacts(store) else {
         return 0;
     };
     let referenced: HashSet<PathBuf> = referenced_job_dirs(&artifacts)

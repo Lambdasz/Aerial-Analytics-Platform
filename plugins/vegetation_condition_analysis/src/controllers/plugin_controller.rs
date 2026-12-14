@@ -12,7 +12,9 @@ use crate::controllers::io_adapter::{
 };
 use crate::domain::{analyze_vegetation_scene, resolve_bounds};
 use crate::models::{AnalysisInput, PipelineConfig, PluginError, Result, VegetationAnalysisOutput};
-use crate::utils::{aoi_ring, parse_canopy_source, parse_pipeline_config, parse_plot_requests};
+use crate::utils::{
+    aoi_ring, parse_canopy_source, parse_pipeline_config, parse_plot_requests, resolve_grid_size,
+};
 use crate::views::{
     build_execution_result_value, failure_result, format_progress_line, healthcheck_payload,
     ResultBuildSpec,
@@ -67,9 +69,13 @@ pub fn execute_payload(payload: &Value, out_and_start: (&Path, Instant)) -> Resu
     emit_progress(exec_id, (25, "isolating_canopy"));
     let canopy_source = parse_canopy_source(parameters)?;
     let canopy = resolve_canopy_from_source(&raw_rgb, &canopy_source)?;
-    let config: PipelineConfig = parse_pipeline_config(parameters)?;
-    let bounds = resolve_bounds(payload, (raw_rgb.width, raw_rgb.height));
     let ring = aoi_ring(payload);
+    let base_config = parse_pipeline_config(parameters)?;
+    let config = PipelineConfig {
+        grid_size: resolve_grid_size(parameters, ring.is_some()),
+        ..base_config
+    };
+    let bounds = resolve_bounds(payload, (raw_rgb.width, raw_rgb.height));
 
     let (plot_requests, plot_parse_warning) = match parse_plot_requests(parameters) {
         Ok(reqs) => (reqs, None),
@@ -111,6 +117,7 @@ pub fn execute_payload(payload: &Value, out_and_start: (&Path, Instant)) -> Resu
             exec_id,
             output_dir: &output_dir,
             bounds,
+            aoi_ring: ring.as_deref(),
         },
     )?;
 

@@ -12,7 +12,7 @@ Module 2 uses dependencies already declared in `src-tauri/Cargo.toml` and `packa
 - **Rust (`src-tauri/Cargo.toml`)**:
   - Core & IPC: `tauri` (v2, `protocol-asset`), `serde`, `serde_json` (`preserve_order`), `serde_yaml` (`0.9`), `thiserror` (`2`).
   - Async runtime & process isolation: `tokio` (`process`, `time`, `sync`, `rt`, `fs`, `macros`), `libc` (Unix process-group cancellation).
-  - Discovery, packaging & persistence: `rayon` (`1`, batch plugin discovery), `walkdir` (`2`), `zip` (`2`, `deflate`), `tempfile` (`3`), `uuid` (`1`, `v4`, `serde`), `chrono` (`0.4`, `serde`), `rusqlite` (`0.32`, `bundled`, `plugin_image_result` & image metadata lookup).
+  - Discovery, packaging & persistence: `rayon` (`1`, batch plugin discovery), `walkdir` (`2`), `zip` (`2`, `deflate`), `tempfile` (`3`), `uuid` (`1`, `v4`, `serde`), `chrono` (`0.4`, `serde`), `diesel` (`~2.4.0`, `sqlite`, `plugin_image_result` & read-only library metadata lookup via `ResultStore`; `legacy_compat` adapts external `&rusqlite::Connection` callers via Diesel).
 - **Frontend (`package.json`)**:
   - `@blueprintjs/core`, `@tauri-apps/api`, `@tauri-apps/plugin-dialog`, and `js-yaml` (Raw YAML inspection).
 
@@ -27,14 +27,15 @@ Module 2 uses dependencies already declared in `src-tauri/Cargo.toml` and `packa
 
 ## 3. Tauri Managed State & Command Registration (`src-tauri/src/lib.rs`)
 
-- **`AppState` (`src-tauri/src/lib.rs`)**:
+- **`AppState` & `ResultStore` (`src-tauri/src/lib.rs`)**:
   - `plugins: Arc<RwLock<PluginRegistry>>` — initialized at startup from `discover_plugins` + `load_plugin_state` (`plugin_state.yaml`) + `apply_state_to_registry`.
   - `jobs: Arc<RwLock<ActiveJobTracker>>` — in-memory tracker for active and completed plugin jobs.
   - `state_path: Option<PathBuf>` — optional path override for `plugin_state.yaml` persistence.
-  - `db: Arc<Mutex<rusqlite::Connection>>` — shared SQLite connection (migrates `plugin_image_result` via `plugin_manager::result_store::migrate_result_schema` at startup).
+  - `db: Arc<Mutex<rusqlite::Connection>>` — shared SQLite connection retained for sibling modules.
+  - `ResultStore` — separate Tauri managed state (`app.manage(result_store)`) owning a lazy Diesel `SqliteConnection` (WAL + `busy_timeout`), migrating `plugin_image_result` at startup and serving `result_store`, `executor`, `batch`, and `publish`.
   - `library_root: Arc<PathBuf>` — app-owned image library root.
 - **Command Registration**:
-  - All 13 Module 2 `#[tauri::command]` handlers reside in `src-tauri/src/commands/plugins.rs` (exported via `src-tauri/src/commands/mod.rs`) and are registered in `tauri::generate_handler![]` in `src-tauri/src/lib.rs`: `start_plugin_job`, `abort_plugin_job`, `get_job_status`, `get_job_result`, `get_installed_plugins`, `reload_plugins`, `get_plugin_details`, `query_compatible_plugins`, `check_plugin_health`, `set_plugin_status`, `install_plugin`, `remove_plugin`, `update_plugin_config`.
+  - Module 2 `#[tauri::command]` handlers reside in `src-tauri/src/commands/plugins.rs` and `src-tauri/src/commands/plugin_batch.rs` (exported via `src-tauri/src/commands/mod.rs`) and are registered in `tauri::generate_handler![]` in `src-tauri/src/lib.rs`: `start_plugin_job`, `abort_plugin_job`, `get_job_status`, `get_job_result`, `get_installed_plugins`, `reload_plugins`, `get_plugin_details`, `query_compatible_plugins`, `check_plugin_health`, `set_plugin_status`, `set_plugins_status`, `install_plugin`, `remove_plugin`, `update_plugin_config`, `inspect_plugin_batch`, `start_plugin_batch`, `get_plugin_assets`, `download_plugin_assets`.
   - `src-tauri/src/plugin_manager.rs` remains the Module 2 crate root (never create `src-tauri/src/plugin_manager/mod.rs` alongside it).
 
 ---

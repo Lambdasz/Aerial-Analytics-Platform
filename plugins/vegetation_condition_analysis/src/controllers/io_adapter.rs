@@ -17,7 +17,7 @@ use crate::models::{
 };
 use crate::views::{
     format_summary_csv, plots_geojson, project_condition_rgba, project_tinted_mask_rgba,
-    render_multipanel_image, zonation_geojson, ExperimentSummaryRow, PanelRenderSpec,
+    render_multipanel_image, zonation_geojson_with_aoi, ExperimentSummaryRow, PanelRenderSpec,
 };
 
 const SUPPORTED_IMAGE_EXTS: [&str; 5] = [".jpg", ".jpeg", ".png", ".webp", ".tif"];
@@ -32,6 +32,8 @@ pub struct ArtifactWriteContext<'a> {
     pub output_dir: &'a Path,
     /// Batas georeferensi citra apabila tersedia.
     pub bounds: Option<GeoBounds>,
+    /// Cincin poligon AOI opsional untuk memotong sel GeoJSON zonasi.
+    pub aoi_ring: Option<&'a [(f64, f64)]>,
 }
 
 /// Spesifikasi penulisan berkas PNG masker biner berwarna transparan.
@@ -477,7 +479,10 @@ pub fn write_plugin_artifacts(
             let zonation_path = ctx
                 .output_dir
                 .join(format!("{}_condition_zonation.geojson", ctx.exec_id));
-            write_json_file(&zonation_path, &zonation_geojson(&output.cells, &extent))?;
+            write_json_file(
+                &zonation_path,
+                &zonation_geojson_with_aoi(&output.cells, (&extent, ctx.aoi_ring)),
+            )?;
 
             let plot_entry = if output.plots.is_empty() {
                 None

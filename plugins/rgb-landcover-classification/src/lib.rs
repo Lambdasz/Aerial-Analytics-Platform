@@ -252,7 +252,7 @@ mod tests {
         let boundary = build_boundary_geojson(
             &donut,
             &default_classes()[..1],
-            &vec![true; 9],
+            &[true; 9],
             3,
             3,
             Some(2.0),

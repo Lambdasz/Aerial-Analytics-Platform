@@ -188,6 +188,46 @@ pub struct ExportMetricRow {
     pub created_at: String,
 }
 
+/// Optional filter matching the Module 11 Plugin Result Explorer controls.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginExportFilter {
+    pub plugin: Option<String>,
+    pub source: Option<String>,
+    pub query: Option<String>,
+    pub since_iso: Option<String>,
+}
+
+/// Per-image metadata and Module 1 quality-check results for exports and reports.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageMetadataRow {
+    pub id: String,
+    pub project_name: String,
+    pub session_id: String,
+    pub session_name: String,
+    pub filename: String,
+    pub captured_at: Option<String>,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub gps_altitude_m: Option<f64>,
+    pub relative_altitude_m: Option<f64>,
+    pub heading_deg: Option<f64>,
+    pub gsd_m: Option<f64>,
+    pub gsd_source: Option<String>,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    pub format: Option<String>,
+    pub make: Option<String>,
+    pub camera_model: Option<String>,
+    pub focal_length_mm: Option<f64>,
+    pub focal_length_35mm: Option<i64>,
+    pub blur_score: Option<f64>,
+    pub is_blurry: Option<bool>,
+    pub exposure_status: Option<String>,
+    pub analysis_ready: Option<bool>,
+}
+
 impl PlotIndicatorRow {
     /// Display value: the number (with its unit) when present, otherwise the
     /// text. Pure.

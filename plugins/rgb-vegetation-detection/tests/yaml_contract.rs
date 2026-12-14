@@ -119,3 +119,44 @@ fn healthcheck_reads_metadata_from_plugin_yaml() {
     assert_eq!(result["plugin_id"], "yaml-test-plugin");
     assert_eq!(result["version"], "9.8.7");
 }
+
+#[test]
+fn aoi_polygon_limits_metrics_and_leaves_the_outside_transparent() {
+    let dir = TestDir::new();
+    let image_path = dir.0.join("half_green.png");
+    // Green everywhere: only the AOI can make a pixel count as outside.
+    RgbImage::from_pixel(10, 10, Rgb([10, 200, 10]))
+        .save(&image_path)
+        .expect("write test image");
+    let input = dir.0.join("payload.yaml");
+    let output = dir.0.join("result.yaml");
+    let payload = json!({
+        "execution_id": "aoi",
+        "output_dir": dir.0,
+        "target": {"image_path": image_path, "mime_type": "image/png"},
+        "parameters": {"image_bounds": [0.0, 0.0, 10.0, 10.0]},
+        "aoi": {"geometry": {
+            "type": "Polygon",
+            "coordinates": [[[0.0, 0.0], [5.0, 0.0], [5.0, 10.0], [0.0, 10.0], [0.0, 0.0]]]
+        }}
+    });
+    fs::write(
+        &input,
+        serde_yaml::to_string(&payload).expect("payload yaml"),
+    )
+    .expect("write");
+
+    assert!(dir.analyze(&input, &output).status.success());
+
+    let result: Value =
+        serde_yaml::from_str(&fs::read_to_string(&output).expect("result")).expect("result yaml");
+    assert_eq!(result["metrics"]["green_coverage"], 50);
+    for name in ["vegetation_mask", "detection_overlay"] {
+        let path = result["artifacts"][name]["file_path"]
+            .as_str()
+            .expect("path");
+        let artifact = image::open(path).expect("artifact").to_rgba8();
+        assert_eq!(artifact.get_pixel(2, 5)[3], 255, "{name} inside");
+        assert_eq!(artifact.get_pixel(7, 5).0, [0, 0, 0, 0], "{name} outside");
+    }
+}

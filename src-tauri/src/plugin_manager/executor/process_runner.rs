@@ -28,33 +28,44 @@ pub(crate) fn kill_process_tree(pid: u32) {
         }
         KillTarget::Process => {
             eprintln!("plugin cancel: SIGKILL pid {pid}");
-            #[cfg(unix)]
-            unsafe {
-                libc::kill(pid as i32, libc::SIGKILL);
-            }
-            #[cfg(windows)]
-            {
-                let _ = std::process::Command::new("taskkill")
-                    .args(["/F", "/PID", &pid.to_string()])
-                    .output();
-            }
+            send_sigkill(pid, false);
         }
         KillTarget::Group => {
             eprintln!("plugin cancel: SIGKILL process group {pid}");
-            #[cfg(unix)]
-            unsafe {
-                // Negative pid targets the whole group, which is safe only
-                // because `kill_target` verified the child is its leader.
-                libc::kill(-(pid as i32), libc::SIGKILL);
-            }
-            #[cfg(windows)]
-            {
-                let _ = std::process::Command::new("taskkill")
-                    .args(["/F", "/T", "/PID", &pid.to_string()])
-                    .output();
-            }
+            send_sigkill(pid, true);
         }
     }
+}
+
+/// Force-kills `pid`, or its whole process group/tree when `whole_tree`.
+///
+/// # Purity
+/// Impure OS side effect: `SIGKILL` on Unix, `taskkill` on Windows.
+#[cfg(unix)]
+fn send_sigkill(pid: u32, whole_tree: bool) {
+    // A negative pid targets the whole group, which is safe only because
+    // `kill_target` verified the child is its leader.
+    let target = if whole_tree {
+        -(pid as i32)
+    } else {
+        pid as i32
+    };
+    unsafe {
+        libc::kill(target, libc::SIGKILL);
+    }
+}
+
+/// Force-kills `pid`, or its whole process group/tree when `whole_tree`.
+///
+/// # Purity
+/// Impure OS side effect: `SIGKILL` on Unix, `taskkill` on Windows.
+#[cfg(windows)]
+fn send_sigkill(pid: u32, whole_tree: bool) {
+    let scope: &[&str] = if whole_tree { &["/F", "/T"] } else { &["/F"] };
+    let _ = std::process::Command::new("taskkill")
+        .args(scope)
+        .args(["/PID", &pid.to_string()])
+        .output();
 }
 
 /// Process group id read from `/proc/<pid>/stat`, when available.
