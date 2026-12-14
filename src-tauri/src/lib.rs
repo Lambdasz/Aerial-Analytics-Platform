@@ -719,7 +719,8 @@
 //! without that mask are not offered, since their whole-image metrics would
 //! give every plot the same value (ISU-9.4).
 //! The Plots tab is the only Module 9 UI: the former standalone "Area & Plot
-//! Analytics" page and its drawing map were removed (ISU-9.1).
+//! Analytics" page and its drawing map were removed (ISU-9.1), and so was the
+//! deprecated `plot_api` contract (ISU-9.2).
 //!
 //! ---
 //!
@@ -1020,20 +1021,23 @@ fn adopt_legacy_db(target: &std::path::Path, legacy: &std::path::Path) -> bool {
 /// sweep was skipped (no image rows) and nothing was trashed.
 pub(crate) fn run_library_sweep(
     db: &std::sync::Mutex<rusqlite::Connection>,
+    store: &modules::module_01::orm::SessionStore,
     root: &std::path::Path,
     min_age: std::time::Duration,
 ) -> usize {
-    use modules::module_01::{flight_session, import_io};
+    use modules::module_01::import_io;
     let (referenced, known_scopes) = match db.lock() {
-        Ok(conn) => {
-            let paths = match flight_session::all_image_paths(&conn) {
+        // Held while both lists are read: moves and imports change files and
+        // rows under this lock.
+        Ok(_guard) => {
+            let paths = match store.all_image_paths() {
                 Ok(paths) => paths,
                 Err(err) => {
                     eprintln!("warning: skipped the library sweep: {err}");
                     return 0;
                 }
             };
-            let scopes = match flight_session::known_session_scopes(&conn) {
+            let scopes = match store.known_session_scopes() {
                 Ok(scopes) => scopes,
                 Err(err) => {
                     eprintln!("warning: skipped the library sweep: {err}");
@@ -1186,6 +1190,7 @@ pub fn run() {
             });
             let sweep_db = Arc::clone(&db);
             let sweep_root = Arc::clone(&library_root);
+            let sweep_store = modules::module_01::orm::SessionStore::new(db_path.clone());
 
             let state_path = plugins_dir.join(plugin_manager::models::STATE_FILE);
             let registry = init_plugin_registry_from_dir(&plugins_dir);
@@ -1210,6 +1215,7 @@ pub fn run() {
             std::thread::spawn(move || {
                 let trashed = run_library_sweep(
                     &sweep_db,
+                    &sweep_store,
                     &sweep_root,
                     modules::module_01::import_io::ORPHAN_MIN_AGE,
                 );
