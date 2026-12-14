@@ -719,7 +719,8 @@
 //! without that mask are not offered, since their whole-image metrics would
 //! give every plot the same value (ISU-9.4).
 //! The Plots tab is the only Module 9 UI: the former standalone "Area & Plot
-//! Analytics" page and its drawing map were removed (ISU-9.1).
+//! Analytics" page and its drawing map were removed (ISU-9.1), and so was the
+//! deprecated `plot_api` contract (ISU-9.2).
 //!
 //! ---
 //!
