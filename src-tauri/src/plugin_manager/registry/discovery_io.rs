@@ -113,50 +113,9 @@ pub(crate) fn discover_plugins(plugins_dir: &Path) -> Result<Vec<PluginBundle>, 
         return Ok(Vec::new());
     }
 
-    let entries = std::fs::read_dir(plugins_dir).map_err(|e| PluginError::Io(e.to_string()))?;
-    let mut candidates = Vec::new();
-
-    for entry_res in entries {
-        let entry = match entry_res {
-            Ok(e) => e,
-            Err(e) => {
-                eprintln!("Warning: skipping unreadable directory entry: {}", e);
-                continue;
-            }
-        };
-
-        // Absolute paths only: spawning a relative program together with a
-        // relative `current_dir` makes glibc resolve the program against the
-        // *new* working directory, so `../plugins/x/../plugins/x/...` fails.
-        let path = entry.path().canonicalize().unwrap_or_else(|_| entry.path());
-        if !path.is_dir() {
-            continue;
-        }
-
-        let contract_path = path.join("plugin.yaml");
-        if !contract_path.is_file() {
-            if path.join("manifest.json").is_file() {
-                eprintln!("{}", legacy_manifest_skip_warning(&path));
-            }
-            continue;
-        }
-
-        let plugin_yaml_raw = match std::fs::read_to_string(&contract_path) {
-            Ok(content) => content,
-            Err(e) => {
-                eprintln!(
-                    "Warning: failed to read plugin contract at {:?}: {}",
-                    contract_path, e
-                );
-                continue;
-            }
-        };
-
-        candidates.push(DiscoveredPluginCandidate {
-            plugin_dir: path,
-            plugin_yaml_raw,
-        });
-    }
+    let candidates: Vec<DiscoveredPluginCandidate> = std::fs::read_dir(plugins_dir)?
+        .filter_map(read_plugin_candidate)
+        .collect();
 
     let output = build_discovery_output(candidates);
     for warning in output.warnings {
@@ -164,4 +123,41 @@ pub(crate) fn discover_plugins(plugins_dir: &Path) -> Result<Vec<PluginBundle>, 
     }
 
     Ok(output.bundles)
+}
+
+/// Reads and validates a single directory entry into a [`DiscoveredPluginCandidate`],
+/// logging and skipping unreadable or non-plugin entries.
+fn read_plugin_candidate(
+    entry_res: std::io::Result<std::fs::DirEntry>,
+) -> Option<DiscoveredPluginCandidate> {
+    let entry = entry_res
+        .inspect_err(|e| eprintln!("Warning: skipping unreadable directory entry: {e}"))
+        .ok()?;
+
+    // Absolute paths only: spawning a relative program together with a
+    // relative `current_dir` makes glibc resolve the program against the
+    // *new* working directory, so `../plugins/x/../plugins/x/...` fails.
+    let path = entry.path().canonicalize().unwrap_or_else(|_| entry.path());
+    if !path.is_dir() {
+        return None;
+    }
+
+    let contract_path = path.join("plugin.yaml");
+    if !contract_path.is_file() {
+        if path.join("manifest.json").is_file() {
+            eprintln!("{}", legacy_manifest_skip_warning(&path));
+        }
+        return None;
+    }
+
+    let plugin_yaml_raw = std::fs::read_to_string(&contract_path)
+        .inspect_err(|e| {
+            eprintln!("Warning: failed to read plugin contract at {contract_path:?}: {e}");
+        })
+        .ok()?;
+
+    Some(DiscoveredPluginCandidate {
+        plugin_dir: path,
+        plugin_yaml_raw,
+    })
 }

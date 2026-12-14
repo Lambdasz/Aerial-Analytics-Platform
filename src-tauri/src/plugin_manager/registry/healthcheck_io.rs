@@ -3,7 +3,7 @@
 use super::super::error::PluginError;
 use super::super::models::{HealthStatusDto, PluginBundle};
 use super::discovery_core::{
-    parse_healthcheck_value, with_healthcheck_state, HealthcheckStateInput,
+    resolve_healthcheck_outcome, unhealthy_dto, with_healthcheck_state, HealthcheckStateInput,
 };
 
 /// Internal helper for running health checks against a plugin entrypoint and updating in-memory
@@ -40,35 +40,12 @@ pub(crate) async fn check_plugin_health_internal(
             .unwrap_or(bundle.enabled)
     };
 
-    // Persist healthcheck status to plugin_state.yaml on blocking pool when state_path is configured
-    let configured_state_path = app_state.state_path.clone();
-    let plugin_id_owned = plugin_id.to_string();
-    let bundle_version = bundle.manifest.metadata.version.clone();
-    let result_status = result.status.clone();
-    let result_error = result.error.clone();
-    let now_iso = chrono::Utc::now().to_rfc3339();
-
-    let _ = tokio::task::spawn_blocking(move || {
-        crate::plugin_manager::lifecycle::with_state_file_lock(|| {
-            if let Some(state_path) = configured_state_path {
-                let store = crate::plugin_manager::lifecycle::load_plugin_state(&state_path)
-                    .unwrap_or_default();
-                let next_store = with_healthcheck_state(
-                    &store,
-                    &HealthcheckStateInput {
-                        plugin_id: &plugin_id_owned,
-                        bundle_version: &bundle_version,
-                        enabled: current_enabled,
-                        status: &result_status,
-                        error_msg: result_error.as_deref(),
-                        now_iso: &now_iso,
-                    },
-                );
-                let _ =
-                    crate::plugin_manager::lifecycle::save_plugin_state(&state_path, &next_store);
-            }
-        });
-    })
+    persist_healthcheck_state(
+        app_state.state_path.clone(),
+        &bundle,
+        current_enabled,
+        &result,
+    )
     .await;
 
     // Update in-memory health status under short write lock
@@ -80,6 +57,60 @@ pub(crate) async fn check_plugin_health_internal(
     }
 
     Ok(result)
+}
+
+/// Persists healthcheck status to `plugin_state.yaml` on the blocking pool when `state_path`
+/// is configured.
+async fn persist_healthcheck_state(
+    configured_state_path: Option<std::path::PathBuf>,
+    bundle: &PluginBundle,
+    enabled: bool,
+    result: &HealthStatusDto,
+) {
+    let plugin_id = bundle.manifest.metadata.id.clone();
+    let version = bundle.manifest.metadata.version.clone();
+    let status = result.status.clone();
+    let error = result.error.clone();
+    let now_iso = chrono::Utc::now().to_rfc3339();
+
+    let _ = tokio::task::spawn_blocking(move || {
+        crate::plugin_manager::lifecycle::with_state_file_lock(|| {
+            let Some(state_path) = configured_state_path else {
+                return;
+            };
+
+            let store = crate::plugin_manager::lifecycle::load_plugin_state(&state_path)
+                .unwrap_or_default();
+            let next_store = with_healthcheck_state(
+                &store,
+                &HealthcheckStateInput {
+                    plugin_id: &plugin_id,
+                    bundle_version: &version,
+                    enabled,
+                    status: &status,
+                    error_msg: error.as_deref(),
+                    now_iso: &now_iso,
+                },
+            );
+            let _ = crate::plugin_manager::lifecycle::save_plugin_state(&state_path, &next_store);
+        });
+    })
+    .await;
+}
+
+/// Spawns a task to drain an async subprocess pipe (`stdout` or `stderr`) into a byte buffer.
+fn spawn_pipe_reader<R>(pipe: Option<R>) -> tokio::task::JoinHandle<Vec<u8>>
+where
+    R: tokio::io::AsyncRead + Unpin + Send + 'static,
+{
+    tokio::spawn(async move {
+        let Some(mut reader) = pipe else {
+            return Vec::new();
+        };
+        let mut buf = Vec::new();
+        let _ = tokio::io::AsyncReadExt::read_to_end(&mut reader, &mut buf).await;
+        buf
+    })
 }
 
 /// Executes the pre-flight entrypoint health check subprocess (`<entrypoint> --healthcheck`) with a 10s timeout.
@@ -109,75 +140,36 @@ pub(crate) async fn execute_healthcheck(bundle: &PluginBundle) -> HealthStatusDt
             &[std::ffi::OsStr::new(&healthcheck_flag)],
         )
     })
-    .await;
+    .await
+    .map_err(|join_err| format!("Healthcheck setup task failed: {join_err}"))
+    .and_then(|res| res.map_err(|err| err.to_string()));
 
     let mut cmd = match cmd_res {
-        Ok(Ok(mut c)) => {
+        Ok(mut c) => {
             crate::plugin_manager::assets::apply_assets_env(&mut c, &plugin_id);
             c
         }
-        Ok(Err(err)) => {
-            return HealthStatusDto {
-                status: "unhealthy".to_string(),
-                plugin_id,
-                version,
-                details: None,
-                error: Some(err.to_string()),
-            };
-        }
-        Err(join_err) => {
-            return HealthStatusDto {
-                status: "unhealthy".to_string(),
-                plugin_id,
-                version,
-                details: None,
-                error: Some(format!("Healthcheck setup task failed: {}", join_err)),
-            };
-        }
+        Err(err_msg) => return unhealthy_dto(plugin_id, version, None, err_msg),
     };
 
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
-            return HealthStatusDto {
-                status: "unhealthy".to_string(),
+            return unhealthy_dto(
                 plugin_id,
                 version,
-                details: None,
-                error: Some(format!("Failed to spawn healthcheck subprocess: {}", e)),
-            };
+                None,
+                format!("Failed to spawn healthcheck subprocess: {e}"),
+            );
         }
     };
 
     let child_pid = child.id();
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
+    let stdout_task = spawn_pipe_reader(child.stdout.take());
+    let stderr_task = spawn_pipe_reader(child.stderr.take());
 
-    let stdout_task = tokio::spawn(async move {
-        if let Some(mut out) = stdout {
-            use tokio::io::AsyncReadExt;
-            let mut buf = Vec::new();
-            let _ = out.read_to_end(&mut buf).await;
-            buf
-        } else {
-            Vec::new()
-        }
-    });
-
-    let stderr_task = tokio::spawn(async move {
-        if let Some(mut err) = stderr {
-            use tokio::io::AsyncReadExt;
-            let mut buf = Vec::new();
-            let _ = err.read_to_end(&mut buf).await;
-            buf
-        } else {
-            Vec::new()
-        }
-    });
-
-    let wait_res = tokio::time::timeout(std::time::Duration::from_secs(10), child.wait()).await;
-
-    match wait_res {
+    let status = match tokio::time::timeout(std::time::Duration::from_secs(10), child.wait()).await
+    {
         Err(_) => {
             if let Some(pid) = child_pid {
                 let _ = tokio::task::spawn_blocking(move || {
@@ -188,88 +180,35 @@ pub(crate) async fn execute_healthcheck(bundle: &PluginBundle) -> HealthStatusDt
             let _ = child.kill().await;
             stdout_task.abort();
             stderr_task.abort();
-            HealthStatusDto {
-                status: "unhealthy".to_string(),
+            return unhealthy_dto(
                 plugin_id,
                 version,
-                details: None,
-                error: Some("Healthcheck execution timed out after 10 seconds".to_string()),
-            }
+                None,
+                "Healthcheck execution timed out after 10 seconds",
+            );
         }
-        Ok(Err(io_err)) => HealthStatusDto {
-            status: "unhealthy".to_string(),
-            plugin_id,
-            version,
-            details: None,
-            error: Some(format!("I/O error waiting on healthcheck: {}", io_err)),
-        },
-        Ok(Ok(status)) => {
-            let stdout_bytes = stdout_task.await.unwrap_or_default();
-            let stderr_bytes = stderr_task.await.unwrap_or_default();
-            let stdout_str = String::from_utf8_lossy(&stdout_bytes);
-            let stderr_str = String::from_utf8_lossy(&stderr_bytes);
-
-            if status.success() {
-                if let Some(val) = parse_healthcheck_value(&stdout_str) {
-                    let status_str = val
-                        .get("status")
-                        .and_then(|s| s.as_str())
-                        .unwrap_or("healthy")
-                        .to_string();
-                    let err_msg = val
-                        .get("error")
-                        .and_then(|e| e.as_str())
-                        .map(ToString::to_string);
-                    HealthStatusDto {
-                        status: status_str,
-                        plugin_id,
-                        version,
-                        details: Some(val),
-                        error: err_msg,
-                    }
-                } else {
-                    HealthStatusDto {
-                        status: "healthy".to_string(),
-                        plugin_id,
-                        version,
-                        details: None,
-                        error: None,
-                    }
-                }
-            } else {
-                let (error_msg, details) = if let Some(val) = parse_healthcheck_value(&stderr_str) {
-                    let err = val
-                        .get("error")
-                        .and_then(|e| e.as_str())
-                        .unwrap_or(&stderr_str)
-                        .to_string();
-                    (err, Some(val))
-                } else if let Some(val) = parse_healthcheck_value(&stdout_str) {
-                    let err = val
-                        .get("error")
-                        .and_then(|e| e.as_str())
-                        .unwrap_or(&stdout_str)
-                        .to_string();
-                    (err, Some(val))
-                } else if !stderr_str.trim().is_empty() {
-                    (stderr_str.trim().to_string(), None)
-                } else if !stdout_str.trim().is_empty() {
-                    (stdout_str.trim().to_string(), None)
-                } else {
-                    (
-                        format!("Healthcheck process exited with status: {}", status),
-                        None,
-                    )
-                };
-
-                HealthStatusDto {
-                    status: "unhealthy".to_string(),
-                    plugin_id,
-                    version,
-                    details,
-                    error: Some(error_msg),
-                }
-            }
+        Ok(Err(io_err)) => {
+            return unhealthy_dto(
+                plugin_id,
+                version,
+                None,
+                format!("I/O error waiting on healthcheck: {io_err}"),
+            );
         }
-    }
+        Ok(Ok(status)) => status,
+    };
+
+    let stdout_bytes = stdout_task.await.unwrap_or_default();
+    let stderr_bytes = stderr_task.await.unwrap_or_default();
+    let stdout_str = String::from_utf8_lossy(&stdout_bytes);
+    let stderr_str = String::from_utf8_lossy(&stderr_bytes);
+
+    resolve_healthcheck_outcome(
+        plugin_id,
+        version,
+        status.success(),
+        &status.to_string(),
+        &stdout_str,
+        &stderr_str,
+    )
 }
