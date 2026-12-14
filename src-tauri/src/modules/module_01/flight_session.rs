@@ -104,6 +104,8 @@ fn column_ddl(column: &ColumnInfo) -> String {
     ddl
 }
 
+/// Why not Diesel: this is `PRAGMA table_info`. Diesel's query builder has no
+/// PRAGMA; `sql_query` would run it, but that is still handwritten SQL.
 fn table_info(conn: &Connection, table: &str) -> Result<Vec<ColumnInfo>, SessionError> {
     let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
     let columns = stmt
@@ -120,6 +122,10 @@ fn table_info(conn: &Connection, table: &str) -> Result<Vec<ColumnInfo>, Session
     Ok(columns)
 }
 
+/// Why not Diesel: the query itself could be written with Diesel, but it is a step
+/// of the rusqlite migration and only has that connection. A second (Diesel)
+/// connection would split `recover_image_table`'s check from its drop, and could
+/// not see the in-memory databases the migration tests use.
 fn table_exists(conn: &Connection, table: &str) -> Result<bool, SessionError> {
     Ok(conn
         .query_row(
@@ -201,6 +207,10 @@ fn available_rowid_alias(names: &[&str]) -> Option<&'static str> {
 /// `sql IS NULL` marks auto-created indexes (constraint enforcement); the new
 /// table recreates those itself. Only explicit `CREATE INDEX` statements are
 /// captured here so the migration can replay them.
+///
+/// Why not Diesel: the query itself could be written with Diesel, but its only use
+/// is the rebuild in `migrate_image_schema`, which runs on the rusqlite connection
+/// and replays the returned `CREATE INDEX` text as raw SQL.
 fn user_indexes_on_image(conn: &Connection) -> Result<Vec<(String, String)>, SessionError> {
     let mut stmt = conn.prepare(
         "SELECT name, sql FROM sqlite_master
@@ -217,6 +227,9 @@ fn user_indexes_on_image(conn: &Connection) -> Result<Vec<(String, String)>, Ses
     Ok(indexes)
 }
 
+/// Why not Diesel: the query itself could be written with Diesel, but the table
+/// name is chosen at run time and the answer decides what the rusqlite migration
+/// drops, so it reads on that same connection.
 fn table_is_empty(conn: &Connection, table: &str) -> Result<bool, SessionError> {
     let quoted = quote_ident(table);
     Ok(conn
@@ -233,6 +246,10 @@ fn table_is_empty(conn: &Connection, table: &str) -> Result<bool, SessionError> 
 /// this module's public functions take `&Connection` and must keep doing
 /// so. `IMMEDIATE` takes the write lock up front, so the DDL sequence below
 /// it cannot interleave with another writer.
+///
+/// Why not Diesel: Diesel has `immediate_transaction`, but only for its own
+/// connection. This one must wrap statements sent on the rusqlite connection
+/// (the migration here and `blur_queue`).
 pub(super) fn with_immediate_transaction<T>(
     conn: &Connection,
     body: impl FnOnce(&Connection) -> Result<T, SessionError>,
@@ -258,6 +275,10 @@ pub(super) fn with_immediate_transaction<T>(
 /// Fails before a rebuild when a custom column carries a constraint the
 /// rebuild cannot reproduce, so the migration errors instead of silently
 /// weakening the table.
+///
+/// Why not Diesel: it inspects the table definition (`PRAGMA index_list` and
+/// `index_info`, foreign keys, triggers, the stored DDL text). Diesel's query
+/// builder has no PRAGMA, so most of this cannot be asked for through it.
 fn reject_unrebuildable_columns(
     conn: &Connection,
     columns: &[ColumnInfo],
@@ -349,6 +370,9 @@ fn reject_unrebuildable_columns(
 /// - `image` is empty and `image_new` has rows: `image` is the table created
 ///   after the crash, so the rows in `image_new` win
 /// - both empty: the leftover copy is dropped
+///
+/// Why not Diesel: it runs `DROP TABLE` and `ALTER TABLE ... RENAME`. Diesel's
+/// query builder reads and writes rows; it cannot change tables.
 fn recover_image_table(conn: &Connection) -> Result<(), SessionError> {
     if !table_exists(conn, "image_new")? {
         return Ok(());
@@ -372,6 +396,9 @@ fn recover_image_table(conn: &Connection) -> Result<(), SessionError> {
 
 /// Creates the project, session, image and blur queue tables and upgrades legacy
 /// image storage. Returns a migration error if rebuilding would lose a constraint.
+///
+/// Why not Diesel: it runs `CREATE TABLE` and `CREATE INDEX`. Diesel's query
+/// builder cannot create them, and Diesel migrations are SQL files anyway.
 pub fn init_schema(conn: &Connection) -> Result<(), SessionError> {
     conn.execute(
         "CREATE TABLE IF NOT EXISTS project (
@@ -420,6 +447,10 @@ pub fn init_schema(conn: &Connection) -> Result<(), SessionError> {
 /// session creation rather than image capture. A marker makes startup work
 /// constant after migration, and this update deliberately leaves activity
 /// timestamps alone.
+///
+/// Why not Diesel: it creates `schema_migration` (`CREATE TABLE`, which the query
+/// builder cannot do) and must mark and update in one transaction during the
+/// rusqlite migration.
 fn backfill_legacy_session_dates(conn: &Connection) -> Result<(), SessionError> {
     with_immediate_transaction(conn, |conn| {
         conn.execute(
@@ -473,6 +504,12 @@ fn backfill_legacy_session_dates(conn: &Connection) -> Result<(), SessionError> 
 /// # Purity
 ///
 /// Impure — DDL and data copy against the database.
+///
+/// # Why not Diesel
+///
+/// `ALTER TABLE ADD COLUMN`, `DROP`, `RENAME` and a table rebuild whose column
+/// list is only known at run time. Diesel's `table!` is fixed at compile time and
+/// its query builder cannot change tables.
 pub fn migrate_image_schema(conn: &Connection) -> Result<(), SessionError> {
     if !table_exists(conn, "image")? {
         conn.execute(
