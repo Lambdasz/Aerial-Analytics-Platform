@@ -1,12 +1,12 @@
 //! Membaca kontrak JSON dan menentukan parameter analisis.
 
+use aap_geo::{
+    aoi_polygons, photo_ground_size_m, polygons_pixel_mask, resolve_photo_bounds, BoundsSources,
+    FootprintInput,
+};
 use serde_json::Value;
 
 use crate::domain::analysis::default_threshold;
-use crate::domain::geometry::{
-    calculate_bounds_from_geometry, calculate_bounds_from_gps, calculate_gsd,
-    calculate_gsd_from_hfov,
-};
 use crate::domain::models::{AnalysisError, Result};
 
 /// Referensi ke field payload, dengan umur yang mengikuti JSON milik controller.
@@ -15,8 +15,8 @@ pub(crate) struct AnalysisRequest<'a> {
     pub image_path: &'a str,
     pub output_dir: &'a str,
     pub method: &'a str,
+    payload: &'a Value,
     parameters: &'a Value,
-    geometry: &'a Value,
     metadata: &'a Value,
 }
 
@@ -26,12 +26,12 @@ impl<'a> AnalysisRequest<'a> {
         let parameters = &payload["parameters"];
 
         Self {
-            execution_id: execution_id(payload).unwrap_or("exec_unknown"),
+            execution_id: payload["execution_id"].as_str().unwrap_or("exec_unknown"),
             image_path: target["image_path"].as_str().unwrap_or(""),
             output_dir: payload["output_dir"].as_str().unwrap_or(""),
             method: parameters["method"].as_str().unwrap_or("ExG"),
+            payload,
             parameters,
-            geometry: &payload["aoi"]["geometry"],
             metadata: &target["metadata"],
         }
     }
@@ -62,76 +62,43 @@ impl<'a> AnalysisRequest<'a> {
     /// Image bounds in the order shared by every plugin
     /// (`aap_geo::resolve_photo_bounds`): `image_bounds` parameter, AOI,
     /// the app's `metadata.bounds`, then GPS + GSD.
-    pub fn bounds(&self, width: usize, height: usize) -> Result<Option<Vec<f64>>> {
-        if let Some(bounds) = aap_geo::parse_bounds_value(&self.parameters["image_bounds"]) {
-            return Ok(Some(bounds.to_vec()));
-        }
-        if truthy(self.geometry) {
-            return calculate_bounds_from_geometry(self.geometry).map(Some);
-        }
-        // Module 1's footprint, built from the same GSD as `metadata.gsd_m`.
-        if let Some(bounds) = aap_geo::metadata_bounds(self.metadata) {
-            return Ok(Some(bounds.to_vec()));
-        }
-
-        let (gps, resolution) = (&self.metadata["gps"], &self.metadata["resolution"]);
-        if ![gps, resolution].into_iter().all(truthy) {
-            return Ok(None);
-        }
-        let number = |value: &Value, name: &str| {
-            value
-                .as_f64()
-                .ok_or_else(|| AnalysisError::Value(format!("invalid {name}")))
-        };
-        let Some(gsd) = self.gsd_m(width, height)? else {
-            return Ok(None);
-        };
-        let bounds = calculate_bounds_from_gps(
-            number(&gps["lat"], "gps.lat")?,
-            number(&gps["lon"], "gps.lon")?,
-            gsd,
-            width,
-            height,
-        );
-        Ok((!bounds.is_empty()).then_some(bounds))
+    pub fn bounds(&self, width: usize, height: usize) -> Option<Vec<f64>> {
+        resolve_photo_bounds(&BoundsSources {
+            payload: self.payload,
+            parameters: self.parameters,
+            metadata: self.metadata,
+            gsd_m: self.gsd_m(width),
+            gsd_overridden: false,
+            width_px: width,
+            height_px: height,
+        })
+        .map(|bounds| bounds.to_vec())
     }
-}
 
-impl AnalysisRequest<'_> {
+    /// Which pixels lie inside the AOI polygons, given the `bounds` the image
+    /// covers. `None` (the whole image) without a polygon AOI or bounds.
+    pub fn aoi_mask(
+        &self,
+        bounds: Option<&[f64]>,
+        width: usize,
+        height: usize,
+    ) -> Option<Vec<bool>> {
+        let bounds = bounds.and_then(|bounds| bounds.try_into().ok())?;
+        aoi_polygons(self.payload)
+            .map(|polygons| polygons_pixel_mask(bounds, width, height, &polygons))
+    }
+
     /// GSD in m/px: the app's `metadata.gsd_m` (Module 1 computes it once
-    /// per image) when present, otherwise an estimate from
-    /// `relative_altitude` and the focal length, or an assumed 60° field of
-    /// view. `None` when neither is available.
-    pub fn gsd_m(&self, width: usize, height: usize) -> Result<Option<f64>> {
-        if let Some(gsd) = self.metadata["gsd_m"].as_f64().filter(|g| *g > 0.0) {
-            return Ok(Some(gsd));
-        }
-        let altitude = &self.metadata["relative_altitude"];
-        if !truthy(altitude) {
-            return Ok(None);
-        }
-        let distance = altitude
-            .as_f64()
-            .ok_or_else(|| AnalysisError::Value("invalid relative_altitude".into()))?;
-        Ok(Some(match self.metadata["focal_length_35mm"].as_f64() {
-            Some(focal) if focal > 0.0 => calculate_gsd(distance, focal, width, height),
-            _ => calculate_gsd_from_hfov(distance, 60.0, width),
-        }))
-    }
-}
-
-pub(crate) fn execution_id(payload: &Value) -> Option<&str> {
-    payload["execution_id"].as_str()
-}
-
-/// Setara dengan bool(x) di Python untuk nilai JSON.
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(flag) => *flag,
-        Value::Number(number) => number.as_f64() != Some(0.0),
-        Value::String(text) => !text.is_empty(),
-        Value::Array(items) => !items.is_empty(),
-        Value::Object(fields) => !fields.is_empty(),
+    /// per image) when present, otherwise the shared footprint estimate from
+    /// `relative_altitude`. `None` when neither is available.
+    pub fn gsd_m(&self, width: usize) -> Option<f64> {
+        let positive = |key: &str| self.metadata[key].as_f64().filter(|value| *value > 0.0);
+        positive("gsd_m").or_else(|| {
+            photo_ground_size_m(&FootprintInput {
+                altitude_m: positive("relative_altitude"),
+                ..Default::default()
+            })
+            .map(|(width_m, _)| width_m / width as f64)
+        })
     }
 }
