@@ -28,13 +28,13 @@ use schema::{image, project, session};
 ///
 /// Clones share that one connection, so a background task can own a handle.
 #[derive(Clone)]
-pub(crate) struct SessionStore {
+pub struct SessionStore {
     path: PathBuf,
     connection: Arc<Mutex<Option<SqliteConnection>>>,
 }
 
 impl SessionStore {
-    pub(crate) fn new(path: PathBuf) -> Self {
+    pub fn new(path: PathBuf) -> Self {
         Self {
             path,
             connection: Arc::new(Mutex::new(None)),
