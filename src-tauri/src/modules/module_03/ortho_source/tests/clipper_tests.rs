@@ -2,7 +2,7 @@
 
 use crate::modules::module_03::ortho_source::clipper::{
     bounded_dimensions, calculate_slices, compute_clip_gsd_m, crop_raster_region,
-    pixel_bbox_to_wgs84_bounds, polygon_to_pixel_bbox, resolve_ortho_source_from_meta,
+    pixel_bbox_to_wgs84_bounds, polygon_to_pixel_bbox, resolve_ortho_sources_from_meta,
 };
 use crate::modules::module_03::ortho_source::clipper_struct::{
     ClipperError, PixelBBox, SliceWindow,
@@ -170,7 +170,10 @@ fn test_resolve_ortho_source_from_meta_uses_binary_priority_without_json() {
         is_corrupted: Some(false),
     };
 
-    let resolved = resolve_ortho_source_from_meta(target_dir, &meta).expect("resolve png");
+    let resolved_list =
+        resolve_ortho_sources_from_meta(target_dir, &meta).expect("resolve png candidate");
+    assert_eq!(resolved_list.len(), 1);
+    let resolved = &resolved_list[0];
     assert!(resolved.path.ends_with("display.png"));
     assert_eq!((resolved.width, resolved.height), (64, 48));
 
@@ -179,7 +182,7 @@ fn test_resolve_ortho_source_from_meta_uses_binary_priority_without_json() {
         ..meta
     };
     assert!(matches!(
-        resolve_ortho_source_from_meta(target_dir, &no_bounds_meta),
+        resolve_ortho_sources_from_meta(target_dir, &no_bounds_meta),
         Err(ClipperError::MissingBounds)
     ));
 }
@@ -349,4 +352,170 @@ fn test_aoi_clipper_crops_exact_quadrant_pixels_and_builds_valid_plugin_payload(
         parsed["aoi"]["geometry"]["coordinates"].is_sequence(),
         "AOI polygon must be delivered in plugin payload"
     );
+}
+
+#[test]
+fn test_crop_raster_region_decodes_stripped_tiff_natively() {
+    use std::fs::File;
+    use std::io::BufWriter;
+    use tiff::encoder::colortype::RGB8;
+    use tiff::encoder::TiffEncoder;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let tif_path = temp.path().join("original.tif");
+    let out_path = temp.path().join("crop.png");
+
+    // 4-quadrant 64x64 RGB8 TIFF: Top-Left=Red, Top-Right=Green, Bottom-Left=Blue, Bottom-Right=Yellow
+    let pixels: Vec<u8> = (0..64u32)
+        .flat_map(|y| {
+            (0..64u32).flat_map(move |x| match (x < 32, y < 32) {
+                (true, true) => [255u8, 0, 0],
+                (false, true) => [0u8, 255, 0],
+                (true, false) => [0u8, 0, 255],
+                (false, false) => [255u8, 255, 0],
+            })
+        })
+        .collect();
+
+    {
+        let file = File::create(&tif_path).expect("create tiff");
+        let mut encoder = TiffEncoder::new(BufWriter::new(file)).expect("tiff encoder");
+        encoder
+            .write_image::<RGB8>(64, 64, &pixels)
+            .expect("write RGB8 TIFF");
+    }
+
+    // Crop strictly inside Top-Right (Green) quadrant: x in [36..56], y in [4..24]
+    let window = SliceWindow {
+        slice_index: 0,
+        total_slices: 1,
+        col_offset: 36,
+        row_offset: 4,
+        width: 20,
+        height: 20,
+    };
+
+    crop_raster_region(&tif_path, &window, &out_path).expect("native TIFF crop must succeed");
+    let decoded = image::open(&out_path).expect("decode output png").to_rgb8();
+    assert_eq!(decoded.dimensions(), (20, 20));
+    [(0, 0), (10, 10), (19, 19)].into_iter().for_each(|(x, y)| {
+        assert_eq!(decoded.get_pixel(x, y).0, [0, 255, 0]);
+    });
+}
+
+#[test]
+fn test_clip_aoi_and_plot_fall_back_to_display_png_when_original_tif_is_unreadable() {
+    use std::fs;
+    use std::path::Path;
+
+    use diesel::prelude::*;
+
+    use crate::modules::module_03::orm_schema::project;
+    use crate::modules::module_03::ortho_source::clipper::{
+        clip_orthomosaic_for_aoi_with_conn, clip_orthomosaic_for_plot_with_conn,
+    };
+    use crate::modules::module_03::ortho_source::ortho_storage_io::commit_imported_ortho_with_conn;
+    use crate::modules::module_03::tests::open_in_memory_orm_db;
+
+    let mut conn = open_in_memory_orm_db();
+    diesel::insert_into(project::table)
+        .values((
+            project::id.eq("proj_fallback_test"),
+            project::name.eq("Project Fallback Test"),
+            project::created_at.eq("2026-12-14T00:00:00Z"),
+            project::updated_at.eq("2026-12-14T00:00:00Z"),
+        ))
+        .execute(&mut conn)
+        .expect("seed project");
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let images_dir = temp.path().join("images");
+    let aoi_staging = temp.path().join("aoi_staging");
+    let plot_staging = temp.path().join("plot_staging");
+    let ortho_id = "ortho_1799000001001";
+    let ortho_dir = images_dir.join(ortho_id);
+    fs::create_dir_all(&ortho_dir).expect("create ortho dir");
+
+    // Place an unreadable/unsupported `original.tif` claiming 4000x4000 dimensions
+    fs::write(ortho_dir.join("original.tif"), b"NOT_A_DECODABLE_TIFF").expect("write bad tif");
+
+    // Place a valid 400x400 4-quadrant `display.png` (Top-Right = Green)
+    let quad_img = image::RgbImage::from_fn(400, 400, |x, y| {
+        let rgb = match (x < 200, y < 200) {
+            (true, true) => [255, 0, 0],
+            (false, true) => [0, 255, 0],
+            (true, false) => [0, 0, 255],
+            (false, false) => [255, 255, 0],
+        };
+        image::Rgb(rgb)
+    });
+    let display_path = ortho_dir.join("display.png");
+    quad_img.save(&display_path).expect("save display.png");
+
+    let ortho_bounds = [[-1.24, 116.80], [-1.20, 116.84]];
+    let meta = StoredImageMetadata {
+        schema_version: 1,
+        id: ortho_id.to_string(),
+        project_id: Some("proj_fallback_test".to_string()),
+        filename: "YCbCrFallback.tif".to_string(),
+        category: ImageCategory::Ortho,
+        extension: "tif".to_string(),
+        file_path: format!("/map_storage/images/{ortho_id}/display.png"),
+        size_bytes: fs::metadata(&display_path).expect("meta").len(),
+        dimensions: Some([4000, 4000]),
+        thumbnail_url: Some(format!("/map_storage/images/{ortho_id}/display.png")),
+        bounds: Some(ortho_bounds),
+        aspect_ratio: Some(1.0),
+        display_size_bytes: Some(fs::metadata(&display_path).expect("meta").len()),
+        display_dimensions: Some([400, 400]),
+        warnings: None,
+        imported_at: Some("2026-12-14T00:00:00Z".to_string()),
+        updated_at: None,
+        is_corrupted: Some(false),
+    };
+    commit_imported_ortho_with_conn(&mut conn, &meta, None, "YCbCrFallback.tif", None)
+        .expect("commit ortho");
+
+    // AOI strictly inside the Top-Right (Green) quadrant
+    let aoi_ring = vec![
+        [116.825, -1.215],
+        [116.835, -1.215],
+        [116.835, -1.205],
+        [116.825, -1.205],
+        [116.825, -1.215],
+    ];
+
+    // 1. AOI clipper falls back to display.png using display_dimensions (400x400 -> 120x120 clip)
+    let aoi_clip = clip_orthomosaic_for_aoi_with_conn(
+        &mut conn,
+        &images_dir,
+        ortho_id,
+        &aoi_ring,
+        &aoi_staging,
+        "aoi_fb",
+        2048,
+    )
+    .expect("AOI clip must fall back to display.png");
+    assert_eq!((aoi_clip.width, aoi_clip.height), (120, 120));
+    let aoi_decoded = image::open(Path::new(&aoi_clip.clipped_image_path))
+        .expect("decode aoi fallback png")
+        .to_rgb8();
+    assert_eq!(aoi_decoded.get_pixel(60, 60).0, [0, 255, 0]);
+
+    // 2. Plot clipper (Module 9 path) also falls back to display.png accurately
+    let plot_slices = clip_orthomosaic_for_plot_with_conn(
+        &mut conn,
+        &images_dir,
+        ortho_id,
+        &aoi_ring,
+        &plot_staging,
+        "plot_fb",
+    )
+    .expect("Plot clip must fall back to display.png");
+    assert_eq!(plot_slices.len(), 1);
+    let plot_decoded = image::open(&plot_slices[0])
+        .expect("decode plot fallback png")
+        .to_rgb8();
+    assert_eq!(plot_decoded.dimensions(), (120, 120));
+    assert_eq!(plot_decoded.get_pixel(60, 60).0, [0, 255, 0]);
 }
