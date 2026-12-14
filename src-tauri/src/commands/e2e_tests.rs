@@ -3591,3 +3591,190 @@ out_path.write_text(
         "m5-stub must run on PASS_IMG2:\n{spawned_text}"
     );
 }
+
+#[test]
+fn e2e_job_retention_never_and_env_override_save() {
+    use crate::commands::plugins::{get_job_retention_policy_impl, set_job_retention_policy_impl};
+    use crate::plugin_manager::executor::{
+        sweep_startup_job_dirs, RetentionConfigStatus, RetentionPolicy, RetentionSource,
+    };
+
+    let env = test_env();
+    env.result_store.migrate().expect("result schema");
+    let config_path = env._root.path().join("run_retention.yaml");
+    let runs_root = env._root.path().join("plugin_runs");
+    let orphan_dir = runs_root.join("exec_20261201_orphan_1");
+    std::fs::create_dir_all(&orphan_dir).expect("orphan dir");
+    std::fs::write(orphan_dir.join("out.png"), b"png").expect("orphan file");
+
+    let saved = set_job_retention_policy_impl(Some(&config_path), None, RetentionPolicy::Never)
+        .expect("save never policy");
+    assert_eq!(saved.policy, Some(RetentionPolicy::Never));
+    assert_eq!(saved.source, RetentionSource::Saved);
+    assert_eq!(saved.config_status, RetentionConfigStatus::Ok);
+
+    let loaded = get_job_retention_policy_impl(Some(&config_path), None);
+    assert_eq!(loaded, saved);
+    assert_eq!(
+        sweep_startup_job_dirs(&env.result_store, &[runs_root], Some(&config_path), None),
+        0
+    );
+    assert!(
+        orphan_dir.exists(),
+        "Never policy must keep unreferenced runs"
+    );
+
+    // Corrupt config while env override is active: saving still succeeds, writes the file,
+    // recovers config_status to Ok, and reports source == Env with env_days == Some(5).
+    std::fs::write(&config_path, "corrupt: [yaml").expect("corrupt config");
+    let recovered =
+        set_job_retention_policy_impl(Some(&config_path), Some("5"), RetentionPolicy::Days30)
+            .expect("save while env active");
+    assert_eq!(recovered.policy, Some(RetentionPolicy::Days30));
+    assert_eq!(recovered.env_days, Some(5));
+    assert_eq!(recovered.source, RetentionSource::Env);
+    assert_eq!(recovered.config_status, RetentionConfigStatus::Ok);
+
+    let after_env_removed = get_job_retention_policy_impl(Some(&config_path), None);
+    assert_eq!(after_env_removed.policy, Some(RetentionPolicy::Days30));
+    assert_eq!(after_env_removed.source, RetentionSource::Saved);
+    assert_eq!(after_env_removed.config_status, RetentionConfigStatus::Ok);
+}
+
+#[tokio::test]
+async fn e2e_manual_cleanup_protects_db_and_tracker_jobs() {
+    use crate::commands::plugins::{
+        cleanup_unreferenced_plugin_runs_impl, preview_unreferenced_plugin_runs_impl,
+    };
+    use crate::plugin_manager::executor::{JobRecord, JobStatusDto};
+
+    let env = test_env();
+    env.result_store.migrate().expect("result schema");
+    let runs_root = env._root.path().join("plugin_runs");
+
+    let db_dir = runs_root.join("exec_20261201_db_1");
+    let running_dir = runs_root.join("exec_20261202_running_2");
+    let completed_dir = runs_root.join("exec_20261203_done_3");
+    let orphan_dir = runs_root.join("exec_20261204_orphan_4");
+
+    for dir in [&db_dir, &running_dir, &completed_dir, &orphan_dir] {
+        std::fs::create_dir_all(dir).expect("create run dir");
+    }
+    std::fs::write(db_dir.join("mask.png"), b"12345").expect("db file");
+    std::fs::write(running_dir.join("payload.yaml"), b"123456").expect("running file");
+    std::fs::write(completed_dir.join("result.yaml"), b"1234567").expect("completed file");
+    std::fs::write(orphan_dir.join("mask.png"), b"12345678").expect("orphan file");
+
+    env.result_store
+        .upsert_result(
+            "img-1",
+            None,
+            "plugin-a",
+            Some("exec_20261201_db"),
+            &serde_json::json!({}),
+            &serde_json::json!({
+                "mask": {
+                    "file_path": db_dir.join("mask.png").display().to_string(),
+                    "format": "image/png"
+                }
+            }),
+        )
+        .expect("seed db result");
+
+    {
+        let mut tracker = env.state.jobs.write().await;
+        tracker.jobs.insert(
+            "exec_20261202_running".to_string(),
+            JobRecord {
+                job_id: "exec_20261202_running".to_string(),
+                plugin_id: "plugin-a".to_string(),
+                status: JobStatusDto::Running {
+                    progress_pct: 50,
+                    stage: "processing".to_string(),
+                },
+                result: None,
+                started_at: "2026-12-02T00:00:00Z".to_string(),
+                abort_handle: None,
+                child_pid: None,
+                output_dir: Some(running_dir.clone()),
+            },
+        );
+        tracker.jobs.insert(
+            "exec_20261203_done".to_string(),
+            JobRecord {
+                job_id: "exec_20261203_done".to_string(),
+                plugin_id: "plugin-a".to_string(),
+                status: JobStatusDto::Completed {
+                    execution_time_ms: 42,
+                },
+                result: None,
+                started_at: "2026-12-03T00:00:00Z".to_string(),
+                abort_handle: None,
+                child_pid: None,
+                output_dir: Some(completed_dir.clone()),
+            },
+        );
+    }
+
+    let roots = vec![runs_root];
+    let preview = preview_unreferenced_plugin_runs_impl(
+        &env.state,
+        &env.result_store,
+        &roots,
+        Duration::ZERO,
+    )
+    .await
+    .expect("preview");
+    assert_eq!(preview.candidate_count, 1);
+    assert_eq!(preview.total_bytes, 8);
+
+    let report = cleanup_unreferenced_plugin_runs_impl(
+        &env.state,
+        &env.result_store,
+        &roots,
+        Duration::ZERO,
+    )
+    .await
+    .expect("cleanup");
+    assert_eq!(report.removed_count, 1);
+    assert_eq!(report.freed_bytes, 8);
+    assert_eq!(report.failed_count, 0);
+
+    assert!(db_dir.exists());
+    assert!(running_dir.exists());
+    assert!(completed_dir.exists());
+    assert!(!orphan_dir.exists());
+}
+
+#[tokio::test]
+async fn e2e_manual_cleanup_respects_min_age() {
+    use crate::commands::plugins::{
+        cleanup_unreferenced_plugin_runs_impl, preview_unreferenced_plugin_runs_impl,
+    };
+
+    let env = test_env();
+    env.result_store.migrate().expect("result schema");
+    let runs_root = env._root.path().join("plugin_runs");
+    let fresh_dir = runs_root.join("exec_20261214_fresh_1");
+    std::fs::create_dir_all(&fresh_dir).expect("fresh dir");
+    std::fs::write(fresh_dir.join("out.png"), b"1234").expect("fresh file");
+
+    let roots = vec![runs_root];
+    let min_age = Duration::from_secs(3600);
+
+    let preview =
+        preview_unreferenced_plugin_runs_impl(&env.state, &env.result_store, &roots, min_age)
+            .await
+            .expect("preview");
+    assert_eq!(preview.candidate_count, 0);
+    assert_eq!(preview.total_bytes, 0);
+
+    let report =
+        cleanup_unreferenced_plugin_runs_impl(&env.state, &env.result_store, &roots, min_age)
+            .await
+            .expect("cleanup");
+    assert_eq!(report.removed_count, 0);
+    assert_eq!(report.freed_bytes, 0);
+    assert_eq!(report.failed_count, 0);
+    assert!(fresh_dir.exists());
+}

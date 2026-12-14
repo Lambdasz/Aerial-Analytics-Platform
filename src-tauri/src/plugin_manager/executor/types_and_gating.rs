@@ -88,6 +88,72 @@ pub enum JobStatusDto {
     Aborted,
 }
 
+/// Automatic retention policy selectable from the Plugin Manager UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum RetentionPolicy {
+    #[default]
+    #[serde(rename = "7_days")]
+    Days7,
+    #[serde(rename = "30_days")]
+    Days30,
+    #[serde(rename = "never")]
+    Never,
+}
+
+/// Source determining the effective run-folder retention behavior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetentionSource {
+    /// Overridden by a valid `AAP_JOB_RETENTION_DAYS` environment variable (>= 1).
+    Env,
+    /// Loaded from a valid `<app-data-dir>/run_retention.yaml` configuration file.
+    Saved,
+    /// Default 7-day policy (config file missing or uninitialized).
+    Default,
+    /// Automatic cleanup paused because `run_retention.yaml` is unreadable/corrupt without an env override.
+    Paused,
+}
+
+/// Read status of `<app-data-dir>/run_retention.yaml` on disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetentionConfigStatus {
+    Ok,
+    Missing,
+    Corrupt,
+}
+
+/// Current run-folder retention settings returned to the Plugin Manager UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetentionSettingsDto {
+    /// Selected policy (`Some(Days7)` when missing, `Some(saved)` when ok, `None` when corrupt).
+    pub policy: Option<RetentionPolicy>,
+    /// Populated when `AAP_JOB_RETENTION_DAYS` holds a valid whole number of days >= 1.
+    pub env_days: Option<u64>,
+    /// Effective rule source (`"env"`, `"saved"`, `"default"`, or `"paused"`).
+    pub source: RetentionSource,
+    /// Status of `run_retention.yaml` on disk (`"ok"`, `"missing"`, or `"corrupt"`).
+    pub config_status: RetentionConfigStatus,
+}
+
+/// Dry-run summary of unreferenced run folders eligible for manual deletion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunCleanupPreviewDto {
+    pub candidate_count: usize,
+    pub total_bytes: u64,
+}
+
+/// Outcome report of a manual unreferenced run-folder cleanup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunCleanupReportDto {
+    /// Number of folders successfully removed from disk.
+    pub removed_count: usize,
+    /// Total bytes freed across successfully removed folders.
+    pub freed_bytes: u64,
+    /// Number of folders that failed to delete for reasons other than `NotFound`.
+    pub failed_count: usize,
+}
+
 impl JobStatusDto {
     /// `true` once the job can no longer change state on its own: it
     /// completed, failed or was aborted.

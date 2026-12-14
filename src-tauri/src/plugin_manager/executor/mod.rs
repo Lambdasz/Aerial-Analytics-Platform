@@ -43,14 +43,26 @@ pub(crate) use job_control::{
     abort_plugin_job_internal, get_job_result_internal, get_job_status_internal, run_job_and_wait,
 };
 pub(crate) use job_launch::start_plugin_job_internal;
-pub(crate) use job_retention::{retention_from_setting, JOB_RETENTION_ENV};
-pub(crate) use job_sweep_io::job_root;
-pub use job_sweep_io::{init_job_root, sweep_stale_job_dirs};
+pub(crate) use job_retention::{
+    resolve_retention_settings, JOB_RETENTION_ENV, MANUAL_CLEANUP_MIN_AGE,
+};
+pub(crate) use job_sweep_io::{
+    collect_tracker_output_dirs, default_cleanup_roots, execute_unreferenced_cleanup, job_root,
+    preview_unreferenced_cleanup, read_retention_config, retention_config_path,
+    write_retention_config,
+};
+pub use job_sweep_io::{
+    init_job_root, init_retention_config_path, sweep_stale_job_dirs, sweep_startup_job_dirs,
+};
 pub(crate) use process_runner::{build_plugin_command, kill_process_tree};
 pub(crate) use request_validation::validate_parameters;
 #[allow(unused_imports)]
 pub(crate) use types_and_gating::resolve_effective_parameters;
-pub use types_and_gating::{JobHandleDto, JobProgress, JobStatusDto, StartJobRequestDto};
+pub use types_and_gating::{
+    JobHandleDto, JobProgress, JobStatusDto, RetentionConfigStatus, RetentionPolicy,
+    RetentionSettingsDto, RetentionSource, RunCleanupPreviewDto, RunCleanupReportDto,
+    StartJobRequestDto,
+};
 
 /// Internal record stored per active or completed job.
 #[derive(Debug, Clone)]
