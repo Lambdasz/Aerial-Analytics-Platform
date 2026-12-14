@@ -17,7 +17,7 @@ This document covers the workflow, conventions, and quality gates you'll need to
 
 ## Getting Started
 
-Follow the [README's Getting Started guide](README.md#getting-started) to install the Tauri system
+Follow the [Development Guide](docs/development.md#getting-started) to install the Tauri system
 dependencies, Rust/cargo, and Node.js/npm, then clone the repo.
 
 Once cloned, install JS dependencies with:
@@ -100,7 +100,7 @@ fail CI if the gates don't pass.
 
 ## Architecture Notes
 
-See [README.md § Project Structure](README.md#project-structure) for the full annotated directory
+See [the Development Guide § Project Structure](docs/development.md#project-structure) for the full annotated directory
 tree, including planned-but-not-yet-created directories. The notes below cover where new code
 belongs within that layout — keep both docs up to date as the layout evolves.
 
