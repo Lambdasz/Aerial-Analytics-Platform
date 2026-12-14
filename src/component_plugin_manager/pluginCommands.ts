@@ -5,9 +5,13 @@ import type {
   BatchPreflightReport,
   HealthStatusDto,
   JobHandleDto,
+  JobRetentionPolicy,
   JobStatusDto,
   PluginDetailsDto,
   PluginSummary,
+  RetentionSettingsDto,
+  RunCleanupPreviewDto,
+  RunCleanupReportDto,
   StandardJobResult,
   StartJobRequestDto,
   StartPluginBatchRequest,
@@ -127,4 +131,24 @@ export function getPluginAssets(pluginId: string): Promise<PluginAssetStatus[]> 
 /** Starts downloading every missing asset; progress arrives as background task events. */
 export function downloadPluginAssets(pluginId: string): Promise<TaskSnapshot> {
   return invoke<TaskSnapshot>("download_plugin_assets", { pluginId });
+}
+
+// ---------------------------------------------------------------------------
+// 4. Run-Folder Retention & Manual Cleanup Commands
+// ---------------------------------------------------------------------------
+
+export function getJobRetentionPolicy(): Promise<RetentionSettingsDto> {
+  return invoke<RetentionSettingsDto>("get_job_retention_policy");
+}
+
+export function setJobRetentionPolicy(policy: JobRetentionPolicy): Promise<RetentionSettingsDto> {
+  return invoke<RetentionSettingsDto>("set_job_retention_policy", { policy });
+}
+
+export function previewUnreferencedPluginRuns(): Promise<RunCleanupPreviewDto> {
+  return invoke<RunCleanupPreviewDto>("preview_unreferenced_plugin_runs");
+}
+
+export function cleanupUnreferencedPluginRuns(): Promise<RunCleanupReportDto> {
+  return invoke<RunCleanupReportDto>("cleanup_unreferenced_plugin_runs");
 }
