@@ -8,7 +8,7 @@ import {
 } from "../lib/sessionSelection";
 import { useI18n } from "../../../lib/i18n";
 
-export interface FlightSessionSelectorProps {
+interface FlightSessionSelectorProps {
   activeProjectId: string | null;
   sessions: ReadonlyArray<SessionPhotoSummary>;
   archivedSessionCount: number;

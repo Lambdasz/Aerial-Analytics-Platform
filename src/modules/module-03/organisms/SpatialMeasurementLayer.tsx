@@ -6,7 +6,7 @@ import type { LatLngPoint, MeasurementMode } from "../types/map";
 import { MeasurementResultCard } from "../molecules/MeasurementResultCard";
 import "../styles/SpatialMeasurement.css";
 
-export interface SpatialMeasurementLayerProps {
+interface SpatialMeasurementLayerProps {
   mode: MeasurementMode;
   onModeChange: (mode: MeasurementMode) => void;
 }

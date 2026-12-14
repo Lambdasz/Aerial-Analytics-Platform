@@ -27,7 +27,7 @@ import { latLngsToPolygon } from "../lib/geoJson";
 import { translate } from "../../../lib/i18n";
 
 /** Public API surface returned by {@link useAOI}. */
-export interface UseAOIReturn {
+interface UseAOIReturn {
   /** The current AOI feature (null until saved). */
   aoi: AoiFeature | null;
   /** The raw polygon being drawn/edited (before backend validation). */

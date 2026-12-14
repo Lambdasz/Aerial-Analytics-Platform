@@ -27,7 +27,7 @@ const getMimeTypeFromExt = (ext: string): string => {
   }
 };
 
-export interface ImportDropzoneProps {
+interface ImportDropzoneProps {
   label: string;
   sublabel?: string;
   allowedExtensions: string[];

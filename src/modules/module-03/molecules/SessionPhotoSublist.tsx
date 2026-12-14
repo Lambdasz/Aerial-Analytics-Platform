@@ -4,7 +4,7 @@ import type { DroneImageMetadata } from "../types/marker";
 import { filterSessionPhotos } from "../lib/sessionLayers";
 import { useI18n } from "../../../lib/i18n";
 
-export interface SessionPhotoSublistProps {
+interface SessionPhotoSublistProps {
   photos: ReadonlyArray<DroneImageMetadata>;
   hiddenPhotoIds?: ReadonlySet<string>;
   onTogglePhotoHidden?: (imageId: string) => void;
@@ -52,11 +52,11 @@ export const SessionPhotoSublist: React.FC<SessionPhotoSublistProps> = ({
           small
           text={t("m03.raster.showAll")}
           onClick={() => {
-            for (const photo of photos) {
-              if (hiddenPhotoIds?.has(photo.image_id)) {
+            photos
+              .filter((photo) => hiddenPhotoIds?.has(photo.image_id))
+              .forEach((photo) => {
                 onTogglePhotoHidden?.(photo.image_id);
-              }
-            }
+              });
           }}
           style={{ marginBottom: "6px", paddingLeft: 0 }}
         />

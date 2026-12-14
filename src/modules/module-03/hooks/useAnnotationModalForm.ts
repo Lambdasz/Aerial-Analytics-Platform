@@ -5,7 +5,7 @@ import { useAnnotationMapPicker, type AnnotationGeomType } from "./useAnnotation
 import { useI18n } from "../../../lib/i18n";
 import { localizeError } from "../../../lib/i18n/errors";
 
-export interface UseAnnotationModalFormOptions {
+interface UseAnnotationModalFormOptions {
   map: L.Map | null;
   isOpen: boolean;
   initialAnnotation?: AnnotationFeature | null;

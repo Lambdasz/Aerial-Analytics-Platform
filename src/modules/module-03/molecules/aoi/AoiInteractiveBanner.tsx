@@ -2,7 +2,7 @@ import React from "react";
 import { Button, Icon } from "@blueprintjs/core";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface AoiInteractiveBannerProps {
+interface AoiInteractiveBannerProps {
   isDrawing: boolean;
   isModifyingPolygon: boolean;
   onCancelDrawing: () => void;

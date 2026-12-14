@@ -22,26 +22,26 @@ import { translate } from "../../../lib/i18n";
 
 export { inferMetricUnit };
 
-export interface SpatialLayerContext {
+interface SpatialLayerContext {
   aoiName: string | null;
   aoiId: string | null;
   executionId: string | null;
 }
 
-export interface MetricDisplayEntry {
+interface MetricDisplayEntry {
   key: string;
   label: string;
   formattedValue: string;
   unit: string | null;
 }
 
-export interface ResolvedDetailFields {
+interface ResolvedDetailFields {
   fields: FieldDef[];
   hiddenCount: number;
   allFieldsCount: number;
 }
 
-export interface LayerSpatialBounds {
+interface LayerSpatialBounds {
   minLat: number;
   minLon: number;
   maxLat: number;
@@ -51,7 +51,7 @@ export interface LayerSpatialBounds {
   leafletBounds: [[number, number], [number, number]];
 }
 
-export interface FeatureFocusTarget {
+interface FeatureFocusTarget {
   center: [number, number];
   bounds?: [[number, number], [number, number]];
 }
@@ -189,6 +189,9 @@ export function* iterGeometryCoords(geometry: SpatialGeometry): Generator<[numbe
     return;
   }
 
+  // Technical reason for `while`: this generator is the lazy streaming primitive for
+  // arbitrary-depth GeoJSON coordinate arrays, yielding one `[lon, lat]` at a time in O(1)
+  // call-stack depth without eagerly materializing an intermediate array or risking stack overflow.
   const stack: Iterator<unknown>[] = [geometry.coordinates.values()];
   while (stack.length > 0) {
     const current = stack[stack.length - 1];
@@ -244,9 +247,10 @@ function accumulateCoord(acc: BboxAccumulator, [lon, lat]: [number, number]): Bb
  * Reduces an `Iterator<T>` 100% lazily (O(1) memory, without an eager `Array.from()`).
  */
 function foldLazyIterator<T, A>(iterator: Iterator<T>, initial: A, fn: (acc: A, value: T) => A): A {
-  // Technical reason for `let`: JavaScript/V8 lacks Tail-Call Optimization (TCO),
-  // so pure recursion on polygons with >10,000 vertices would trigger a stack overflow.
-  // Isolating mutation inside this single combinator keeps all business functions immutable.
+  // Technical reason for `let` and `while`: JavaScript/V8 lacks Tail-Call Optimization (TCO),
+  // so pure recursion over polygons with >10,000 vertices triggers a stack overflow, while
+  // eager `Array.from()` breaks O(1) lazy streaming. Isolating the loop inside this single
+  // fold combinator keeps all domain functions immutable and lazy.
   let acc = initial;
   let step = iterator.next();
   while (!step.done) {

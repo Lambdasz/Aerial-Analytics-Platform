@@ -5,7 +5,7 @@ import type {
   SessionSelection,
 } from "../types/session";
 
-export const SESSION_SELECTION_STORAGE_KEY = "aap_map_session_selection";
+const SESSION_SELECTION_STORAGE_KEY = "aap_map_session_selection";
 
 /**
  * Resolves the effective session selection for the active project:

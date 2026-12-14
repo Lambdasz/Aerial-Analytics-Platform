@@ -8,7 +8,7 @@ import { useI18n, type MessageKey } from "../../../../lib/i18n";
 import { errorKeyFor } from "../../../../lib/i18n/errors";
 import { Rich } from "../../../../lib/i18n/Rich";
 
-export interface ImportOptionBTabProps {
+interface ImportOptionBTabProps {
   selectedTiffFile: FileSelectionResult | null;
   onSelectTiffFile: (file: FileSelectionResult) => void;
   onRemoveTiffFile: () => void;

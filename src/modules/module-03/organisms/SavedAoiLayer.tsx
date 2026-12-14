@@ -21,7 +21,7 @@ export interface AoiContextMenuRequest {
   latlng: [number, number];
 }
 
-export interface SavedAoiLayerProps {
+interface SavedAoiLayerProps {
   /** Scoped active AOI list from the Single Source of Truth (`MapExplorer`). */
   aois?: ReadonlyArray<AoiFeature>;
   /** Individual AOIs hidden from the Layers panel sublist. */

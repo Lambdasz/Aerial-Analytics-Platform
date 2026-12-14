@@ -21,7 +21,7 @@ function isSafeResolvedImageSrc(src: string | null): src is string {
   );
 }
 
-export interface ResultPhotoProps {
+interface ResultPhotoProps {
   resultId: string;
   imageUrl?: string | null;
   size?: "small" | "medium" | "large";

@@ -123,7 +123,7 @@ export function resolveMultiPolygonArea(
  *
  * Deterministic; constructs mutable Leaflet objects (`L.circleMarker`, `L.polyline`, `L.polygon`, `L.imageOverlay`).
  */
-export function buildFeatureLayer(
+function buildFeatureLayer(
   result: SpatialResult,
   display: LayerDisplayMode,
   layerPane?: string,
@@ -230,7 +230,7 @@ export function buildFeatureLayer(
   }
 }
 
-export interface LayerGroupBuildResult {
+interface LayerGroupBuildResult {
   group: L.LayerGroup;
   polygonGroup: L.LayerGroup;
   pointGroup: L.LayerGroup;

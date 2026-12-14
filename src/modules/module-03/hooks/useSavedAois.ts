@@ -4,7 +4,7 @@ import { buildScopedQueryParams, matchesActiveEntityScope } from "../lib/session
 import type { AoiFeature } from "../types/aoi";
 import type { SessionSelection } from "../types/session";
 
-export interface UseSavedAoisOptions {
+interface UseSavedAoisOptions {
   /** Active project ID from Module 1 — isolates the AOI list per project. */
   activeProjectId?: string | null;
   /** Active session selection from FlightSessionSelector. */

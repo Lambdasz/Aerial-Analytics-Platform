@@ -4,8 +4,14 @@
 //! to orthomosaic raster pixel bounds, along with tiled slicing
 //! to ensure constant O(1) memory usage and prevent OOM (*Out Of Memory*).
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
+
+use image::{DynamicImage, ImageBuffer, Rgb, Rgba};
+use tiff::decoder::{ChunkType, Decoder, DecodingResult, Limits};
+use tiff::tags::Tag;
+use tiff::ColorType;
 
 pub use super::clipper_struct::{AoiOrthoClipResult, ClipperError, PixelBBox, SliceWindow};
 use super::store::get_images_dir;
@@ -241,8 +247,315 @@ pub fn calculate_slices(bbox: &PixelBBox, chunk_size: u32, overlap: u32) -> Vec<
 }
 
 // ============================================================================
-// 2. IMPERATIVE SHELL (File I/O, Image Decoding, Slicing Execution)
+// 2. IMPERATIVE SHELL (File I/O, Native TIFF Chunk Decoding, Fallback)
 // ============================================================================
+
+/// Pure: Checks whether a path has a TIFF file extension (`.tif` or `.tiff`).
+fn is_tiff_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("tif") || ext.eq_ignore_ascii_case("tiff"))
+}
+
+/// Pure: Maps supported 8-bit TIFF color types to `(src_channels, dst_channels)`.
+///
+/// JPEG-compressed `YCbCr(8)` (TIFF compression tag `7`) is decoded directly to 3-channel
+/// RGB8 bytes by the `tiff` crate, matching `geotiff_reader_io.rs`. Unsupported layouts
+/// (e.g. 16-bit, CMYK, non-JPEG YCbCr) return an error so callers fall back to `display.png`.
+fn tiff_direct_crop_channels(
+    color_type: ColorType,
+    compression: Option<u64>,
+) -> Result<(usize, usize), ClipperError> {
+    match color_type {
+        ColorType::Gray(8) => Ok((1, 3)),
+        ColorType::GrayA(8) => Ok((2, 4)),
+        ColorType::RGB(8) => Ok((3, 3)),
+        ColorType::RGBA(8) => Ok((4, 4)),
+        ColorType::YCbCr(8) => {
+            if compression == Some(7) {
+                Ok((3, 3))
+            } else {
+                Err(ClipperError::ImageError(
+                    "Unsupported non-JPEG YCbCr(8) TIFF compression for direct clipping"
+                        .to_string(),
+                ))
+            }
+        }
+        other => Err(ClipperError::ImageError(format!(
+            "Unsupported TIFF color type for direct clipping: {other:?}"
+        ))),
+    }
+}
+
+/// Pure: Copies the overlapping pixels between a decoded 8-bit TIFF chunk and `window`
+/// into the output crop buffer without allocating extra buffers or using imperative loops.
+#[allow(clippy::too_many_arguments)]
+fn blit_chunk_overlap_u8(
+    src: &[u8],
+    src_stride_px: usize,
+    src_channels: usize,
+    chunk_origin: (u32, u32),
+    chunk_valid_dims: (u32, u32),
+    dst: &mut [u8],
+    dst_channels: usize,
+    window: &SliceWindow,
+) {
+    let win_x1 = window.col_offset.saturating_add(window.width);
+    let win_y1 = window.row_offset.saturating_add(window.height);
+    let chunk_x1 = chunk_origin.0.saturating_add(chunk_valid_dims.0);
+    let chunk_y1 = chunk_origin.1.saturating_add(chunk_valid_dims.1);
+
+    let ix0 = window.col_offset.max(chunk_origin.0);
+    let iy0 = window.row_offset.max(chunk_origin.1);
+    let ix1 = win_x1.min(chunk_x1);
+    let iy1 = win_y1.min(chunk_y1);
+
+    if ix0 >= ix1 || iy0 >= iy1 || src_stride_px == 0 {
+        return;
+    }
+
+    let copy_w = (ix1 - ix0) as usize;
+    let copy_h = (iy1 - iy0) as usize;
+    let src_x0 = (ix0 - chunk_origin.0) as usize;
+    let src_y0 = (iy0 - chunk_origin.1) as usize;
+    let dst_x0 = (ix0 - window.col_offset) as usize;
+    let dst_y0 = (iy0 - window.row_offset) as usize;
+
+    let src_row_bytes = src_stride_px * src_channels;
+    let dst_row_bytes = window.width as usize * dst_channels;
+
+    dst.chunks_exact_mut(dst_row_bytes)
+        .skip(dst_y0)
+        .take(copy_h)
+        .zip(src.chunks_exact(src_row_bytes).skip(src_y0).take(copy_h))
+        .for_each(|(dst_row, src_row)| {
+            dst_row[dst_x0 * dst_channels..]
+                .chunks_exact_mut(dst_channels)
+                .take(copy_w)
+                .zip(
+                    src_row[src_x0 * src_channels..]
+                        .chunks_exact(src_channels)
+                        .take(copy_w),
+                )
+                .for_each(|(dst_px, src_px)| match (src_channels, dst_channels) {
+                    (3, 3) | (4, 4) => dst_px.copy_from_slice(src_px),
+                    (1, 3) => dst_px.fill(src_px[0]),
+                    (2, 4) => {
+                        dst_px[0..3].fill(src_px[0]);
+                        dst_px[3] = src_px[1];
+                    }
+                    _ => {}
+                });
+        });
+}
+
+/// Decodes only the TIFF tiles/strips intersecting `window` via `tiff::Decoder`, supporting
+/// JPEG-compressed `YCbCr(8)` as well as 8-bit RGB/RGBA/Gray/GrayA at full resolution
+/// while keeping memory usage proportional to the crop area instead of the full raster.
+fn crop_tiff_region_to_dynamic_image(
+    source_path: &Path,
+    window: &SliceWindow,
+) -> Result<DynamicImage, ClipperError> {
+    if window.width == 0 || window.height == 0 {
+        return Err(ClipperError::OutOfBounds);
+    }
+
+    let file = File::open(source_path)
+        .map_err(|e| ClipperError::ImageError(format!("Failed to open TIFF source: {e}")))?;
+    // Technical reason for `let mut decoder`: `tiff::decoder::Decoder` requires `&mut self` to read tags and chunks.
+    let mut decoder = Decoder::new(BufReader::new(file))
+        .map_err(|e| ClipperError::ImageError(format!("Failed to initialize TIFF decoder: {e}")))?
+        .with_limits(Limits::unlimited());
+
+    if let Ok(planar) = decoder.get_tag_u64(Tag::PlanarConfiguration) {
+        if planar == 2 {
+            return Err(ClipperError::ImageError(
+                "Planar TIFF layout is not supported for direct clipping".to_string(),
+            ));
+        }
+    }
+
+    let (img_w, img_h) = decoder
+        .dimensions()
+        .map_err(|e| ClipperError::ImageError(format!("Failed to read TIFF dimensions: {e}")))?;
+    if window.col_offset.saturating_add(window.width) > img_w
+        || window.row_offset.saturating_add(window.height) > img_h
+    {
+        return Err(ClipperError::OutOfBounds);
+    }
+
+    let color_type = decoder
+        .colortype()
+        .map_err(|e| ClipperError::ImageError(format!("Failed to read TIFF color type: {e}")))?;
+    let compression = decoder.get_tag_u64(Tag::Compression).ok();
+    let (src_channels, dst_channels) = tiff_direct_crop_channels(color_type, compression)?;
+
+    let total_bytes = (window.width as usize)
+        .checked_mul(window.height as usize)
+        .and_then(|px| px.checked_mul(dst_channels))
+        .ok_or_else(|| ClipperError::ImageError("Crop buffer size overflow".to_string()))?;
+    // Technical reason for `let mut crop_buf`: output crop pixel buffer filled in-place from intersecting TIFF chunks.
+    let mut crop_buf = vec![0u8; total_bytes];
+
+    match decoder.get_chunk_type() {
+        ChunkType::Tile => {
+            let (tw, th) = decoder.chunk_dimensions();
+            if tw == 0 || th == 0 {
+                return Err(ClipperError::ImageError(
+                    "Invalid TIFF tile dimensions (0)".to_string(),
+                ));
+            }
+            let tiles_across = img_w.div_ceil(tw);
+            let first_tc = window.col_offset / tw;
+            let last_tc = (window.col_offset + window.width - 1) / tw;
+            let first_tr = window.row_offset / th;
+            let last_tr = (window.row_offset + window.height - 1) / th;
+
+            (first_tr..=last_tr).try_for_each(|tr| {
+                (first_tc..=last_tc).try_for_each(|tc| {
+                    let chunk_idx = tr * tiles_across + tc;
+                    let (data_w, data_h) = decoder.chunk_data_dimensions(chunk_idx);
+                    let valid_w = data_w.min(img_w.saturating_sub(tc * tw));
+                    let valid_h = data_h.min(img_h.saturating_sub(tr * th));
+                    match decoder.read_chunk(chunk_idx) {
+                        Ok(DecodingResult::U8(tile_data)) => {
+                            blit_chunk_overlap_u8(
+                                &tile_data,
+                                data_w as usize,
+                                src_channels,
+                                (tc * tw, tr * th),
+                                (valid_w, valid_h),
+                                &mut crop_buf,
+                                dst_channels,
+                                window,
+                            );
+                            Ok(())
+                        }
+                        Ok(_) => Err(ClipperError::ImageError(
+                            "Unexpected non-8-bit TIFF tile payload".to_string(),
+                        )),
+                        Err(e) => Err(ClipperError::ImageError(format!(
+                            "Failed to decode TIFF tile {chunk_idx}: {e}"
+                        ))),
+                    }
+                })
+            })?;
+        }
+        ChunkType::Strip => {
+            let (_, sh) = decoder.chunk_dimensions();
+            if sh == 0 {
+                return Err(ClipperError::ImageError(
+                    "Invalid TIFF strip height (0)".to_string(),
+                ));
+            }
+            let strip_count = decoder.strip_count().map_err(|e| {
+                ClipperError::ImageError(format!("Failed to read TIFF strip count: {e}"))
+            })?;
+            if strip_count == 0 {
+                return Err(ClipperError::ImageError(
+                    "TIFF image contains zero strips".to_string(),
+                ));
+            }
+            let first_si = (window.row_offset / sh).min(strip_count - 1);
+            let last_si = ((window.row_offset + window.height - 1) / sh).min(strip_count - 1);
+
+            (first_si..=last_si).try_for_each(|si| {
+                let (data_w, data_h) = decoder.chunk_data_dimensions(si);
+                let strip_y = si * sh;
+                let valid_w = data_w.min(img_w);
+                let valid_h = data_h.min(img_h.saturating_sub(strip_y));
+                match decoder.read_chunk(si) {
+                    Ok(DecodingResult::U8(strip_data)) => {
+                        blit_chunk_overlap_u8(
+                            &strip_data,
+                            data_w as usize,
+                            src_channels,
+                            (0, strip_y),
+                            (valid_w, valid_h),
+                            &mut crop_buf,
+                            dst_channels,
+                            window,
+                        );
+                        Ok(())
+                    }
+                    Ok(_) => Err(ClipperError::ImageError(
+                        "Unexpected non-8-bit TIFF strip payload".to_string(),
+                    )),
+                    Err(e) => Err(ClipperError::ImageError(format!(
+                        "Failed to decode TIFF strip {si}: {e}"
+                    ))),
+                }
+            })?;
+        }
+    }
+
+    match dst_channels {
+        3 => ImageBuffer::<Rgb<u8>, Vec<u8>>::from_raw(window.width, window.height, crop_buf)
+            .map(DynamicImage::ImageRgb8)
+            .ok_or_else(|| {
+                ClipperError::ImageError("Failed to construct cropped RGB8 image".to_string())
+            }),
+        4 => ImageBuffer::<Rgba<u8>, Vec<u8>>::from_raw(window.width, window.height, crop_buf)
+            .map(DynamicImage::ImageRgba8)
+            .ok_or_else(|| {
+                ClipperError::ImageError("Failed to construct cropped RGBA8 image".to_string())
+            }),
+        _ => Err(ClipperError::ImageError(
+            "Unsupported crop channel layout".to_string(),
+        )),
+    }
+}
+
+/// Decodes a cropped sub-image region from TIFF (chunk-level native decoder, supporting
+/// `YCbCr(8)`) or PNG/JPEG (`image::open`).
+fn decode_cropped_region(
+    source_img_path: &Path,
+    window: &SliceWindow,
+) -> Result<DynamicImage, ClipperError> {
+    if is_tiff_path(source_img_path) {
+        match crop_tiff_region_to_dynamic_image(source_img_path, window) {
+            Ok(img) => return Ok(img),
+            Err(tiff_err) => {
+                // Retry once via `image::open` for non-8-bit standard TIFFs that `image` handles
+                // directly; if both fail, surface the native TIFF error so higher-level callers
+                // can fall back to `display.png` / `display.jpg`.
+                if let Ok(img) = image::open(source_img_path) {
+                    return Ok(img.crop_imm(
+                        window.col_offset,
+                        window.row_offset,
+                        window.width,
+                        window.height,
+                    ));
+                }
+                return Err(tiff_err);
+            }
+        }
+    }
+
+    let img = image::open(source_img_path)
+        .map_err(|e| ClipperError::ImageError(format!("Failed to open source image: {e}")))?;
+    Ok(img.crop_imm(
+        window.col_offset,
+        window.row_offset,
+        window.width,
+        window.height,
+    ))
+}
+
+/// Reads raster pixel dimensions without failing on `YCbCr(8)` TIFF headers.
+fn read_source_dimensions(path: &Path) -> Result<(u32, u32), ClipperError> {
+    if is_tiff_path(path) {
+        let file = File::open(path)
+            .map_err(|e| ClipperError::ImageError(format!("Failed to open TIFF header: {e}")))?;
+        // Technical reason for `let mut decoder`: `tiff::decoder::Decoder` requires `&mut self` to read IFD dimensions.
+        let mut decoder = Decoder::new(BufReader::new(file))
+            .map_err(|e| ClipperError::ImageError(format!("Failed to read TIFF header: {e}")))?;
+        return decoder
+            .dimensions()
+            .map_err(|e| ClipperError::ImageError(format!("Failed to read TIFF dimensions: {e}")));
+    }
+    image::image_dimensions(path).map_err(|e| ClipperError::ImageError(e.to_string()))
+}
 
 /// Crops a sub-image region from the source image file and saves it as a PNG.
 pub fn crop_raster_region(
@@ -250,19 +563,11 @@ pub fn crop_raster_region(
     window: &SliceWindow,
     output_path: &Path,
 ) -> Result<(), ClipperError> {
-    let img = image::open(source_img_path)
-        .map_err(|e| ClipperError::ImageError(format!("Failed to open source image: {}", e)))?;
-
-    let cropped = img.crop_imm(
-        window.col_offset,
-        window.row_offset,
-        window.width,
-        window.height,
-    );
+    let cropped = decode_cropped_region(source_img_path, window)?;
 
     cropped
         .save(output_path)
-        .map_err(|e| ClipperError::ImageError(format!("Failed to save clipped image: {}", e)))?;
+        .map_err(|e| ClipperError::ImageError(format!("Failed to save clipped image: {e}")))?;
 
     Ok(())
 }
@@ -273,7 +578,9 @@ pub fn crop_raster_region(
 ///
 /// **Source File Strategy**:
 /// - Coordinate and dimension metadata is read from the SQLite `ortho_image` table.
-/// - Prioritizes `original.tif` if present on disk, then falls back to `display.png` or `display.jpg`.
+/// - Prioritizes `original.tif` via chunk-level `tiff::Decoder` (supporting `YCbCr(8)`),
+///   then automatically falls back to `display.png` or `display.jpg` with each candidate's
+///   own pixel dimensions so geographic alignment stays exact.
 pub fn clip_orthomosaic_for_plot(
     store: &MapStore,
     ortho_id: &str,
@@ -281,32 +588,81 @@ pub fn clip_orthomosaic_for_plot(
     staging_dir: &Path,
     plot_id: &str,
 ) -> Result<Vec<PathBuf>, ClipperError> {
-    let source = resolve_ortho_source_image(store, ortho_id)?;
-    let bbox = polygon_to_pixel_bbox(
-        polygon_coords,
-        source.bounds,
-        source.width,
-        source.height,
-        10,
-    )?;
-    let slices = calculate_slices(&bbox, 1024, 32);
+    let sources = resolve_ortho_sources_image(store, ortho_id)?;
+    clip_sources_for_plot(&sources, polygon_coords, staging_dir, plot_id)
+}
 
+#[cfg(test)]
+pub(crate) fn clip_orthomosaic_for_plot_with_conn(
+    conn: &mut diesel::sqlite::SqliteConnection,
+    images_dir: &Path,
+    ortho_id: &str,
+    polygon_coords: &[[f64; 2]],
+    staging_dir: &Path,
+    plot_id: &str,
+) -> Result<Vec<PathBuf>, ClipperError> {
+    let sources = resolve_ortho_sources_with_conn(conn, images_dir, ortho_id)?;
+    clip_sources_for_plot(&sources, polygon_coords, staging_dir, plot_id)
+}
+
+fn clip_sources_for_plot(
+    sources: &[ResolvedOrthoSource],
+    polygon_coords: &[[f64; 2]],
+    staging_dir: &Path,
+    plot_id: &str,
+) -> Result<Vec<PathBuf>, ClipperError> {
     fs::create_dir_all(staging_dir)?;
 
-    slices
+    let attempt = sources
         .iter()
-        .map(|slice| {
-            let slice_filename = format!(
-                "clip_{}_slice_{}_of_{}.png",
-                plot_id,
-                slice.slice_index + 1,
-                slice.total_slices
-            );
-            let out_path = staging_dir.join(slice_filename);
-            crop_raster_region(&source.path, slice, &out_path)?;
-            Ok(out_path)
-        })
-        .collect()
+        .try_fold(None::<ClipperError>, |_last_err, source| {
+            let bbox = match polygon_to_pixel_bbox(
+                polygon_coords,
+                source.bounds,
+                source.width,
+                source.height,
+                10,
+            ) {
+                Ok(b) => b,
+                Err(err) => return std::ops::ControlFlow::Break(Err(err)),
+            };
+            let slices = calculate_slices(&bbox, 1024, 32);
+
+            let slice_paths: Result<Vec<PathBuf>, ClipperError> = slices
+                .iter()
+                .map(|slice| {
+                    let slice_filename = format!(
+                        "clip_{}_slice_{}_of_{}.png",
+                        plot_id,
+                        slice.slice_index + 1,
+                        slice.total_slices
+                    );
+                    let out_path = staging_dir.join(slice_filename);
+                    crop_raster_region(&source.path, slice, &out_path)?;
+                    Ok(out_path)
+                })
+                .collect();
+
+            match slice_paths {
+                Ok(paths) => std::ops::ControlFlow::Break(Ok(paths)),
+                Err(err @ ClipperError::ImageError(_)) => {
+                    eprintln!(
+                        "[WARN] Plot clipper failed on '{}' ({err}); trying next fallback candidate.",
+                        source.path.display()
+                    );
+                    std::ops::ControlFlow::Continue(Some(err))
+                }
+                Err(err) => std::ops::ControlFlow::Break(Err(err)),
+            }
+        });
+
+    match attempt {
+        std::ops::ControlFlow::Break(result) => result,
+        std::ops::ControlFlow::Continue(Some(last_err)) => Err(last_err),
+        std::ops::ControlFlow::Continue(None) => Err(ClipperError::ImageError(
+            "No readable orthomosaic image candidate found".to_string(),
+        )),
+    }
 }
 
 pub(super) struct ResolvedOrthoSource {
@@ -316,11 +672,12 @@ pub(super) struct ResolvedOrthoSource {
     pub(super) height: u32,
 }
 
-/// Loads the best binary source file and raster dimensions using SQLite `ortho_image` metadata.
-pub(super) fn resolve_ortho_source_from_meta(
+/// Resolves all existing binary source candidates in priority order (`original.tif`,
+/// `display.png`, `display.jpg`), pairing each file with its own pixel dimensions.
+pub(super) fn resolve_ortho_sources_from_meta(
     target_dir: &Path,
     meta: &StoredImageMetadata,
-) -> Result<ResolvedOrthoSource, ClipperError> {
+) -> Result<Vec<ResolvedOrthoSource>, ClipperError> {
     let bounds = meta.bounds.ok_or(ClipperError::MissingBounds)?;
 
     let candidates: [(&str, Option<[u32; 2]>); 3] = [
@@ -329,54 +686,65 @@ pub(super) fn resolve_ortho_source_from_meta(
         ("display.jpg", meta.display_dimensions),
     ];
 
-    let (path, cached_dims) = candidates
+    let resolved: Vec<ResolvedOrthoSource> = candidates
         .into_iter()
         .map(|(name, dims)| (target_dir.join(name), dims))
-        .find(|(path, _)| path.is_file())
-        .ok_or_else(|| {
-            ClipperError::ImageError(
-                "No orthomosaic image file found (original.tif or display.png)".to_string(),
-            )
-        })?;
+        .filter(|(path, _)| path.is_file())
+        .filter_map(|(path, cached_dims)| {
+            let (width, height) = match cached_dims {
+                Some([w, h]) if w > 0 && h > 0 => (w, h),
+                _ => match read_source_dimensions(&path) {
+                    Ok(dims) => dims,
+                    Err(err) => {
+                        eprintln!(
+                            "[WARN] Skipping unreadable ortho candidate '{}' ({err}).",
+                            path.display()
+                        );
+                        return None;
+                    }
+                },
+            };
+            Some(ResolvedOrthoSource {
+                path,
+                bounds,
+                width,
+                height,
+            })
+        })
+        .collect();
 
-    let (width, height) = match cached_dims {
-        Some([w, h]) => (w, h),
-        None => {
-            image::image_dimensions(&path).map_err(|e| ClipperError::ImageError(e.to_string()))?
-        }
-    };
+    if resolved.is_empty() {
+        return Err(ClipperError::ImageError(
+            "No orthomosaic image file found (original.tif or display.png)".to_string(),
+        ));
+    }
 
-    Ok(ResolvedOrthoSource {
-        path,
-        bounds,
-        width,
-        height,
-    })
+    Ok(resolved)
 }
 
-/// Loads the best source file and raster dimensions from an explicit SQLite connection and binary directory.
-fn resolve_ortho_source_with_conn(
+/// Loads ordered source candidates from an explicit SQLite connection and binary directory.
+fn resolve_ortho_sources_with_conn(
     conn: &mut diesel::sqlite::SqliteConnection,
     images_dir: &Path,
     ortho_id: &str,
-) -> Result<ResolvedOrthoSource, ClipperError> {
+) -> Result<Vec<ResolvedOrthoSource>, ClipperError> {
     let target_dir = images_dir.join(ortho_id);
     if !target_dir.is_dir() {
         return Err(ClipperError::OrthoNotFound(ortho_id.to_string()));
     }
     let meta = super::ortho_storage_io::get_ortho_image_with_conn(conn, images_dir, ortho_id)
         .map_err(|_| ClipperError::MissingBounds)?;
-    resolve_ortho_source_from_meta(&target_dir, &meta)
+    resolve_ortho_sources_from_meta(&target_dir, &meta)
 }
 
-/// Loads the best source file and raster dimensions from SQLite (`ortho_image`) via [`MapStore`].
-fn resolve_ortho_source_image(
+/// Loads ordered source candidates from SQLite (`ortho_image`) via [`MapStore`].
+fn resolve_ortho_sources_image(
     store: &MapStore,
     ortho_id: &str,
-) -> Result<ResolvedOrthoSource, ClipperError> {
+) -> Result<Vec<ResolvedOrthoSource>, ClipperError> {
     let images_dir = get_images_dir();
     store
-        .with_connection(|conn| Ok(resolve_ortho_source_with_conn(conn, &images_dir, ortho_id)))
+        .with_connection(|conn| Ok(resolve_ortho_sources_with_conn(conn, &images_dir, ortho_id)))
         .map_err(|e| ClipperError::ImageError(e.to_string()))?
 }
 
@@ -393,15 +761,17 @@ pub(crate) fn clip_orthomosaic_for_aoi_with_conn(
     aoi_id: &str,
     max_dimension: u32,
 ) -> Result<AoiOrthoClipResult, ClipperError> {
-    let source = resolve_ortho_source_with_conn(conn, images_dir, ortho_id)?;
-    clip_resolved_source_for_aoi(&source, polygon_coords, staging_dir, aoi_id, max_dimension)
+    let sources = resolve_ortho_sources_with_conn(conn, images_dir, ortho_id)?;
+    clip_sources_for_aoi(&sources, polygon_coords, staging_dir, aoi_id, max_dimension)
 }
 
 /// Clips a single PNG sub-image from an orthomosaic matching the AOI polygon bounding box.
 ///
-/// If the clipped size exceeds `max_dimension` (default 2048 px), the sub-image is
-/// proportionally downscaled so it can safely be executed by `single_image` plugins
-/// without triggering OOM, while still returning accurate WGS84 bounds and GSD.
+/// Tries `original.tif` first via chunk-level `tiff::Decoder` (supporting `YCbCr(8)`),
+/// automatically falling back to `display.png` / `display.jpg` with each candidate's own
+/// pixel dimensions if decoding fails. If the clipped size exceeds `max_dimension`
+/// (default 2048 px), the sub-image is proportionally downscaled so `single_image` plugins
+/// can process it safely without OOM while returning accurate WGS84 bounds and GSD.
 pub fn clip_orthomosaic_for_aoi_single(
     store: &MapStore,
     ortho_id: &str,
@@ -410,8 +780,46 @@ pub fn clip_orthomosaic_for_aoi_single(
     aoi_id: &str,
     max_dimension: u32,
 ) -> Result<AoiOrthoClipResult, ClipperError> {
-    let source = resolve_ortho_source_image(store, ortho_id)?;
-    clip_resolved_source_for_aoi(&source, polygon_coords, staging_dir, aoi_id, max_dimension)
+    let sources = resolve_ortho_sources_image(store, ortho_id)?;
+    clip_sources_for_aoi(&sources, polygon_coords, staging_dir, aoi_id, max_dimension)
+}
+
+fn clip_sources_for_aoi(
+    sources: &[ResolvedOrthoSource],
+    polygon_coords: &[[f64; 2]],
+    staging_dir: &Path,
+    aoi_id: &str,
+    max_dimension: u32,
+) -> Result<AoiOrthoClipResult, ClipperError> {
+    let attempt = sources
+        .iter()
+        .try_fold(None::<ClipperError>, |_last_err, source| {
+            match clip_resolved_source_for_aoi(
+                source,
+                polygon_coords,
+                staging_dir,
+                aoi_id,
+                max_dimension,
+            ) {
+                Ok(result) => std::ops::ControlFlow::Break(Ok(result)),
+                Err(err @ ClipperError::ImageError(_)) => {
+                    eprintln!(
+                        "[WARN] AOI clipper failed on '{}' ({err}); trying next fallback candidate.",
+                        source.path.display()
+                    );
+                    std::ops::ControlFlow::Continue(Some(err))
+                }
+                Err(err) => std::ops::ControlFlow::Break(Err(err)),
+            }
+        });
+
+    match attempt {
+        std::ops::ControlFlow::Break(result) => result,
+        std::ops::ControlFlow::Continue(Some(last_err)) => Err(last_err),
+        std::ops::ControlFlow::Continue(None) => Err(ClipperError::ImageError(
+            "No readable orthomosaic image candidate found".to_string(),
+        )),
+    }
 }
 
 fn clip_resolved_source_for_aoi(
@@ -431,9 +839,15 @@ fn clip_resolved_source_for_aoi(
     let clipped_bounds =
         pixel_bbox_to_wgs84_bounds(&bbox, source.bounds, source.width, source.height);
 
-    let img = image::open(&source.path)
-        .map_err(|e| ClipperError::ImageError(format!("Failed to open source image: {}", e)))?;
-    let cropped = img.crop_imm(bbox.min_col, bbox.min_row, bbox.width(), bbox.height());
+    let window = SliceWindow {
+        slice_index: 0,
+        total_slices: 1,
+        col_offset: bbox.min_col,
+        row_offset: bbox.min_row,
+        width: bbox.width(),
+        height: bbox.height(),
+    };
+    let cropped = decode_cropped_region(&source.path, &window)?;
 
     let (target_w, target_h, was_downscaled) =
         bounded_dimensions(cropped.width(), cropped.height(), max_dimension);
@@ -449,7 +863,7 @@ fn clip_resolved_source_for_aoi(
     let out_path = staging_dir.join(filename);
     final_img
         .save(&out_path)
-        .map_err(|e| ClipperError::ImageError(format!("Failed to save AOI clip: {}", e)))?;
+        .map_err(|e| ClipperError::ImageError(format!("Failed to save AOI clip: {e}")))?;
 
     let gsd_m = compute_clip_gsd_m(clipped_bounds, target_w, target_h);
     let center_lon = (clipped_bounds[0] + clipped_bounds[2]) / 2.0;

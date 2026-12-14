@@ -4,7 +4,7 @@ import type { LayerPayload } from "../../types/map";
 import { FeatureValuesEditor } from "../FeatureValuesEditor";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface SpResultValuesTabProps {
+interface SpResultValuesTabProps {
   layerDetail: LayerPayload | null;
   fields: FieldDef[];
   selectedIndex: number;

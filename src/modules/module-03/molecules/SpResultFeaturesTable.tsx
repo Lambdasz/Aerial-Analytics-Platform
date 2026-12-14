@@ -5,7 +5,7 @@ import type { FieldDef } from "../types/spatialResult";
 import { formatFieldValue, getFeatureDisplayName } from "../lib/fieldResolution";
 import { useI18n } from "../../../lib/i18n";
 
-export interface SpResultFeaturesTableProps {
+interface SpResultFeaturesTableProps {
   features: SpatialResult[];
   fields: FieldDef[];
   selectedIndex: number;

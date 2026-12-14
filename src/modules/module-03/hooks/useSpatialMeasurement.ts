@@ -12,7 +12,7 @@ const EMPTY_METRICS: MeasurementMetrics = {
 };
 
 /** Pure helper: converts Leaflet `[lat, lng]` to GeoJSON WGS84 `[lng, lat]`. */
-export const toGeoJsonCoord = ([lat, lng]: LatLngPoint): Coordinate => [lng, lat];
+const toGeoJsonCoord = ([lat, lng]: LatLngPoint): Coordinate => [lng, lat];
 
 /** Pure helper: builds 4 rectangle corner points from 2 diagonal corners `[lat, lng]`. */
 export const toRectangleCorners = (
@@ -32,14 +32,14 @@ export const toRectangleCorners = (
 };
 
 /** Pure helper: builds a closed GeoJSON polygon (`ring[0] == ring[last]`) from >= 3 points. */
-export const toClosedGeoJsonPolygon = (points: ReadonlyArray<LatLngPoint>): Polygon | null => {
+const toClosedGeoJsonPolygon = (points: ReadonlyArray<LatLngPoint>): Polygon | null => {
   if (points.length < 3) return null;
   const ring = points.map(toGeoJsonCoord);
   return [[...ring, ring[0]]];
 };
 
 /** Pure helper: builds consecutive segment pairs for multi-point distance calculation. */
-export const toCoordSegments = (
+const toCoordSegments = (
   points: ReadonlyArray<LatLngPoint>,
 ): ReadonlyArray<readonly [Coordinate, Coordinate]> =>
   points.slice(0, -1).map((pt, idx) => [toGeoJsonCoord(pt), toGeoJsonCoord(points[idx + 1])]);

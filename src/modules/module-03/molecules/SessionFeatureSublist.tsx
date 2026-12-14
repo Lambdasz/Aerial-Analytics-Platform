@@ -8,7 +8,7 @@ export interface SessionFeatureSublistItem {
   badge?: string;
 }
 
-export interface SessionFeatureSublistProps {
+interface SessionFeatureSublistProps {
   items: ReadonlyArray<SessionFeatureSublistItem>;
   hiddenIds?: ReadonlySet<string>;
   onToggleHidden?: (id: string) => void;

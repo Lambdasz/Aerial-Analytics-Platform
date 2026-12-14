@@ -5,7 +5,7 @@ import type { FieldDef, FieldKind } from "../types/spatialResult";
  * List of reserved keys that cannot be used as custom fields
  * and are hidden from field data rows in popups.
  */
-export const RESERVED_KEYS: ReadonlySet<string> = new Set([
+const RESERVED_KEYS: ReadonlySet<string> = new Set([
   "image_url",
   "photo_url",
   "thumbnail_url",

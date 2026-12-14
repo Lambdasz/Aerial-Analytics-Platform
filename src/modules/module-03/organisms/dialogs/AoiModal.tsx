@@ -11,7 +11,7 @@ import { AoiTypeSelector } from "../../molecules/aoi/AoiTypeSelector";
 import { AoiGeometryMetricsCard } from "../../molecules/aoi/AoiGeometryMetricsCard";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface AoiModalProps {
+interface AoiModalProps {
   isOpen: boolean;
   isEditing: boolean;
   aoiId: string;

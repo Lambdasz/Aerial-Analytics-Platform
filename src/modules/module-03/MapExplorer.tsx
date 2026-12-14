@@ -101,7 +101,7 @@ class ExplorerErrorBoundary extends Component<{ children: ReactNode }, ExplorerB
   }
 }
 
-export interface MapExplorerProps {
+interface MapExplorerProps {
   /** Optional CSS class name for the outer container. */
   className?: string;
   /**
