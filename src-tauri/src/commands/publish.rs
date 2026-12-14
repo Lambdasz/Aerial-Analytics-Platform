@@ -76,6 +76,126 @@ impl MapPersistTarget {
 /// Coverage layer styling: green fill, translucent so the basemap shows through.
 const LAYER_COLOR: &str = "#1a7f37";
 const LAYER_OPACITY: f64 = 0.5;
+/// Maximum edge length (px) for map raster overlays saved to `map_storage/overlays/`.
+/// Keeps WebView2/Leaflet GPU textures lightweight during zoom transitions while
+/// preserving full-resolution artifacts in the plugin job directory.
+const MAX_OVERLAY_PREVIEW_DIM: u32 = 2048;
+
+/// Inclusive `(min_x, min_y, max_x, max_y)` bounding box of non-transparent (`alpha > 0`) pixels.
+/// Returns `None` when the image is empty or completely transparent. Pure.
+fn opaque_pixel_bbox(rgba: &image::RgbaImage) -> Option<(u32, u32, u32, u32)> {
+    let (width, height) = rgba.dimensions();
+    if width == 0 || height == 0 {
+        return None;
+    }
+    rgba.enumerate_pixels()
+        .filter(|(_, _, px)| px[3] > 0)
+        .fold(None, |acc, (x, y, _)| match acc {
+            None => Some((x, y, x, y)),
+            Some((x0, y0, x1, y1)) => Some((x0.min(x), y0.min(y), x1.max(x), y1.max(y))),
+        })
+}
+
+/// Maps an inclusive pixel rectangle `(min_x..=max_x, min_y..=max_y)` inside a
+/// `width × height` north-up raster onto its exact WGS84 `[min_lon, min_lat, max_lon, max_lat]` sub-box. Pure.
+fn sub_bounds_for_crop(
+    bounds: [f64; 4],
+    width: u32,
+    height: u32,
+    min_x: u32,
+    min_y: u32,
+    max_x: u32,
+    max_y: u32,
+) -> [f64; 4] {
+    let [min_lon, min_lat, max_lon, max_lat] = bounds;
+    let w = f64::from(width.max(1));
+    let h = f64::from(height.max(1));
+    let lon_span = max_lon - min_lon;
+    let lat_span = max_lat - min_lat;
+    [
+        min_lon + (f64::from(min_x) / w) * lon_span,
+        max_lat - (f64::from(max_y + 1) / h) * lat_span,
+        min_lon + (f64::from(max_x + 1) / w) * lon_span,
+        max_lat - (f64::from(min_y) / h) * lat_span,
+    ]
+}
+
+/// Returns proportionally scaled `(new_w, new_h)` when either dimension exceeds `max_dim`. Pure.
+fn capped_overlay_dimensions(width: u32, height: u32, max_dim: u32) -> Option<(u32, u32)> {
+    let longest = width.max(height);
+    if longest <= max_dim || max_dim == 0 || width == 0 || height == 0 {
+        return None;
+    }
+    let scale = f64::from(max_dim) / f64::from(longest);
+    let new_w = ((f64::from(width) * scale).round() as u32).max(1);
+    let new_h = ((f64::from(height) * scale).round() as u32).max(1);
+    Some((new_w, new_h))
+}
+
+/// Copies or optimizes a raster overlay into `temp_destination`, trimming empty
+/// transparent borders (adjusting `bounds` proportionally) and capping preview
+/// dimensions to [`MAX_OVERLAY_PREVIEW_DIM`]. Falls back to a raw copy if the
+/// source file cannot be decoded as an image.
+fn write_optimized_overlay(
+    raster_path: &str,
+    temp_destination: &Path,
+    bounds: [f64; 4],
+) -> Result<[f64; 4], CommandError> {
+    let copy_raw = || -> Result<[f64; 4], CommandError> {
+        std::fs::copy(raster_path, temp_destination).map_err(|error| CommandError {
+            code: "IO_ERROR".to_string(),
+            message: format!(
+                "Cannot copy '{raster_path}' to '{}': {error}",
+                temp_destination.display()
+            ),
+        })?;
+        Ok(bounds)
+    };
+
+    let Ok(decoded) = image::open(raster_path) else {
+        return copy_raw();
+    };
+
+    let rgba = decoded.to_rgba8();
+    let (orig_w, orig_h) = rgba.dimensions();
+    let (cropped_img, next_bounds, was_cropped) = match opaque_pixel_bbox(&rgba) {
+        Some((x0, y0, x1, y1)) if x0 > 0 || y0 > 0 || x1 + 1 < orig_w || y1 + 1 < orig_h => {
+            let crop_w = x1 - x0 + 1;
+            let crop_h = y1 - y0 + 1;
+            let sub = image::imageops::crop_imm(&rgba, x0, y0, crop_w, crop_h).to_image();
+            let sub_bounds = sub_bounds_for_crop(bounds, orig_w, orig_h, x0, y0, x1, y1);
+            (sub, sub_bounds, true)
+        }
+        _ => (rgba, bounds, false),
+    };
+
+    let (final_img, was_resized) = match capped_overlay_dimensions(
+        cropped_img.width(),
+        cropped_img.height(),
+        MAX_OVERLAY_PREVIEW_DIM,
+    ) {
+        Some((nw, nh)) => (
+            image::imageops::resize(&cropped_img, nw, nh, image::imageops::FilterType::Nearest),
+            true,
+        ),
+        None => (cropped_img, false),
+    };
+
+    if !was_cropped && !was_resized {
+        return copy_raw();
+    }
+
+    final_img
+        .save_with_format(temp_destination, image::ImageFormat::Png)
+        .map_err(|error| CommandError {
+            code: "IO_ERROR".to_string(),
+            message: format!(
+                "Cannot write optimized overlay '{}': {error}",
+                temp_destination.display()
+            ),
+        })?;
+    Ok(next_bounds)
+}
 
 /// Sanitizes one character for spatial-result layer identifiers. Pure.
 fn sanitize_id_char(c: char) -> char {
@@ -660,13 +780,7 @@ fn raster_payload(
     })?;
     let destination = overlays_dir.join(format!("{layer_id}.png"));
     let temp_destination = overlays_dir.join(format!("{layer_id}.{}.tmp", uuid::Uuid::new_v4()));
-    std::fs::copy(raster_path, &temp_destination).map_err(|error| CommandError {
-        code: "IO_ERROR".to_string(),
-        message: format!(
-            "Cannot copy '{raster_path}' to '{}': {error}",
-            temp_destination.display()
-        ),
-    })?;
+    let bounds = write_optimized_overlay(raster_path, &temp_destination, bounds)?;
     if let Err(error) = std::fs::rename(&temp_destination, &destination) {
         let _ = std::fs::remove_file(&temp_destination);
         return Err(CommandError {
@@ -967,6 +1081,44 @@ mod tests {
         assert_eq!(
             resolve_publish_project_id(&mut conn, None, None, None),
             None
+        );
+    }
+
+    #[test]
+    fn opaque_bbox_and_sub_bounds_trim_transparent_margins_precisely() {
+        let mut img = image::RgbaImage::from_pixel(10, 8, image::Rgba([0, 0, 0, 0]));
+        img.put_pixel(2, 1, image::Rgba([100, 150, 200, 255]));
+        img.put_pixel(6, 5, image::Rgba([100, 150, 200, 255]));
+
+        let bbox = opaque_pixel_bbox(&img).expect("non-empty bbox");
+        assert_eq!(bbox, (2, 1, 6, 5));
+
+        let sub = sub_bounds_for_crop([100.0, -2.0, 110.0, 6.0], 10, 8, 2, 1, 6, 5);
+        assert!((sub[0] - 102.0).abs() < 1e-12);
+        assert!((sub[1] - 0.0).abs() < 1e-12);
+        assert!((sub[2] - 107.0).abs() < 1e-12);
+        assert!((sub[3] - 5.0).abs() < 1e-12);
+
+        // Full-frame crop preserves exact original bounds
+        let full = sub_bounds_for_crop([100.0, -2.0, 110.0, 6.0], 10, 8, 0, 0, 9, 7);
+        assert_eq!(full, [100.0, -2.0, 110.0, 6.0]);
+
+        // All-transparent image yields None
+        let empty = image::RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 0, 0]));
+        assert!(opaque_pixel_bbox(&empty).is_none());
+    }
+
+    #[test]
+    fn capped_overlay_dimensions_scales_only_oversized_rasters() {
+        assert_eq!(capped_overlay_dimensions(1000, 800, 2048), None);
+        assert_eq!(capped_overlay_dimensions(2048, 1536, 2048), None);
+        assert_eq!(
+            capped_overlay_dimensions(4096, 3072, 2048),
+            Some((2048, 1536))
+        );
+        assert_eq!(
+            capped_overlay_dimensions(3000, 4000, 2000),
+            Some((1500, 2000))
         );
     }
 }
