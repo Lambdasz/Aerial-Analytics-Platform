@@ -6,10 +6,10 @@
 
 use diesel::prelude::*;
 
-use super::ortho_metadata_struct::{
+use super::super::imaging::pipeline_validation_logic::validate_wgs84_bounds;
+use super::super::ortho_metadata_struct::{
     ImageCategory, JobRecord, StoredImageMetadata, TechnicalMetadata, UpdateOrthoImagePayload,
 };
-use super::pipeline::pipeline_validation_logic::validate_wgs84_bounds;
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::orm_schema::{import_job, ortho_image};
 

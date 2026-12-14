@@ -48,50 +48,62 @@ pub fn find_candidate_sidecar_file(image_path: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Pure: Extracts `(south, west, north, east)` from a JSON array (`[[s,w],[n,e]]` or `[w,s,e,n]`).
+fn parse_sidecar_array_bounds(arr: &[serde_json::Value]) -> Option<(f64, f64, f64, f64)> {
+    if arr.len() == 2 {
+        let c1 = arr[0].as_array()?;
+        let c2 = arr[1].as_array()?;
+        if c1.len() == 2 && c2.len() == 2 {
+            return Some((
+                c1[0].as_f64().unwrap_or(f64::NAN),
+                c1[1].as_f64().unwrap_or(f64::NAN),
+                c2[0].as_f64().unwrap_or(f64::NAN),
+                c2[1].as_f64().unwrap_or(f64::NAN),
+            ));
+        }
+    } else if arr.len() == 4 {
+        return Some((
+            arr[1].as_f64().unwrap_or(f64::NAN),
+            arr[0].as_f64().unwrap_or(f64::NAN),
+            arr[3].as_f64().unwrap_or(f64::NAN),
+            arr[2].as_f64().unwrap_or(f64::NAN),
+        ));
+    }
+    None
+}
+
+/// Pure: Extracts `(south, west, north, east)` from a JSON object with cardinal keys.
+fn parse_sidecar_object_bounds(
+    obj: &serde_json::Map<String, serde_json::Value>,
+) -> Option<(f64, f64, f64, f64)> {
+    Some((
+        obj.get("south")?.as_f64()?,
+        obj.get("west")?.as_f64()?,
+        obj.get("north")?.as_f64()?,
+        obj.get("east")?.as_f64()?,
+    ))
+}
+
 /// Reads a WGS84 bounding box from a Sidecar JSON file.
 pub fn read_sidecar_envelope(sidecar_path: &Path) -> Result<[[f64; 2]; 2], OrthoImportError> {
     let content = fs::read_to_string(sidecar_path).map_err(|e| {
         OrthoImportError::FileKorup(format!("Failed to read Sidecar JSON file: {}", e))
     })?;
-
     let meta: GenericSidecarMeta = serde_json::from_str(&content).map_err(|e| {
         OrthoImportError::FileKorup(format!("Invalid Sidecar JSON file format: {}", e))
     })?;
 
-    // Format 1: explicit west, south, east, north fields
     if let (Some(w), Some(s), Some(e), Some(n)) = (meta.west, meta.south, meta.east, meta.north) {
         return validate_envelope(s, w, n, e);
     }
 
-    // Format 2: bounds as nested array [[south, west], [north, east]]
     if let Some(val) = meta.bounds.or(meta.envelope).or(meta.coordinates) {
-        if let Some(arr) = val.as_array() {
-            if arr.len() == 2 {
-                if let (Some(c1), Some(c2)) = (arr[0].as_array(), arr[1].as_array()) {
-                    if c1.len() == 2 && c2.len() == 2 {
-                        let s = c1[0].as_f64().unwrap_or(f64::NAN);
-                        let w = c1[1].as_f64().unwrap_or(f64::NAN);
-                        let n = c2[0].as_f64().unwrap_or(f64::NAN);
-                        let e = c2[1].as_f64().unwrap_or(f64::NAN);
-                        return validate_envelope(s, w, n, e);
-                    }
-                }
-            } else if arr.len() == 4 {
-                // Format [west, south, east, north] (standard GeoJSON BBox)
-                let w = arr[0].as_f64().unwrap_or(f64::NAN);
-                let s = arr[1].as_f64().unwrap_or(f64::NAN);
-                let e = arr[2].as_f64().unwrap_or(f64::NAN);
-                let n = arr[3].as_f64().unwrap_or(f64::NAN);
-                return validate_envelope(s, w, n, e);
-            }
-        } else if let Some(obj) = val.as_object() {
-            let s = obj.get("south").and_then(|v| v.as_f64());
-            let w = obj.get("west").and_then(|v| v.as_f64());
-            let n = obj.get("north").and_then(|v| v.as_f64());
-            let e = obj.get("east").and_then(|v| v.as_f64());
-            if let (Some(s), Some(w), Some(n), Some(e)) = (s, w, n, e) {
-                return validate_envelope(s, w, n, e);
-            }
+        let parsed = val
+            .as_array()
+            .and_then(|arr| parse_sidecar_array_bounds(arr))
+            .or_else(|| val.as_object().and_then(parse_sidecar_object_bounds));
+        if let Some((s, w, n, e)) = parsed {
+            return validate_envelope(s, w, n, e);
         }
     }
 

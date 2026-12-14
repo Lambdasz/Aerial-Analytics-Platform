@@ -12,8 +12,8 @@ use std::io::{BufWriter, Read, Write};
 use std::ops::ControlFlow;
 use std::path::Path;
 
-use super::super::constants::MAX_IMAGE_DIMENSION_PX;
 use super::super::job_manager::CancellationToken;
+use super::super::ortho_constants::MAX_IMAGE_DIMENSION_PX;
 use crate::modules::module_03::error::{MapControllerError, OrthoImportError};
 
 /// Validates file format by inspecting signature/magic bytes (not just the file extension).
@@ -176,6 +176,42 @@ pub fn check_disk_space_preflight(
     Ok(())
 }
 
+/// Copies one 64 KB chunk from `src` to `writer` with cancellation and progress reporting.
+fn copy_next_stream_chunk<F: FnMut(f64)>(
+    src: &mut File,
+    writer: &mut BufWriter<File>,
+    buffer: &mut [u8],
+    bytes_copied: u64,
+    total_bytes: u64,
+    cancel_token: &CancellationToken,
+    on_progress: &mut F,
+) -> ControlFlow<Result<u64, OrthoImportError>, u64> {
+    if cancel_token.is_cancelled() {
+        return ControlFlow::Break(Err(OrthoImportError::Dibatalkan));
+    }
+    let bytes_read = match src.read(buffer) {
+        Ok(0) => return ControlFlow::Break(Ok(bytes_copied)),
+        Ok(n) => n,
+        Err(e) => {
+            return ControlFlow::Break(Err(OrthoImportError::InternalError(format!(
+                "Failed to read streaming buffer: {}",
+                e
+            ))));
+        }
+    };
+    if let Err(e) = writer.write_all(&buffer[..bytes_read]) {
+        return ControlFlow::Break(Err(OrthoImportError::InternalError(format!(
+            "Failed to write streaming buffer: {}",
+            e
+        ))));
+    }
+    let next_copied = bytes_copied + bytes_read as u64;
+    if total_bytes > 0 {
+        on_progress((next_copied as f64 / total_bytes as f64) * 100.0);
+    }
+    ControlFlow::Continue(next_copied)
+}
+
 /// Copies the original file via buffered streaming with cancellation token support and progress updates.
 pub fn stream_copy_with_cancellation<F>(
     source_path: &Path,
@@ -199,43 +235,19 @@ where
     })?;
     // Technical reason for `let mut writer` & `buffer`: `std::io::Write` + reusing a 64 KB buffer for O(1) RAM.
     let mut writer = BufWriter::new(dst);
-    let mut buffer = [0u8; 65536]; // 64 KB buffer
+    let mut buffer = [0u8; 65536];
 
-    let copy_res = std::iter::repeat(()).try_fold(
-        0u64,
-        |bytes_copied, ()| -> ControlFlow<Result<u64, OrthoImportError>, u64> {
-            if cancel_token.is_cancelled() {
-                return ControlFlow::Break(Err(OrthoImportError::Dibatalkan));
-            }
-
-            let bytes_read = match src.read(&mut buffer) {
-                Ok(0) => return ControlFlow::Break(Ok(bytes_copied)),
-                Ok(n) => n,
-                Err(e) => {
-                    return ControlFlow::Break(Err(OrthoImportError::InternalError(format!(
-                        "Failed to read streaming buffer: {}",
-                        e
-                    ))));
-                }
-            };
-
-            if let Err(e) = writer.write_all(&buffer[..bytes_read]) {
-                return ControlFlow::Break(Err(OrthoImportError::InternalError(format!(
-                    "Failed to write streaming buffer: {}",
-                    e
-                ))));
-            }
-
-            let next_copied = bytes_copied + bytes_read as u64;
-            if total_bytes > 0 {
-                let pct = (next_copied as f64 / total_bytes as f64) * 100.0;
-                on_progress(pct);
-            }
-
-            ControlFlow::Continue(next_copied)
-        },
-    );
-
+    let copy_res = std::iter::repeat(()).try_fold(0u64, |bytes_copied, ()| {
+        copy_next_stream_chunk(
+            &mut src,
+            &mut writer,
+            &mut buffer,
+            bytes_copied,
+            total_bytes,
+            cancel_token,
+            &mut on_progress,
+        )
+    });
     let bytes_copied = match copy_res {
         ControlFlow::Break(res) => res?,
         ControlFlow::Continue(total) => total,
@@ -244,6 +256,5 @@ where
     writer.flush().map_err(|e| {
         OrthoImportError::InternalError(format!("Failed to flush streaming buffer: {}", e))
     })?;
-
     Ok(bytes_copied)
 }

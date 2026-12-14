@@ -82,6 +82,55 @@ pub fn get_instance_status() -> Result<InstanceStatus, CommandError> {
     })
 }
 
+/// Records worker failure or cancellation in SQLite if the job is still marked `"running"`.
+fn record_import_worker_error(
+    store: &MapStore,
+    job_id: &str,
+    err: crate::modules::module_03::error::OrthoImportError,
+) {
+    let Ok(Some(mut rec)) = super::job_manager::load_job_record(store, job_id) else {
+        return;
+    };
+    if rec.status != "running" {
+        return;
+    }
+    if err == crate::modules::module_03::error::OrthoImportError::Dibatalkan {
+        rec.status = "cancelled".to_string();
+        rec.message = "Proses impor telah dibatalkan oleh pengguna.".to_string();
+    } else {
+        rec.status = "failed".to_string();
+        rec.error = Some(err.code().to_string());
+        rec.message = err.user_friendly_message();
+    }
+    rec.updated_at = chrono::Utc::now().to_rfc3339();
+    let _ = super::job_manager::save_job_record(store, &rec);
+}
+
+/// Executes the background worker thread for Option A or Option B import.
+fn run_import_worker(
+    store: MapStore,
+    job_id: String,
+    payload: super::types::ImportDualModePayload,
+    token: super::job_manager::CancellationToken,
+) {
+    let _job_guard = super::job_manager::JobRegistrationGuard::new(job_id.clone());
+    let res = match payload.mode.as_str() {
+        "A" | "a" => super::import_raster::execute_import_option_a(&store, &job_id, payload, token),
+        "B" | "b" => {
+            super::import_geotiff::execute_import_option_b(&store, &job_id, payload, token)
+        }
+        other => Err(
+            crate::modules::module_03::error::OrthoImportError::FormatTidakDidukung(format!(
+                "Invalid import mode '{}'. Choose Option 'A' or 'B'.",
+                other
+            )),
+        ),
+    };
+    if let Err(err) = res {
+        record_import_worker_error(&store, &job_id, err);
+    }
+}
+
 /// Starts an asynchronous orthomosaic image import job (Dual-mode: Option A or Option B).
 /// Returns a unique `job_id` for monitoring progress or cancelling the job.
 #[tauri::command]
@@ -93,7 +142,6 @@ pub fn start_import_ortho_job(
         let job_id = format!("job_{}", chrono::Utc::now().timestamp_millis());
         let token = super::job_manager::try_acquire_job(&job_id)?;
 
-        // Record initial status in the SQLite `import_job` table
         let initial_record = super::types::JobRecord {
             job_id: job_id.clone(),
             status: "running".to_string(),
@@ -108,56 +156,10 @@ pub fn start_import_ortho_job(
         super::job_manager::save_job_record(&store, &initial_record)?;
 
         let worker_job_id = job_id.clone();
-        let worker_payload = payload.clone();
         let worker_store = store.inner().clone();
-
-        // Spawn background worker thread
         std::thread::Builder::new()
             .name(format!("ortho-worker-{}", worker_job_id))
-            .spawn(move || {
-                let _job_guard =
-                    super::job_manager::JobRegistrationGuard::new(worker_job_id.clone());
-                let res = match worker_payload.mode.as_str() {
-                    "A" | "a" => super::pipeline::execute_import_option_a(
-                        &worker_store,
-                        &worker_job_id,
-                        worker_payload,
-                        token,
-                    ),
-                    "B" | "b" => super::pipeline::execute_import_option_b(
-                        &worker_store,
-                        &worker_job_id,
-                        worker_payload,
-                        token,
-                    ),
-                    other => Err(
-                        crate::modules::module_03::error::OrthoImportError::FormatTidakDidukung(
-                            format!("Invalid import mode '{}'. Choose Option 'A' or 'B'.", other),
-                        ),
-                    ),
-                };
-
-                if let Err(e) = res {
-                    // If an error occurred and the job is not already cancelled/interrupted, record failed status
-                    if let Ok(Some(mut rec)) =
-                        super::job_manager::load_job_record(&worker_store, &worker_job_id)
-                    {
-                        if rec.status == "running" {
-                            if e == crate::modules::module_03::error::OrthoImportError::Dibatalkan {
-                                rec.status = "cancelled".to_string();
-                                rec.message =
-                                    "Proses impor telah dibatalkan oleh pengguna.".to_string();
-                            } else {
-                                rec.status = "failed".to_string();
-                                rec.error = Some(e.code().to_string());
-                                rec.message = e.user_friendly_message();
-                            }
-                            rec.updated_at = chrono::Utc::now().to_rfc3339();
-                            let _ = super::job_manager::save_job_record(&worker_store, &rec);
-                        }
-                    }
-                }
-            })
+            .spawn(move || run_import_worker(worker_store, worker_job_id, payload, token))
             .map_err(|e| CommandError {
                 code: "THREAD_ERROR".to_string(),
                 message: format!("Failed to spawn worker thread: {}", e),
@@ -210,48 +212,89 @@ pub fn get_import_job_status(
     })
 }
 
-/// Validates a GeoTIFF header and extracts projection/bounding box metadata before starting an import job.
-#[tauri::command]
-pub fn inspect_geotiff_header(file_path: String) -> Result<GeotiffInspectionResult, CommandError> {
-    ipc_handler::handle_command(|| -> Result<GeotiffInspectionResult, CommandError> {
-        let path = std::path::PathBuf::from(&file_path);
-        if !path.is_file() {
-            return Err(CommandError {
-                code: "NOT_FOUND".to_string(),
-                message: format!("GeoTIFF file not found on disk: {}", file_path),
-            });
-        }
+/// Inspects a GeoTIFF file header and georeference metadata without starting an import job.
+fn inspect_geotiff_header_impl(file_path: String) -> Result<GeotiffInspectionResult, CommandError> {
+    let path = std::path::PathBuf::from(&file_path);
+    if !path.is_file() {
+        return Err(CommandError {
+            code: "NOT_FOUND".to_string(),
+            message: format!("GeoTIFF file not found on disk: {}", file_path),
+        });
+    }
 
-        let summary = super::geotiff_reader::validate_geotiff_header_fast(&path)?;
-        let filename = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("geotiff.tif")
-            .to_string();
+    let summary = super::import_geotiff::validate_geotiff_header_fast(&path)?;
+    let filename = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("geotiff.tif")
+        .to_string();
+    let file_size_bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
 
-        let file_size_bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-
-        let file = std::fs::File::open(&path).map_err(|e| CommandError {
-            code: "IO_ERROR".to_string(),
-            message: format!("Failed to open GeoTIFF file: {}", e),
+    let file = std::fs::File::open(&path).map_err(|e| CommandError {
+        code: "IO_ERROR".to_string(),
+        message: format!("Failed to open GeoTIFF file: {}", e),
+    })?;
+    // Technical reason for `let mut decoder`: `tiff::decoder::Decoder` requires `&mut self` to seek/read TIFF tags.
+    let mut decoder =
+        tiff::decoder::Decoder::new(std::io::BufReader::new(file)).map_err(|e| CommandError {
+            code: "TIFF_DECODE_ERROR".to_string(),
+            message: format!("Failed to read GeoTIFF file structure: {}", e),
         })?;
-        // Technical reason for `let mut decoder`: `tiff::decoder::Decoder` requires `&mut self` to seek/read TIFF tags.
-        let mut decoder =
-            tiff::decoder::Decoder::new(std::io::BufReader::new(file)).map_err(|e| {
-                CommandError {
-                    code: "TIFF_DECODE_ERROR".to_string(),
-                    message: format!("Failed to read GeoTIFF file structure: {}", e),
-                }
-            })?;
 
-        let georef_res = super::geotiff_reader::extract_geotiff_georeference(
-            &mut decoder,
-            summary.width,
-            summary.height,
-        );
+    let georef_res = super::import_geotiff::extract_geotiff_georeference(
+        &mut decoder,
+        summary.width,
+        summary.height,
+    );
+    Ok(build_geotiff_inspection_result(
+        file_path,
+        filename,
+        file_size_bytes,
+        summary,
+        georef_res,
+    ))
+}
 
-        match georef_res {
-            Ok(georef) => Ok(GeotiffInspectionResult {
+/// Pure: Assembles a `GeotiffInspectionResult` from header summary and optional georeference.
+fn build_geotiff_inspection_result(
+    file_path: String,
+    filename: String,
+    file_size_bytes: u64,
+    summary: super::import_geotiff::GeoTiffHeaderSummary,
+    georef_res: Result<
+        super::import_geotiff::GeoTiffGeoreference,
+        crate::modules::module_03::error::OrthoImportError,
+    >,
+) -> GeotiffInspectionResult {
+    match georef_res {
+        Ok(georef) => GeotiffInspectionResult {
+            file_path,
+            filename,
+            file_size_bytes,
+            width: summary.width,
+            height: summary.height,
+            bit_depth: summary.bit_depth,
+            has_alpha: summary.has_alpha,
+            compression: summary.compression_name,
+            has_georeference: true,
+            crs_code: Some(georef.crs_code),
+            crs_name: Some(georef.crs_string),
+            is_crs_supported: true,
+            detected_bounds: Some(super::types::ImportBoundsPayload {
+                south: georef.bounds[0][0],
+                west: georef.bounds[0][1],
+                north: georef.bounds[1][0],
+                east: georef.bounds[1][1],
+            }),
+            error_code: None,
+            error_message: None,
+        },
+        Err(e) => {
+            let is_crs_error = matches!(
+                e,
+                crate::modules::module_03::error::OrthoImportError::CrsTidakDidukung(_)
+            );
+            GeotiffInspectionResult {
                 file_path,
                 filename,
                 file_size_bytes,
@@ -260,44 +303,22 @@ pub fn inspect_geotiff_header(file_path: String) -> Result<GeotiffInspectionResu
                 bit_depth: summary.bit_depth,
                 has_alpha: summary.has_alpha,
                 compression: summary.compression_name,
-                has_georeference: true,
-                crs_code: Some(georef.crs_code),
-                crs_name: Some(georef.crs_string),
-                is_crs_supported: true,
-                detected_bounds: Some(super::types::ImportBoundsPayload {
-                    south: georef.bounds[0][0],
-                    west: georef.bounds[0][1],
-                    north: georef.bounds[1][0],
-                    east: georef.bounds[1][1],
-                }),
-                error_code: None,
-                error_message: None,
-            }),
-            Err(e) => {
-                let is_crs_error = matches!(
-                    e,
-                    crate::modules::module_03::error::OrthoImportError::CrsTidakDidukung(_)
-                );
-                Ok(GeotiffInspectionResult {
-                    file_path,
-                    filename,
-                    file_size_bytes,
-                    width: summary.width,
-                    height: summary.height,
-                    bit_depth: summary.bit_depth,
-                    has_alpha: summary.has_alpha,
-                    compression: summary.compression_name,
-                    has_georeference: !is_crs_error,
-                    crs_code: None,
-                    crs_name: None,
-                    is_crs_supported: false,
-                    detected_bounds: None,
-                    error_code: Some(e.code().to_string()),
-                    error_message: Some(e.user_friendly_message()),
-                })
+                has_georeference: !is_crs_error,
+                crs_code: None,
+                crs_name: None,
+                is_crs_supported: false,
+                detected_bounds: None,
+                error_code: Some(e.code().to_string()),
+                error_message: Some(e.user_friendly_message()),
             }
         }
-    })
+    }
+}
+
+/// Validates a GeoTIFF header and extracts projection/bounding box metadata before starting an import job.
+#[tauri::command]
+pub fn inspect_geotiff_header(file_path: String) -> Result<GeotiffInspectionResult, CommandError> {
+    ipc_handler::handle_command(|| inspect_geotiff_header_impl(file_path))
 }
 
 /// Returns the absolute canonical path of the `map_storage` directory for frontend `resolveImageSrc`.

@@ -15,11 +15,9 @@ use std::ops::ControlFlow;
 
 use rayon::prelude::*;
 
+use super::streaming_resampler_logic::{resample_buffer_parallel, ChannelCount};
 use crate::modules::module_03::error::OrthoImportError;
-use crate::modules::module_03::ortho_source::constants::MAX_PROGRESSIVE_JPEG_PIXELS;
-use crate::modules::module_03::ortho_source::streaming_resampler::{
-    resample_buffer_parallel, ChannelCount,
-};
+use crate::modules::module_03::ortho_source::ortho_constants::MAX_PROGRESSIVE_JPEG_PIXELS;
 
 /// Result of inspecting SOF markers from a JPEG header buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +32,97 @@ pub enum JpegHeaderProbe {
     NotFoundInPrefix,
 }
 
+/// Pure: Validates JPEG SOF coding, precision (8-bit), and channel count (non-CMYK).
+fn validate_jpeg_sof_marker(marker: u8, buf: &[u8], i: usize) -> Result<(), OrthoImportError> {
+    if matches!(marker, 0xC9..=0xCB | 0xCD..=0xCF) {
+        return Err(OrthoImportError::FormatTidakDidukung(
+            "Arithmetic-coded JPEG (SOF9/SOF10) is not supported. Please save the image using standard Huffman coding."
+                .to_string(),
+        ));
+    }
+    if !(0xC0..=0xC7).contains(&marker) || marker == 0xC4 || i + 9 >= buf.len() {
+        return Ok(());
+    }
+    if buf[i + 4] == 12 {
+        return Err(OrthoImportError::FormatTidakDidukung(
+            "12-bit JPEG is not supported. Only 8-bit JPEG is supported.".to_string(),
+        ));
+    }
+    if buf[i + 9] == 4 {
+        return Err(OrthoImportError::FormatTidakDidukung(
+            "4-component JPEG (CMYK/YCCK) is not supported. Please convert the image to RGB color space."
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Pure: Extracts `(is_progressive, width, height)` for SOF0/SOF1/SOF2 markers.
+fn probe_sof_dimensions(
+    marker: u8,
+    buf: &[u8],
+    i: usize,
+) -> Result<Option<JpegHeaderProbe>, OrthoImportError> {
+    if !matches!(marker, 0xC0..=0xC2) {
+        return Ok(None);
+    }
+    let height = ((buf[i + 5] as u32) << 8) | (buf[i + 6] as u32);
+    let width = ((buf[i + 7] as u32) << 8) | (buf[i + 8] as u32);
+    let is_progressive = marker == 0xC2;
+
+    if is_progressive {
+        let total_pixels = width as u64 * height as u64;
+        if total_pixels > MAX_PROGRESSIVE_JPEG_PIXELS {
+            return Err(OrthoImportError::MelebihiBatas {
+                width,
+                height,
+                max_dimension: 6324,
+                message: format!(
+                    "Progressive JPEG at {}x{} ({:.1} MP) exceeds the 40 MP safety limit. Please save the image as baseline JPEG or PNG.",
+                    width,
+                    height,
+                    total_pixels as f64 / 1_000_000.0
+                ),
+            });
+        }
+    }
+    Ok(Some(JpegHeaderProbe::Found {
+        is_progressive,
+        width,
+        height,
+    }))
+}
+
+/// Pure: Advances one marker step while scanning a JPEG byte slice for an SOF marker.
+fn scan_jpeg_marker_step(
+    buf: &[u8],
+    i: usize,
+) -> ControlFlow<Result<JpegHeaderProbe, OrthoImportError>, usize> {
+    if i + 8 >= buf.len() {
+        return ControlFlow::Break(Ok(JpegHeaderProbe::NotFoundInPrefix));
+    }
+    if buf[i] != 0xFF {
+        return ControlFlow::Continue(i + 1);
+    }
+    let marker = buf[i + 1];
+    if marker == 0xFF || marker == 0x00 {
+        return ControlFlow::Continue(i + 1);
+    }
+    if (0xD0..=0xD9).contains(&marker) {
+        return ControlFlow::Continue(i + 2);
+    }
+    if let Err(err) = validate_jpeg_sof_marker(marker, buf, i) {
+        return ControlFlow::Break(Err(err));
+    }
+    match probe_sof_dimensions(marker, buf, i) {
+        Ok(Some(probe)) => return ControlFlow::Break(Ok(probe)),
+        Err(err) => return ControlFlow::Break(Err(err)),
+        Ok(None) => {}
+    }
+    let segment_len = ((buf[i + 2] as usize) << 8) | (buf[i + 3] as usize);
+    ControlFlow::Continue(i + 2 + segment_len)
+}
+
 /// Purely parses JPEG SOF header markers from a byte slice (`&[u8]`) with no disk access.
 pub fn parse_jpeg_sof_from_bytes(buf: &[u8]) -> Result<JpegHeaderProbe, OrthoImportError> {
     if buf.len() < 4 || buf[0] != 0xFF || buf[1] != 0xD8 {
@@ -42,99 +131,7 @@ pub fn parse_jpeg_sof_from_bytes(buf: &[u8]) -> Result<JpegHeaderProbe, OrthoImp
         ));
     }
 
-    let scan = std::iter::repeat(()).try_fold(
-        2usize,
-        |i, ()| -> ControlFlow<Result<JpegHeaderProbe, OrthoImportError>, usize> {
-            if i + 8 >= buf.len() {
-                return ControlFlow::Break(Ok(JpegHeaderProbe::NotFoundInPrefix));
-            }
-            if buf[i] != 0xFF {
-                return ControlFlow::Continue(i + 1);
-            }
-
-            let marker = buf[i + 1];
-            if marker == 0xFF || marker == 0x00 {
-                return ControlFlow::Continue(i + 1);
-            }
-
-            if (0xD0..=0xD9).contains(&marker) {
-                return ControlFlow::Continue(i + 2);
-            }
-
-            let segment_len = ((buf[i + 2] as usize) << 8) | (buf[i + 3] as usize);
-
-            // Reject Arithmetic Coding (SOF9/10/11/13..15)
-            if marker == 0xC9
-                || marker == 0xCA
-                || marker == 0xCB
-                || (0xCD..=0xCF).contains(&marker)
-            {
-                return ControlFlow::Break(Err(OrthoImportError::FormatTidakDidukung(
-                    "Arithmetic-coded JPEG (SOF9/SOF10) is not supported. Please save the image using standard Huffman coding."
-                        .to_string(),
-                )));
-            }
-
-            // Validate precision & component count in SOF marker
-            if (0xC0..=0xC7).contains(&marker) && marker != 0xC4 && i + 9 < buf.len() {
-                let precision = buf[i + 4];
-                if precision == 12 {
-                    return ControlFlow::Break(Err(OrthoImportError::FormatTidakDidukung(
-                        "12-bit JPEG is not supported. Only 8-bit JPEG is supported.".to_string(),
-                    )));
-                }
-                let components = buf[i + 9];
-                if components == 4 {
-                    return ControlFlow::Break(Err(OrthoImportError::FormatTidakDidukung(
-                        "4-component JPEG (CMYK/YCCK) is not supported. Please convert the image to RGB color space."
-                            .to_string(),
-                    )));
-                }
-            }
-
-            // SOF2: Progressive DCT
-            if marker == 0xC2 {
-                let height = ((buf[i + 5] as u32) << 8) | (buf[i + 6] as u32);
-                let width = ((buf[i + 7] as u32) << 8) | (buf[i + 8] as u32);
-                let total_pixels = width as u64 * height as u64;
-
-                if total_pixels > MAX_PROGRESSIVE_JPEG_PIXELS {
-                    return ControlFlow::Break(Err(OrthoImportError::MelebihiBatas {
-                        width,
-                        height,
-                        max_dimension: 6324,
-                        message: format!(
-                            "Progressive JPEG at {}x{} ({:.1} MP) exceeds the 40 MP safety limit. Please save the image as baseline JPEG or PNG.",
-                            width,
-                            height,
-                            total_pixels as f64 / 1_000_000.0
-                        ),
-                    }));
-                }
-
-                return ControlFlow::Break(Ok(JpegHeaderProbe::Found {
-                    is_progressive: true,
-                    width,
-                    height,
-                }));
-            }
-
-            // SOF0 / SOF1: Baseline / Extended sequential
-            if marker == 0xC0 || marker == 0xC1 {
-                let height = ((buf[i + 5] as u32) << 8) | (buf[i + 6] as u32);
-                let width = ((buf[i + 7] as u32) << 8) | (buf[i + 8] as u32);
-                return ControlFlow::Break(Ok(JpegHeaderProbe::Found {
-                    is_progressive: false,
-                    width,
-                    height,
-                }));
-            }
-
-            ControlFlow::Continue(i + 2 + segment_len)
-        },
-    );
-
-    match scan {
+    match std::iter::repeat(()).try_fold(2usize, |i, ()| scan_jpeg_marker_step(buf, i)) {
         ControlFlow::Break(res) => res,
         ControlFlow::Continue(_) => Ok(JpegHeaderProbe::NotFoundInPrefix),
     }

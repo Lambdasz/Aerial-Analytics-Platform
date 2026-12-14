@@ -3,8 +3,8 @@
 use std::fs;
 
 use crate::modules::module_03::db_io::MapStore;
+use crate::modules::module_03::ortho_source::import_geotiff::execute_import_option_b;
 use crate::modules::module_03::ortho_source::job_manager::CancellationToken;
-use crate::modules::module_03::ortho_source::pipeline::execute_import_option_b;
 use crate::modules::module_03::ortho_source::store::{
     delete_ortho_db_records_with_conn, get_images_dir,
 };

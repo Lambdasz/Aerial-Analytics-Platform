@@ -10,7 +10,7 @@ use std::path::Path;
 
 use exif::{Exif, In, Reader, Tag, Value};
 
-use super::ortho_metadata_struct::ExifSummary;
+use super::super::ortho_metadata_struct::ExifSummary;
 use crate::modules::module_03::error::OrthoImportError;
 
 /// Reads EXIF metadata from a JPEG or TIFF image file.
