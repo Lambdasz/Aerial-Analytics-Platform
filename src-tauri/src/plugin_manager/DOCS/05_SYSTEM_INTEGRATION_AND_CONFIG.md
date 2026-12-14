@@ -28,7 +28,7 @@ Module 2 uses dependencies already declared in `src-tauri/Cargo.toml` and `packa
 ## 3. Tauri Managed State & Command Registration (`src-tauri/src/lib.rs`)
 
 - **`AppState` & `ResultStore` (`src-tauri/src/lib.rs`)**:
-  - `plugins: Arc<RwLock<PluginRegistry>>` — initialized at startup from `discover_plugins` + `load_plugin_state` (`plugin_state.yaml`) + `apply_state_to_registry`.
+  - `plugins: Arc<RwLock<PluginRegistry>>` — initialized at startup from `discover_plugins` + `load_plugin_state` (`plugin_state.yaml`) + `with_applied_state`.
   - `jobs: Arc<RwLock<ActiveJobTracker>>` — in-memory tracker for active and completed plugin jobs.
   - `state_path: Option<PathBuf>` — optional path override for `plugin_state.yaml` persistence.
   - `db: Arc<Mutex<rusqlite::Connection>>` — shared SQLite connection retained for sibling modules.

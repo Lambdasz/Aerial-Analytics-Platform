@@ -18,8 +18,8 @@ Domain 2 manages the physical lifecycle of plugins (staging, validating, and ins
 | `src-tauri/src/commands/plugins.rs` | Imperative (IPC) | Thin Tauri command wrappers (`install_plugin`, `remove_plugin`, `set_plugin_status`, `update_plugin_config`) |
 | `src-tauri/src/plugin_manager/lifecycle/mod.rs` | Facade | Re-exports `*_internal` operations and state-store I/O helpers |
 | `src-tauri/src/plugin_manager/lifecycle/install_validator.rs` | Pure Core | Staged root resolution (`plugin.yaml` at root or single top-level dir), install preconditions, bundle assembly, and `validate_custom_parameters` |
-| `src-tauri/src/plugin_manager/lifecycle/state_planner.rs` | Pure Core | Immutable `PluginStateStore` transition planners (`with_*_state`) and `plan_plugin_removal` |
-| `src-tauri/src/plugin_manager/lifecycle/state_io.rs` | Imperative Shell | `plugin_state.yaml` load/atomic save, state path resolution, `apply_state_to_registry`, `spawn_blocking` wrappers, and active-job checks |
+| `src-tauri/src/plugin_manager/lifecycle/state_planner.rs` | Pure Core | Immutable `PluginStateStore` & `PluginRegistry` transition planners (`with_*`, `with_applied_state`) and `plan_plugin_removal` |
+| `src-tauri/src/plugin_manager/lifecycle/state_io.rs` | Imperative Shell | `plugin_state.yaml` load/atomic save, state path resolution, `spawn_blocking` wrappers, and active-job checks |
 | `src-tauri/src/plugin_manager/lifecycle/archive_io.rs` | Imperative Shell | Safe ZIP staging, Zip-Slip & symlink defenses (`verify_and_extract_entry`), Unix executable permission preservation, and atomic/recursive directory commit |
 | `src-tauri/src/plugin_manager/lifecycle/operations_io.rs` | Imperative Shell | End-to-end async orchestrators (`install_plugin_internal`, `remove_plugin_internal`, `set_plugin_status_internal`, `update_plugin_config_internal`) |
 | `src-tauri/src/plugin_manager/lifecycle/tests/` | Tests | Split unit and integration test suites for pure validators, planners, archive/state I/O, install, removal, config, and status |
@@ -36,7 +36,7 @@ Domain 2 manages the physical lifecycle of plugins (staging, validating, and ins
 | **`update_plugin_config`** | `#[tauri::command]` (`commands/plugins.rs`) | `plugin_id: String, custom_params: Value, state: State<'_, AppState>` | `Result<(), CommandError>` | **Pure Validation + Blocking State Write** | Validates parameter overrides against `plugin.yaml` (`min`, `max`, `options`, types) via `validate_custom_parameters`, persists `plugin_state.yaml`, and updates in-memory defaults. |
 | **`load_plugin_state`** | `pub(crate)` (`lifecycle/state_io.rs`) | `state_path: &Path` | `Result<PluginStateStore, PluginError>` | **I/O (Read FS)** | Reads and parses `plugin_state.yaml` (returning `PluginStateStore::default()` when absent; ignores legacy `plugin_state.json`). |
 | **`save_plugin_state`** | `pub(crate)` (`lifecycle/state_io.rs`) | `state_path: &Path, state: &PluginStateStore` | `Result<(), PluginError>` | **I/O (Atomic Write FS)** | Serializes YAML to a PID-scoped temp file (`plugin_state.yaml.tmp.<pid>`), calls `sync_all()`, and atomically renames over `plugin_state.yaml`. |
-| **`apply_state_to_registry`** | `pub(crate)` (`lifecycle/state_io.rs`) | `registry: &mut PluginRegistry, store: &PluginStateStore` | `()` | **In-memory Mutation** | Applies persisted `enabled`, `custom_parameters`, and `last_healthcheck` flags onto discovered registry bundles. |
+| **`with_applied_state`** | `pub(crate)` (`lifecycle/state_planner.rs`) | `registry: &PluginRegistry, store: &PluginStateStore` | `PluginRegistry` | **Pure Function** | Returns a new `PluginRegistry` with persisted `enabled`, `custom_parameters`, and `last_healthcheck` flags applied onto discovered bundles. |
 
 ---
 
