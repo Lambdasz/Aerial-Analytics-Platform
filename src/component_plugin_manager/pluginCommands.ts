@@ -14,22 +14,6 @@ import type {
   TargetDescriptorDto,
 } from "../types/plugin";
 
-export interface CommandError {
-  code: string;
-  message: string;
-}
-
-export function isCommandError(error: unknown): error is CommandError {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    "message" in error &&
-    typeof (error as Record<string, unknown>).code === "string" &&
-    typeof (error as Record<string, unknown>).message === "string"
-  );
-}
-
 export function formatErrorMessage(error: unknown): string {
   return localizeError(error);
 }
@@ -38,25 +22,23 @@ export function formatErrorMessage(error: unknown): string {
 // 1. Discovery & Registry Commands
 // ---------------------------------------------------------------------------
 
-export async function getInstalledPlugins(): Promise<PluginSummary[]> {
+export function getInstalledPlugins(): Promise<PluginSummary[]> {
   return invoke<PluginSummary[]>("get_installed_plugins");
 }
 
-export async function reloadPlugins(): Promise<PluginSummary[]> {
+export function reloadPlugins(): Promise<PluginSummary[]> {
   return invoke<PluginSummary[]>("reload_plugins");
 }
 
-export async function getPluginDetails(pluginId: string): Promise<PluginDetailsDto> {
+export function getPluginDetails(pluginId: string): Promise<PluginDetailsDto> {
   return invoke<PluginDetailsDto>("get_plugin_details", { pluginId });
 }
 
-export async function queryCompatiblePlugins(
-  target: TargetDescriptorDto,
-): Promise<PluginSummary[]> {
+export function queryCompatiblePlugins(target: TargetDescriptorDto): Promise<PluginSummary[]> {
   return invoke<PluginSummary[]>("query_compatible_plugins", { target });
 }
 
-export async function checkPluginHealth(pluginId: string): Promise<HealthStatusDto> {
+export function checkPluginHealth(pluginId: string): Promise<HealthStatusDto> {
   return invoke<HealthStatusDto>("check_plugin_health", { pluginId });
 }
 
@@ -64,22 +46,19 @@ export async function checkPluginHealth(pluginId: string): Promise<HealthStatusD
 // 2. Lifecycle & State Commands
 // ---------------------------------------------------------------------------
 
-export async function installPlugin(archivePath: string): Promise<PluginSummary> {
+export function installPlugin(archivePath: string): Promise<PluginSummary> {
   return invoke<PluginSummary>("install_plugin", { archivePath });
 }
 
-export async function removePlugin(pluginId: string): Promise<void> {
+export function removePlugin(pluginId: string): Promise<void> {
   return invoke<void>("remove_plugin", { pluginId });
 }
 
-export async function setPluginStatus(pluginId: string, enabled: boolean): Promise<void> {
+export function setPluginStatus(pluginId: string, enabled: boolean): Promise<void> {
   return invoke<void>("set_plugin_status", { pluginId, enabled });
 }
 
-export async function setPluginsStatus(
-  pluginIds: string[],
-  enabled: boolean,
-): Promise<PluginSummary[]> {
+export function setPluginsStatus(pluginIds: string[], enabled: boolean): Promise<PluginSummary[]> {
   return invoke<PluginSummary[]>("set_plugins_status", { pluginIds, enabled });
 }
 
@@ -88,7 +67,7 @@ export async function setPluginsStatus(
  *
  * @note Backend handler `plugin_manager::lifecycle::update_plugin_config` is registered in `lib.rs`.
  */
-export async function updatePluginConfig(
+export function updatePluginConfig(
   pluginId: string,
   customParams: Record<string, unknown>,
 ): Promise<void> {
@@ -99,29 +78,29 @@ export async function updatePluginConfig(
 // 3. Execution & Supervisor Commands
 // ---------------------------------------------------------------------------
 
-export async function startPluginJob(request: StartJobRequestDto): Promise<JobHandleDto> {
+export function startPluginJob(request: StartJobRequestDto): Promise<JobHandleDto> {
   return invoke<JobHandleDto>("start_plugin_job", { request });
 }
 
-export async function abortPluginJob(jobId: string): Promise<void> {
+export function abortPluginJob(jobId: string): Promise<void> {
   return invoke<void>("abort_plugin_job", { jobId });
 }
 
-export async function getJobStatus(jobId: string): Promise<JobStatusDto> {
+export function getJobStatus(jobId: string): Promise<JobStatusDto> {
   return invoke<JobStatusDto>("get_job_status", { jobId });
 }
 
-export async function getJobResult(jobId: string): Promise<StandardJobResult> {
+export function getJobResult(jobId: string): Promise<StandardJobResult> {
   return invoke<StandardJobResult>("get_job_result", { jobId });
 }
 
-export async function inspectPluginBatch(
+export function inspectPluginBatch(
   request: StartPluginBatchRequest,
 ): Promise<BatchPreflightReport> {
   return invoke<BatchPreflightReport>("inspect_plugin_batch", { request });
 }
 
-export async function startPluginBatch(request: StartPluginBatchRequest): Promise<TaskSnapshot> {
+export function startPluginBatch(request: StartPluginBatchRequest): Promise<TaskSnapshot> {
   return invoke<TaskSnapshot>("start_plugin_batch", { request });
 }
 
@@ -141,11 +120,11 @@ export interface PluginAssetStatus {
   present: boolean;
 }
 
-export async function getPluginAssets(pluginId: string): Promise<PluginAssetStatus[]> {
+export function getPluginAssets(pluginId: string): Promise<PluginAssetStatus[]> {
   return invoke<PluginAssetStatus[]>("get_plugin_assets", { pluginId });
 }
 
 /** Starts downloading every missing asset; progress arrives as background task events. */
-export async function downloadPluginAssets(pluginId: string): Promise<TaskSnapshot> {
+export function downloadPluginAssets(pluginId: string): Promise<TaskSnapshot> {
   return invoke<TaskSnapshot>("download_plugin_assets", { pluginId });
 }

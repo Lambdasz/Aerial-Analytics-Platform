@@ -429,7 +429,7 @@
 //!   which every plugin process gets in `AAP_PLUGIN_ASSETS_DIR`.
 //! - [`plugin_manager::executor`] — request validation against `plugin.yaml` (parameter types/ranges/options and MIME type, before any process starts), async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::batch`] — pure batch planner and sequential async runner across Project / Session / Image targets integrated with [`services::background_tasks`].
-//! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
+//! - [`plugin_manager::result_store`] — Diesel ORM persistence (`ResultStore`) for per-image plugin metrics and artifacts (`plugin_image_result`).
 //! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale ones no stored result references (older than 7 days, or `AAP_JOB_RETENTION_DAYS`).
 //! - `commands::plugins` & `commands::plugin_batch` — thin Tauri IPC command wrappers for Module 2.
 //!
@@ -697,8 +697,6 @@
 //! - `modules::module_09::layer` — GeoJSON import tally and the plot map layer
 //!   (popup with area, perimeter and latest indicators).
 //! - `plot` — GeoJSON parser (`plot::parse_plots`) behind `import_plots_into_project`.
-//! - `plot_api` — **deprecated** legacy contract; its functions return an error
-//!   that names the replacement command.
 //!
 //! ### Tauri Commands
 //!
@@ -865,7 +863,6 @@ fn greet(name: &str) -> String {
 }
 
 pub mod models;
-pub mod plot_api;
 
 /// Discovers and registers plugins from a specified directory, restoring persisted state if present.
 pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
@@ -1128,9 +1125,8 @@ pub fn run() {
             {
                 eprintln!("warning: could not initialize the temporal comparison schema: {err}");
             }
-            if let Err(err) =
-                plugin_manager::result_store::migrate_result_schema(&db_conn)
-            {
+            let result_store = plugin_manager::result_store::ResultStore::new(db_path.clone());
+            if let Err(err) = result_store.migrate() {
                 eprintln!("warning: could not initialize the plugin result schema: {err}");
             }
             let map_store = modules::module_03::MapStore::new(db_path.clone());
@@ -1155,7 +1151,7 @@ pub fn run() {
             // Stale, unreferenced plugin run folders (including those written
             // to the OS temp folder before runs moved to app data) are removed
             // off the startup path.
-            let runs_db = Arc::clone(&db);
+            let sweep_results = result_store.clone();
             let run_roots = vec![app_data.join("plugin_runs"), std::env::temp_dir()];
             let retention = plugin_manager::executor::retention_from_setting(
                 std::env::var(plugin_manager::executor::JOB_RETENTION_ENV)
@@ -1163,8 +1159,11 @@ pub fn run() {
                     .as_deref(),
             );
             std::thread::spawn(move || {
-                let removed =
-                    plugin_manager::executor::sweep_stale_job_dirs(&runs_db, &run_roots, retention);
+                let removed = plugin_manager::executor::sweep_stale_job_dirs(
+                    &sweep_results,
+                    &run_roots,
+                    retention,
+                );
                 if removed > 0 {
                     eprintln!("info: removed {removed} stale plugin run folder(s)");
                 }
@@ -1193,6 +1192,7 @@ pub fn run() {
             app.manage(services::background_tasks::BackgroundTasks::default());
             app.manage(modules::module_01::orm::SessionStore::new(db_path));
             app.manage(map_store);
+            app.manage(result_store);
             app.manage(AppState {
                 plugins: Arc::new(RwLock::new(registry)),
                 jobs: Arc::new(RwLock::new(ActiveJobTracker::new())),

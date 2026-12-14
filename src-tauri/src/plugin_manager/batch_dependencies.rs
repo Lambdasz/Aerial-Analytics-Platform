@@ -11,14 +11,13 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::path::Path;
 
-use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::batch::PlannedPlugin;
 use super::error::CommandError;
 use super::models::PluginArtifactConsumption;
-use super::result_store::{self, StoredArtifact};
+use super::result_store::{ResultStore, StoredArtifact};
 
 /// Minimal artifact metadata captured from a completed upstream plugin run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -408,15 +407,15 @@ pub(crate) fn resolve_chained_parameters(
     ChainResolution::Ready(params)
 }
 
-/// Loads stored artifact paths from `plugin_image_result` for all `(from_plugin, artifact)` rules
-/// referenced by `selected` without a preceding in-batch producer, filtering out entries whose
-/// files no longer exist per `path_exists`.
+/// Loads stored artifact paths from `plugin_image_result` via [`ResultStore`] for all
+/// `(from_plugin, artifact)` rules referenced by `selected` without a preceding in-batch
+/// producer, filtering out entries whose files no longer exist per `path_exists`.
 ///
 /// # Purity
-/// Imperative shell helper: queries SQLite `plugin_image_result` and calls the caller-provided
+/// Imperative shell helper: queries Diesel [`ResultStore`] and calls the caller-provided
 /// `path_exists` predicate.
 pub(crate) fn load_verified_stored_artifacts(
-    conn: &Connection,
+    store: &ResultStore,
     image_ids: &[Uuid],
     selected: &[PlannedPlugin],
     path_exists: impl Fn(&Path) -> bool,
@@ -456,17 +455,12 @@ pub(crate) fn load_verified_stored_artifacts(
 
     let mut verified = HashMap::new();
     for (producer_id, artifact_key) in queries_needed {
-        let rows = result_store::stored_artifacts_for_images(
-            conn,
-            &image_id_strings,
-            &producer_id,
-            &artifact_key,
-            None,
-        )
-        .map_err(|err| CommandError {
-            code: "DB_ERROR".to_string(),
-            message: format!("Failed to query stored upstream plugin artifacts: {err}"),
-        })?;
+        let rows = store
+            .stored_artifacts_for_images(&image_id_strings, &producer_id, &artifact_key, None)
+            .map_err(|err| CommandError {
+                code: "DB_ERROR".to_string(),
+                message: format!("Failed to query stored upstream plugin artifacts: {err}"),
+            })?;
 
         for (img_str, StoredArtifact { file_path, format }) in rows {
             if !path_exists(Path::new(&file_path)) {
@@ -487,7 +481,6 @@ pub(crate) fn load_verified_stored_artifacts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusqlite::Connection;
     use std::collections::BTreeMap;
 
     fn plugin(id: &str, name: &str, consumes: Vec<PluginArtifactConsumption>) -> PlannedPlugin {
@@ -792,38 +785,37 @@ mod tests {
 
     #[test]
     fn load_verified_stored_artifacts_skips_deleted_files_on_disk() {
-        let conn = Connection::open_in_memory().unwrap();
-        result_store::migrate_result_schema(&conn).unwrap();
+        let store = ResultStore::in_memory();
         let img1 = Uuid::new_v4();
         let img2 = Uuid::new_v4();
 
-        result_store::upsert_result(
-            &conn,
-            &img1.to_string(),
-            None,
-            "rgb-vegetation-detection",
-            None,
-            &serde_json::json!({}),
-            &serde_json::json!({
-                "vegetation_mask": { "file_path": "/present/mask1.png", "format": "image/png" }
-            }),
-        )
-        .unwrap();
-        result_store::upsert_result(
-            &conn,
-            &img2.to_string(),
-            None,
-            "rgb-vegetation-detection",
-            None,
-            &serde_json::json!({}),
-            &serde_json::json!({
-                "vegetation_mask": { "file_path": "/missing/mask2.png", "format": "image/png" }
-            }),
-        )
-        .unwrap();
+        store
+            .upsert_result(
+                &img1.to_string(),
+                None,
+                "rgb-vegetation-detection",
+                None,
+                &serde_json::json!({}),
+                &serde_json::json!({
+                    "vegetation_mask": { "file_path": "/present/mask1.png", "format": "image/png" }
+                }),
+            )
+            .unwrap();
+        store
+            .upsert_result(
+                &img2.to_string(),
+                None,
+                "rgb-vegetation-detection",
+                None,
+                &serde_json::json!({}),
+                &serde_json::json!({
+                    "vegetation_mask": { "file_path": "/missing/mask2.png", "format": "image/png" }
+                }),
+            )
+            .unwrap();
 
         let selected = vec![plugin("veg-cov", "Veg Cov", vec![m4_consume()])];
-        let verified = load_verified_stored_artifacts(&conn, &[img1, img2], &selected, |p| {
+        let verified = load_verified_stored_artifacts(&store, &[img1, img2], &selected, |p| {
             p == Path::new("/present/mask1.png")
         })
         .unwrap();
@@ -844,22 +836,21 @@ mod tests {
 
     #[test]
     fn evaluate_and_resolve_respect_distinct_format_prefixes_for_shared_stored_artifact() {
-        let conn = Connection::open_in_memory().unwrap();
-        result_store::migrate_result_schema(&conn).unwrap();
+        let store = ResultStore::in_memory();
         let img = Uuid::new_v4();
 
-        result_store::upsert_result(
-            &conn,
-            &img.to_string(),
-            None,
-            "rgb-vegetation-detection",
-            None,
-            &serde_json::json!({}),
-            &serde_json::json!({
-                "vegetation_mask": { "file_path": "/present/mask1.png", "format": "image/png" }
-            }),
-        )
-        .unwrap();
+        store
+            .upsert_result(
+                &img.to_string(),
+                None,
+                "rgb-vegetation-detection",
+                None,
+                &serde_json::json!({}),
+                &serde_json::json!({
+                    "vegetation_mask": { "file_path": "/present/mask1.png", "format": "image/png" }
+                }),
+            )
+            .unwrap();
 
         let tiff_consumer = plugin(
             "c-tiff",
@@ -885,7 +876,7 @@ mod tests {
         );
 
         let selected = vec![tiff_consumer.clone(), png_consumer.clone()];
-        let verified = load_verified_stored_artifacts(&conn, &[img], &selected, |_| true).unwrap();
+        let verified = load_verified_stored_artifacts(&store, &[img], &selected, |_| true).unwrap();
 
         let installed = HashMap::from([
             (tiff_consumer.id.clone(), tiff_consumer.clone()),

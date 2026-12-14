@@ -103,13 +103,4 @@ export const tasks: Translation<typeof en> = {
   "tasks.batch.work.warnSub": "Sebagian analisis gagal atau melewati batas waktu.",
   "tasks.batch.work.cancelledSub": "Analisis batch dihentikan oleh pengguna.",
   "tasks.batch.work.failedSub": "Analisis batch gagal.",
-
-  "tasks.bar.ariaLabel": "Bilah status",
-  "tasks.bar.scoring": "Menilai kualitas · {done}/{total}",
-  "tasks.bar.batch": "Menjalankan analisis · {done}/{total}",
-  "tasks.bar.allDone": "Semua tugas selesai",
-  "tasks.bar.moreTasks_other": ", {count} tugas lain",
-  "tasks.bar.plusTasks_other": "+{count} tugas",
-  "tasks.bar.labelOpen": "Tugas latar belakang: {text}{more}. Klik untuk menyembunyikan detail.",
-  "tasks.bar.labelClosed": "Tugas latar belakang: {text}{more}. Klik untuk melihat detail.",
 };

@@ -40,8 +40,7 @@
 //! | [`executor`] | Domain 3: async subprocess supervision, timeout enforcement, progress streaming, and result validation |
 //! | [`batch`] | Pure batch planner and sequential async runner for Project / Session / Image multi-plugin execution |
 //! | [`payload`] | Compatibility shim for Module 1 (`ImageMetadata`, preflight checks, and `payload.yaml` assembly) |
-//! | [`result_handler`] | Compatibility shim for Module 9 (`ExecutionResult`, `result.yaml` parsing, and run history) |
-//! | [`result_store`] | Impure SQLite persistence for per-image plugin metrics and artifact paths (`plugin_image_result`) |
+//! | [`result_store`] | Diesel ORM persistence for per-image plugin metrics and artifact paths (`plugin_image_result`) |
 //!
 //! ## Purity Boundary
 //!
@@ -69,5 +68,4 @@ pub mod lifecycle;
 pub mod models;
 pub mod payload;
 pub mod registry;
-pub mod result_handler;
 pub mod result_store;

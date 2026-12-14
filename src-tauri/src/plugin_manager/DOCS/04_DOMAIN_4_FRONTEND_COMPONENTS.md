@@ -29,11 +29,10 @@ All frontend Module 2 source files live under `src/component_plugin_manager/`, `
 | `src/component_plugin_manager/PluginContractModal.tsx` (`PluginContractModal`) | Presentation Modal | Displays unified `plugin.yaml` contract metadata, parameters, inputs, outputs, and formatted Raw YAML inspection (`formatRawYaml`) |
 | `src/component_plugin_manager/PluginConfigModal.tsx` (`PluginConfigModal`) | Stateful Modal | Loads plugin parameter schema & `custom_parameters`, validates edits with `validateParams`, and persists defaults via `update_plugin_config` |
 | `src/component_plugin_manager/PluginResultCard.tsx` (`PluginResultCard`) | Presentation Card | Formats scalar metrics, lists verified output artifacts with bounds, and exposes Raw YAML output inspection (`formatRawYaml`) |
-| `src/component_plugin_manager/DynamicParamForm.tsx` (`DynamicParamForm`, `RenderDynamicInput`) | Presentation Components | Maps `number`, `select`, `boolean`, and `string` `ParameterDefinition` entries to Blueprint.js `<NumericInput>`, `<HTMLSelect>`, `<Switch>`, and `<InputGroup>` controls |
+| `src/component_plugin_manager/DynamicParamForm.tsx` (`DynamicParamForm`) | Presentation Components | Maps `number`, `select`, `boolean`, and `string` `ParameterDefinition` entries to Blueprint.js `<NumericInput>`, `<HTMLSelect>`, `<Switch>`, and `<InputGroup>` controls |
 | `src/component_plugin_manager/validation.ts` (`validateParams`) | Pure Function | Validates parameter values against `min`, `max`, `options`, and finite-number rules, returning `ValidationResult<Record<string, unknown>>` |
-| `src/component_plugin_manager/pluginCommands.ts` | Typed IPC Client | Typed wrappers for Module 2 Tauri commands (including `inspect_plugin_batch`, `start_plugin_batch`, `set_plugins_status`, and asset commands) plus `CommandError` type guard and `formatErrorMessage` |
+| `src/component_plugin_manager/pluginCommands.ts` | Typed IPC Client | Typed wrappers for Module 2 Tauri commands (including `inspect_plugin_batch`, `start_plugin_batch`, `set_plugins_status`, and asset commands) plus `formatErrorMessage` |
 | `src/component_plugin_manager/yamlFormat.ts` / `yamlFormat.test.ts` | Utility + Test | Serializes contract/result objects to Raw YAML via `js-yaml` |
-| `src/component_plugin_manager/index.ts` | Barrel Exports | Re-exports component/prop interfaces for consumers |
 
 ---
 
@@ -53,5 +52,5 @@ All frontend Module 2 source files live under `src/component_plugin_manager/`, `
 ## 4. IPC & Validation Flow
 
 - **Contract Parameter Normalization**: `plugin.yaml` defines `parameters` directly as an inline sequence; UI modals normalize both `Array.isArray(details.parameters)` and legacy `{ parameters: [...] }` shapes before hydrating defaults with `details.custom_parameters`.
-- **IPC Error Formatting**: All command failures from `commands::plugins` deserialize as `CommandError { code, message }`; `isCommandError` and `formatErrorMessage` in `src/component_plugin_manager/pluginCommands.ts` format structured `[CODE] message` notices for callouts and error banners.
+- **IPC Error Formatting**: All command failures from `commands::plugins` deserialize as `CommandError { code, message }`; `formatErrorMessage` in `src/component_plugin_manager/pluginCommands.ts` delegates to `localizeError` to format structured notices for callouts and error banners.
 - **Cross-Module Consumer**: Module 9 (`src/modules/module-09/AnalysePlotsDialog.tsx`) imports typed helpers from `src/component_plugin_manager/pluginCommands.ts`.
