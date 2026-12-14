@@ -44,7 +44,7 @@ cargo doc --manifest-path src-tauri/Cargo.toml --document-private-items --open  
 npm run lint:fix && npm run format && npm run format:rust
 ```
 
-Commit messages are validated by commitlint (Conventional Commits). CI (`.github/workflows/ci.yml`) runs the same checks, `cargo test` for `src-tauri` and `crates/aap-geo` (Ubuntu only, in the Rust lint job; `lint:rust` and `format:rust*` cover both), and `npm run build` + `tauri build --no-bundle` on Ubuntu; a Windows build runs too but is informational and does not fail the gate. A `v*` tag runs `linux-release.yml` (workflow "Release"), which attaches the `.deb`, `.AppImage` and an unsigned NSIS `.exe` to the GitHub Release. Plugin crates and Vitest are not built or tested in CI.
+Commit messages are validated by commitlint (Conventional Commits). CI (`.github/workflows/ci.yml`) runs the same checks, `cargo test` for `src-tauri` and `crates/aap-geo` (Ubuntu only, in the Rust lint job; `lint:rust` and `format:rust*` cover both), and `npm run build` + `tauri build --no-bundle` on Ubuntu; a Windows build runs too but is informational and does not fail the gate. A `v*` tag runs `linux-release.yml` (workflow "Release"), which attaches the `.deb`, `.AppImage`, an unsigned NSIS `.exe` and a universal macOS `.dmg` (ad-hoc signed, not notarized) to the GitHub Release. Plugin crates and Vitest are not built or tested in CI.
 
 ## Git Conventions
 
