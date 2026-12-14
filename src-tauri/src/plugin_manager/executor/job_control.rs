@@ -18,7 +18,8 @@ use crate::plugin_manager::result_store::ResultStore;
 
 /// Internal helper that aborts an in-flight job, releases `state.jobs` before
 /// blocking cleanup, and kills the OS process tree + removes sandbox outputs on
-/// `tokio::task::spawn_blocking`.
+/// `tokio::task::spawn_blocking`. A job that already finished is left untouched
+/// (status and run folder), since stored results may reference its artifacts.
 ///
 /// # Purity
 /// Imperative shell: mutates shared job tracker under short async write lock and
@@ -34,20 +35,20 @@ pub(crate) async fn abort_plugin_job_internal(
             .get_mut(job_id)
             .ok_or_else(|| PluginError::JobNotFound(job_id.to_string()))?;
 
+        // A finished job is left as it is: a stored result may reference the
+        // artifacts in its folder, and its status is already final. A stale pid
+        // could also belong to an unrelated process by now.
+        if record.status.is_terminal() {
+            return Ok(());
+        }
+
         // Abort async supervisor task
         if let Some(ref handle) = record.abort_handle {
             handle.abort();
         }
 
-        // Forcibly terminate child OS process tree. Only for jobs that can still
-        // be running: finished jobs keep no pid, and a stale pid could now belong
-        // to an unrelated process (a negated pid would target its whole group).
-        let pid = if record.status.is_terminal() {
-            record.child_pid = None;
-            None
-        } else {
-            record.child_pid.take()
-        };
+        // Forcibly terminate child OS process tree.
+        let pid = record.child_pid.take();
         let dir = record.output_dir.clone();
         record.status = JobStatusDto::Aborted;
         (pid, dir)
