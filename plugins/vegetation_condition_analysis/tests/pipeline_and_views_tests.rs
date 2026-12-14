@@ -3,10 +3,10 @@ use vegetation_condition::models::{
     AnalysisInput, BinaryMask, GeoBounds, GridCell, PipelineConfig, PlotRequest, RasterExtent,
 };
 use vegetation_condition::views::{
-    build_execution_result_value, failure_result, format_progress_line, format_summary_csv,
-    healthcheck_payload, plots_geojson, project_condition_rgba, project_tinted_mask_rgba,
-    render_multipanel_image, zonation_geojson, ExperimentSummaryRow, PanelRenderSpec,
-    ResultBuildSpec,
+    build_execution_result_value, condition_style, failure_result, format_progress_line,
+    format_summary_csv, healthcheck_payload, plots_geojson, project_condition_rgba,
+    project_tinted_mask_rgba, render_multipanel_image, zonation_geojson, ExperimentSummaryRow,
+    PanelRenderSpec, ResultBuildSpec,
 };
 
 #[test]
@@ -106,12 +106,50 @@ fn geojson_healthcheck_and_progress_views_follow_platform_contracts() {
         width: 4,
         height: 4,
     };
-    let zonation_fc = zonation_geojson(&[cell], &extent);
+    let zonation_fc = zonation_geojson(
+        &[
+            cell,
+            GridCell {
+                row: 1,
+                col: 1,
+                x0: 2,
+                y0: 2,
+                x1: 4,
+                y1: 4,
+                canopy_pixels: 0,
+                total_pixels: 0,
+                vigorous: 0,
+                moderate: 0,
+                severe: 0,
+            },
+        ],
+        &extent,
+    );
+    assert_eq!(
+        zonation_fc["features"].as_array().expect("features").len(),
+        1
+    );
     assert_eq!(zonation_fc["features"][0]["properties"]["cell_id"], "r1c2");
     assert_eq!(
         zonation_fc["features"][0]["properties"]["dominant_condition"],
         "vigorous"
     );
+    assert_eq!(
+        zonation_fc["features"][0]["properties"]["condition_class"],
+        "vigorous"
+    );
+    assert_eq!(zonation_fc["features"][0]["properties"]["fill"], "#10b981");
+    assert_eq!(
+        zonation_fc["features"][0]["properties"]["fill-opacity"],
+        0.4
+    );
+    assert_eq!(
+        zonation_fc["features"][0]["properties"]["stroke"],
+        "#059669"
+    );
+    assert_eq!(condition_style("moderate_stress").fill, "#f59e0b");
+    assert_eq!(condition_style("severe_stress").fill, "#ef4444");
+    assert_eq!(condition_style("none").fill, "#9ca3af");
 
     let plot = vegetation_condition::models::PlotResult {
         plot_id: "A".into(),
