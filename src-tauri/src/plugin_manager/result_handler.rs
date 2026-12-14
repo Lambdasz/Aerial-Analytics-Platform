@@ -16,7 +16,8 @@ use std::path::Path;
 
 /// Analytical execution result parsed from `result.yaml` written by the plugin.
 ///
-/// Retained as a compatibility contract for Module 9 (`plot_api.rs`).
+/// Retained as a compatibility contract; its former Module 9 user
+/// (`plot_api.rs`) has been removed.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExecutionResult {
     pub status: String,

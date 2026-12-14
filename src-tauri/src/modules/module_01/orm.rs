@@ -211,9 +211,6 @@ impl SessionStore {
         })
     }
 
-    // Offered to other modules before any of them calls it; drop the `allow`
-    // with the first caller.
-    #[allow(dead_code)]
     pub(crate) fn get_image(&self, id: Uuid) -> Result<Image, SessionError> {
         self.with_db(|db| {
             image::table
