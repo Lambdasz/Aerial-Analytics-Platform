@@ -99,12 +99,6 @@ impl From<diesel::ConnectionError> for PlotError {
     }
 }
 
-impl From<crate::modules::module_01::error::SessionError> for PlotError {
-    fn from(error: crate::modules::module_01::error::SessionError) -> Self {
-        PlotError(error.to_string())
-    }
-}
-
 impl From<crate::plugin_manager::error::CommandError> for PlotError {
     fn from(error: crate::plugin_manager::error::CommandError) -> Self {
         PlotError(error.message)
@@ -299,12 +293,8 @@ pub fn list_plots(
     })
 }
 
-/// One plot by id on an open Diesel connection, for callers that read
-/// several things inside one [`with_orm`] call. Impure.
-pub(super) fn load_plot(
-    db: &mut SqliteConnection,
-    plot_id: &str,
-) -> Result<Option<PlotRecord>, PlotError> {
+/// One plot by id on an open Diesel connection. Impure.
+fn load_plot(db: &mut SqliteConnection, plot_id: &str) -> Result<Option<PlotRecord>, PlotError> {
     Ok(plot::table
         .find(plot_id)
         .select(PlotRow::as_select())

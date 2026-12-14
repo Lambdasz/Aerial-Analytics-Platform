@@ -46,8 +46,7 @@ fn end_to_end_export_honestly_marks_missing_m7_and_keeps_module11_dashboard_inta
     };
 
     // Case 1: without M7 tree detection data -> export must emit tree_count: null (honest)
-    let cmp_no_m7 =
-        compare_sessions_impl(&env.state, &env.store, sess_b, sess_a, None).expect("compare no m7");
+    let cmp_no_m7 = compare_sessions_impl(&env.state, sess_b, sess_a, None).expect("compare no m7");
     assert!(!cmp_no_m7.tree_count_available);
 
     let export_path =
@@ -100,8 +99,8 @@ fn end_to_end_export_honestly_marks_missing_m7_and_keeps_module11_dashboard_inta
         );
     }
 
-    let cmp_with_m7 = compare_sessions_impl(&env.state, &env.store, sess_b, sess_a, None)
-        .expect("compare with m7");
+    let cmp_with_m7 =
+        compare_sessions_impl(&env.state, sess_b, sess_a, None).expect("compare with m7");
     assert!(cmp_with_m7.tree_count_available);
     assert!(cmp_with_m7.tree_density_comparison.is_some());
 

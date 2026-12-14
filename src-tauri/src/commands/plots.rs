@@ -1,11 +1,9 @@
 //! Tauri commands for Module 9 plot definition and listing.
 //!
-//! Thin wrappers: they take `AppState`'s database connection (and, for stored
-//! plugin runs on flight photos, Module 1's `SessionStore`), delegate to
+//! Thin wrappers: they take `AppState`'s database connection, delegate to
 //! `modules::module_09`, and map errors to `CommandError`. Follows the
 //! functional style rules NFR-9.1.6–9.1.7 (`src/modules/module-09/REQUIREMENTS.md`).
 
-use crate::modules::module_01::orm::SessionStore;
 use crate::modules::module_03::sp_result::types::LayerPayload;
 use crate::modules::module_09::existing_results::{
     analyse_plots_from_existing_result_impl, list_matching_results, MatchingPluginResult,
@@ -24,7 +22,7 @@ use crate::modules::module_09::plots::{
 };
 use crate::plugin_manager::error::CommandError;
 use serde_json::Value;
-use tauri::{Manager, State};
+use tauri::State;
 
 fn lock_error() -> CommandError {
     CommandError {
@@ -338,23 +336,17 @@ async fn run_blocking<T: Send + 'static>(
 
 /// Lists stored plugin runs (`plugin_image_result`) with a vegetation mask
 /// whose footprint overlaps at least one of the selected plots.
-///
-/// Takes the app handle rather than borrowed `State`s because the work runs
-/// on a blocking thread: `AppState` and `SessionStore` are read there as
-/// `tauri::State` through [`Manager::state`].
 #[tauri::command]
 pub async fn list_matching_plugin_results(
-    app: tauri::AppHandle,
+    state: State<'_, crate::AppState>,
     plot_ids: Vec<String>,
     project_id: Option<String>,
 ) -> Result<Vec<MatchingPluginResult>, CommandError> {
+    let db = state.db.clone();
     run_blocking(move || {
-        let state = app.state::<crate::AppState>();
-        let store = app.state::<SessionStore>();
-        let conn = state.db.lock().map_err(|_| lock_error())?;
+        let conn = db.lock().map_err(|_| lock_error())?;
         Ok(list_matching_results(
             &conn,
-            &store,
             &plot_ids,
             project_id.as_deref(),
         )?)
@@ -366,14 +358,10 @@ pub async fn list_matching_plugin_results(
 /// and saves their indicators, without running the plugin again.
 #[tauri::command]
 pub async fn analyse_plots_from_existing_result(
-    app: tauri::AppHandle,
+    state: State<'_, crate::AppState>,
     plot_ids: Vec<String>,
     result_id: String,
 ) -> Result<crate::modules::module_09::ortho_analysis::PlotAnalysisOutcome, CommandError> {
-    run_blocking(move || {
-        let state = app.state::<crate::AppState>();
-        let store = app.state::<SessionStore>();
-        analyse_plots_from_existing_result_impl(&state.db, &store, &plot_ids, &result_id)
-    })
-    .await
+    let db = state.db.clone();
+    run_blocking(move || analyse_plots_from_existing_result_impl(&db, &plot_ids, &result_id)).await
 }

@@ -8,7 +8,6 @@ use std::path::Path;
 use uuid::Uuid;
 
 use crate::models::Image;
-use crate::modules::module_01::SessionStore;
 use crate::modules::module_10::analysis::{
     assess_spatial_comparability, build_change_visualization, build_report,
     calculate_vegetation_change, classify_change_magnitude, compare_before_after,
@@ -83,10 +82,13 @@ pub fn summarize_observations(session_id: Uuid, images: &[Image]) -> SessionObse
 }
 
 pub fn get_observation_periods_impl(
-    store: &SessionStore,
+    state: &AppState,
     session_id: Uuid,
 ) -> Result<SessionObservationPeriods, CommandError> {
-    let (_, images) = load_session_with_images(store, session_id)?;
+    let (_, images) = {
+        let conn = state.db.lock().map_err(lock_err)?;
+        load_session_with_images(&conn, session_id)?
+    };
     Ok(summarize_observations(session_id, &images))
 }
 
@@ -124,10 +126,13 @@ pub fn analyze_vegetation_change(
 }
 
 pub fn get_vegetation_change_impl(
-    store: &SessionStore,
+    state: &AppState,
     session_id: Uuid,
 ) -> Result<VegetationChangeReport, CommandError> {
-    let (_, images) = load_session_with_images(store, session_id)?;
+    let (_, images) = {
+        let conn = state.db.lock().map_err(lock_err)?;
+        load_session_with_images(&conn, session_id)?
+    };
     let observations = observations_from_images(&images).observations;
     analyze_vegetation_change(&observations).map_err(VegetationAnalysisError::into_command_error)
 }
@@ -153,15 +158,16 @@ fn select_latest_observation(
 /// Runs a full Before/After comparison between two sessions (M10.1–M10.8).
 pub fn compare_sessions_impl(
     state: &AppState,
-    store: &SessionStore,
     before_session_id: Uuid,
     after_session_id: Uuid,
     threshold: Option<f64>,
 ) -> Result<SessionComparison, CommandError> {
     let threshold_val = threshold.unwrap_or(DEFAULT_SIGNIFICANCE_THRESHOLD);
 
-    let (project_id, before_images, after_images) =
-        load_verified_session_pair(store, before_session_id, after_session_id)?;
+    let (project_id, before_images, after_images) = {
+        let conn = state.db.lock().map_err(lock_err)?;
+        load_verified_session_pair(&conn, before_session_id, after_session_id)?
+    };
 
     let (before_obs, before_skipped) = select_latest_observation(&before_images, "baseline")?;
     let (after_obs, after_skipped) = select_latest_observation(&after_images, "target")?;
@@ -415,7 +421,6 @@ pub fn compare_sessions_impl(
 /// Multi-period sequential comparison across all active dated sessions of a project.
 pub fn compare_project_timeline_impl(
     state: &AppState,
-    store: &SessionStore,
     project_id: Uuid,
     threshold: Option<f64>,
 ) -> Result<Vec<TimelineStepSummary>, CommandError> {
@@ -431,8 +436,9 @@ pub fn compare_project_timeline_impl(
         .map_err(CommandError::from)?
         .unwrap_or(DEFAULT_SIGNIFICANCE_THRESHOLD);
 
-    let session_observations: Vec<(Uuid, String, ImageObservation)> =
-        list_active_project_sessions(store, project_id)?
+    let session_observations: Vec<(Uuid, String, ImageObservation)> = {
+        let conn = state.db.lock().map_err(lock_err)?;
+        list_active_project_sessions(&conn, project_id)?
             .into_iter()
             .filter_map(|(sess_id, sess_name, images)| {
                 let obs = observations_from_images(&images)
@@ -441,7 +447,8 @@ pub fn compare_project_timeline_impl(
                     .max_by(|a, b| a.captured_at.cmp(&b.captured_at))?;
                 Some((sess_id, sess_name, obs))
             })
-            .collect();
+            .collect()
+    };
 
     let mut ordered = session_observations;
     ordered.sort_by_key(|a| (a.2.captured_at, a.0));
@@ -613,7 +620,6 @@ pub fn build_spatial_contract_payload(
 pub fn detect_change_areas_impl(
     app: Option<&tauri::AppHandle>,
     state: &AppState,
-    store: &SessionStore,
     map_store: Option<&crate::modules::module_03::MapStore>,
     before_session_id: Uuid,
     after_session_id: Uuid,
@@ -627,8 +633,10 @@ pub fn detect_change_areas_impl(
 
     crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
 
-    let (project_id, before_images, after_images) =
-        load_verified_session_pair(store, before_session_id, after_session_id)?;
+    let (project_id, before_images, after_images) = {
+        let conn = state.db.lock().map_err(lock_err)?;
+        load_verified_session_pair(&conn, before_session_id, after_session_id)?
+    };
     let (before_obs, _) = select_latest_observation(&before_images, "baseline")?;
     let (after_obs, _) = select_latest_observation(&after_images, "target")?;
     let comparison = compare_before_after(before_obs, after_obs).map_err(CommandError::from)?;

@@ -8,7 +8,6 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::commands::publish::MapPersistTarget;
 use crate::models::background_task::{TaskKind, TaskSnapshot, BACKGROUND_TASK_EVENT};
-use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::batch::{
     inspect_plugin_batch_preflight, prepare_plugin_batch, run_planned_batch,
     StartPluginBatchRequest,
@@ -47,10 +46,9 @@ pub async fn set_plugins_status(
 pub(crate) async fn inspect_plugin_batch_impl(
     state: &AppState,
     result_store: &ResultStore,
-    session_store: &SessionStore,
     request: StartPluginBatchRequest,
 ) -> Result<BatchPreflightReport, CommandError> {
-    inspect_plugin_batch_preflight(state, result_store, session_store, &request).await
+    inspect_plugin_batch_preflight(state, result_store, &request).await
 }
 
 /// Inspects dependency order and stored upstream artifact readiness for a batch run.
@@ -58,10 +56,9 @@ pub(crate) async fn inspect_plugin_batch_impl(
 pub async fn inspect_plugin_batch(
     state: State<'_, AppState>,
     result_store: State<'_, ResultStore>,
-    session_store: State<'_, SessionStore>,
     request: StartPluginBatchRequest,
 ) -> Result<BatchPreflightReport, CommandError> {
-    inspect_plugin_batch_impl(&state, &result_store, &session_store, request).await
+    inspect_plugin_batch_impl(&state, &result_store, request).await
 }
 
 /// Validates a batch execution request synchronously, registers a watchable
@@ -72,14 +69,13 @@ pub async fn start_plugin_batch(
     app: AppHandle,
     state: State<'_, AppState>,
     result_store: State<'_, ResultStore>,
-    session_store: State<'_, SessionStore>,
     map_store: State<'_, crate::modules::module_03::MapStore>,
     tasks: State<'_, BackgroundTasks>,
     request: StartPluginBatchRequest,
 ) -> Result<TaskSnapshot, CommandError> {
     crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
 
-    let plan = prepare_plugin_batch(&state, &result_store, &session_store, &request).await?;
+    let plan = prepare_plugin_batch(&state, &result_store, &request).await?;
     let started = tasks
         .try_start(
             TaskKind::PluginBatch,
@@ -99,7 +95,6 @@ pub async fn start_plugin_batch(
 
     let state_cloned = state.inner().clone();
     let result_store_cloned = result_store.inner().clone();
-    let session_store_cloned = session_store.inner().clone();
     let map_store_cloned = map_store.inner().clone();
     let tasks_cloned = tasks.inner().clone();
     let app_cloned = app.clone();
@@ -112,7 +107,6 @@ pub async fn start_plugin_batch(
             Some(app_cloned),
             &state_cloned,
             &result_store_cloned,
-            &session_store_cloned,
             &tasks_cloned,
             MapPersistTarget::Store(map_store_cloned),
             plan,

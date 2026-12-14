@@ -19,7 +19,7 @@ export interface PlotRecord {
   updatedAt: string;
 }
 
-interface PlotImportOutcome {
+export interface PlotImportOutcome {
   plots: PlotRecord[];
   skipped: string[];
 }
@@ -50,12 +50,12 @@ export function listPlots(projectId: string | null): Promise<PlotRecord[]> {
 }
 
 /** GeoJSON Polygon geometry accepted by `create_plot`. */
-interface PlotGeometry {
+export interface PlotGeometry {
   type: "Polygon";
   coordinates: number[][][];
 }
 
-function createPlot(
+export function createPlot(
   name: string,
   geometry: PlotGeometry,
   projectId: string | null,
@@ -171,6 +171,14 @@ export function formatIndicator(indicator: PlotIndicator): string {
     : (indicator.textValue ?? "");
 }
 
+/** Publishes all plots of a project as one Map Explorer layer. */
+export function publishPlotsLayer(
+  projectId: string | null,
+  layerName: string | null = null,
+): Promise<{ layer_name: string }> {
+  return invoke<{ layer_name: string }>("publish_plots_layer", { projectId, layerName });
+}
+
 /**
  * Keeps the project's plot layer in Map Explorer in step with its plots:
  * republished when it exists (or when `createIfMissing`), removed once no plot
@@ -185,14 +193,14 @@ export function syncPlotsLayer(
     : Promise.resolve(null);
 }
 
-interface AnalysePlotsOrthoPayload {
+export interface AnalysePlotsOrthoPayload {
   orthoId: string;
   plotIds: string[];
   pluginId: string;
   parameters?: Record<string, unknown>;
 }
 
-interface PlotAnalysisOutcome {
+export interface PlotAnalysisOutcome {
   successfulPlots: number;
   failedPlots: string[];
   totalSlicesProcessed: number;

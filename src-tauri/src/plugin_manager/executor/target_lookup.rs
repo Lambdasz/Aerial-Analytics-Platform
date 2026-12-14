@@ -1,9 +1,9 @@
 //! # Domain 3 (Imperative Shell): Target Lookup & Metadata Autofill
 //!
-//! Synchronous Diesel ORM metadata backfill through Module 1's [`SessionStore`].
+//! Synchronous Diesel ORM metadata backfill for a plugin run.
 
 use crate::models::Image;
-use crate::modules::module_01::orm::SessionStore;
+use crate::plugin_manager::result_store::ResultStore;
 
 /// Projects plugin payload metadata from an imported [`Image`] record.
 ///
@@ -64,15 +64,15 @@ pub(super) fn build_image_metadata(image: &Image) -> Option<serde_json::Value> {
     }
 }
 
-/// Looks up the imported image row via [`SessionStore`] and builds plugin payload metadata.
+/// Looks up the imported image row via [`ResultStore`] and builds plugin payload metadata.
 ///
 /// Returns `None` when the path is not a tracked library image or when the row
 /// carries no usable values, so plugins keep their own fallbacks.
 ///
 /// # Purity
-/// Impure: performs a synchronous Diesel query through [`SessionStore`].
+/// Impure: performs a synchronous Diesel query through [`ResultStore`].
 pub(super) fn autofill_image_metadata(
-    store: &SessionStore,
+    store: &ResultStore,
     image_path: &str,
 ) -> Option<serde_json::Value> {
     let image = store.find_image_by_path(image_path).ok().flatten()?;
