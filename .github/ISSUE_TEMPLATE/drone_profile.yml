@@ -42,7 +42,7 @@ body:
     attributes:
       label: App version
       description: The Aerial Analytics Platform version you made the profile with.
-      placeholder: "2.9.5"
+      placeholder: "2.12.1"
     validations:
       required: true
 
