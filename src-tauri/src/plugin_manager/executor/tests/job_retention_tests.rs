@@ -49,6 +49,33 @@ fn referenced_dirs_are_artifact_parents() {
 }
 
 #[test]
+fn an_artifact_in_a_subfolder_protects_its_whole_run_folder() {
+    let artifacts = vec![json!({
+        "mask": {"file_path": "/runs/exec_20261203_a_1/out/mask.png"},
+        "zones": {"file_path": "/runs/exec_20261203_a_1/out/deep/z.geojson"},
+    })];
+    assert_eq!(
+        referenced_job_dirs(&artifacts),
+        HashSet::from([PathBuf::from("/runs/exec_20261203_a_1")])
+    );
+}
+
+#[test]
+fn plan_keeps_an_old_run_folder_whose_artifact_sits_in_a_subfolder() {
+    let referenced = referenced_job_dirs(&[json!({
+        "mask": {"file_path": "/runs/exec_20261101_kept_1/out/mask.png"},
+    })]);
+    let entries = vec![
+        entry("/runs/exec_20261101_kept_1", 30 * DAY),
+        entry("/runs/exec_20261101_old_1", 30 * DAY),
+    ];
+    assert_eq!(
+        plan_job_sweep(&entries, &referenced, JOB_RETENTION),
+        vec![PathBuf::from("/runs/exec_20261101_old_1")]
+    );
+}
+
+#[test]
 fn plan_keeps_recent_referenced_and_foreign_folders() {
     let referenced = HashSet::from([PathBuf::from("/runs/exec_20261101_kept_1")]);
     let entries = vec![

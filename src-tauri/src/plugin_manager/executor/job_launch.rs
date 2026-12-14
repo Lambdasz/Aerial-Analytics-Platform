@@ -208,6 +208,29 @@ async fn validate_and_autofill_request(
     })
 }
 
+/// Creates the run folder if needed and a uniquely named sandbox inside it.
+///
+/// # Purity
+/// Impure blocking file-system call; run it on the blocking pool.
+fn create_sandbox_dir(root: &Path, prefix: &str) -> Result<PathBuf, CommandError> {
+    std::fs::create_dir_all(root).map_err(|e| {
+        cmd_err(
+            "IO_ERROR",
+            format!("Failed to create the plugin run folder: {e}"),
+        )
+    })?;
+    let dir = tempfile::Builder::new()
+        .prefix(prefix)
+        .tempdir_in(root)
+        .map_err(|e| {
+            cmd_err(
+                "IO_ERROR",
+                format!("Failed to create sandboxed output directory: {e}"),
+            )
+        })?;
+    Ok(dir.keep())
+}
+
 /// Creates a sandboxed output directory under [`super::job_root`], constructs the canonical execution
 /// payload via [`build_execution_payload`], and writes `payload.yaml` to disk.
 async fn prepare_sandbox_payload(
@@ -217,22 +240,7 @@ async fn prepare_sandbox_payload(
     let prefix = format!("{}_", job_id);
     let root = super::job_root();
     let output_dir = run_blocking("IO_ERROR", "Sandbox setup", move || {
-        std::fs::create_dir_all(&root).map_err(|e| {
-            cmd_err(
-                "IO_ERROR",
-                format!("Failed to create the plugin run folder: {}", e),
-            )
-        })?;
-        tempfile::Builder::new()
-            .prefix(&prefix)
-            .tempdir_in(&root)
-            .map(|dir| dir.keep())
-            .map_err(|e| {
-                cmd_err(
-                    "IO_ERROR",
-                    format!("Failed to create sandboxed output directory: {}", e),
-                )
-            })
+        create_sandbox_dir(&root, &prefix)
     })
     .await?;
 

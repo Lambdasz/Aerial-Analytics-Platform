@@ -18,7 +18,8 @@ use crate::plugin_manager::result_store::ResultStore;
 
 /// Internal helper that aborts an in-flight job, releases `state.jobs` before
 /// blocking cleanup, and kills the OS process tree + removes sandbox outputs on
-/// `tokio::task::spawn_blocking`.
+/// `tokio::task::spawn_blocking`. A job that already finished is left untouched
+/// (status and run folder), since stored results may reference its artifacts.
 ///
 /// # Purity
 /// Imperative shell: mutates shared job tracker under short async write lock and
@@ -34,20 +35,20 @@ pub(crate) async fn abort_plugin_job_internal(
             .get_mut(job_id)
             .ok_or_else(|| PluginError::JobNotFound(job_id.to_string()))?;
 
+        // A finished job is left as it is: a stored result may reference the
+        // artifacts in its folder, and its status is already final. A stale pid
+        // could also belong to an unrelated process by now.
+        if record.status.is_terminal() {
+            return Ok(());
+        }
+
         // Abort async supervisor task
         if let Some(ref handle) = record.abort_handle {
             handle.abort();
         }
 
-        // Forcibly terminate child OS process tree. Only for jobs that can still
-        // be running: finished jobs keep no pid, and a stale pid could now belong
-        // to an unrelated process (a negated pid would target its whole group).
-        let pid = if record.status.is_terminal() {
-            record.child_pid = None;
-            None
-        } else {
-            record.child_pid.take()
-        };
+        // Forcibly terminate child OS process tree.
+        let pid = record.child_pid.take();
         let dir = record.output_dir.clone();
         record.status = JobStatusDto::Aborted;
         (pid, dir)
@@ -124,10 +125,10 @@ pub(crate) async fn run_job_and_wait(
     cancel: &AtomicBool,
 ) -> Result<StandardJobResultDto, CommandError> {
     if cancel.load(Ordering::Relaxed) {
-        return Err(CommandError {
-            code: "CANCELLED".to_string(),
-            message: "Plugin execution cancelled before launch".to_string(),
-        });
+        return Err(command_error(
+            "CANCELLED",
+            "Plugin execution cancelled before launch",
+        ));
     }
 
     let handle = start_plugin_job_internal(request, app, state, result_store).await?;
@@ -141,40 +142,58 @@ pub(crate) async fn run_job_and_wait(
                 .map(|record| (record.status.clone(), record.result.clone()))
         };
 
-        match snapshot {
-            Some((JobStatusDto::Completed { .. }, Some(result))) => return Ok(result),
-            Some((JobStatusDto::Completed { .. }, None)) => {
-                return Err(CommandError {
-                    code: "RESULT_MISSING".to_string(),
-                    message: format!("Job '{}' completed without a result", handle.job_id),
-                });
-            }
-            Some((JobStatusDto::Failed { error }, _)) => {
-                return Err(CommandError {
-                    code: "EXECUTION_ERROR".to_string(),
-                    message: error,
-                });
-            }
-            Some((JobStatusDto::Aborted, _)) => {
-                return Err(CommandError {
-                    code: "CANCELLED".to_string(),
-                    message: format!("Job '{}' was aborted", handle.job_id),
-                });
-            }
-            Some((JobStatusDto::Queued | JobStatusDto::Running { .. }, _)) => {
-                if cancel.load(Ordering::Relaxed) {
-                    let _ = abort_plugin_job_internal(&handle.job_id, state).await;
-                    return Err(CommandError {
-                        code: "CANCELLED".to_string(),
-                        message: "Plugin execution cancelled by user".to_string(),
-                    });
-                }
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-            None => {
-                return Err(PluginError::JobNotFound(handle.job_id).into());
-            }
+        if let Some(finished) = finished_job_result(&handle.job_id, snapshot) {
+            return finished;
         }
+        if cancel.load(Ordering::Relaxed) {
+            let _ = abort_plugin_job_internal(&handle.job_id, state).await;
+            return Err(command_error(
+                "CANCELLED",
+                "Plugin execution cancelled by user",
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Builds a [`CommandError`] from a stable code and a message.
+///
+/// # Purity
+/// Pure constructor.
+fn command_error(code: &str, message: impl Into<String>) -> CommandError {
+    CommandError {
+        code: code.to_string(),
+        message: message.into(),
+    }
+}
+
+/// What a polled job snapshot means for a caller that waits for the job.
+///
+/// Returns `None` while the job is still queued or running (keep polling),
+/// otherwise the final result or the error that ends the wait.
+///
+/// # Purity
+/// Pure deterministic projection; zero I/O.
+fn finished_job_result(
+    job_id: &str,
+    snapshot: Option<(JobStatusDto, Option<StandardJobResultDto>)>,
+) -> Option<Result<StandardJobResultDto, CommandError>> {
+    let Some((status, result)) = snapshot else {
+        return Some(Err(PluginError::JobNotFound(job_id.to_string()).into()));
+    };
+    match status {
+        JobStatusDto::Queued | JobStatusDto::Running { .. } => None,
+        JobStatusDto::Completed { .. } => Some(result.ok_or_else(|| {
+            command_error(
+                "RESULT_MISSING",
+                format!("Job '{job_id}' completed without a result"),
+            )
+        })),
+        JobStatusDto::Failed { error } => Some(Err(command_error("EXECUTION_ERROR", error))),
+        JobStatusDto::Aborted => Some(Err(command_error(
+            "CANCELLED",
+            format!("Job '{job_id}' was aborted"),
+        ))),
     }
 }
 
