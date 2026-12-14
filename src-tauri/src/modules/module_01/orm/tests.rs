@@ -446,3 +446,32 @@ fn sweep_reads_list_every_row_and_fail_on_one_that_is_not_text() {
         .unwrap();
     assert_eq!(store.all_image_paths().unwrap_err().code(), "DB_ERROR");
 }
+
+#[test]
+fn single_image_reads_match_the_rusqlite_versions() {
+    let (raw, store) = memory_store();
+    let project = seed_project(&raw, "Survey".into(), None).unwrap();
+    let session = seed_session(&raw, project.id, None).unwrap();
+    let image = flight_session::image_from_metadata(
+        Uuid::new_v4(),
+        session.id,
+        "/library/a.jpg".into(),
+        &ImageMetadata::default(),
+    );
+    flight_session::insert_image(&raw, &image).unwrap();
+
+    assert_eq!(
+        store.get_image(image.id).unwrap(),
+        flight_session::get_image(&raw, image.id).unwrap()
+    );
+    assert_eq!(
+        store.find_image_by_path("/library/a.jpg").unwrap(),
+        flight_session::find_image_by_path(&raw, "/library/a.jpg").unwrap()
+    );
+
+    let absent = Uuid::new_v4();
+    assert!(
+        matches!(store.get_image(absent), Err(SessionError::ImageNotFound { image_id }) if image_id == absent)
+    );
+    assert_eq!(store.find_image_by_path("/library/none.jpg").unwrap(), None);
+}

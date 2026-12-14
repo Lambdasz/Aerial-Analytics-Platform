@@ -211,6 +211,40 @@ impl SessionStore {
         })
     }
 
+    // Offered to other modules before any of them calls it; drop the `allow`
+    // with the first caller.
+    #[allow(dead_code)]
+    pub(crate) fn get_image(&self, id: Uuid) -> Result<Image, SessionError> {
+        self.with_db(|db| {
+            image::table
+                .find(id.to_string())
+                .select(StoredImage::as_select())
+                .first(db)
+                .optional()?
+                .ok_or(SessionError::ImageNotFound { image_id: id })?
+                .into_model()
+                .map_err(SessionError::from)
+        })
+    }
+
+    /// `None` when no row holds this library path, e.g. an image outside the
+    /// app library.
+    #[allow(dead_code)]
+    pub(crate) fn find_image_by_path(
+        &self,
+        file_path: &str,
+    ) -> Result<Option<Image>, SessionError> {
+        self.with_db(|db| {
+            image::table
+                .filter(image::file_path.eq(file_path))
+                .select(StoredImage::as_select())
+                .first(db)
+                .optional()?
+                .map(|row| row.into_model().map_err(SessionError::from))
+                .transpose()
+        })
+    }
+
     /// Every stored copy path. A file under the library root that is not in
     /// this list has no row pointing at it.
     pub(crate) fn all_image_paths(&self) -> Result<Vec<String>, SessionError> {
