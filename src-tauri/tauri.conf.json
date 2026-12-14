@@ -13,9 +13,12 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "aerial-analytics-platform",
+        "title": "Aerial Analytics Platform",
         "width": 1200,
         "height": 800,
+        "minWidth": 1024,
+        "minHeight": 640,
+        "maximized": true,
         "devtools": true
       }
     ],
