@@ -12,6 +12,7 @@ This document covers the workflow, conventions, and quality gates you'll need to
 - [Architecture Notes](#architecture-notes)
 - [Keeping Docs in Sync](#keeping-docs-in-sync)
 - [Pull Requests](#pull-requests)
+- [Releases](#releases)
 - [Reporting Bugs & Requesting Features](#reporting-bugs--requesting-features)
 
 ## Getting Started
@@ -150,9 +151,35 @@ update the relevant doc in the **same** change.
 ## Pull Requests
 
 - Keep PRs atomic — one logical change, nothing unrelated bundled in.
-- Fill in the pull request template.
+- Fill in the pull request template, including how you tested the change.
 - Make sure all four pre-commit checks pass locally before pushing.
 - Link related issues (e.g. `Closes #123`).
+
+`main` is protected by a ruleset. A PR can only be merged when:
+
+- the `CI` check passes (the Windows build is informational and does not block);
+- it has one approving review, given after the last push (a new push dismisses earlier approvals);
+- every review thread is resolved.
+
+PRs are merged with **squash merge** only, and force pushes to `main` are blocked. Adding the
+`automerge` label to a PR from a branch in this repository turns on GitHub auto-merge: it is merged
+as soon as the rules above are met. Removing the label turns it off again.
+
+## Releases
+
+Versions follow [Semantic Versioning](https://semver.org/). To bump the version, run the
+**Version bump** workflow (Actions → Version bump → Run workflow) with a version (`x.y.z`, or
+`major` / `minor` / `patch`) and an optional release note. It updates every version field
+(`package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
+`src-tauri/Cargo.lock`, the Hugging Face card badge) and, with a note, adds a `<release>` entry to the
+AppStream metainfo, then opens a PR. Locally, `npm run version:bump -- <version> ["note"]` does the
+same without committing.
+
+After the bump PR is merged, push a `v<version>` tag. The **Release** workflow
+(`.github/workflows/linux-release.yml`) builds the `.deb`, `.AppImage`, the Windows installer and a universal macOS `.dmg` and
+attaches them to the GitHub Release; it fails if the tag does not match the app version. Plugin zips
+are built separately (`npm run plugins:pack`, or the manual **Build plugin zips** workflows for
+macOS and Windows).
 
 ## Reporting Bugs & Requesting Features
 

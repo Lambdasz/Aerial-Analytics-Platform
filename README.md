@@ -32,6 +32,7 @@ The Aerial Analytics Platform is designed to process and analyze RGB aerial imag
   * [Table of Contents](#table-of-contents)
   * [Screenshots](#screenshots)
   * [Tech Stack](#tech-stack)
+  * [Download](#download)
   * [Getting Started](#getting-started)
     * [1. Clone the repo](#1-clone-the-repo)
     * [2. Install project dependencies](#2-install-project-dependencies)
@@ -105,7 +106,7 @@ Screenshots use six photographs of Aukerman Park, Ohio, from the public OpenDron
 
 - **Frontend Language**: [TypeScript 6](https://www.typescriptlang.org/)
 - **Backend Language**: [Rust](https://rust-lang.org/)
-- **Database**: [SQLite](https://sqlite.org/) via [rusqlite 0.32](https://github.com/rusqlite/rusqlite) (bundled) and [Diesel 2.4](https://diesel.rs/) (Module 1 routine queries, Module 3 persistence)
+- **Database**: [SQLite](https://sqlite.org/) via [rusqlite 0.32](https://github.com/rusqlite/rusqlite) (bundled) and [Diesel 2.4](https://diesel.rs/) (Module 1 routine queries, Module 2 result store, Module 3 persistence)
 - **Shared geometry**: [`crates/aap-geo`](crates/aap-geo) — WGS84 photo footprints, pixel ↔ lon/lat and AOI masks, used by the backend and every Rust plugin
 - **UI Framework**: [React 19](https://react.dev/)
 - **UI Component Library**: [Blueprint.js](https://blueprintjs.com/)
@@ -119,6 +120,24 @@ Screenshots use six photographs of Aukerman Park, Ohio, from the public OpenDron
   - Formatting: [Prettier 3](https://prettier.io/), [rustfmt](https://github.com/rust-lang/rustfmt)
   - Git Hooks: [Husky 9](https://typicode.github.io/husky/)
   - Testing: [Vitest 5](https://vitest.dev/) (frontend), `cargo test` (backend and Rust plugins)
+
+## Download
+
+Installers for every release are on the
+[Releases page](https://github.com/Lambdasz/Aerial-Analytics-Platform/releases/latest):
+
+- **Linux**: `.deb` (Debian, Ubuntu and derivatives) or `.AppImage` (most other distributions).
+- **Windows**: the `-setup.exe` installer. It is not code-signed, so Windows SmartScreen warns on the
+  first run.
+- **macOS**: the universal `.dmg` (Apple silicon and Intel). It is not notarized,
+  so macOS blocks the first launch until you allow it under System Settings → Privacy & Security.
+
+The app ships without analysis plugins. Plugin `.zip` files are attached to releases (so far for
+Linux x86_64 only) and installed from the **Plugin Manager**; a plugin that needs model weights
+downloads them there when you confirm. A plugin zip only runs on the operating system and processor
+named in its file name.
+
+To build the app yourself, follow [Getting Started](#getting-started).
 
 ## Getting Started
 
@@ -245,6 +264,7 @@ cargo update
 | Run backend tests               | `cargo test --manifest-path src-tauri/Cargo.toml` |
 | Build every Rust plugin         | `npm run plugins:build`                           |
 | Pack installable plugin zips    | `npm run plugins:pack`                            |
+| Bump the app version            | `npm run version:bump -- <x.y.z\|patch\|minor>`   |
 | Generate Rust docs              | see below                                         |
 
 To run a single test file or test:
@@ -286,14 +306,18 @@ cargo doc --manifest-path src-tauri/Cargo.toml --document-private-items --open
 Every push and pull request targeting `main` runs the [CI workflow](.github/workflows/ci.yml) via GitHub Actions:
 
 - **Lint & format (JS/TS)**: ESLint (`npm run lint`) and Prettier (`npm run format:check`).
-- **Lint, format & test (Rust)**: rustfmt (`npm run format:rust:check`), Clippy (`npm run lint:rust`), and
-  `cargo test --manifest-path src-tauri/Cargo.toml` on `ubuntu-24.04`.
-- **Build**: verifies the Vite build (`npm run build`) and a Tauri build without bundling
+- **Lint, format & test (Rust)**: rustfmt (`npm run format:rust:check`), Clippy (`npm run lint:rust`),
+  `cargo test --manifest-path src-tauri/Cargo.toml` and `cargo test --manifest-path crates/aap-geo/Cargo.toml`
+  on `ubuntu-24.04`.
+- **Build (Linux)**: verifies the Vite build (`npm run build`) and a Tauri build without bundling
   (`npm run tauri build -- --no-bundle`) succeed on `ubuntu-24.04`.
+- **Build (Windows)**: the same build on `windows-latest`. It is informational and does not block a merge.
 
 Plugin crates under `plugins/` and the Vitest suite are not built or tested in CI.
 
-The build matrix only runs once both lint jobs pass. The workflow does not publish or deploy anything.
+The build jobs only run once both lint jobs pass. The CI workflow does not publish anything; releases
+are built by the **Release** workflow when a `v*` tag is pushed (see
+[CONTRIBUTING.md § Releases](CONTRIBUTING.md#releases)).
 
 ## Project Structure
 
@@ -304,10 +328,16 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │   ├── ISSUE_TEMPLATE/
 │   │   ├── bug_report.yml
 │   │   ├── config.yml
+│   │   ├── drone_profile.yml     # Share a drone metadata recipe
 │   │   └── feature_request.yml
 │   ├── pull_request_template.md
 │   └── workflows/
-│       └── ci.yml                # CI pipeline: lint, format, tests and build
+│       ├── ci.yml                # CI pipeline: lint, format, tests and build
+│       ├── linux-release.yml     # "Release": builds and attaches installers on a v* tag
+│       ├── version-bump.yml      # Manual: bumps every version field and opens a PR
+│       ├── build-plugin-zips-*.yml # Manual: plugin zips for macOS / Windows
+│       ├── auto-merge.yml        # `automerge` label → GitHub auto-merge
+│       └── pages.yml             # Project website (site/)
 ├── crates/
 │   └── aap-geo/                  # Shared WGS84 geometry crate (backend + every Rust plugin)
 ├── docs/                         # Project documentation
@@ -331,14 +361,16 @@ The build matrix only runs once both lint jobs pass. The workflow does not publi
 │   ├── vegetation_coverage_analytics/ # Vegetation coverage + zonation plugin (Rust)
 │   ├── vegetation_condition_analysis/ # Vegetation condition plugin (Rust)
 │   ├── tree_detection/           # Tree detection plugin (Rust + DeepForest via ONNX)
-│   └── template/                 # Canonical starter template for new plugins (Python)
+│   └── template/                 # Canonical starter template for new plugins (Rust binary)
 ├── public/                       # Static assets served directly
 │   ├── tauri.svg
 │   └── vite.svg
 ├── README.md                     # Project documentation
+├── packaging/                    # Linux desktop entry, AppStream metainfo and Flatpak packaging
 ├── scripts/                      # Repository tooling
-│   ├── plugins.mjs               # Builds and packs every plugin (`plugins:build`, `plugins:pack`)
-│   └── verify_docs_completeness.js
+│   ├── bump-version.mjs          # Bumps every version field (`version:bump`)
+│   ├── gen_projection_golden.py  # Generates golden data for projection tests
+│   └── plugins.mjs               # Builds and packs every plugin (`plugins:build`, `plugins:pack`)
 ├── schemas/                      # YAML schemas for plugin contracts
 │   ├── plugin.schema.yaml        # plugin.yaml manifest schema
 │   ├── execution_payload.schema.yaml
