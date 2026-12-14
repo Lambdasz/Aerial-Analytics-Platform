@@ -387,6 +387,9 @@ fn normalized_extension(path: &Path) -> String {
 /// cannot tell them apart. `path` in the returned errors is always empty:
 /// this function has no path, and callers that have one (e.g.
 /// `image_importer::classify_file`) overwrite it.
+/// SOURCE 1 (MAIN) : https://garykessler.net/library/file_sigs_GCK_latest.html
+/// SOURCE 2 (JPEG-JPG) : https://loc.gov/preservation/digital/formats/fdd/fdd000018.shtml  
+/// SOURCE 3 (DNG) : https://helpx.adobe.com/content/dam/help/en/camera-raw/digital-negative/jcr_content/root/content/flex/items/position/position-par/download_section_1690056821/download-1/TIFF6.pdf
 pub(crate) fn detect_format(header: &[u8], extension: &str) -> Result<ImageFormat, MetadataError> {
     let extension = extension.trim_start_matches('.').to_ascii_lowercase();
     match extension.as_str() {
