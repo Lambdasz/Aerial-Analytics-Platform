@@ -512,8 +512,9 @@
 //!
 //! Identifies vegetation in standard RGB aerial imagery with the ExG, ExR or
 //! VARI index, producing a binary mask, a tinted overlay, and coverage/colour
-//! statistics. Footprints fall back to an assumed 60° HFOV when the image has
-//! no focal length, so artefacts are georeferenced.
+//! statistics. ExR measures excess red, so vegetation lies below the negated
+//! threshold. Footprints fall back to an assumed 60° HFOV when the app sends no
+//! GSD, so artefacts are georeferenced.
 //!
 //! ### Plugin Contract
 //!

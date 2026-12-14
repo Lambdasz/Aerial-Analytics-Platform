@@ -13,7 +13,7 @@ use crate::domain::analysis::{
 };
 use crate::domain::models::{AnalysisError, Result};
 use crate::io::image_io::{generate_mask_artifact, load_image, save_rgb_artifact};
-use crate::payload::{execution_id, AnalysisRequest};
+use crate::payload::AnalysisRequest;
 
 /// Membaca payload, menjalankan pipeline, dan mengembalikan exit code proses.
 pub fn run_analysis(input_path: &str, output_path: &str) -> i32 {
@@ -53,7 +53,7 @@ pub fn run_analysis(input_path: &str, output_path: &str) -> i32 {
             let id = payload
                 .as_ref()
                 .ok()
-                .and_then(execution_id)
+                .and_then(|payload| payload["execution_id"].as_str())
                 .unwrap_or("unknown");
             let _ = write_yaml(output, &failure_result(id, elapsed_ms(start), &message));
             eprintln!("Analysis failed: {message}");
@@ -83,7 +83,7 @@ fn analyze(request: AnalysisRequest<'_>, output: &Path, start: Instant) -> Resul
         &overlay_path.to_string_lossy(),
     )?;
     let duration_ms = elapsed_ms(start);
-    let bounds = request.bounds(rgb.width, rgb.height)?;
+    let bounds = request.bounds(rgb.width, rgb.height);
 
     Ok(json!({
         "execution_id": id,

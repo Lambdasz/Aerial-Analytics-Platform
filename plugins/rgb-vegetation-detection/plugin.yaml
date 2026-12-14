@@ -46,9 +46,9 @@ parameters:
     min: 0.0
     max: 1.0
     step: 0.01
-    description: "Index cutoff: pixels with an index above this value count as vegetation.
-      Range 0.0-1.0. Suggested starting values per method: ExG 0.10, ExR 0.00, VARI
-      0.03."
+    description: "Index cutoff: for ExG and VARI, pixels above this value count as
+      vegetation; for ExR (excess red), pixels below its negative do. Range 0.0-1.0.
+      Suggested starting values per method: ExG 0.10, ExR 0.00, VARI 0.08."
 inputs:
   granularity: single_image
   supported_mime_types:
