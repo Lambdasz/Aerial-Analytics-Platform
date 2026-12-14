@@ -1173,8 +1173,9 @@ pub fn run() {
             // The heading backfill runs after it on the same thread, so the
             // library is never read by both at once.
             let gsd_db = Arc::clone(&db);
+            let gsd_store = modules::module_01::orm::SessionStore::new(db_path.clone());
             std::thread::spawn(move || {
-                let filled = modules::module_01::gsd_backfill::backfill_gsd(&gsd_db);
+                let filled = modules::module_01::gsd_backfill::backfill_gsd(&gsd_store);
                 if filled > 0 {
                     eprintln!("info: estimated GSD for {filled} existing image(s)");
                 }

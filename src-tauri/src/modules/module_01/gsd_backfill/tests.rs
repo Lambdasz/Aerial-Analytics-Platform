@@ -1,12 +1,21 @@
-use super::*;
-use crate::modules::module_01::flight_session::{image_from_metadata, init_schema, insert_image};
-use crate::modules::module_01::test_support::{seed_project, seed_session};
+use rusqlite::Connection;
 use uuid::Uuid;
 
-fn memory_db() -> Connection {
-    let conn = Connection::open_in_memory().expect("in-memory db");
-    init_schema(&conn).expect("init schema");
-    conn
+use super::*;
+use crate::modules::module_01::flight_session::{image_from_metadata, init_schema, insert_image};
+use crate::modules::module_01::orm::SessionStore;
+use crate::modules::module_01::test_support::{seed_project, seed_session};
+
+/// A library database both a raw `rusqlite` connection (for seeding/reading
+/// back rows directly) and a `SessionStore` (for the code under test) can
+/// open at once.
+fn store_over_file() -> (tempfile::TempDir, Connection, SessionStore) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("aerial.db");
+    let raw = Connection::open(&path).expect("open db");
+    init_schema(&raw).expect("init schema");
+    let store = SessionStore::new(path);
+    (dir, raw, store)
 }
 
 fn drone_metadata() -> ImageMetadata {
@@ -37,7 +46,7 @@ fn update_without_altitude_is_marked_unavailable() {
 
 #[test]
 fn import_stores_gsd_and_backfill_only_touches_legacy_rows() {
-    let conn = memory_db();
+    let (_dir, conn, store) = store_over_file();
     let project = seed_project(&conn, "p".into(), None).unwrap();
     let session = seed_session(&conn, project.id, None).unwrap();
 
@@ -59,19 +68,16 @@ fn import_stores_gsd_and_backfill_only_touches_legacy_rows() {
     legacy.gsd_source = None;
     insert_image(&conn, &legacy).unwrap();
 
-    let pending = pending_rows(&conn).unwrap();
+    let pending = store.pending_gsd_rows().unwrap();
     assert_eq!(
         pending,
         vec![(legacy.id.to_string(), "/lib/b.jpg".to_string())]
     );
 
-    apply_update(
-        &conn,
-        &legacy.id.to_string(),
-        &gsd_update(&drone_metadata()),
-    )
-    .unwrap();
-    assert!(pending_rows(&conn).unwrap().is_empty());
+    store
+        .apply_gsd_update(&legacy.id.to_string(), &gsd_update(&drone_metadata()))
+        .unwrap();
+    assert!(store.pending_gsd_rows().unwrap().is_empty());
     let stored = crate::modules::module_01::get_image(&conn, legacy.id).unwrap();
     assert_eq!(stored.gsd_source.as_deref(), Some("focal_35mm"));
     assert_eq!(stored.focal_length_35mm, Some(24));
@@ -80,7 +86,7 @@ fn import_stores_gsd_and_backfill_only_touches_legacy_rows() {
 
 #[test]
 fn backfill_leaves_rows_with_missing_files_pending() {
-    let conn = memory_db();
+    let (_dir, conn, store) = store_over_file();
     let project = seed_project(&conn, "p".into(), None).unwrap();
     let session = seed_session(&conn, project.id, None).unwrap();
     let mut legacy = image_from_metadata(
@@ -92,7 +98,6 @@ fn backfill_leaves_rows_with_missing_files_pending() {
     legacy.gsd_source = None;
     insert_image(&conn, &legacy).unwrap();
 
-    let db = Mutex::new(conn);
-    assert_eq!(backfill_gsd(&db), 0);
-    assert_eq!(pending_rows(&db.lock().unwrap()).unwrap().len(), 1);
+    assert_eq!(backfill_gsd(&store), 0);
+    assert_eq!(store.pending_gsd_rows().unwrap().len(), 1);
 }
