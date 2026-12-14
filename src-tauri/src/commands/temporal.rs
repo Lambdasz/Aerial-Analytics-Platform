@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use uuid::Uuid;
 
+use crate::modules::module_01::SessionStore;
 use crate::modules::module_10::analysis::{
     ChangeMagnitudeEntry, LandCoverChange, SignificantChangeArea, TreeCountChange,
 };
@@ -32,21 +33,23 @@ fn join_err(err: impl std::fmt::Display) -> CommandError {
 
 #[tauri::command]
 pub fn get_observation_periods(
-    state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
     session_id: Uuid,
 ) -> Result<SessionObservationPeriods, CommandError> {
-    get_observation_periods_impl(&state, session_id)
+    get_observation_periods_impl(&store, session_id)
 }
 
 #[tauri::command]
 pub async fn get_vegetation_change(
-    state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
     session_id: Uuid,
 ) -> Result<VegetationChangeReport, CommandError> {
-    let app = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || get_vegetation_change_impl(&app, session_id))
-        .await
-        .map_err(join_err)?
+    let session_store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        get_vegetation_change_impl(&session_store, session_id)
+    })
+    .await
+    .map_err(join_err)?
 }
 
 #[tauri::command]
@@ -85,13 +88,21 @@ pub fn get_significant_change_areas(
 #[tauri::command]
 pub async fn compare_sessions(
     state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
     before_session_id: Uuid,
     after_session_id: Uuid,
     threshold: Option<f64>,
 ) -> Result<SessionComparison, CommandError> {
     let app = state.inner().clone();
+    let session_store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        compare_sessions_impl(&app, before_session_id, after_session_id, threshold)
+        compare_sessions_impl(
+            &app,
+            &session_store,
+            before_session_id,
+            after_session_id,
+            threshold,
+        )
     })
     .await
     .map_err(join_err)?
@@ -100,12 +111,14 @@ pub async fn compare_sessions(
 #[tauri::command]
 pub async fn compare_project_timeline(
     state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
     project_id: Uuid,
     threshold: Option<f64>,
 ) -> Result<Vec<TimelineStepSummary>, CommandError> {
     let app = state.inner().clone();
+    let session_store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        compare_project_timeline_impl(&app, project_id, threshold)
+        compare_project_timeline_impl(&app, &session_store, project_id, threshold)
     })
     .await
     .map_err(join_err)?
@@ -134,17 +147,20 @@ pub async fn export_comparison_json(
 pub async fn detect_change_areas(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
+    session_store: tauri::State<'_, SessionStore>,
     map_store: tauri::State<'_, crate::modules::module_03::MapStore>,
     before_session_id: Uuid,
     after_session_id: Uuid,
     min_area_m2: Option<f64>,
 ) -> Result<SpatialChangeReport, CommandError> {
     let state_clone = state.inner().clone();
+    let session_store_clone = session_store.inner().clone();
     let store = map_store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         detect_change_areas_impl(
             Some(&app),
             &state_clone,
+            &session_store_clone,
             Some(&store),
             before_session_id,
             after_session_id,

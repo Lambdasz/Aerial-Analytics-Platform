@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
 use diesel::connection::SimpleConnection;
@@ -25,16 +25,18 @@ use schema::{image, project, session};
 
 /// An independently configured connection for routine queries. Compound
 /// writes stay on the connection that owns their transaction.
-pub(crate) struct SessionStore {
+/// Clones share that one connection, so a background task can own a handle.
+#[derive(Clone)]
+pub struct SessionStore {
     path: PathBuf,
-    connection: Mutex<Option<SqliteConnection>>,
+    connection: Arc<Mutex<Option<SqliteConnection>>>,
 }
 
 impl SessionStore {
-    pub(crate) fn new(path: PathBuf) -> Self {
+    pub fn new(path: PathBuf) -> Self {
         Self {
             path,
-            connection: Mutex::new(None),
+            connection: Arc::new(Mutex::new(None)),
         }
     }
 
