@@ -2,7 +2,7 @@ import React from "react";
 import { Button, Tag } from "@blueprintjs/core";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface ImportMetadataCardProps {
+interface ImportMetadataCardProps {
   fileName: string;
   formatTag: string;
   mimeType?: string | null;

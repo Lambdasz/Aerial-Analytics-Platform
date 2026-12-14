@@ -1,15 +1,14 @@
 /**
- * Kontrak data spasial yang diterima dari backend Rust via Tauri.
+ * Spatial data contracts received from the Rust backend via Tauri.
  *
- * Hanya mencakup modul analitik yang berada dalam scope proyek:
- * - Modul 4 (RGB Vegetation Detection)  → VegetationProperties
- * - Modul 7 (Tree Detection & Counting) → TreeProperties
- * - Modul 8 (Land-Cover Classification) → LandCoverProperties
+ * Covers only the analytics modules within project scope:
+ * - Module 4 (RGB Vegetation Detection)  → VegetationProperties
+ * - Module 7 (Tree Detection & Counting) → TreeProperties
+ * - Module 8 (Land-Cover Classification) → LandCoverProperties
  *
- * Catatan: BuildingProperties TIDAK termasuk — deteksi bangunan individual
- * bukan bagian dari scope proyek ini. Modul 8 mengklasifikasikan
- * tutupan lahan secara visual (termasuk 'built_area' sebagai kelas area,
- * bukan deteksi objek bangunan individual).
+ * Note: BuildingProperties is NOT included — individual building detection
+ * is outside the scope of this project. Module 8 classifies land cover
+ * visually (including 'built_area' as an area class, not individual building detection).
  */
 
 import type { FieldDef } from "./spatialResult";
@@ -21,11 +20,18 @@ export interface MapLayerCommand {
 
 export interface LayerPayload {
   layer_id: string;
+  project_id?: string | null;
+  session_id?: string | null;
   layer_name: string;
   display_preference: LayerDisplayMode;
   spatial_results: SpatialResult[];
   updated_at?: string;
   concurrency_token?: string;
+  /** Flattened fields from `sp_result.extra` (sent directly by the Rust backend). */
+  metrics?: Record<string, unknown> | null;
+  plugin_execution_id?: string | null;
+  aoi_id?: string | null;
+  aoi_name?: string | null;
 }
 
 export type LayerDisplayMode =
@@ -68,7 +74,7 @@ export interface SpatialResult {
   edited_fields?: string[] | null;
 }
 
-// Koordinat mengikuti urutan GeoJSON: [longitude, latitude]
+// Coordinates follow GeoJSON order: [longitude, latitude]
 export type SpatialGeometry =
   | { type: "Point"; coordinates: [number, number] }
   | { type: "Polygon"; coordinates: number[][][] }
@@ -76,75 +82,13 @@ export type SpatialGeometry =
   | { type: "LineString"; coordinates: [number, number][] }
   | { type: "MultiLineString"; coordinates: [number, number][][] };
 
-/**
- * Union tipe properti untuk seluruh hasil analitik yang didukung.
- * Sesuai dengan `SpatialProperties` enum di backend Rust.
- */
-export type SpatialProperties =
-  TreeProperties | VegetationProperties | LandCoverProperties | InspectionPathProperties;
-
-/** Modul 7 — Tree Detection & Counting */
-export interface TreeProperties {
-  tree_id: string;
-  confidence: number;
-  height_est_m: number;
-  image_url?: string;
-}
-
-/** Modul 4 — RGB Vegetation Detection */
-export interface VegetationProperties {
-  /** Jenis indeks yang digunakan: "ExG", "ExR", "VARI", dll. */
-  vegetation_index_type: string;
-  mean_greenness_score: number;
-  area_sqm: number;
-  image_url?: string;
-}
-
-/**
- * Modul 8 — RGB Land-Cover Classification
- *
- * Kelas yang mungkin muncul: "vegetation", "bare_soil", "water", "built_area"
- * 'built_area' adalah kelas tutupan lahan (bukan deteksi bangunan individual).
- */
-export interface LandCoverProperties {
-  land_cover_class: string;
-  confidence: number;
-  area_sqm: number;
-  image_url?: string;
-}
-
-/** Jalur Inspeksi */
-export interface InspectionPathProperties {
-  path_id: string;
-  type: string;
-  length_m: number;
-  image_url?: string;
-}
-
-// Type guards untuk membedakan tipe properties
-export function isTreeProperties(p: SpatialProperties): p is TreeProperties {
-  return "tree_id" in p;
-}
-
-export function isVegetationProperties(p: SpatialProperties): p is VegetationProperties {
-  return "vegetation_index_type" in p;
-}
-
-export function isLandCoverProperties(p: SpatialProperties): p is LandCoverProperties {
-  return "land_cover_class" in p;
-}
-
-export function isInspectionPathProperties(p: SpatialProperties): p is InspectionPathProperties {
-  return "path_id" in p;
-}
-
-/** Mode alat ukur spasial interaktif di atas kanvas peta. */
+/** Interactive spatial measurement tool mode on the map canvas. */
 export type MeasurementMode = "off" | "distance" | "area" | "rectangle";
 
-/** Koordinat titik `[latitude, longitude]` pada interaksi Leaflet. */
+/** Point coordinate `[latitude, longitude]` for Leaflet interactions. */
 export type LatLngPoint = readonly [number, number];
 
-/** Hasil kalkulasi geodesik dari backend Rust (`measure_distance`, `measure_area`, `measure_perimeter`). */
+/** Geodesic calculation result from the Rust backend (`measure_distance`, `measure_area`, `measure_perimeter`). */
 export interface MeasurementMetrics {
   readonly distanceMeters: number | null;
   readonly areaSquareMeters: number | null;

@@ -6,12 +6,11 @@ import { SpResultTabBar } from "../../molecules/tabs/SpResultTabBar";
 import { SpResultInfoTab } from "../../molecules/tabs/SpResultInfoTab";
 import { SpResultFieldsTab } from "../../molecules/tabs/SpResultFieldsTab";
 import { SpResultValuesTab } from "../../molecules/tabs/SpResultValuesTab";
-import { SpResultPopupPreviewTab } from "../../molecules/tabs/SpResultPopupPreviewTab";
 import { UnsavedChangesDialog } from "../../molecules/spatial/UnsavedChangesDialog";
 import { useSpResultFormController } from "../../hooks/useSpResultFormController";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface EditSpResultModalProps {
+interface EditSpResultModalProps {
   isOpen: boolean;
   item: SpatialResultSummary | null;
   onClose: () => void;
@@ -118,21 +117,6 @@ const EditSpResultForm: React.FC<EditSpResultFormProps> = ({
                 onSelectIndex={ctrl.setSelectedFeatureIndex}
                 draftSets={ctrl.draftSets}
                 onUpdateValue={ctrl.handleUpdatePropertyValue}
-              />
-            )}
-
-            {ctrl.selectedTab === "preview" && (
-              <SpResultPopupPreviewTab
-                layerName={ctrl.name.trim() || item.layer_name}
-                displayColor={ctrl.displayColor}
-                previewUrl={ctrl.previewUrl}
-                imageAction={ctrl.imageAction}
-                layerDetail={ctrl.layerDetail}
-                selectedFeatureIndex={ctrl.selectedFeatureIndex}
-                onSelectIndex={ctrl.setSelectedFeatureIndex}
-                selectedFeature={ctrl.selectedFeature}
-                fields={ctrl.draftFields}
-                draftSets={ctrl.draftSets}
               />
             )}
           </>

@@ -1,4 +1,4 @@
-//! Unit tests untuk validasi geometri, Haversine, Spherical Excess, dan bentuk AOI.
+//! Unit tests for geometry validation, Haversine, Spherical Excess, and AOI shape.
 
 use crate::modules::module_03::aoi::{create_aoi, CreateAoiInput, Polygon};
 use crate::modules::module_03::geometry::{

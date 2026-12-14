@@ -35,7 +35,6 @@ pub struct PluginBundle {
     pub parameters_raw: serde_json::Value,
     pub outputs_raw: serde_json::Value,
     pub enabled: bool,
-    pub source: String,
     pub health_status: String,
     #[serde(default)]
     pub custom_parameters: serde_json::Value,
@@ -70,10 +69,27 @@ impl PluginBundle {
             tags: self.manifest.metadata.tags.clone(),
             runtime_type: self.manifest.runtime.runtime_type.clone(),
             enabled: self.enabled,
-            source: self.source.clone(),
             health_status: self.health_status.clone(),
+            consumes: self
+                .manifest
+                .consumes
+                .iter()
+                .map(|c| PluginConsumptionSummaryDto {
+                    from_plugin: c.from_plugin.clone(),
+                    artifact: c.artifact.clone(),
+                    path_param: c.path_param.clone(),
+                })
+                .collect(),
         }
     }
+}
+
+/// Summary projection of an upstream artifact consumption rule for frontend batch UI.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PluginConsumptionSummaryDto {
+    pub from_plugin: String,
+    pub artifact: String,
+    pub path_param: String,
 }
 
 /// Lightweight summary DTO for UI lists, dropdowns, and cards (Modules 1, 3, 11).
@@ -88,8 +104,9 @@ pub struct PluginSummaryDto {
     pub tags: Vec<String>,
     pub runtime_type: String,
     pub enabled: bool,
-    pub source: String,
     pub health_status: String,
+    #[serde(default)]
+    pub consumes: Vec<PluginConsumptionSummaryDto>,
 }
 
 /// Target descriptor specifying image characteristics for compatibility filtering.

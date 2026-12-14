@@ -1,0 +1,42 @@
+name: Auto-merge
+
+# Adding the `automerge` label to a pull request turns on GitHub's auto-merge
+# (squash); removing the label turns it off. GitHub then merges by itself once
+# the `main` ruleset is satisfied: the required "CI" check passes, one approval
+# is given and every review thread is resolved. Nothing here skips those rules.
+#
+# Only for branches in this repository: GitHub gives pull requests from forks a
+# read-only token, so the label does nothing there (pull_request_target, which
+# would allow it, is restricted on public repositories).
+on:
+  pull_request:
+    types: [labeled, unlabeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    name: Toggle auto-merge
+    if: >-
+      github.event.label.name == 'automerge' &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    steps:
+      # A merge made with the default GITHUB_TOKEN does not start other
+      # workflows on main (for example Pages). Store a personal access token
+      # with Contents and Pull requests write access as AUTO_MERGE_TOKEN to
+      # avoid that; without it the default token is used.
+      - name: Turn auto-merge on or off
+        env:
+          GH_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN || github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          ACTION: ${{ github.event.action }}
+        run: |
+          if [ "$ACTION" = "labeled" ]; then
+            gh pr merge "$PR_URL" --auto --squash
+          else
+            gh pr merge "$PR_URL" --disable-auto
+          fi

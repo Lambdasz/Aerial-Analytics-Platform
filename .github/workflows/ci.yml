@@ -108,6 +108,40 @@ jobs:
       - name: Build Tauri app (no bundle)
         run: npm run tauri build -- --no-bundle
 
+  # Informational: Linux is the supported platform, so a Windows failure shows
+  # on the pull request but does not fail the CI gate below.
+  build-windows:
+    name: Build (Windows)
+    needs: [lint-js, lint-rust]
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: windows
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build frontend (tsc + vite)
+        run: npm run build
+
+      - name: Build Tauri app (no bundle)
+        run: npm run tauri build -- --no-bundle
+
   ci:
     name: CI
     if: always()

@@ -1,6 +1,6 @@
 [package]
 name = "vegetation-coverage-analytics"
-version = "1.2.2"
+version = "1.2.3"
 edition = "2021"
 rust-version = "1.82"
 description = "Module 5 - Vegetation Coverage Analytics Plugin"
@@ -18,3 +18,4 @@ aap-geo = { path = "../../crates/aap-geo" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
+tokio = { version = "1", features = ["rt", "macros", "fs"] }

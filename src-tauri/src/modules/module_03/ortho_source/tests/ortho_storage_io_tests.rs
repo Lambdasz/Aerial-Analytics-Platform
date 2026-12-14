@@ -1,8 +1,11 @@
-//! Unit tests Diesel ORM untuk layanan persistensi & transaksi ACID ortomosaik (`ortho_storage_io`).
+//! Diesel ORM unit tests for orthomosaic persistence service and ACID transactions (`ortho_storage_io`).
 
 use std::fs;
 
+use diesel::prelude::*;
+
 use crate::modules::module_03::layers::store as layer_store;
+use crate::modules::module_03::orm_schema::project;
 use crate::modules::module_03::ortho_source::job_lifecycle_io::load_job_record_with_conn;
 use crate::modules::module_03::ortho_source::ortho_metadata_struct::{
     BoundsMetadata, ImageCategory, JobRecord, StoredImageMetadata, TechnicalMetadata,
@@ -14,10 +17,23 @@ use crate::modules::module_03::ortho_source::ortho_storage_io::{
 };
 use crate::modules::module_03::tests::open_in_memory_orm_db;
 
-fn sample_ortho(id: &str, filename: &str) -> StoredImageMetadata {
+fn seed_project(conn: &mut diesel::sqlite::SqliteConnection, id: &str) {
+    diesel::insert_into(project::table)
+        .values((
+            project::id.eq(id),
+            project::name.eq(id),
+            project::created_at.eq("2026-12-06T00:00:00Z"),
+            project::updated_at.eq("2026-12-06T00:00:00Z"),
+        ))
+        .execute(conn)
+        .expect("seed project");
+}
+
+fn sample_ortho(id: &str, filename: &str, project_id: Option<&str>) -> StoredImageMetadata {
     StoredImageMetadata {
         schema_version: 1,
         id: id.to_string(),
+        project_id: project_id.map(ToOwned::to_owned),
         filename: filename.to_string(),
         category: ImageCategory::Ortho,
         extension: "png".to_string(),
@@ -39,6 +55,8 @@ fn sample_ortho(id: &str, filename: &str) -> StoredImageMetadata {
 #[test]
 fn test_ortho_sqlite_crud_and_acid_commit_and_layer_sync() {
     let mut conn = open_in_memory_orm_db();
+    seed_project(&mut conn, "proj_a");
+    seed_project(&mut conn, "proj_b");
     let temp = tempfile::tempdir().expect("tempdir");
     let images_dir = temp.path();
 
@@ -47,7 +65,7 @@ fn test_ortho_sqlite_crud_and_acid_commit_and_layer_sync() {
     fs::create_dir_all(&asset_dir).expect("create asset dir");
     fs::write(asset_dir.join("display.png"), b"fake-png-bytes").expect("write display");
 
-    let meta = sample_ortho(id, "Blok Sawit Utara");
+    let meta = sample_ortho(id, "Blok Sawit Utara", Some("proj_a"));
     let tech = TechnicalMetadata {
         schema_version: 1,
         image_id: id.to_string(),
@@ -93,10 +111,18 @@ fn test_ortho_sqlite_crud_and_acid_commit_and_layer_sync() {
     )
     .expect("acid commit");
 
-    let listed = list_ortho_images_with_conn(&mut conn, images_dir).expect("list");
+    let listed = list_ortho_images_with_conn(&mut conn, images_dir, Some("proj_a")).expect("list");
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].filename, "Blok Sawit Utara");
+    assert_eq!(listed[0].project_id.as_deref(), Some("proj_a"));
     assert_eq!(listed[0].is_corrupted, Some(false));
+
+    // New project (proj_b) and None must not load orthomosaics belonging to proj_a
+    let listed_other =
+        list_ortho_images_with_conn(&mut conn, images_dir, Some("proj_b")).expect("list proj_b");
+    assert!(listed_other.is_empty());
+    let listed_none = list_ortho_images_with_conn(&mut conn, images_dir, None).expect("list none");
+    assert!(listed_none.is_empty());
 
     let loaded_job = load_job_record_with_conn(&mut conn, "job_ortho_1")
         .expect("load job")
@@ -119,22 +145,29 @@ fn test_ortho_sqlite_crud_and_acid_commit_and_layer_sync() {
     assert_eq!(updated.filename, "Blok Sawit Revisi");
     assert_eq!(updated.bounds, Some([[-1.25, 116.81], [-1.20, 116.85]]));
 
-    let layers = layer_store::get_saved_layers(&mut conn).expect("layers");
+    let layers = layer_store::get_saved_layers_for_project(&mut conn, Some("proj_a"))
+        .expect("layers proj_a");
     assert_eq!(layers.len(), 1);
     assert_eq!(layers[0].layer_name, "Blok Sawit Revisi");
+    assert_eq!(layers[0].project_id.as_deref(), Some("proj_a"));
+    assert!(
+        layer_store::get_saved_layers_for_project(&mut conn, Some("proj_b"))
+            .expect("layers proj_b")
+            .is_empty()
+    );
 
-    // Hapus berkas biner di disk -> is_corrupted harus menjadi true
+    // Delete binary files on disk -> is_corrupted must become true
     fs::remove_dir_all(&asset_dir).expect("remove binary dir");
     let after_missing = get_ortho_image_with_conn(&mut conn, images_dir, id).expect("get");
     assert_eq!(after_missing.is_corrupted, Some(true));
 
-    let (ortho_deleted, layer_deleted, _) =
+    let (ortho_deleted, layer_deleted) =
         delete_ortho_db_records_with_conn(&mut conn, id).expect("delete db records");
     assert!(ortho_deleted);
     assert!(layer_deleted);
     assert!(get_ortho_image_with_conn(&mut conn, images_dir, id).is_err());
 
-    // ON DELETE SET NULL: riwayat import_job tetap aman dan result_image_id menjadi None
+    // ON DELETE SET NULL: import_job history stays intact and result_image_id becomes None
     let job_after_delete = load_job_record_with_conn(&mut conn, "job_ortho_1")
         .expect("load job after ortho delete")
         .expect("job row preserved");

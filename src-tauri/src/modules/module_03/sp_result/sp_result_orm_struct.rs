@@ -1,10 +1,10 @@
-//! Struct baris Diesel ORM untuk tabel `sp_result` dan `sp_result_feature`.
+//! Diesel ORM row structs for the `sp_result` and `sp_result_feature` tables.
 
 use diesel::prelude::*;
 
 use crate::modules::module_03::orm_schema::{sp_result, sp_result_feature};
 
-/// Representasi baris header hasil spasial pada tabel `sp_result`.
+/// Row representation of a spatial result header in the `sp_result` table.
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = sp_result)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -21,7 +21,7 @@ pub struct SpResultRow {
     pub updated_at: String,
 }
 
-/// Representasi baris satu fitur spasial pada tabel `sp_result_feature`.
+/// Row representation of a single spatial feature in the `sp_result_feature` table.
 #[derive(Debug, Clone, Queryable, Selectable, Insertable)]
 #[diesel(table_name = sp_result_feature)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]

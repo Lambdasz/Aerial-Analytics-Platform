@@ -3,7 +3,7 @@
 import { ColumnChart } from "./shared/columns";
 import type { Datum } from "./shared/utils";
 
-export interface StickProps {
+interface StickProps {
   readonly data: readonly Datum[];
   readonly color?: string;
 }

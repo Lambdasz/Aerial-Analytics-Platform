@@ -8,10 +8,10 @@ import "../styles/MapViewControlBar.css";
 import { useI18n } from "../../../lib/i18n";
 import { localizeError } from "../../../lib/i18n/errors";
 
-export interface MapViewControlBarProps {
-  /** Status aktif alat ukur spasial (Jarak / Luas & Keliling). */
+interface MapViewControlBarProps {
+  /** Active state of the spatial measurement tool (Distance / Area & Perimeter). */
   isMeasuring?: boolean;
-  /** Callback toggle alat ukur spasial. */
+  /** Toggle callback for the spatial measurement tool. */
   onToggleMeasure?: () => void;
 }
 
@@ -34,12 +34,12 @@ export const MapViewControlBar: React.FC<MapViewControlBarProps> = ({
   const handleZoomIn = () => map.zoomIn();
   const handleZoomOut = () => map.zoomOut();
 
-  // FitBounds: Membingkai keseluruhan layer proyek (AOI, Spatial Results, Orthomosaic) atau fallback ke default bounds
+  // FitBounds: Frame all project layers (AOI, Spatial Results, Orthomosaic) or fall back to default bounds
   const handleFitBounds = () => {
     const bounds = L.latLngBounds([]);
 
     map.eachLayer((layer) => {
-      // Abaikan base tile layers
+      // Ignore base tile layers
       if (layer instanceof L.TileLayer) return;
 
       if (
@@ -52,7 +52,7 @@ export const MapViewControlBar: React.FC<MapViewControlBarProps> = ({
             bounds.extend(b);
           }
         } catch {
-          // Abaikan layer tanpa bounds valid
+          // Ignore layers without valid bounds
         }
       } else if (
         "getLatLng" in layer &&
@@ -62,7 +62,7 @@ export const MapViewControlBar: React.FC<MapViewControlBarProps> = ({
           const latlng = (layer as { getLatLng: () => L.LatLng }).getLatLng();
           if (latlng) bounds.extend(latlng);
         } catch {
-          // Abaikan layer tanpa latlng valid
+          // Ignore layers without valid latlng
         }
       }
     });
@@ -74,7 +74,7 @@ export const MapViewControlBar: React.FC<MapViewControlBarProps> = ({
     }
   };
 
-  // Reset North / Kembali ke tengah orthomosaic Kariangau
+  // Reset North / Return to center of Kariangau orthomosaic
   const handleResetNorth = () => {
     map.flyTo(DEFAULT_MAP_VIEW.center, DEFAULT_MAP_VIEW.zoom, { animate: true, duration: 1.5 });
   };

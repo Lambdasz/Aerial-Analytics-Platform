@@ -3,7 +3,7 @@ import { Button, Icon } from "@blueprintjs/core";
 import { useI18n } from "../../../../lib/i18n";
 import { Rich } from "../../../../lib/i18n/Rich";
 
-export interface AoiGeometryMetricsCardProps {
+interface AoiGeometryMetricsCardProps {
   isEditing: boolean;
   hasGeometry: boolean;
   formattedArea: string;
@@ -37,7 +37,7 @@ export const AoiGeometryMetricsCard: React.FC<AoiGeometryMetricsCardProps> = ({
       </div>
 
       {!isEditing ? (
-        /* Mode Buat */
+        /* Create Mode */
         hasGeometry ? (
           <div
             style={{
@@ -126,7 +126,7 @@ export const AoiGeometryMetricsCard: React.FC<AoiGeometryMetricsCardProps> = ({
           </div>
         )
       ) : (
-        /* Mode Edit */
+        /* Edit Mode */
         <div
           style={{
             background: "#f8fafc",

@@ -57,6 +57,7 @@ pub(super) fn mock_plugin_bundle(
                 gpu: None,
             }),
             assets: Vec::new(),
+            consumes: Vec::new(),
         },
         parameters_raw: serde_json::json!({}),
         inputs_spec: InputsSpec {
@@ -70,7 +71,6 @@ pub(super) fn mock_plugin_bundle(
         inputs_raw: serde_json::json!({}),
         outputs_raw: serde_json::json!({}),
         enabled,
-        source: "builtin".to_string(),
         health_status: "healthy".to_string(),
         custom_parameters: serde_json::json!({}),
     }
@@ -107,6 +107,7 @@ pub(super) fn make_bundle(id: &str, enabled: bool, timeout_seconds: Option<u64>)
                 gpu: None,
             }),
             assets: Vec::new(),
+            consumes: Vec::new(),
         },
         inputs_spec: InputsSpec {
             granularity: "single_image".to_string(),
@@ -120,7 +121,6 @@ pub(super) fn make_bundle(id: &str, enabled: bool, timeout_seconds: Option<u64>)
         parameters_raw: serde_json::json!({}),
         outputs_raw: serde_json::json!({}),
         enabled,
-        source: "builtin".to_string(),
         health_status: "unknown".to_string(),
         custom_parameters: serde_json::json!({}),
     }

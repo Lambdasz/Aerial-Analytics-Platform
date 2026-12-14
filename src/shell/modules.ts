@@ -1,13 +1,6 @@
 import type { ComponentType } from "react";
 import type { IconType } from "react-icons";
-import {
-  LuFlaskConical,
-  LuHistory,
-  LuImages,
-  LuLayoutDashboard,
-  LuMap,
-  LuPlug2,
-} from "react-icons/lu";
+import { LuHistory, LuImages, LuLayoutDashboard, LuMap, LuPlug2 } from "react-icons/lu";
 
 import type { MessageKey } from "../lib/i18n";
 import { Module01Page } from "../modules/module-01/Module01Page";
@@ -15,9 +8,8 @@ import { Module02Page } from "../modules/module-02/Module02Page";
 import { Module03Page } from "../modules/module-03";
 import { Module10Page } from "../modules/module-10/Module10Page";
 import { Module11Page } from "../modules/module-11/Module11Page";
-import { Example } from "./example";
 
-export interface ModuleEntry {
+interface ModuleEntry {
   readonly id: string;
   readonly moduleNumber: number;
   readonly slug: string;
@@ -68,14 +60,6 @@ export const MODULES: readonly ModuleEntry[] = [
     icon: LuLayoutDashboard,
     Page: Module11Page,
   },
-  {
-    id: "example",
-    moduleNumber: 7,
-    slug: "examples",
-    labelKey: "shell.module.examples",
-    icon: LuFlaskConical,
-    Page: Example,
-  },
 ];
 
 // Initial page
@@ -87,7 +71,7 @@ export function findModule(id: string): ModuleEntry {
 }
 
 // normalize raw URL
-export function normalizeSlug(raw: string): string {
+function normalizeSlug(raw: string): string {
   return raw.trim().replace(/^#/, "").replace(/^\/+/, "").replace(/\/+$/, "").toLowerCase();
 }
 

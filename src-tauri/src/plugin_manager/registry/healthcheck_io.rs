@@ -1,7 +1,7 @@
 //! Imperative shell for plugin pre-flight healthcheck execution and state persistence.
 
 use super::super::error::PluginError;
-use super::super::models::{HealthStatusDto, PluginBundle, PluginSource};
+use super::super::models::{HealthStatusDto, PluginBundle};
 use super::discovery_core::{
     resolve_healthcheck_outcome, unhealthy_dto, with_healthcheck_state, HealthcheckStateInput,
 };
@@ -60,7 +60,7 @@ pub(crate) async fn check_plugin_health_internal(
 }
 
 /// Persists healthcheck status to `plugin_state.yaml` on the blocking pool when `state_path`
-/// is configured or the default state file already exists.
+/// is configured.
 async fn persist_healthcheck_state(
     configured_state_path: Option<std::path::PathBuf>,
     bundle: &PluginBundle,
@@ -69,16 +69,13 @@ async fn persist_healthcheck_state(
 ) {
     let plugin_id = bundle.manifest.metadata.id.clone();
     let version = bundle.manifest.metadata.version.clone();
-    let source = PluginSource::from_label(&bundle.source);
     let status = result.status.clone();
     let error = result.error.clone();
     let now_iso = chrono::Utc::now().to_rfc3339();
 
     let _ = tokio::task::spawn_blocking(move || {
         crate::plugin_manager::lifecycle::with_state_file_lock(|| {
-            let Some(state_path) = configured_state_path.or_else(|| {
-                Some(crate::plugin_manager::lifecycle::default_state_path()).filter(|p| p.exists())
-            }) else {
+            let Some(state_path) = configured_state_path else {
                 return;
             };
 
@@ -89,7 +86,6 @@ async fn persist_healthcheck_state(
                 &HealthcheckStateInput {
                     plugin_id: &plugin_id,
                     bundle_version: &version,
-                    source,
                     enabled,
                     status: &status,
                     error_msg: error.as_deref(),

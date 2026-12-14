@@ -3,11 +3,10 @@ import { Icon } from "@blueprintjs/core";
 import type { LayerState } from "../types/layer";
 import { TactileToggle } from "../atoms/TactileToggle";
 import { LayerOpacitySlider } from "./LayerOpacitySlider";
-import { FLIGHT_PHOTOS_LAYER_ID } from "../config/mapConfig";
 import { formatCategoryLabel } from "../lib/layerCategory";
 import { useI18n } from "../../../lib/i18n";
 
-export interface LayerItemProps {
+interface LayerItemProps {
   layer: LayerState;
   onToggleVisibility: (layer: LayerState) => void;
   onOpacityChange: (layer: LayerState, opacity: number) => void;
@@ -15,6 +14,16 @@ export interface LayerItemProps {
   dragHandleProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
   /** True while this layer is being dragged. */
   isDragging?: boolean;
+  /** Optional color dot shown beside the layer title (used for per-session layers). */
+  accentColor?: string;
+  /** Optional compact metadata shown beside the category label (e.g. photo count / hidden count). */
+  subtitleMeta?: string;
+  /** Whether the collapsible body (`children`) is currently expanded. */
+  isExpanded?: boolean;
+  /** When supplied, renders a Minimize / Maximize (`−` / `+`) toggle button beside ON/OFF. */
+  onToggleExpand?: () => void;
+  /** Collapsible body rendered inside the card when `isExpanded` is true. */
+  children?: React.ReactNode;
 }
 
 export const LayerItem: React.FC<LayerItemProps> = ({
@@ -23,6 +32,11 @@ export const LayerItem: React.FC<LayerItemProps> = ({
   onOpacityChange,
   dragHandleProps,
   isDragging = false,
+  accentColor,
+  subtitleMeta,
+  isExpanded = false,
+  onToggleExpand,
+  children,
 }) => {
   const { t } = useI18n();
   if (
@@ -35,12 +49,7 @@ export const LayerItem: React.FC<LayerItemProps> = ({
 
   // Format layer name: shorten raw hexadecimal IDs (e.g. 5d2bcc3ff416f40006cffca8 -> Raster 5d2bcc...)
   const isHexId = /^[a-f0-9]{20,}$/i.test(layer.layer_name);
-  const displayName =
-    layer.layer_id === FLIGHT_PHOTOS_LAYER_ID
-      ? t("m03.layer.flightPhotos")
-      : isHexId
-        ? `Raster (${layer.layer_name.slice(0, 8)}...)`
-        : layer.layer_name;
+  const displayName = isHexId ? `Raster (${layer.layer_name.slice(0, 8)}...)` : layer.layer_name;
 
   return (
     <div
@@ -95,39 +104,87 @@ export const LayerItem: React.FC<LayerItemProps> = ({
         <div style={{ minWidth: 0, flex: 1 }}>
           <div
             style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
               fontWeight: 600,
               fontSize: "14px",
               color: "#0f172a",
               lineHeight: 1.35,
-              // Long names wrap onto further lines instead of being cut off.
               whiteSpace: "normal",
               overflowWrap: "anywhere",
               marginBottom: "4px",
             }}
             title={layer.layer_name}
           >
-            {displayName}
+            {accentColor && (
+              <span
+                aria-hidden="true"
+                style={{
+                  width: "8px",
+                  height: "8px",
+                  borderRadius: "999px",
+                  background: accentColor,
+                  flexShrink: 0,
+                }}
+              />
+            )}
+            <span>{displayName}</span>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            <span
-              style={{
-                fontSize: "11px",
-                fontWeight: 500,
-                color: "#64748b",
-              }}
-            >
-              {formatCategoryLabel(layer.category, t)}
-            </span>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "6px",
+              fontSize: "11px",
+              fontWeight: 500,
+              color: "#64748b",
+            }}
+          >
+            <span>{formatCategoryLabel(layer.category, t)}</span>
+            {subtitleMeta && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{subtitleMeta}</span>
+              </>
+            )}
           </div>
         </div>
 
-        <TactileToggle
-          isChecked={layer.is_visible}
-          onToggle={() => {
-            onToggleVisibility(layer);
-          }}
-        />
+        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+          {onToggleExpand && (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              aria-expanded={isExpanded}
+              aria-label={isExpanded ? t("m03.layer.minimize") : t("m03.layer.maximize")}
+              title={isExpanded ? t("m03.layer.minimize") : t("m03.layer.maximize")}
+              style={{
+                width: "26px",
+                height: "26px",
+                borderRadius: "8px",
+                border: "1px solid #e2e8f0",
+                background: "#f8fafc",
+                color: "#0f172a",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                padding: 0,
+              }}
+            >
+              <Icon icon={isExpanded ? "minus" : "plus"} size={12} />
+            </button>
+          )}
+          <TactileToggle
+            isChecked={layer.is_visible}
+            onToggle={() => {
+              onToggleVisibility(layer);
+            }}
+          />
+        </div>
       </div>
 
       {/* Opacity */}
@@ -138,6 +195,9 @@ export const LayerItem: React.FC<LayerItemProps> = ({
           onOpacityChange(layer, newOpacity);
         }}
       />
+
+      {/* Collapsible per-session photo list */}
+      {isExpanded && children}
     </div>
   );
 };

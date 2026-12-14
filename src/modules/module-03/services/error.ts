@@ -47,12 +47,8 @@ function handleBrowserFallback<T>(cmd: string, args?: Record<string, unknown>): 
       }
 
       if (!thumbnail && layer.spatial_results.length > 0) {
-        for (const feat of layer.spatial_results) {
-          if (feat.image_url) {
-            thumbnail = feat.image_url;
-            break;
-          }
-        }
+        thumbnail =
+          layer.spatial_results.find((feat) => Boolean(feat.image_url))?.image_url ?? null;
       }
 
       return {
@@ -78,7 +74,7 @@ function handleBrowserFallback<T>(cmd: string, args?: Record<string, unknown>): 
     const targetId = args?.layerId as string;
     const found = rawResults.find((r) => r.layer_id === targetId);
     if (!found) {
-      throw new Error(`Spatial result '${targetId}' tidak ditemukan`);
+      throw new Error(`Spatial result '${targetId}' not found`);
     }
     return found as unknown as T;
   }
@@ -105,9 +101,8 @@ function handleBrowserFallback<T>(cmd: string, args?: Record<string, unknown>): 
   if (cmd === "get_ortho_cascade_summary") {
     return {
       id: args?.id,
-      display_layer_deleted: true,
-      annotations_deleted_count: 0,
-      folder_deleted: true,
+      image_deleted: false,
+      layer_deleted: true,
     } as unknown as T;
   }
 

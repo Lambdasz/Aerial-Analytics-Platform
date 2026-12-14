@@ -1,27 +1,27 @@
 import React from "react";
 
-export interface MapExplorerLayoutProps {
-  /** Slot untuk panel kiri (sidebar tab: Layers, AOI, Gallery) */
+interface MapExplorerLayoutProps {
+  /** Slot for the left panel (sidebar tabs: Layers, AOI, Gallery) */
   sidebar: React.ReactNode;
-  /** Slot untuk tombol thumbnail beralih basemap (kiri bawah) */
+  /** Slot for the basemap switcher thumbnail button (bottom left) */
   thumbnail: React.ReactNode;
-  /** Slot untuk legenda hasil spasial (kanan bawah) */
+  /** Slot for the spatial results legend (bottom right) */
   legend: React.ReactNode;
-  /** Slot untuk kanvas mesin peta Leaflet (MapContainer & controls) */
+  /** Slot for the Leaflet map engine canvas (MapContainer & controls) */
   map: React.ReactNode;
-  /** Nama kelas CSS opsional untuk kontainer pembungkus */
+  /** Optional CSS class name for the wrapper container */
   className?: string;
-  /** Style inline opsional */
+  /** Optional inline styles */
   style?: React.CSSProperties;
 }
 
 /**
- * Template tata letak Map Explorer.
+ * Map Explorer layout template.
  *
- * Murni mengatur layout positioning flex dan absolute:
- * - Panel kiri mengambang di atas peta (zIndex: 500)
- * - Area peta mengisi 100% lebar dan tinggi
- * - Widget thumbnail dan legenda diposisikan di atas peta
+ * Purely manages flex and absolute layout positioning:
+ * - Left panel floats above the map (zIndex: 500)
+ * - Map area fills 100% width and height
+ * - Thumbnail and legend widgets are positioned over the map
  */
 export const MapExplorerLayout: React.FC<MapExplorerLayoutProps> = ({
   sidebar,

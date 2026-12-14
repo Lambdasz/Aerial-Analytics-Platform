@@ -13,7 +13,7 @@ import { useGalleryImages } from "../hooks/useGalleryImages";
 import "../styles/ImageGallerySidebar.css";
 import { useI18n } from "../../../lib/i18n";
 
-export interface ImageGallerySidebarProps {
+interface ImageGallerySidebarProps {
   map?: L.Map | null;
   /** Session photo markers (shared with the map). */
   markers?: ReadonlyArray<DroneImageMetadata>;
@@ -35,7 +35,7 @@ export const ImageGallerySidebar: React.FC<ImageGallerySidebarProps> = ({ map, m
 
   return (
     <div className="gallery-sidebar">
-      {/* UNIFIED PAGE HEADER (OPSI A) */}
+      {/* UNIFIED PAGE HEADER (OPTION A) */}
       <div
         style={{
           display: "flex",
@@ -105,7 +105,7 @@ export const ImageGallerySidebar: React.FC<ImageGallerySidebarProps> = ({ map, m
           </div>
         ) : (
           <>
-            {/* 1: FOTO ORTHOMOSAIC DRONE */}
+            {/* 1: DRONE ORTHOMOSAIC PHOTOS */}
             {(gallery.activeFilter === "all" || gallery.activeFilter === "ortho") &&
               gallery.orthoImages.length > 0 && (
                 <div className="gallery-section">
@@ -134,7 +134,7 @@ export const ImageGallerySidebar: React.FC<ImageGallerySidebarProps> = ({ map, m
                 </div>
               )}
 
-            {/* 2: FOTO RASTER BIASA & DRONE CAPTURES */}
+            {/* 2: STANDARD RASTER PHOTOS & DRONE CAPTURES */}
             {(gallery.activeFilter === "all" || gallery.activeFilter === "raster") && (
               <div className="gallery-section">
                 <div className="gallery-section-header">

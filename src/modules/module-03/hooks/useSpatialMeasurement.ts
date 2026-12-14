@@ -11,10 +11,10 @@ const EMPTY_METRICS: MeasurementMetrics = {
   perimeterMeters: null,
 };
 
-/** Pure helper: konversi `[lat, lng]` Leaflet menjadi `[lng, lat]` GeoJSON WGS84. */
-export const toGeoJsonCoord = ([lat, lng]: LatLngPoint): Coordinate => [lng, lat];
+/** Pure helper: converts Leaflet `[lat, lng]` to GeoJSON WGS84 `[lng, lat]`. */
+const toGeoJsonCoord = ([lat, lng]: LatLngPoint): Coordinate => [lng, lat];
 
-/** Pure helper: bangun 4 titik sudut kotak dari 2 sudut diagonal `[lat, lng]`. */
+/** Pure helper: builds 4 rectangle corner points from 2 diagonal corners `[lat, lng]`. */
 export const toRectangleCorners = (
   first: LatLngPoint,
   second: LatLngPoint,
@@ -31,20 +31,20 @@ export const toRectangleCorners = (
   ];
 };
 
-/** Pure helper: bangun poligon GeoJSON tertutup (`ring[0] == ring[last]`) dari >= 3 titik. */
-export const toClosedGeoJsonPolygon = (points: ReadonlyArray<LatLngPoint>): Polygon | null => {
+/** Pure helper: builds a closed GeoJSON polygon (`ring[0] == ring[last]`) from >= 3 points. */
+const toClosedGeoJsonPolygon = (points: ReadonlyArray<LatLngPoint>): Polygon | null => {
   if (points.length < 3) return null;
   const ring = points.map(toGeoJsonCoord);
   return [[...ring, ring[0]]];
 };
 
-/** Pure helper: bentuk pasangan segmen berurutan untuk perhitungan jarak multi-titik. */
-export const toCoordSegments = (
+/** Pure helper: builds consecutive segment pairs for multi-point distance calculation. */
+const toCoordSegments = (
   points: ReadonlyArray<LatLngPoint>,
 ): ReadonlyArray<readonly [Coordinate, Coordinate]> =>
   points.slice(0, -1).map((pt, idx) => [toGeoJsonCoord(pt), toGeoJsonCoord(points[idx + 1])]);
 
-/** Pure helper: cek apakah Geoman sedang aktif menggambar/mengedit (hindari bentrok klik). */
+/** Pure helper: checks whether Geoman is currently drawing/editing (to avoid click conflicts). */
 const isGeomanBusy = (map: L.Map): boolean => {
   const pm = (
     map as L.Map & {
@@ -55,9 +55,9 @@ const isGeomanBusy = (map: L.Map): boolean => {
 };
 
 /**
- * Hook pengukur spasial interaktif bergaya AOI/Geoman dengan preview titik & garis
- * mengikuti gerakan mouse secara real-time, tanpa konflik dengan `pm:create` milik AOI.
- * Seluruh kalkulasi geodesik didelegasikan ke backend Rust via `services/api.ts`.
+ * Interactive AOI/Geoman-style spatial measurement hook with real-time point & line previews
+ * following mouse movement, without conflicting with AOI's `pm:create`.
+ * All geodesic calculations are delegated to the Rust backend via `services/api.ts`.
  */
 export function useSpatialMeasurement(map: L.Map, mode: MeasurementMode, onClose: () => void) {
   const [points, setPoints] = useState<ReadonlyArray<LatLngPoint>>([]);
@@ -69,7 +69,7 @@ export function useSpatialMeasurement(map: L.Map, mode: MeasurementMode, onClose
 
   const isActive = mode !== "off";
 
-  // Reset saat mode berganti (misal Jarak -> Poligon -> Kotak atau Off)
+  // Reset when mode changes (e.g. Distance -> Polygon -> Rectangle or Off)
   const [prevMode, setPrevMode] = useState<MeasurementMode>(mode);
   if (prevMode !== mode) {
     setPrevMode(mode);
@@ -81,7 +81,7 @@ export function useSpatialMeasurement(map: L.Map, mode: MeasurementMode, onClose
     setIsCalculating(false);
   }
 
-  // Listener klik, gerakan mouse (rubber-band live), klik ganda (kunci), & Esc
+  // Listeners for click, mouse move (live rubber-band), double-click (lock), & Esc
   useEffect(() => {
     if (!isActive) return;
 
@@ -174,7 +174,7 @@ export function useSpatialMeasurement(map: L.Map, mode: MeasurementMode, onClose
     };
   }, [map, isActive, mode, isLocked, onClose]);
 
-  // Hitung metrik geodesik ke backend Rust setiap kali titik tersimpan berubah
+  // Compute geodesic metrics via the Rust backend whenever saved points change
   useEffect(() => {
     if (!isActive) return;
 

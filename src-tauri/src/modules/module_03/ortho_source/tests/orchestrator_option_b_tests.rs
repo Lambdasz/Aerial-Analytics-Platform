@@ -1,15 +1,14 @@
-//! Unit test integrasi untuk orkestrator impor Opsi B (GeoTIFF dengan transparansi border hitam).
+//! Integration unit test for the Option B import orchestrator (GeoTIFF with black-border transparency).
 
 use std::fs;
 
-use crate::modules::module_03::db_io::with_global_db_connection;
+use crate::modules::module_03::db_io::MapStore;
 use crate::modules::module_03::ortho_source::job_manager::CancellationToken;
 use crate::modules::module_03::ortho_source::pipeline::execute_import_option_b;
 use crate::modules::module_03::ortho_source::store::{
     delete_ortho_db_records_with_conn, get_images_dir,
 };
 use crate::modules::module_03::ortho_source::types::ImportDualModePayload;
-use crate::modules::module_03::tests::ensure_test_global_orm_db;
 
 #[test]
 fn test_import_option_b_with_black_border_transparency() {
@@ -17,7 +16,7 @@ fn test_import_option_b_with_black_border_transparency() {
     if !tiff_path.exists() {
         return;
     }
-    ensure_test_global_orm_db();
+    let store = MapStore::in_memory();
 
     let job_id = format!("job_test_trans_{}", chrono::Utc::now().timestamp_millis());
     let payload = ImportDualModePayload {
@@ -26,9 +25,10 @@ fn test_import_option_b_with_black_border_transparency() {
         save_original: false,
         manual_bounds: None,
         custom_filename: Some("Test Transparent GeoTIFF".to_string()),
+        project_id: None,
     };
 
-    let result = execute_import_option_b(&job_id, payload, CancellationToken::new())
+    let result = execute_import_option_b(&store, &job_id, payload, CancellationToken::new())
         .expect("Eksekusi Opsi B dengan transparansi harus berhasil");
 
     assert_eq!(
@@ -62,7 +62,7 @@ fn test_import_option_b_with_black_border_transparency() {
     );
 
     let _ = fs::remove_dir_all(&image_dir);
-    let _ = with_global_db_connection(|conn| {
+    let _ = store.with_connection(|conn| {
         let _ = delete_ortho_db_records_with_conn(conn, &result.id)?;
         Ok(())
     });

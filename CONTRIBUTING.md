@@ -85,12 +85,17 @@ npm run format
 npm run format:rust
 ```
 
-There is no test runner configured yet in this repo — don't reference one in your changes or PR
-description.
+Frontend unit tests use Vitest: run `npm run test:unit`, or one file with
+`npx vitest run src/modules/module-09/plotAnalytics.test.ts`. Rust tests use
+`cargo test --manifest-path src-tauri/Cargo.toml` and
+`cargo test --manifest-path crates/aap-geo/Cargo.toml`; a Rust plugin is tested with
+`cargo test --manifest-path plugins/<dir>/Cargo.toml`.
 
-These same four checks — plus a Vite/Tauri build check on macOS, Ubuntu, and Windows — are enforced in
-CI (`.github/workflows/ci.yml`) on every push and pull request to `main`. Bypassing the pre-commit hook
-(e.g. with `--no-verify`) only skips the local check; the PR will still fail CI if the gates don't pass.
+These four checks, plus `cargo test` for `src-tauri` and `crates/aap-geo`, and a Vite/Tauri build on
+Ubuntu, are enforced in CI (`.github/workflows/ci.yml`) on every push and pull request to `main`.
+Vitest and the plugin crates are not run by CI, so run them yourself when you touch tested code.
+Bypassing the pre-commit hook (e.g. with `--no-verify`) only skips the local check; the PR will still
+fail CI if the gates don't pass.
 
 ## Architecture Notes
 
@@ -102,8 +107,10 @@ belongs within that layout — keep both docs up to date as the layout evolves.
   Rust backend via Tauri's `invoke` (`@tauri-apps/api`), which calls `#[tauri::command]` functions.
 - `src-tauri/src/lib.rs` is the Rust backend entry point (`run()`), where commands are registered via
   `invoke_handler(tauri::generate_handler![...])` and plugins via `.plugin(...)`.
-- Any new Tauri command or plugin capability used from the frontend MUST be explicitly allowed in
-  `src-tauri/capabilities/default.json` for the `main` window.
+- Custom Tauri commands are auto-allowed, so a new command needs no capability entry. Never add an
+  `allow-*` entry for a command you wrote: an unknown entry fails the Tauri build script.
+  `src-tauri/capabilities/default.json` lists plugin and core permissions only (`opener:default`,
+  `dialog:default`, …).
 - The Vite dev server port is fixed at `1420` (`strictPort: true`) and MUST match `devUrl` in
   `src-tauri/tauri.conf.json`.
 - The project favors **functional programming principles** where practical (a stated project goal) —
@@ -114,22 +121,25 @@ belongs within that layout — keep both docs up to date as the layout evolves.
 
 **Where new code goes:**
 
-- **New Tauri command** → a module in `src-tauri/src/commands/`, registered in the
-  `invoke_handler(tauri::generate_handler![...])` list in `src-tauri/src/lib.rs`, **and** allowed for
-  the `main` window in `src-tauri/capabilities/default.json`. All three steps are REQUIRED.
-- **Command bodies MUST stay thin** — parse/validate input, call into `services/`, map errors. Logic
-  that could be unit-tested belongs in `services/`, not in a `#[tauri::command]` function.
+- **New Tauri command** → a file in `src-tauri/src/commands/`, registered in the
+  `invoke_handler(tauri::generate_handler![...])` list in `src-tauri/src/lib.rs`. Two steps; no
+  capability entry.
+- **Command bodies MUST stay thin** — parse/validate input, call into `modules/module_NN/`, map
+  errors. Logic that could be unit-tested belongs in the module, not in a `#[tauri::command]`
+  function.
 - **New data model (struct/enum)** → `src-tauri/src/models/`. If it crosses the IPC boundary, derive
   `Serialize`/`Deserialize` and add the matching TS type next to the caller
   (`src/features/<feature>/types.ts`, or `src/types/` once 2+ features need it).
-- **New helper function** → `src-tauri/src/services/` (Rust) or `src/lib/` (TypeScript). Prefer pure
-  functions and immutable data — functional programming is a stated project goal.
+- **New helper function** → the owning `src-tauri/src/modules/module_NN/` (Rust), `crates/aap-geo/`
+  for shared WGS84 geometry, or `src/lib/` (TypeScript). Prefer pure functions and immutable data —
+  functional programming is a stated project goal.
 - **New UI** → start inside `src/features/<feature>/`. Promote a component/hook to the shared
   `src/components/`, `src/hooks/`, `src/lib/`, or `src/types/` only once a second feature needs it.
-- **Analysis plugins live in their own, separate repositories** — this repo is the platform core, not
-  a home for plugin implementations. `src-tauri/src/plugins/` is the plugin _manager_: discovery,
-  loading, and process isolation for externally developed plugins. A failing plugin MUST NOT crash
-  the core app, so all plugin execution MUST stay behind that boundary.
+- **Analysis plugins live in `plugins/`**, each one its own crate with a `plugin.yaml`. The manager
+  that discovers, installs and runs them is `src-tauri/src/plugin_manager/`. Separate repositories
+  under the Lambdasz organisation mirror each plugin's source and publish its release `.zip`. A
+  failing plugin MUST NOT crash the core app, so all plugin execution MUST stay behind that
+  boundary.
 
 ## Keeping Docs in Sync
 

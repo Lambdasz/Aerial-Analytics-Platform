@@ -1,15 +1,8 @@
-//! Helper database SQLite in-memory bersama untuk unit tests Modul 03.
-
-use std::path::Path;
-use std::sync::Once;
+//! Shared in-memory SQLite database helper for Module 03 unit tests.
 
 use diesel::connection::SimpleConnection;
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
-
-use crate::modules::module_03::db_io::init_orm_db;
-
-static TEST_GLOBAL_DB_INIT: Once = Once::new();
 
 fn init_test_schema(conn: &mut SqliteConnection) {
     conn.batch_execute(
@@ -57,20 +50,36 @@ fn init_test_schema(conn: &mut SqliteConnection) {
          );",
     )
     .expect("init module 01 tables for orm test");
-    crate::modules::module_03::schema::migrate_map_schema(conn).expect("migrate module 03 schema");
+    crate::modules::module_03::orm::migration_io::migrate_map_schema(conn)
+        .expect("migrate module 03 schema");
 }
 
 pub(crate) fn open_in_memory_orm_db() -> SqliteConnection {
+    // Technical reason for `let mut`: schema initialization & Diesel migrations require `&mut SqliteConnection`.
     let mut conn = SqliteConnection::establish(":memory:").expect("in-memory diesel sqlite");
     init_test_schema(&mut conn);
     conn
 }
 
-pub(crate) fn ensure_test_global_orm_db() {
-    TEST_GLOBAL_DB_INIT.call_once(|| {
-        let shared =
-            init_orm_db(Path::new(":memory:")).expect("init global in-memory diesel sqlite");
-        let mut conn = shared.lock().expect("lock global test orm db");
-        init_test_schema(&mut conn);
-    });
+/// Seeds the project and session rows that Module 03's foreign keys point at.
+///
+/// Tests that publish map layers into an isolated in-memory database must copy the
+/// owning rows first, or the layer insert fails with `FOREIGN KEY constraint failed`.
+pub(crate) fn seed_project_and_sessions(
+    conn: &mut SqliteConnection,
+    project_id: &str,
+    sessions: &[(&str, &str)],
+) {
+    conn.batch_execute(&format!(
+        "INSERT INTO project (id, name, created_at, updated_at) \
+         VALUES ('{project_id}', 'E2E project', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');"
+    ))
+    .expect("seed project");
+    for (session_id, name) in sessions {
+        conn.batch_execute(&format!(
+            "INSERT INTO session (id, project_id, name, created_at, updated_at) \
+             VALUES ('{session_id}', '{project_id}', '{name}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');"
+        ))
+        .expect("seed session");
+    }
 }

@@ -11,10 +11,10 @@ fn test_decode_png_indexed_palette_normalized() {
         encoder.set_color(png::ColorType::Indexed);
         encoder.set_depth(png::BitDepth::Eight);
         encoder.set_palette(&[
-            255, 0, 0, // 0: Merah
-            0, 255, 0, // 1: Hijau
-            0, 0, 255, // 2: Biru
-            255, 255, 0, // 3: Kuning
+            255, 0, 0, // 0: Red
+            0, 255, 0, // 1: Green
+            0, 0, 255, // 2: Blue
+            255, 255, 0, // 3: Yellow
         ]);
         let mut writer = encoder.write_header().expect("Gagal menulis header PNG");
         let data = [

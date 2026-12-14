@@ -1,14 +1,14 @@
-//! Berkas ini berisi logika streaming resampler murni dengan algoritma Box Filter (Area Averaging).
+//! Pure streaming resampler logic using the Box Filter (Area Averaging) algorithm.
 //!
-//! Catatan fungsi bawaan Rust: antrean baris streaming memakai `std::collections::VecDeque`;
-//! perhitungan bobot dan clamping piksel memanfaatkan `f64::{floor, ceil, round, clamp, min, max}`
-//! serta iterator `enumerate`, `filter_map`, dan `zip`.
+//! Rust stdlib notes: the streaming row queue uses `std::collections::VecDeque`;
+//! weight calculation and pixel clamping use `f64::{floor, ceil, round, clamp, min, max}`
+//! along with `enumerate`, `filter_map`, and `zip` iterators.
 //!
-//! Daftar Struktur & Logika Resampling:
-//! - `ChannelCount`: Enum penentu jumlah kanal format citra (Gray, Rgb, Rgba).
-//! - `HorizContribution`: Struktur bobot kontribusi horizontal piksel input terhadap piksel target.
-//! - `StreamingResampler`: Engine akumulator streaming baris-demi-baris hemat memori (< 1 MB RAM aktif).
-//! - Menghitung integrasi bobot area kontinu (Box Filter) untuk u8 dan u16 (dengan contrast stretch) tanpa alokasi frame penuh.
+//! Structs & Resampling Logic:
+//! - `ChannelCount`: Enum specifying the image format channel count (Gray, Rgb, Rgba).
+//! - `HorizContribution`: Horizontal weight contribution of an input pixel to a target pixel.
+//! - `StreamingResampler`: Memory-efficient row-by-row streaming accumulator engine (< 1 MB active RAM).
+//! - Computes continuous area-weight integration (Box Filter) for u8 and u16 (with contrast stretch) without full-frame allocation.
 
 use std::collections::VecDeque;
 
@@ -21,7 +21,7 @@ pub use super::resampler_struct::{
 };
 use crate::modules::module_03::error::OrthoImportError;
 
-/// Menghitung tabel kontribusi box-filter horizontal untuk setiap kolom output.
+/// Computes the horizontal box-filter contribution table for each output column.
 pub(crate) fn precompute_horiz_mappings(src_width: u32, dst_width: u32) -> Vec<ColMapping> {
     let scale_x = src_width as f64 / dst_width as f64;
     (0..dst_width)
@@ -45,7 +45,7 @@ pub(crate) fn precompute_horiz_mappings(src_width: u32, dst_width: u32) -> Vec<C
         .collect()
 }
 
-/// Menghitung dimensi output agar sisi terpanjang tidak melebihi `max_target_dim` tanpa upscale.
+/// Computes output dimensions so the longest side does not exceed `max_target_dim`, without upscaling.
 pub(crate) fn compute_resampled_dimensions(
     src_width: u32,
     src_height: u32,
@@ -62,8 +62,39 @@ pub(crate) fn compute_resampled_dimensions(
     }
 }
 
-/// Melakukan box-filter resampling secara paralel per baris output menggunakan Rayon (`par_chunks_mut`)
-/// ketika seluruh buffer sumber `u8` sudah berada di memori.
+/// Writes a single area-averaged pixel into the destination slice without manual bounds checks.
+fn write_normalized_pixel(out_px: &mut [u8], sums: &[f64], total_w: f64, channels: usize) {
+    if total_w <= 0.0 {
+        out_px.fill(0);
+        return;
+    }
+
+    if channels == 4 {
+        let alpha_sum = sums[3];
+        let alpha_weight = alpha_sum / 255.0;
+        if alpha_weight > 0.001 {
+            out_px[..3]
+                .iter_mut()
+                .zip(&sums[..3])
+                .for_each(|(dst, &sum)| {
+                    *dst = (sum / alpha_weight).round().clamp(0.0, 255.0) as u8;
+                });
+            out_px[3] = (alpha_sum / total_w).round().clamp(0.0, 255.0) as u8;
+        } else {
+            out_px.fill(0);
+        }
+    } else {
+        out_px
+            .iter_mut()
+            .zip(&sums[..channels])
+            .for_each(|(dst, &sum)| {
+                *dst = (sum / total_w).round().clamp(0.0, 255.0) as u8;
+            });
+    }
+}
+
+/// Performs parallel box-filter resampling per output row using Rayon (`par_chunks_mut`)
+/// when the entire `u8` source buffer is already in memory.
 pub fn resample_buffer_parallel(
     src: &[u8],
     src_width: u32,
@@ -73,7 +104,7 @@ pub fn resample_buffer_parallel(
 ) -> Result<ResampledImage, OrthoImportError> {
     if src_width == 0 || src_height == 0 {
         return Err(OrthoImportError::FileKorup(
-            "Dimensi citra tidak boleh nol".to_string(),
+            "Image dimensions must not be zero".to_string(),
         ));
     }
 
@@ -81,7 +112,7 @@ pub fn resample_buffer_parallel(
     let expected_len = src_width as usize * src_height as usize * channels;
     if src.len() < expected_len {
         return Err(OrthoImportError::FileKorup(format!(
-            "Buffer piksel sumber tidak lengkap ({} < {})",
+            "Incomplete source pixel buffer ({} < {})",
             src.len(),
             expected_len
         )));
@@ -94,6 +125,7 @@ pub fn resample_buffer_parallel(
     let src_stride = src_width as usize * channels;
     let dst_stride = dst_width as usize * channels;
 
+    // Technical reason for `let mut out_buf`: Rayon `par_chunks_mut` requires an in-place mutable buffer for zero-copy parallelism.
     let mut out_buf = vec![0u8; dst_stride * dst_height as usize];
 
     out_buf
@@ -105,48 +137,33 @@ pub fn resample_buffer_parallel(
             let y_start = out_top.floor() as usize;
             let y_end = (out_bottom.ceil() as usize).min(src_height as usize);
 
-            for (x_out, mapping) in horiz_mappings.iter().enumerate() {
-                let mut sums = [0.0f64; 4];
-                let mut total_w = 0.0f64;
-
-                for in_y in y_start..y_end {
-                    let wy = ((in_y + 1) as f64).min(out_bottom) - (in_y as f64).max(out_top);
-                    if wy <= 0.0 {
-                        continue;
-                    }
-                    let row_offset = in_y * src_stride;
-                    for contrib in &mapping.contributions {
-                        let w = contrib.weight * wy;
-                        total_w += w;
-                        let src_px = row_offset + contrib.in_x * channels;
-                        for c in 0..channels {
-                            sums[c] += src[src_px + c] as f64 * w;
-                        }
-                    }
-                }
-
-                let dst_px = x_out * channels;
-                if total_w > 0.0 {
-                    if channels == 4 {
-                        let alpha_weight = sums[3] / 255.0;
-                        if alpha_weight > 0.001 {
-                            for c in 0..3 {
-                                out_row[dst_px + c] =
-                                    (sums[c] / alpha_weight).round().clamp(0.0, 255.0) as u8;
-                            }
-                            out_row[dst_px + 3] =
-                                (sums[3] / total_w).round().clamp(0.0, 255.0) as u8;
-                        } else {
-                            out_row[dst_px..dst_px + 4].fill(0);
-                        }
-                    } else {
-                        for c in 0..channels {
-                            out_row[dst_px + c] =
-                                (sums[c] / total_w).round().clamp(0.0, 255.0) as u8;
-                        }
-                    }
-                }
-            }
+            out_row
+                .chunks_exact_mut(channels)
+                .zip(horiz_mappings.iter())
+                .for_each(|(out_px, mapping)| {
+                    let (sums, total_w) = (y_start..y_end)
+                        .filter_map(|in_y| {
+                            let wy =
+                                ((in_y + 1) as f64).min(out_bottom) - (in_y as f64).max(out_top);
+                            (wy > 0.0).then_some((in_y * src_stride, wy))
+                        })
+                        .fold(([0.0f64; 4], 0.0f64), |acc, (row_offset, wy)| {
+                            // Technical reason for `mut sums`: fixed-size [f64; 4] stack accumulator inside Rust `Iterator::fold`.
+                            mapping.contributions.iter().fold(
+                                acc,
+                                |(mut sums, total_w), contrib| {
+                                    let w = contrib.weight * wy;
+                                    let src_px =
+                                        &src[row_offset + contrib.in_x * channels..][..channels];
+                                    sums.iter_mut()
+                                        .zip(src_px.iter())
+                                        .for_each(|(sum, &v)| *sum += v as f64 * w);
+                                    (sums, total_w + w)
+                                },
+                            )
+                        });
+                    write_normalized_pixel(out_px, &sums, total_w, channels);
+                });
         });
 
     Ok(ResampledImage {
@@ -157,10 +174,10 @@ pub fn resample_buffer_parallel(
 }
 
 impl StreamingResampler {
-    /// Membuat resampler baru.
+    /// Creates a new streaming resampler.
     ///
-    /// Jika `src_width <= max_target_dim && src_height <= max_target_dim`,
-    /// resampler TIDAK melakukan upscale dan menetapkan dimensi tujuan sama persis dengan sumber.
+    /// If `src_width <= max_target_dim && src_height <= max_target_dim`,
+    /// the resampler does NOT upscale and keeps the output dimensions identical to the source.
     pub fn new(
         src_width: u32,
         src_height: u32,
@@ -169,7 +186,7 @@ impl StreamingResampler {
     ) -> Result<Self, OrthoImportError> {
         if src_width == 0 || src_height == 0 {
             return Err(OrthoImportError::FileKorup(
-                "Dimensi citra tidak boleh nol".to_string(),
+                "Image dimensions must not be zero".to_string(),
             ));
         }
 
@@ -212,7 +229,7 @@ impl StreamingResampler {
         self.channel_type.channels()
     }
 
-    /// Memasukkan satu baris sampel `u8` (panjang data harus `src_width * channels`).
+    /// Feeds a single row of `u8` samples (data length must be `src_width * channels`).
     pub fn push_row_u8(
         &mut self,
         y_in: u32,
@@ -229,7 +246,7 @@ impl StreamingResampler {
         let expected_len = self.src_width as usize * channels;
         if row_data.len() < expected_len {
             return Err(OrthoImportError::FileKorup(format!(
-                "Baris {} memiliki panjang data tidak lengkap ({} < {})",
+                "Row {} has incomplete data length ({} < {})",
                 y_in,
                 row_data.len(),
                 expected_len
@@ -239,9 +256,9 @@ impl StreamingResampler {
         self.process_row_generic(y_in, row_data, |val| *val as f64)
     }
 
-    /// Memasukkan satu baris sampel `u16` (panjang data harus `src_width * channels`).
-    /// Menerima parameter `(lo, hi)` hasil analisis persentil deterministik p0,5 - p99,5.
-    /// Melewati stretch jika data sudah full-range (lo <= 50 && hi >= 65400).
+    /// Feeds a single row of `u16` samples (data length must be `src_width * channels`).
+    /// Accepts `(lo, hi)` from deterministic p0.5 - p99.5 percentile analysis.
+    /// Skips stretching if the data is already full-range (lo <= 50 && hi >= 65400).
     pub fn push_row_u16(
         &mut self,
         y_in: u32,
@@ -260,7 +277,7 @@ impl StreamingResampler {
         let expected_len = self.src_width as usize * channels;
         if row_data.len() < expected_len {
             return Err(OrthoImportError::FileKorup(format!(
-                "Baris {} memiliki panjang data u16 tidak lengkap ({} < {})",
+                "Row {} has incomplete u16 data length ({} < {})",
                 y_in,
                 row_data.len(),
                 expected_len
@@ -272,7 +289,7 @@ impl StreamingResampler {
 
         self.process_row_generic(y_in, row_data, move |val| {
             if is_full_range {
-                // Lewati peregangan jika data sudah full-range
+                // Skip contrast stretching if the data is already full-range
                 (*val as f64) * 255.0 / 65535.0
             } else {
                 let v = *val as f64;
@@ -298,68 +315,65 @@ impl StreamingResampler {
         let row_top = y_in as f64;
         let row_bottom = (y_in + 1) as f64;
 
-        // Rentang baris output y_out yang bersinggungan dengan row Y input ini
+        // Output row range y_out intersecting this input row Y
         let y_out_start = (row_top / self.scale_y).floor() as u32;
         let y_out_end = ((row_bottom / self.scale_y).ceil() as u32).min(self.dst_height);
 
-        // Pastikan accumulator aktif untuk rentang [y_out_start..y_out_end] sudah ada
-        for y_out in y_out_start..y_out_end {
+        // Ensure active accumulators exist for the range [y_out_start..y_out_end]
+        (y_out_start..y_out_end).for_each(|y_out| {
             if !self.active_rows.iter().any(|r| r.y_out == y_out) {
                 self.active_rows
                     .push_back(ActiveRowAccumulator::new(y_out, dst_w, channels));
             }
-        }
+        });
 
-        // Akumulasikan kontribusi untuk setiap baris output aktif
-        for y_out in y_out_start..y_out_end {
-            let out_top = y_out as f64 * self.scale_y;
-            let out_bottom = (y_out + 1) as f64 * self.scale_y;
-
-            let overlap_top = row_top.max(out_top);
-            let overlap_bottom = row_bottom.min(out_bottom);
-            let weight_y = (overlap_bottom - overlap_top).max(0.0);
-
-            if weight_y <= 0.0 {
-                continue;
-            }
-
-            // Temukan accumulator untuk y_out
-            if let Some(acc) = self.active_rows.iter_mut().find(|r| r.y_out == y_out) {
-                for (x_out, mapping) in self.horiz_mappings.iter().enumerate() {
-                    let mut col_weight_sum = 0.0;
-                    for contrib in &mapping.contributions {
-                        let w = contrib.weight * weight_y;
-                        col_weight_sum += w;
-                        let src_idx = contrib.in_x * channels;
-                        let dst_idx = x_out * channels;
-
-                        for c in 0..channels {
-                            let sample_val = to_f64(&row_data[src_idx + c]);
-                            acc.channel_sums[dst_idx + c] += sample_val * w;
-                        }
-                    }
-                    acc.weight_sums[x_out] += col_weight_sum;
+        // Accumulate contributions for each active output row
+        (y_out_start..y_out_end)
+            .filter_map(|y_out| {
+                let out_top = y_out as f64 * self.scale_y;
+                let out_bottom = (y_out + 1) as f64 * self.scale_y;
+                let weight_y = (row_bottom.min(out_bottom) - row_top.max(out_top)).max(0.0);
+                (weight_y > 0.0).then_some((y_out, weight_y))
+            })
+            .for_each(|(y_out, weight_y)| {
+                if let Some(acc) = self.active_rows.iter_mut().find(|r| r.y_out == y_out) {
+                    acc.channel_sums
+                        .chunks_exact_mut(channels)
+                        .zip(acc.weight_sums.iter_mut())
+                        .zip(self.horiz_mappings.iter())
+                        .for_each(|((dst_sums, weight_sum), mapping)| {
+                            let col_weight_sum =
+                                mapping.contributions.iter().fold(0.0, |w_acc, contrib| {
+                                    let w = contrib.weight * weight_y;
+                                    let src_px = &row_data[contrib.in_x * channels..][..channels];
+                                    dst_sums.iter_mut().zip(src_px.iter()).for_each(
+                                        |(sum, sample)| {
+                                            *sum += to_f64(sample) * w;
+                                        },
+                                    );
+                                    w_acc + w
+                                });
+                            *weight_sum += col_weight_sum;
+                        });
                 }
-            }
-        }
+            });
 
         self.next_expected_y_in = y_in + 1;
 
-        // Finalisasi dan keluarkan baris yang sudah lengkap (sudah melewati row_bottom >= out_bottom)
-        while let Some(front) = self.active_rows.front() {
-            let out_bottom = (front.y_out + 1) as f64 * self.scale_y;
-            // Baris output selesai jika input row berikutnya sudah berada di luar batas bawah out_bottom
-            // atau jika ini adalah baris input terakhir
-            let is_completed =
-                row_bottom >= out_bottom || self.next_expected_y_in >= self.src_height;
-
-            if is_completed {
-                let acc = self.active_rows.pop_front().unwrap();
-                self.write_finished_row(&acc);
-            } else {
-                break;
-            }
-        }
+        // Finalize and flush completed rows (once row_bottom >= out_bottom)
+        let completed_count = self
+            .active_rows
+            .iter()
+            .take_while(|front| {
+                let out_bottom = (front.y_out + 1) as f64 * self.scale_y;
+                row_bottom >= out_bottom || self.next_expected_y_in >= self.src_height
+            })
+            .count();
+        let completed: Vec<ActiveRowAccumulator> =
+            self.active_rows.drain(..completed_count).collect();
+        completed
+            .iter()
+            .for_each(|acc| self.write_finished_row(acc));
 
         Ok(())
     }
@@ -370,50 +384,23 @@ impl StreamingResampler {
         let dst_w = self.dst_width as usize;
         let row_offset = acc.y_out as usize * dst_w * channels;
 
-        for x_out in 0..dst_w {
-            let weight = acc.weight_sums[x_out];
-            let dst_px_idx = row_offset + x_out * channels;
-            let src_px_idx = x_out * channels;
-
-            if weight > 0.0 {
-                if channels == 4 {
-                    let alpha_sum = acc.channel_sums[src_px_idx + 3];
-                    let alpha_weight = alpha_sum / 255.0;
-
-                    if alpha_weight > 0.001 {
-                        for c in 0..3 {
-                            let avg = acc.channel_sums[src_px_idx + c] / alpha_weight;
-                            self.final_output[dst_px_idx + c] = avg.round().clamp(0.0, 255.0) as u8;
-                        }
-                        let avg_a = alpha_sum / weight;
-                        self.final_output[dst_px_idx + 3] = avg_a.round().clamp(0.0, 255.0) as u8;
-                    } else {
-                        self.final_output[dst_px_idx] = 0;
-                        self.final_output[dst_px_idx + 1] = 0;
-                        self.final_output[dst_px_idx + 2] = 0;
-                        self.final_output[dst_px_idx + 3] = 0;
-                    }
-                } else {
-                    for c in 0..channels {
-                        let avg = acc.channel_sums[src_px_idx + c] / weight;
-                        self.final_output[dst_px_idx + c] = avg.round().clamp(0.0, 255.0) as u8;
-                    }
-                }
-            } else {
-                // Fallback jika tidak ada bobot (edge case pembulatan numerik)
-                for c in 0..channels {
-                    self.final_output[dst_px_idx + c] = 0;
-                }
-            }
-        }
+        let row_bytes = dst_w * channels;
+        self.final_output[row_offset..row_offset + row_bytes]
+            .chunks_exact_mut(channels)
+            .zip(acc.channel_sums.chunks_exact(channels))
+            .zip(acc.weight_sums.iter().copied())
+            .for_each(|((dst_px, sums), weight)| {
+                write_normalized_pixel(dst_px, sums, weight, channels);
+            });
     }
 
-    /// Menyelesaikan proses resampling dan mengembalikan buffer citra hasil.
+    /// Finalizes resampling and returns the output image buffer.
     pub fn finish(mut self) -> Result<ResampledImage, OrthoImportError> {
-        // Keluarkan baris akumulator yang tersisa (jika ada sisa di akhir)
-        while let Some(acc) = self.active_rows.pop_front() {
-            self.write_finished_row(&acc);
-        }
+        // Flush any remaining accumulator rows at the end
+        let remaining = std::mem::take(&mut self.active_rows);
+        remaining
+            .iter()
+            .for_each(|acc| self.write_finished_row(acc));
 
         Ok(ResampledImage {
             width: self.dst_width,

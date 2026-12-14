@@ -12,7 +12,7 @@ import { useI18n } from "../../../lib/i18n";
 
 export type { AnnotationGeomType };
 
-export interface AnnotationFormProps {
+interface AnnotationFormProps {
   annotationText: string;
   geomType: AnnotationGeomType;
   latitude: string;
@@ -38,8 +38,8 @@ export interface AnnotationFormProps {
 }
 
 /**
- * Orkestrator formulir pembuatan dan penyuntingan anotasi spasial.
- * Mengintegrasikan selektor bentuk, mode koordinat, kontrol picker peta, dan input manual.
+ * Form orchestrator for creating and editing spatial annotations.
+ * Integrates shape selector, coordinate mode, map picker controls, and manual inputs.
  */
 export const AnnotationForm: React.FC<AnnotationFormProps> = ({
   annotationText,

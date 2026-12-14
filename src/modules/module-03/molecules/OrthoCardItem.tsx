@@ -4,7 +4,7 @@ import type { StoredImageMetadata } from "../types/storage";
 import { MAX_DISPLAY_FILE_SIZE_BYTES } from "../config/mapConfig";
 import { useI18n } from "../../../lib/i18n";
 
-export interface OrthoCardItemProps {
+interface OrthoCardItemProps {
   img: StoredImageMetadata;
   thumbnailUrl?: string;
   isSelected: boolean;
@@ -52,7 +52,7 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
         borderColor: isCorrupted ? "rgba(217, 56, 56, 0.4)" : undefined,
       }}
     >
-      {/* Kiri: Thumbnail & Info Utama */}
+      {/* Left: Thumbnail & Main Info */}
       <button
         type="button"
         style={{
@@ -201,7 +201,7 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
         </div>
       </button>
 
-      {/* Kanan: Toolbar Aksi */}
+      {/* Right: Action Toolbar */}
       <div
         className="gallery-card-actions"
         style={{

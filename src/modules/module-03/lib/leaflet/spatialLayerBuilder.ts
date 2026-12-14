@@ -1,8 +1,13 @@
 import { isTauri } from "@tauri-apps/api/core";
 import * as L from "leaflet";
 import type { LayerPayload, SpatialResult, LayerDisplayMode } from "../../types/map";
-import { getCachedStorageRoot, resolveFeaturePhoto } from "../fieldResolution";
-import { buildPopupHtml } from "../popupHtml";
+import {
+  getCachedStorageRoot,
+  getFeatureDisplayName,
+  resolveFeaturePhoto,
+} from "../fieldResolution";
+import { buildSpatialResultMiniPopupHtml } from "../popupHtml";
+import { computeFeatureFocusTarget, computeLayerSpatialBounds } from "../spResultDetail";
 import { estimatePolygonArea, isValidWgs84Bounds } from "../geoJson";
 export { isValidWgs84Bounds };
 import {
@@ -13,7 +18,7 @@ import {
 import { setOverlayRotation } from "./rotatedImageOverlay";
 
 /**
- * Mengubah path / URL citra overlay agar dapat ditampilkan secara reliabel oleh browser / Leaflet.
+ * Normalizes an overlay image path / URL so it can be displayed reliably by the browser / Leaflet.
  */
 export function resolveImageOverlayUrl(rawUrl: string, storageRoot?: string | null): string {
   if (!rawUrl) return rawUrl;
@@ -32,10 +37,10 @@ export function resolveImageOverlayUrl(rawUrl: string, storageRoot?: string | nu
 }
 
 /**
- * Menyusun URL citra orthomosaic yang dapat dirender oleh browser (JPG / PNG).
- * Jika thumbnail_url tidak ada dan fallback ke file_path berkas asli (yang mungkin berupa .tif/.tiff),
- * fungsi ini TIDAK akan menyusun 'display.tif' (karena browser tidak bisa merender TIFF),
- * melainkan mengarahkannya secara presisi ke 'display.jpg' atau 'display.png' pada direktori yang sama.
+ * Builds a browser-renderable orthomosaic image URL (JPG / PNG).
+ * If `thumbnail_url` is missing and falls back to the original `file_path` (which may be `.tif`/`.tiff`),
+ * this function will NOT construct `display.tif` (since browsers cannot render TIFF),
+ * and instead points precisely to `display.jpg` or `display.png` in the same directory.
  */
 export function resolveOrthoDisplayUrl(
   img: {
@@ -55,7 +60,7 @@ export function resolveOrthoDisplayUrl(
     if (/\.(tif|tiff)$/i.test(raw)) {
       const lastSlash = raw.lastIndexOf("/");
       const baseDir = lastSlash !== -1 ? raw.substring(0, lastSlash) : "";
-      // Gunakan display.png jika ekstensi citra png, selain itu default ke display.jpg
+      // Use display.png when the image extension is png, otherwise default to display.jpg
       const displayExt = img.extension?.toLowerCase() === "png" ? "png" : "jpg";
       return resolveImageOverlayUrl(`${baseDir}/display.${displayExt}`, storageRoot) || null;
     }
@@ -73,63 +78,55 @@ export function resolveOrthoDisplayUrl(
   return null;
 }
 
+const AREA_CANDIDATE_KEYS = [
+  "area_sqm",
+  "affected_area_sqm",
+  "area",
+  "area_m2",
+  "calculated_area_sq_m",
+  "luas",
+] as const;
+
+function findPositiveNumericArea(properties: Record<string, unknown>): number | null {
+  const matchedKey = AREA_CANDIDATE_KEYS.find((key) => {
+    const val = properties[key];
+    return typeof val === "number" && !Number.isNaN(val) && val > 0;
+  });
+  return matchedKey !== undefined ? (properties[matchedKey] as number) : null;
+}
+
 /**
- * Mengambil nilai luasan fitur dalam meter persegi (m²) dari properti atau geometri.
+ * Extracts a feature's area in square meters (m²) from its properties or geometry.
  */
 export function resolveFeatureArea(
   properties: Record<string, unknown>,
   coordinates?: number[][][],
 ): number {
-  const candidateKeys = [
-    "area_sqm",
-    "affected_area_sqm",
-    "area",
-    "area_m2",
-    "calculated_area_sq_m",
-    "luas",
-  ];
-  for (const key of candidateKeys) {
-    const val = properties[key];
-    if (typeof val === "number" && !Number.isNaN(val) && val > 0) {
-      return val;
-    }
-  }
-  return estimatePolygonArea(coordinates);
+  return findPositiveNumericArea(properties) ?? estimatePolygonArea(coordinates);
 }
 
 /**
- * Mengambil nilai luasan MultiPolygon dalam meter persegi (m²).
+ * Extracts a MultiPolygon's area in square meters (m²).
  */
 export function resolveMultiPolygonArea(
   properties: Record<string, unknown>,
   coordinates?: number[][][][],
 ): number {
-  const candidateKeys = [
-    "area_sqm",
-    "affected_area_sqm",
-    "area",
-    "area_m2",
-    "calculated_area_sq_m",
-    "luas",
-  ];
-  for (const key of candidateKeys) {
-    const val = properties[key];
-    if (typeof val === "number" && !Number.isNaN(val) && val > 0) {
-      return val;
-    }
-  }
+  const direct = findPositiveNumericArea(properties);
+  if (direct !== null) return direct;
   if (!coordinates || coordinates.length === 0) return 0;
   return coordinates.reduce((sum, polyCoords) => sum + estimatePolygonArea(polyCoords), 0);
 }
 
 /**
- * Membangun Leaflet Layer untuk satu fitur spasial GeoJSON.
+ * Builds a Leaflet Layer for a single GeoJSON spatial feature.
  *
- * Deterministik, membuat objek mutable Leaflet (L.circleMarker, L.polyline, L.polygon, L.imageOverlay).
+ * Deterministic; constructs mutable Leaflet objects (`L.circleMarker`, `L.polyline`, `L.polygon`, `L.imageOverlay`).
  */
-export function buildFeatureLayer(
+function buildFeatureLayer(
   result: SpatialResult,
   display: LayerDisplayMode,
+  layerPane?: string,
 ): L.Layer | null {
   if (display.type === "image_overlay") {
     if (!isValidWgs84Bounds(display.bounds)) {
@@ -143,7 +140,7 @@ export function buildFeatureLayer(
     const overlay = L.imageOverlay(resolvedUrl, display.bounds, {
       opacity: display.opacity,
       interactive: true,
-      pane: "orthoPane",
+      pane: layerPane ?? "orthoPane",
     });
     if (display.rotation_deg) setOverlayRotation(overlay, display.rotation_deg);
     return overlay;
@@ -162,11 +159,11 @@ export function buildFeatureLayer(
             iconAnchor: [12, 24],
             popupAnchor: [0, -24],
           });
-          return L.marker([lat, lng], { icon });
+          return L.marker([lat, lng], { icon, pane: layerPane });
         }
 
         const marker = L.circleMarker([lat, lng], {
-          pane: "markerPane",
+          pane: layerPane ?? "markerPane",
           color: "#ffffff",
           weight: 2,
           fillColor: pointColor,
@@ -184,14 +181,14 @@ export function buildFeatureLayer(
 
         return marker;
       }
-      return L.marker([lat, lng]);
+      return L.marker([lat, lng], { pane: layerPane });
     }
     case "LineString": {
       const latlngs = result.geometry.coordinates.map(
         ([lng, lat]) => [lat, lng] as [number, number],
       );
       const lineStyle = resolveFeatureLineStyle(result.properties, display);
-      const polyline = L.polyline(latlngs, lineStyle);
+      const polyline = L.polyline(latlngs, { ...lineStyle, pane: layerPane });
       (polyline as unknown as { _isLine: boolean })._isLine = true;
       return polyline;
     }
@@ -200,7 +197,7 @@ export function buildFeatureLayer(
         line.map(([lng, lat]) => [lat, lng] as [number, number]),
       );
       const lineStyle = resolveFeatureLineStyle(result.properties, display);
-      const polyline = L.polyline(lines, lineStyle);
+      const polyline = L.polyline(lines, { ...lineStyle, pane: layerPane });
       (polyline as unknown as { _isLine: boolean })._isLine = true;
       return polyline;
     }
@@ -209,7 +206,7 @@ export function buildFeatureLayer(
         ring.map(([lng, lat]) => [lat, lng] as [number, number]),
       );
       const style = resolveFeaturePolygonStyle(result.properties, display);
-      const poly = L.polygon(rings, style);
+      const poly = L.polygon(rings, { ...style, pane: layerPane });
       const area = resolveFeatureArea(result.properties, result.geometry.coordinates);
       (poly as unknown as { _calculatedArea: number; _baseFillOpacity: number })._calculatedArea =
         area;
@@ -221,7 +218,7 @@ export function buildFeatureLayer(
         poly.map((ring) => ring.map(([lng, lat]) => [lat, lng] as [number, number])),
       );
       const style = resolveFeaturePolygonStyle(result.properties, display);
-      const poly = L.polygon(polys, style);
+      const poly = L.polygon(polys, { ...style, pane: layerPane });
       const area = resolveMultiPolygonArea(result.properties, result.geometry.coordinates);
       (poly as unknown as { _calculatedArea: number; _baseFillOpacity: number })._calculatedArea =
         area;
@@ -233,7 +230,7 @@ export function buildFeatureLayer(
   }
 }
 
-export interface LayerGroupBuildResult {
+interface LayerGroupBuildResult {
   group: L.LayerGroup;
   polygonGroup: L.LayerGroup;
   pointGroup: L.LayerGroup;
@@ -241,17 +238,17 @@ export interface LayerGroupBuildResult {
 }
 
 /**
- * Membangun L.LayerGroup serta mengumpulkan referensi seluruh sub-layer titik (Point)
- * dan sub-layer area/poligon secara terpisah untuk mendukung filter LOD berbasis geometri.
- * Mengatur hierarki z-order otomatis: Poligon terluas di bawah, area dalam (lebih kecil)
- * di atas, garis di tengah, dan titik/dot di paling atas.
- * `rasterPane` is the Leaflet pane for an image-overlay result, so the layer list can
+ * Builds an `L.LayerGroup` and collects references to all Point sub-layers
+ * and area/polygon sub-layers separately to support geometry-based LOD filtering.
+ * Enforces automatic z-order hierarchy: largest polygons at the bottom, smaller inner areas
+ * above them, lines in the middle, and points/dots on top.
+ * `layerPane` is the Leaflet pane for the layer, so the layer list can
  * set its stacking order (see `lib/layerOrder.ts`).
  */
 export function buildLayerGroupWithPoints(
   payload: LayerPayload,
   initialPointVisible: boolean = true,
-  rasterPane: string = "orthoPane",
+  layerPane: string = "orthoPane",
 ): LayerGroupBuildResult {
   const group = L.layerGroup();
   const polygonGroup = L.layerGroup();
@@ -264,22 +261,35 @@ export function buildLayerGroupWithPoints(
       const layer = L.imageOverlay(resolvedUrl, payload.display_preference.bounds, {
         opacity: payload.display_preference.opacity,
         interactive: true,
-        pane: rasterPane,
+        pane: layerPane,
       });
       // Rasters from a turned flight photo are drawn turned with it.
       if (payload.display_preference.rotation_deg) {
         setOverlayRotation(layer, payload.display_preference.rotation_deg);
       }
-      if (payload.spatial_results && payload.spatial_results.length > 0) {
-        layer.bindPopup(() =>
-          buildPopupHtml(
-            payload.spatial_results[0],
-            payload.layer_name,
-            payload.display_preference.image_url,
-            payload.display_preference.fields,
-          ),
-        );
-      }
+      layer.on("click", (ev: L.LeafletMouseEvent) => {
+        L.DomEvent.stopPropagation(ev.originalEvent);
+      });
+      layer.bindPopup(
+        () => {
+          // Lazy evaluation: bounding box & center are computed only when the user clicks the overlay
+          const spatialBounds = computeLayerSpatialBounds(payload);
+          return buildSpatialResultMiniPopupHtml({
+            layerId: payload.layer_id,
+            layerName: payload.layer_name,
+            geomType: "ImageOverlay",
+            displayColor: "#2ECC71",
+            featureIndex: 0,
+            featureCount: payload.spatial_results.length,
+            featureLabel: null,
+            aoiName: payload.aoi_name,
+            center: spatialBounds?.center ?? null,
+            bounds: spatialBounds,
+            executionId: payload.plugin_execution_id ?? payload.spatial_results[0]?.source ?? null,
+          });
+        },
+        { pane: "popupPane" },
+      );
       group.addLayer(layer);
       polygonGroup.addLayer(layer);
     } else {
@@ -289,52 +299,86 @@ export function buildLayerGroupWithPoints(
       );
     }
   } else {
-    // Urutkan fitur spasial:
-    // 1. Poligon terluas ditaruh di paling bawah
-    // 2. Poligon yang lebih kecil (area dalam / nested) di atasnya
-    // 3. Garis (LineString)
-    // 4. Titik (Point)
-    const sortedResults = [...payload.spatial_results].sort((a, b) => {
-      const typeRank = (t: string) =>
-        t === "Polygon" || t === "MultiPolygon"
-          ? 1
-          : t === "LineString" || t === "MultiLineString"
-            ? 2
-            : 3;
-      const rankA = typeRank(a.geometry.type);
-      const rankB = typeRank(b.geometry.type);
-      if (rankA !== rankB) return rankA - rankB;
+    // Sort spatial features while preserving `originalIndex` so the Detail button in the mini-popup
+    // directly selects the right feature/cell in `SpResultDetailModal`:
+    // 1. Largest polygons at the bottom
+    // 2. Smaller polygons above them
+    // 3. Lines (LineString)
+    // 4. Points (Point)
+    const indexedResults = payload.spatial_results
+      .map((result, originalIndex) => ({ result, originalIndex }))
+      .sort(({ result: a }, { result: b }) => {
+        const typeRank = (t: string) =>
+          t === "Polygon" || t === "MultiPolygon"
+            ? 1
+            : t === "LineString" || t === "MultiLineString"
+              ? 2
+              : 3;
+        const rankA = typeRank(a.geometry.type);
+        const rankB = typeRank(b.geometry.type);
+        if (rankA !== rankB) return rankA - rankB;
 
-      if (
-        (a.geometry.type === "Polygon" || a.geometry.type === "MultiPolygon") &&
-        (b.geometry.type === "Polygon" || b.geometry.type === "MultiPolygon")
-      ) {
-        const areaA =
-          a.geometry.type === "Polygon"
-            ? resolveFeatureArea(a.properties, a.geometry.coordinates)
-            : resolveMultiPolygonArea(a.properties, a.geometry.coordinates);
-        const areaB =
-          b.geometry.type === "Polygon"
-            ? resolveFeatureArea(b.properties, b.geometry.coordinates)
-            : resolveMultiPolygonArea(b.properties, b.geometry.coordinates);
-        // Area terbesar lebih dulu (bawah), area terkecil belakangan (atas)
-        return areaB - areaA;
-      }
-      return 0;
-    });
+        if (
+          (a.geometry.type === "Polygon" || a.geometry.type === "MultiPolygon") &&
+          (b.geometry.type === "Polygon" || b.geometry.type === "MultiPolygon")
+        ) {
+          const areaA =
+            a.geometry.type === "Polygon"
+              ? resolveFeatureArea(a.properties, a.geometry.coordinates)
+              : resolveMultiPolygonArea(a.properties, a.geometry.coordinates);
+          const areaB =
+            b.geometry.type === "Polygon"
+              ? resolveFeatureArea(b.properties, b.geometry.coordinates)
+              : resolveMultiPolygonArea(b.properties, b.geometry.coordinates);
+          // Largest area first (bottom), smallest area last (top)
+          return areaB - areaA;
+        }
+        return 0;
+      });
 
-    const layerImageUrl =
-      "image_url" in payload.display_preference ? payload.display_preference.image_url : undefined;
-    const fieldsDef =
-      "fields" in payload.display_preference ? payload.display_preference.fields : undefined;
     const displayColor =
       "color" in payload.display_preference ? payload.display_preference.color : undefined;
+    const geomType: "Polygon" | "Point" | "Line" =
+      payload.display_preference.type === "point"
+        ? "Point"
+        : payload.display_preference.type === "line"
+          ? "Line"
+          : "Polygon";
+    const featureCount = payload.spatial_results.length;
 
-    sortedResults.forEach((result) => {
-      const layer = buildFeatureLayer(result, payload.display_preference);
+    indexedResults.forEach(({ result, originalIndex }) => {
+      const layer = buildFeatureLayer(result, payload.display_preference, layerPane);
       if (layer) {
-        layer.bindPopup(() =>
-          buildPopupHtml(result, payload.layer_name, layerImageUrl, fieldsDef, displayColor),
+        layer.on("click", (ev: L.LeafletMouseEvent) => {
+          L.DomEvent.stopPropagation(ev.originalEvent);
+        });
+        layer.bindPopup(
+          () => {
+            // Lazy evaluation: feature center & bounds are computed only when the feature is clicked
+            const target = computeFeatureFocusTarget(result);
+            const featureBounds = target?.bounds
+              ? {
+                  minLat: target.bounds[0][0],
+                  minLon: target.bounds[0][1],
+                  maxLat: target.bounds[1][0],
+                  maxLon: target.bounds[1][1],
+                }
+              : null;
+            return buildSpatialResultMiniPopupHtml({
+              layerId: payload.layer_id,
+              layerName: payload.layer_name,
+              geomType,
+              displayColor,
+              featureIndex: originalIndex,
+              featureCount,
+              featureLabel: featureCount > 1 ? getFeatureDisplayName(result, originalIndex) : null,
+              aoiName: payload.aoi_name,
+              center: target?.center ?? null,
+              bounds: featureBounds,
+              executionId: payload.plugin_execution_id ?? result.source ?? null,
+            });
+          },
+          { pane: "popupPane" },
         );
         if (result.geometry.type === "Point") {
           pointLayers.push(layer);
@@ -351,13 +395,4 @@ export function buildLayerGroupWithPoints(
   }
 
   return { group, polygonGroup, pointGroup, pointLayers };
-}
-
-/**
- * Membangun L.LayerGroup yang memuat seluruh fitur dari suatu LayerPayload.
- *
- * Deterministik, membuat objek mutable Leaflet (L.layerGroup).
- */
-export function buildLayerGroup(payload: LayerPayload): L.LayerGroup {
-  return buildLayerGroupWithPoints(payload, true).group;
 }

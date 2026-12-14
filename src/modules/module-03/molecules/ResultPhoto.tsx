@@ -1,5 +1,5 @@
 import React, { useState, useSyncExternalStore } from "react";
-import { Icon } from "@blueprintjs/core";
+import { Icon, type IconName } from "@blueprintjs/core";
 import {
   getCachedStorageRoot,
   resolveImageSrc,
@@ -21,12 +21,15 @@ function isSafeResolvedImageSrc(src: string | null): src is string {
   );
 }
 
-export interface ResultPhotoProps {
+interface ResultPhotoProps {
   resultId: string;
   imageUrl?: string | null;
   size?: "small" | "medium" | "large";
   alt?: string;
   onClick?: () => void;
+  /** Clean geometry icon fallback when the image fails to load (without "No Image" text). */
+  fallbackIcon?: IconName;
+  fallbackColor?: string;
 }
 
 export const ResultPhoto: React.FC<ResultPhotoProps> = ({
@@ -35,10 +38,12 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
   size = "medium",
   alt: altProp,
   onClick,
+  fallbackIcon,
+  fallbackColor,
 }) => {
   const { t } = useI18n();
   const alt = altProp ?? t("m03.pop.resultPhoto");
-  // Re-render saat storage root backend selesai dimuat (convertFileSrc butuh root ini).
+  // Re-render once the backend storage root finishes loading (convertFileSrc requires this root).
   const storageRoot = useSyncExternalStore(subscribeStorageRoot, getCachedStorageRoot);
   const resolvedSrc = resolveImageSrc(imageUrl, storageRoot);
   const safeResolvedSrc = isSafeResolvedImageSrc(resolvedSrc) ? resolvedSrc : null;
@@ -60,8 +65,37 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
     }
   };
 
-  // 1. Kondisi: Tidak ada gambar atau gambar gagal dimuat -> Placeholder "No Image"
+  // 1. Condition: No image or image failed to load
   if (!safeResolvedSrc || hasFailed) {
+    if (fallbackIcon) {
+      const accent = fallbackColor || "#22c55e";
+      return (
+        <div
+          className="result-photo-geom-badge"
+          onClick={onClick}
+          onKeyDown={onClick ? handleKeyDown : undefined}
+          role={onClick ? "button" : undefined}
+          tabIndex={onClick ? 0 : undefined}
+          style={{
+            width: dimensions.width,
+            height: dimensions.height,
+            borderRadius: 10,
+            background: `${accent}18`,
+            border: `1px solid ${accent}40`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: accent,
+            flexShrink: 0,
+            cursor: onClick ? "pointer" : "default",
+            userSelect: "none",
+          }}
+        >
+          <Icon icon={fallbackIcon} size={dimensions.iconSize} color={accent} />
+        </div>
+      );
+    }
+
     return (
       <div
         className="result-photo-placeholder no-image"
@@ -96,7 +130,7 @@ export const ResultPhoto: React.FC<ResultPhotoProps> = ({
     );
   }
 
-  // 2. Kondisi: Foto tersedia -> Tampilkan gambar
+  // 2. Condition: Photo available -> Display image
   return (
     <div
       className="result-photo-container"

@@ -25,7 +25,7 @@
 //! Strictly pure: zero filesystem, async runtime, database, lock, clock, RNG,
 //! process, or app state access.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use serde_json::Value;
 
@@ -124,41 +124,45 @@ pub(super) fn validate_aoi(aoi: Option<&Value>) -> Result<(), PluginError> {
 ///
 /// # Purity
 /// Pure transformation; the input map is not modified.
-pub(super) fn validate_parameters(
+pub(crate) fn validate_parameters(
     parameter_defs: &Value,
     given: &HashMap<String, Value>,
 ) -> Result<HashMap<String, Value>, PluginError> {
     let defs = definitions(parameter_defs);
-    let mut normalised = HashMap::with_capacity(given.len());
-    let mut problems = Vec::new();
 
-    for (name, value) in given {
-        if value.is_null() {
-            continue;
-        }
-        let Some(def) = defs
-            .iter()
-            .find(|d| d["name"].as_str() == Some(name.as_str()))
-        else {
-            normalised.insert(name.clone(), value.clone());
-            continue;
-        };
-        if is_auto_number(def, value) {
-            continue;
-        }
-        match check_value(name, def, value) {
-            Ok(v) => {
-                normalised.insert(name.clone(), v);
+    // One outcome per kept entry: `null` and `"auto"` numbers drop out, keys
+    // without a definition pass through, the rest are checked and normalised.
+    let outcomes = given
+        .iter()
+        .filter(|(_, value)| !value.is_null())
+        .filter_map(|(name, value)| {
+            match defs
+                .iter()
+                .find(|d| d["name"].as_str() == Some(name.as_str()))
+            {
+                None => Some((name, Ok(value.clone()))),
+                Some(def) if is_auto_number(def, value) => None,
+                Some(def) => Some((name, check_value(name, def, value))),
             }
-            Err(problem) => problems.push(problem),
-        }
-    }
+        });
+
+    let (accepted, rejected): (Vec<_>, Vec<_>) = outcomes.partition(|(_, outcome)| outcome.is_ok());
+
+    // Sorted, so the message does not depend on `HashMap` iteration order.
+    let problems: BTreeSet<String> = rejected
+        .into_iter()
+        .filter_map(|(_, outcome)| outcome.err())
+        .collect();
 
     if problems.is_empty() {
-        Ok(normalised)
+        Ok(accepted
+            .into_iter()
+            .filter_map(|(name, outcome)| outcome.ok().map(|v| (name.clone(), v)))
+            .collect())
     } else {
-        problems.sort();
-        Err(PluginError::InvalidParameters(problems.join("; ")))
+        Err(PluginError::InvalidParameters(
+            problems.into_iter().collect::<Vec<_>>().join("; "),
+        ))
     }
 }
 
@@ -197,15 +201,16 @@ fn check_number(name: &str, def: &Value, value: &Value) -> Result<Value, String>
     .filter(|n| n.is_finite())
     .ok_or_else(|| format!("'{name}' must be a number, got {value}"))?;
 
-    if let Some(min) = def["min"].as_f64() {
-        if number < min {
-            return Err(format!("'{name}' must be at least {min}, got {number}"));
-        }
-    }
-    if let Some(max) = def["max"].as_f64() {
-        if number > max {
-            return Err(format!("'{name}' must be at most {max}, got {number}"));
-        }
+    let below_min = def["min"]
+        .as_f64()
+        .filter(|min| number < *min)
+        .map(|min| format!("'{name}' must be at least {min}, got {number}"));
+    let above_max = def["max"]
+        .as_f64()
+        .filter(|max| number > *max)
+        .map(|max| format!("'{name}' must be at most {max}, got {number}"));
+    if let Some(problem) = below_min.or(above_max) {
+        return Err(problem);
     }
     // Keep integers as integers so plugins that parse into integer types still work.
     Ok(match value {

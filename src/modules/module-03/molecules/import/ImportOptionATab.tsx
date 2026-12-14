@@ -5,7 +5,7 @@ import { ImportMetadataCard } from "./ImportMetadataCard";
 import { OrthoBoundingBoxInputs } from "../ortho/OrthoBoundingBoxInputs";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface ImportOptionATabProps {
+interface ImportOptionATabProps {
   selectedFile: FileSelectionResult | null;
   onSelectFile: (file: FileSelectionResult) => void;
   onRemoveFile: () => void;
@@ -86,7 +86,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
         gap: "14px",
       }}
     >
-      {/* 1. PILIH BERKAS CITRA */}
+      {/* 1. SELECT IMAGE FILE */}
       <div>
         <div
           style={{
@@ -121,7 +121,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
         )}
       </div>
 
-      {/* SLIDER KOMPRESI IDCT */}
+      {/* IDCT COMPRESSION SLIDER */}
       <div
         style={{
           background: "#f8fafc",
@@ -172,7 +172,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
         </div>
       </div>
 
-      {/* 2. NAMA LAYER KUSTOM */}
+      {/* 2. CUSTOM LAYER NAME */}
       <div>
         <div
           style={{
@@ -204,7 +204,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
         />
       </div>
 
-      {/* 3. CHECKBOX SIMPAN ORIGINAL */}
+      {/* 3. KEEP ORIGINAL CHECKBOX */}
       <div
         style={{
           background: "#f8fafc",
@@ -224,7 +224,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
         </div>
       </div>
 
-      {/* 4. DETEKSI KOORDINAT & BOUNDS MANUAL */}
+      {/* 4. COORDINATE DETECTION & MANUAL BOUNDS */}
       <div style={{ borderTop: "1px solid #f1f5f9", paddingTop: "12px" }}>
         <div
           style={{

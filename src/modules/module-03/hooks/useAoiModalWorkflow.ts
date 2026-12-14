@@ -3,6 +3,7 @@ import * as L from "leaflet";
 import { useAOI } from "./useAOI";
 import { deleteSavedAoi, saveAoi as saveAoiToStorage } from "../services/api";
 import type { AoiFeature, Polygon } from "../types/aoi";
+import type { EntityCreateScope } from "../lib/sessionOverlays";
 import { translate } from "../../../lib/i18n";
 import { localizeError } from "../../../lib/i18n/errors";
 
@@ -10,11 +11,13 @@ function generateAoiId(): string {
   return "aoi-" + Date.now();
 }
 
-export interface UseAoiModalWorkflowOptions {
+interface UseAoiModalWorkflowOptions {
   map: L.Map | null;
+  /** Target `(projectId, sessionId)` scope for creating a new AOI. */
+  createScope?: EntityCreateScope;
 }
 
-export interface UseAoiModalWorkflowReturn {
+interface UseAoiModalWorkflowReturn {
   isDrawing: boolean;
   isModifyingPolygon: boolean;
   isSaving: boolean;
@@ -48,11 +51,12 @@ export interface UseAoiModalWorkflowReturn {
 }
 
 /**
- * Controller hook untuk manajemen state dan alur kerja pembuatan / modifikasi AOI modal dialog.
- * Mengisolasi state form, validasi, penggambaran peta Leaflet/Geoman, dan persistensi API.
+ * Controller hook for managing state and workflow of the AOI creation/editing modal dialog.
+ * Isolates form state, validation, Leaflet/Geoman map drawing, and API persistence.
  */
 export function useAoiModalWorkflow({
   map,
+  createScope,
 }: UseAoiModalWorkflowOptions): UseAoiModalWorkflowReturn {
   const {
     draftPolygon,
@@ -65,18 +69,18 @@ export function useAoiModalWorkflow({
     saveAoi,
   } = useAOI();
 
-  // State Modal Dialog
+  // Modal dialog state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingAoi, setEditingAoi] = useState<AoiFeature | null>(null);
 
-  // State Form
+  // Form state
   const [aoiId, setAoiId] = useState(generateAoiId);
   const [aoiName, setAoiName] = useState(() => translate("m03.aoi.defaultName"));
   const [aoiType, setAoiType] = useState(() => translate("m03.aoi.defaultType"));
   const [isModifyingPolygon, setIsModifyingPolygon] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Otomatis buka kembali modal saat poligon selesai digambar
+  // Automatically reopen the modal when polygon drawing completes
   const prevIsDrawing = useRef(isDrawing);
   useEffect(() => {
     if (prevIsDrawing.current && !isDrawing && draftPolygon) {
@@ -85,7 +89,7 @@ export function useAoiModalWorkflow({
     prevIsDrawing.current = isDrawing;
   }, [isDrawing, draftPolygon]);
 
-  // Handlers Pembuatan & Edit AOI
+  // AOI creation & editing handlers
   const handleOpenCreateModal = () => {
     setError(null);
     if (map && isDrawing) stopDrawing(map);
@@ -169,7 +173,10 @@ export function useAoiModalWorkflow({
     try {
       if (editingAoi) {
         if (isModifyingPolygon && draftPolygon) {
-          await saveAoi(editingAoi.properties.aoi_id, aoiName.trim(), aoiType.trim());
+          await saveAoi(editingAoi.properties.aoi_id, aoiName.trim(), aoiType.trim(), {
+            projectId: editingAoi.properties.project_id ?? createScope?.projectId ?? null,
+            sessionId: editingAoi.properties.session_id ?? null,
+          });
         } else {
           const updated: AoiFeature = {
             ...editingAoi,
@@ -179,8 +186,8 @@ export function useAoiModalWorkflow({
               aoi_type: aoiType.trim() || undefined,
             },
           };
-          await saveAoiToStorage(updated);
-          window.dispatchEvent(new CustomEvent("aoi:saved", { detail: updated }));
+          const persisted = await saveAoiToStorage(updated);
+          window.dispatchEvent(new CustomEvent("aoi:saved", { detail: persisted }));
         }
         setIsModalOpen(false);
         setEditingAoi(null);
@@ -189,7 +196,10 @@ export function useAoiModalWorkflow({
         setAoiName(translate("m03.aoi.defaultName"));
         setAoiType(translate("m03.aoi.defaultType"));
       } else {
-        await saveAoi(aoiId.trim(), aoiName.trim(), aoiType.trim());
+        await saveAoi(aoiId.trim(), aoiName.trim(), aoiType.trim(), {
+          projectId: createScope?.projectId ?? null,
+          sessionId: createScope?.sessionId ?? null,
+        });
         setIsModalOpen(false);
         setAoiId(generateAoiId());
         setAoiName(translate("m03.aoi.defaultName"));

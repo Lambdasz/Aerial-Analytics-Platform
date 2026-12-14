@@ -4,7 +4,7 @@ import type { AoiFeature } from "../types/aoi";
 import { formatArea, formatPerimeter } from "../lib/geoJson";
 import { useI18n } from "../../../lib/i18n";
 
-export interface AoiCardItemProps {
+interface AoiCardItemProps {
   item: AoiFeature;
   isEditing?: boolean;
   onFocus: (item: AoiFeature) => void;
@@ -124,7 +124,7 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
         </span>
       </div>
 
-      {/* Informasi Metrik di recessed container */}
+      {/* Metric information in recessed container */}
       <div
         style={{
           display: "flex",
@@ -153,7 +153,7 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
         </span>
       </div>
 
-      {/* Tombol Aksi Bersih */}
+      {/* Clean action buttons */}
       <div
         style={{
           display: "flex",

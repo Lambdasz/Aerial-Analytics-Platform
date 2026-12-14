@@ -3,7 +3,7 @@ import { useI18n } from "../../../../lib/i18n";
 
 export type GalleryFilterMode = "all" | "ortho" | "raster";
 
-export interface GalleryFilterBarProps {
+interface GalleryFilterBarProps {
   activeFilter: GalleryFilterMode;
   onSelectFilter: (filter: GalleryFilterMode) => void;
   totalCount: number;

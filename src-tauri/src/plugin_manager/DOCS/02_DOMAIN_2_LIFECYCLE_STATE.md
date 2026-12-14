@@ -7,7 +7,7 @@
 
 ## 1. Domain Purpose & Overview
 
-Domain 2 manages the physical lifecycle of plugins (staging, validating, and installing `.zip` archives; uninstalling user plugins) and atomic persistence of mutable runtime state (`plugin_state.yaml`: enabled flags, source provenance, custom parameter overrides, cached healthchecks, and execution counters).
+Domain 2 manages the physical lifecycle of plugins (staging, validating, and installing `.zip` archives; uninstalling installed plugins) and atomic persistence of mutable runtime state (`plugin_state.yaml`: enabled flags, custom parameter overrides, cached healthchecks, and execution counters).
 
 ---
 
@@ -30,13 +30,13 @@ Domain 2 manages the physical lifecycle of plugins (staging, validating, and ins
 
 | Function Name | Scope & Location | Input Parameters | Output Type | Purity / Category | Behavior Summary |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`install_plugin`** | `#[tauri::command]` (`commands/plugins.rs`) | `archive_path: String, state: State<'_, AppState>` | `Result<PluginSummaryDto, CommandError>` | **Blocking ZIP/FS + Write Lock** | Extracts `.zip` to a temp staging dir, validates `plugin.yaml` strictly, rejects builtin overwrites or active jobs, commits to `plugins/<id>/`, persists `plugin_state.yaml`, and registers the bundle. |
-| **`remove_plugin`** | `#[tauri::command]` (`commands/plugins.rs`) | `plugin_id: String, state: State<'_, AppState>` | `Result<(), CommandError>` | **Pure Plan + Blocking FS + Write Lock** | Validates ID safety (`is_valid_plugin_id`), blocks removal of `builtin` plugins or plugins with running jobs, deletes `plugins/<id>/`, updates `plugin_state.yaml`, and removes from memory. |
+| **`install_plugin`** | `#[tauri::command]` (`commands/plugins.rs`) | `archive_path: String, state: State<'_, AppState>` | `Result<PluginSummaryDto, CommandError>` | **Blocking ZIP/FS + Write Lock** | Extracts `.zip` to a temp staging dir, validates `plugin.yaml` strictly, rejects invalid IDs or active jobs, commits to `plugins/<id>/`, persists `plugin_state.yaml`, and registers the bundle. |
+| **`remove_plugin`** | `#[tauri::command]` (`commands/plugins.rs`) | `plugin_id: String, state: State<'_, AppState>` | `Result<(), CommandError>` | **Pure Plan + Blocking FS + Write Lock** | Validates ID safety (`is_valid_plugin_id`), blocks removal of plugins with running jobs, deletes `plugins/<id>/`, updates `plugin_state.yaml`, and removes from memory. |
 | **`set_plugin_status`** | `#[tauri::command]` (`commands/plugins.rs`) | `plugin_id: String, enabled: bool, state: State<'_, AppState>` | `Result<(), CommandError>` | **Pure Plan + Blocking State Write + Write Lock** | Computes updated `PluginStateStore` via `with_status_update`, atomically persists `plugin_state.yaml` first, then updates `PluginRegistry`. |
 | **`update_plugin_config`** | `#[tauri::command]` (`commands/plugins.rs`) | `plugin_id: String, custom_params: Value, state: State<'_, AppState>` | `Result<(), CommandError>` | **Pure Validation + Blocking State Write** | Validates parameter overrides against `plugin.yaml` (`min`, `max`, `options`, types) via `validate_custom_parameters`, persists `plugin_state.yaml`, and updates in-memory defaults. |
 | **`load_plugin_state`** | `pub(crate)` (`lifecycle/state_io.rs`) | `state_path: &Path` | `Result<PluginStateStore, PluginError>` | **I/O (Read FS)** | Reads and parses `plugin_state.yaml` (returning `PluginStateStore::default()` when absent; ignores legacy `plugin_state.json`). |
 | **`save_plugin_state`** | `pub(crate)` (`lifecycle/state_io.rs`) | `state_path: &Path, state: &PluginStateStore` | `Result<(), PluginError>` | **I/O (Atomic Write FS)** | Serializes YAML to a PID-scoped temp file (`plugin_state.yaml.tmp.<pid>`), calls `sync_all()`, and atomically renames over `plugin_state.yaml`. |
-| **`apply_state_to_registry`** | `pub(crate)` (`lifecycle/state_io.rs`) | `registry: &mut PluginRegistry, store: &PluginStateStore` | `()` | **In-memory Mutation** | Applies persisted `enabled`, `source`, `custom_parameters`, and `last_healthcheck` flags onto discovered registry bundles. |
+| **`apply_state_to_registry`** | `pub(crate)` (`lifecycle/state_io.rs`) | `registry: &mut PluginRegistry, store: &PluginStateStore` | `()` | **In-memory Mutation** | Applies persisted `enabled`, `custom_parameters`, and `last_healthcheck` flags onto discovered registry bundles. |
 
 ---
 
@@ -45,9 +45,8 @@ Domain 2 manages the physical lifecycle of plugins (staging, validating, and ins
 State models live in `src-tauri/src/plugin_manager/models/state_store.rs` (`impl Default for PluginStateStore` lives in `models/mod.rs`):
 
 - **Root (`PluginStateStore`)**: `schema_version` (`1`), `updated_at` (ISO 8601), `plugins` (map of `plugin_id` -> `PluginStateRecord`).
-- **Per-plugin record (`PluginStateRecord`)**:
+- **Per-plugin record (`PluginStateRecord`)** *(legacy `source` keys from earlier versions are ignored on load without `#[serde(deny_unknown_fields)]`)*:
   - `version`: installed plugin semver string.
-  - `source`: `PluginSource` (`builtin` or `user`).
   - `enabled`: boolean toggle governing execution availability.
   - `installed_at`: ISO 8601 installation timestamp.
   - `last_healthcheck` (`Option<CachedHealthcheck>`): `status` (`"healthy"` | `"unhealthy"`), `checked_at`, `message`.

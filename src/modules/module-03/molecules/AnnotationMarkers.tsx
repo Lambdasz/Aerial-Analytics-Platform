@@ -1,18 +1,31 @@
 import React from "react";
+import * as L from "leaflet";
 import { Marker, Polyline, Polygon, Popup } from "react-leaflet";
 import type { AnnotationFeature } from "../types/layer";
 import { buildAnnotationPopupHtml } from "../lib/popupHtml";
 import { estimatePolygonArea } from "../lib/geoJson";
 import { useI18n } from "../../../lib/i18n";
 
-export interface AnnotationMarkersProps {
+interface AnnotationMarkersProps {
   annotations: AnnotationFeature[];
   isVisible?: boolean;
+  /** Leaflet pane name from the unified Layer List (`aapLayer_spatial_annotations`). */
+  pane?: string;
+  /** Layer opacity from the Layer Manager (0..1). */
+  opacity?: number;
 }
+
+const stopLeafletClickPropagation = {
+  click: (e: L.LeafletMouseEvent) => {
+    L.DomEvent.stopPropagation(e.originalEvent);
+  },
+};
 
 export const AnnotationMarkers: React.FC<AnnotationMarkersProps> = ({
   annotations,
   isVisible = true,
+  pane,
+  opacity = 1.0,
 }) => {
   // Subscribes to the UI language so the popup HTML below is rebuilt when it changes.
   useI18n();
@@ -20,7 +33,7 @@ export const AnnotationMarkers: React.FC<AnnotationMarkersProps> = ({
     return null;
   }
 
-  // Urutkan anotasi: poligon terluas di bawah, poligon terkecil di atas, garis di atas poligon
+  // Sort annotations: largest polygons at the bottom, smallest polygons above them, lines above polygons
   const sortedAnnotations = [...annotations].sort((a, b) => {
     const typeScore = (geom: AnnotationFeature["geometry"]) => {
       if (geom.type === "Polygon") return 1;
@@ -33,7 +46,7 @@ export const AnnotationMarkers: React.FC<AnnotationMarkersProps> = ({
     if (a.geometry.type === "Polygon" && b.geometry.type === "Polygon") {
       const areaA = estimatePolygonArea(a.geometry.coordinates);
       const areaB = estimatePolygonArea(b.geometry.coordinates);
-      return areaB - areaA; // Area lebih besar duluan (bawah), area kecil belakangan (atas)
+      return areaB - areaA;
     }
     return 0;
   });
@@ -45,12 +58,17 @@ export const AnnotationMarkers: React.FC<AnnotationMarkersProps> = ({
         const keyId = annotation.id || annotation.annotation_id;
 
         if (geometry.type === "Point") {
-          // Data GeoJSON: [longitude, latitude]
           const [longitude, latitude] = geometry.coordinates;
 
           return (
-            <Marker key={keyId} position={[latitude, longitude]}>
-              <Popup maxWidth={320} className="aoi-custom-popup">
+            <Marker
+              key={keyId}
+              position={[latitude, longitude]}
+              pane={pane}
+              opacity={opacity}
+              eventHandlers={stopLeafletClickPropagation}
+            >
+              <Popup pane="popupPane" maxWidth={320} className="aoi-custom-popup">
                 <div
                   dangerouslySetInnerHTML={{
                     __html: buildAnnotationPopupHtml(annotation),
@@ -62,7 +80,6 @@ export const AnnotationMarkers: React.FC<AnnotationMarkersProps> = ({
         }
 
         if (geometry.type === "LineString") {
-          // GeoJSON coordinates: [lng, lat][] -> Leaflet positions: [lat, lng][]
           const positions: [number, number][] = geometry.coordinates.map(([lng, lat]) => [
             lat,
             lng,
@@ -72,16 +89,18 @@ export const AnnotationMarkers: React.FC<AnnotationMarkersProps> = ({
             <Polyline
               key={keyId}
               positions={positions}
+              pane={pane}
+              eventHandlers={stopLeafletClickPropagation}
               pathOptions={{
                 color: "#f59e0b",
                 weight: 4,
-                opacity: 0.95,
+                opacity: 0.95 * opacity,
                 lineCap: "round",
                 lineJoin: "round",
                 dashArray: "6, 8",
               }}
             >
-              <Popup maxWidth={320} className="aoi-custom-popup">
+              <Popup pane="popupPane" maxWidth={320} className="aoi-custom-popup">
                 <div
                   dangerouslySetInnerHTML={{
                     __html: buildAnnotationPopupHtml(annotation),
@@ -93,7 +112,6 @@ export const AnnotationMarkers: React.FC<AnnotationMarkersProps> = ({
         }
 
         if (geometry.type === "Polygon") {
-          // GeoJSON coordinates: number[][][] -> Leaflet positions: [lat, lng][]
           const outerRing = geometry.coordinates[0] || [];
           const positions: [number, number][] = outerRing.map(([lng, lat]) => [lat, lng]);
 
@@ -101,16 +119,19 @@ export const AnnotationMarkers: React.FC<AnnotationMarkersProps> = ({
             <Polygon
               key={keyId}
               positions={positions}
+              pane={pane}
+              eventHandlers={stopLeafletClickPropagation}
               pathOptions={{
                 color: "#f59e0b",
+                opacity,
                 fillColor: "#f59e0b",
-                fillOpacity: 0.22,
+                fillOpacity: 0.22 * opacity,
                 weight: 3.5,
                 dashArray: "5, 5",
                 className: "annotation-polygon-path",
               }}
             >
-              <Popup maxWidth={320} className="aoi-custom-popup">
+              <Popup pane="popupPane" maxWidth={320} className="aoi-custom-popup">
                 <div
                   dangerouslySetInnerHTML={{
                     __html: buildAnnotationPopupHtml(annotation),

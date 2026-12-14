@@ -12,21 +12,21 @@ import { showToast } from "../lib/toaster";
 import { ensureLayerPane } from "../lib/layerOrder";
 import { translate } from "../../../lib/i18n";
 
-export interface SavedOrthoImageLayerProps {
+interface SavedOrthoImageLayerProps {
   layers?: LayerState[];
-  /** Daftar citra orthomosaic yang sudah dimuat di level MapExplorer (menghindari fetch ganda). */
+  /** Orthomosaic image list already loaded at the MapExplorer level (avoids duplicate fetches). */
   orthoImages?: ReadonlyArray<StoredImageMetadata>;
 }
 
 /**
- * Organism untuk merender citra orthomosaic (JPG/PNG) tersimpan pada Leaflet map
- * secara selektif dan efisien:
- * 1. Syarat ukuran: display preview <= 5 MB (MAX_DISPLAY_FILE_SIZE_BYTES).
- * 2. Syarat spasial: hanya memuat citra yang berpotongan (intersect) dengan viewport peta aktif.
- * 3. Syarat ketinggian: hanya tampil pada level zoom >= 16 (MIN_ORTHO_ZOOM). Di bawah 16, overlay dilepas.
- * 4. Mode Toggle ON/OFF:
- *    - ON (Normal): Merender bitmap citra orthomosaic.
- *    - OFF (Hemat Memori): Melepas bitmap citra, hanya mengaktifkan border outline biru saat dihover.
+ * Organism for selectively and efficiently rendering saved orthomosaic images (JPG/PNG)
+ * on the Leaflet map:
+ * 1. Size constraint: display preview <= 5 MB (MAX_DISPLAY_FILE_SIZE_BYTES).
+ * 2. Spatial constraint: only loads images that intersect the active map viewport.
+ * 3. Altitude/zoom constraint: only displayed at zoom >= 16 (MIN_ORTHO_ZOOM). Below 16, overlays are detached.
+ * 4. ON/OFF Toggle Mode:
+ *    - ON (Normal): Renders the orthomosaic image bitmap.
+ *    - OFF (Memory Saver): Detaches the image bitmap, only showing a blue outline border on hover.
  */
 export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
   layers = [],
@@ -41,17 +41,10 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
   const activeOutlinesRef = useRef<Map<string, L.Rectangle>>(new Map());
   const [storageRoot, setStorageRoot] = useState<string | null>(() => getCachedStorageRoot());
 
-  // State mode tampilan per citra: true = ON (tampil gambar), false = OFF (mode outline hemat memori)
-  const [displayModes, setDisplayModes] = useState<Record<string, boolean>>(() => {
-    try {
-      const saved = localStorage.getItem("aap_ortho_display_modes");
-      return saved ? (JSON.parse(saved) as Record<string, boolean>) : {};
-    } catch {
-      return {};
-    }
-  });
+  // In-memory fallback state when `layers` prop is not provided (primary persistence is in SQLite via LayerManager)
+  const [displayModes, setDisplayModes] = useState<Record<string, boolean>>({});
 
-  // Muat daftar citra dari storage (hanya jika tidak dipasok lewat prop `orthoImages`)
+  // Load image list from storage (only when not supplied via the `orthoImages` prop)
   useEffect(() => {
     let cancelled = false;
     const isManagedExternally = orthoImages !== undefined;
@@ -71,12 +64,12 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
 
     loadImages();
 
-    // Event listener jika ada citra baru yang diimpor atau diperbarui
+    // Event listener when a new image is imported or updated
     const handleImageChanged = () => {
       loadImages();
     };
 
-    // Event listener jika ada citra yang dihapus (langsung detach overlay dari peta)
+    // Event listener when an image is deleted (immediately detach overlay from the map)
     const handleImageDeleted = (e: Event) => {
       const customEvent = e as CustomEvent<{ id: string }>;
       const deletedId = customEvent.detail?.id;
@@ -111,8 +104,8 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
     };
   }, [orthoImages]);
 
-  // Inisialisasi custom pane `orthoPane` (z-index 250) agar citra orthomosaic selalu di paling bawah
-  // di atas basemap (200), tetapi di bawah AOI (350) dan hasil analisis spasial (400)
+  // Initialize custom `orthoPane` (z-index 250) so orthomosaic imagery always sits at the bottom
+  // above the basemap (200), but below AOIs (350) and spatial analysis results (400)
   useEffect(() => {
     if (map && !map.getPane("orthoPane")) {
       const pane = map.createPane("orthoPane");
@@ -121,7 +114,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
     }
   }, [map]);
 
-  // Logika rekonsiliasi selektif & lazy untuk overlay citra dan outline
+  // Selective & lazy reconciliation logic for image overlays and outlines
   const updateOverlays = useCallback(() => {
     let group = layerGroupRef.current;
     if (!group) {
@@ -145,7 +138,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
     const overlayUrls = overlayUrlsRef.current;
     const activeOutlines = activeOutlinesRef.current;
 
-    // SYARAT 4: Zoom threshold >= 16. Jika zoom < 16, pastikan overlay dan outline dilepas dari DOM
+    // CONDITION 4: Zoom threshold >= 16. If zoom < 16, ensure overlays and outlines are detached from the DOM
     if (currentZoom < MIN_ORTHO_ZOOM) {
       if (activeOverlays.size > 0 || activeOutlines.size > 0) {
         group.clearLayers();
@@ -156,7 +149,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
       return;
     }
 
-    // Set kunci citra yang valid & berada di viewport
+    // Set of keys for valid images within the viewport
     const visibleKeys = new Set<string>();
 
     images.forEach((img) => {
@@ -164,7 +157,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
         return;
       }
 
-      // SYARAT 0: Hanya citra orthomosaic drone (bukan foto hasil analisis result_image / raster non-ortho)
+      // CONDITION 0: Drone orthomosaic images only (not result_image analysis photos / non-ortho rasters)
       if (
         img.category === "raster" ||
         img.file_path?.includes("result_image") ||
@@ -176,25 +169,25 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
 
       const imgKey = img.id || img.filename;
 
-      // SYARAT 2: Ukuran display preview tidak boleh lebih dari 5 MB
+      // CONDITION 2: Display preview size must not exceed 5 MB
       if (img.display_size_bytes && img.display_size_bytes > MAX_DISPLAY_FILE_SIZE_BYTES) {
         return;
       }
 
-      // SYARAT 3: Spatial culling - jika viewport pengguna jauh dari area foto, jangan di-load
+      // CONDITION 3: Spatial culling - if the user's viewport is far from the photo area, do not load it
       const imgBounds = L.latLngBounds(img.bounds);
       if (!mapBounds.intersects(imgBounds)) {
         return;
       }
 
-      // Periksa visibilitas layer di LayerManager
+      // Check layer visibility in LayerManager
       const matchingLayer = layers.find(
         (l) =>
           (img.id && (l.source_id === img.id || l.layer_id === img.id)) ||
           l.layer_name === img.filename,
       );
 
-      // Sinkronisasi penuh dengan layer: status ON/OFF ditentukan langsung oleh visibilitas layer!
+      // Full synchronization with layer: ON/OFF status is determined directly by layer visibility!
       const isEnabled = matchingLayer ? matchingLayer.is_visible : (displayModes[imgKey] ?? true);
 
       const opacity = matchingLayer ? matchingLayer.opacity : 1.0;
@@ -205,19 +198,19 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
       visibleKeys.add(imgKey);
 
       if (isEnabled) {
-        // === MODE ON: Tampilkan Gambar Ortho ===
-        // 1. Lepas outline jika sebelumnya ada
+        // === ON MODE: Display Ortho Image ===
+        // 1. Remove outline if one previously existed
         const existingOutline = activeOutlines.get(imgKey);
         if (existingOutline) {
           group.removeLayer(existingOutline);
           activeOutlines.delete(imgKey);
         }
 
-        // 2. Ambil URL citra display yang web-ready (aman dari .tif/.tiff)
+        // 2. Get web-ready display image URL (safe from .tif/.tiff)
         const resolvedUrl = resolveOrthoDisplayUrl(img, storageRoot);
         if (!resolvedUrl) return;
 
-        // 3. Jika overlay sudah ada, perbarui URL jika storage root berubah, serta opacity & popup konten
+        // 3. If overlay already exists, update URL if storage root changed, plus opacity & popup content
         const existingOverlay = activeOverlays.get(imgKey);
         if (existingOverlay) {
           if (overlayUrls.get(imgKey) !== resolvedUrl) {
@@ -249,8 +242,8 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
           console.error("Gagal menambahkan image overlay:", err);
         }
       } else {
-        // === MODE OFF: Sembunyikan Gambar (Hemat Memori), Aktifkan Hover Outline Biru ===
-        // 1. Lepas image overlay dari DOM canvas agar memori VRAM bebas
+        // === OFF MODE: Hide Image (Memory Saver), Enable Blue Hover Outline ===
+        // 1. Remove image overlay from DOM canvas to free VRAM memory
         const existingOverlay = activeOverlays.get(imgKey);
         if (existingOverlay) {
           group.removeLayer(existingOverlay);
@@ -258,7 +251,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
           overlayUrls.delete(imgKey);
         }
 
-        // 2. Jika outline sudah ada di peta, cukup perbarui popup kontennya
+        // 2. If outline already exists on the map, just update its popup content
         const existingOutline = activeOutlines.get(imgKey);
         if (existingOutline) {
           existingOutline.setPopupContent(buildOrthoPopupHtml(img, false));
@@ -266,7 +259,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
         }
 
         try {
-          // Buat rectangle transparan di sekeliling bounds
+          // Create a transparent rectangle around the bounds
           const outline = L.rectangle(img.bounds, {
             color: "#007aff",
             weight: 0,
@@ -278,7 +271,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
             pane,
           });
 
-          // Ketika mouse menghover area citra: muncul border outline garis biru
+          // When mouse hovers over the image area: show blue outline border
           outline.on("mouseover", () => {
             outline.setStyle({
               color: "#007aff",
@@ -289,10 +282,10 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
             });
           });
 
-          // Ketika mouse tidak menghover area citra: border outline garis biru kembali hilang
+          // When mouse leaves the image area: hide blue outline border again
           outline.on("mouseout", () => {
             if (outline.isPopupOpen()) {
-              return; // Tetap pertahankan outline biru saat popup sedang aktif terbuka
+              return; // Keep the blue outline visible while the popup is open
             }
             outline.setStyle({
               weight: 0,
@@ -322,23 +315,23 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
       }
     });
 
-    // Lepas overlay dan outline yang keluar dari viewport atau tidak lagi memenuhi syarat
-    for (const [key, overlay] of activeOverlays.entries()) {
+    // Detach overlays and outlines that moved out of the viewport or no longer meet criteria
+    activeOverlays.forEach((overlay, key) => {
       if (!visibleKeys.has(key)) {
         group.removeLayer(overlay);
         activeOverlays.delete(key);
         overlayUrls.delete(key);
       }
-    }
-    for (const [key, outline] of activeOutlines.entries()) {
+    });
+    activeOutlines.forEach((outline, key) => {
       if (!visibleKeys.has(key)) {
         group.removeLayer(outline);
         activeOutlines.delete(key);
       }
-    }
+    });
   }, [displayModes, images, layers, map, storageRoot]);
 
-  // Tangani event klik tombol toggle ON/OFF di dalam Popup Leaflet
+  // Handle ON/OFF toggle button click events inside the Leaflet Popup
   useEffect(() => {
     const handleGlobalClick = (ev: MouseEvent) => {
       const target = ev.target as HTMLElement | null;
@@ -351,7 +344,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
       const targetId = btn.getAttribute("data-id");
       if (!targetId) return;
 
-      // Cari matching layer untuk citra ini
+      // Find matching layer for this image
       const matchingLayer = layers.find(
         (l) =>
           (l.source_id && l.source_id === targetId) ||
@@ -364,7 +357,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
         : (displayModes[targetId] ?? true);
       const nextVal = !currentVal;
 
-      // 1. Dispatch event ke LayerManager agar tombol ON/OFF di sidebar ikut tersinkronisasi
+      // 1. Dispatch event to LayerManager so the sidebar ON/OFF button stays synchronized
       const layerIdToToggle = matchingLayer ? matchingLayer.layer_id : targetId;
       window.dispatchEvent(
         new CustomEvent("toggle-layer-visibility", {
@@ -372,27 +365,13 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
         }),
       );
 
-      // 2. Simpan juga ke displayModes & localStorage tanpa menimpa data layer lain
+      // 2. Sync local fallback state for immediate render (SQLite persistence is handled by useManagedLayers)
       setDisplayModes((prev) => {
-        let currentStored: Record<string, boolean> = {};
-        try {
-          const raw = localStorage.getItem("aap_ortho_display_modes");
-          if (raw) {
-            currentStored = JSON.parse(raw) as Record<string, boolean>;
-          }
-        } catch {
-          // ignore
-        }
-        const nextMap = { ...currentStored, ...prev, [targetId]: nextVal };
+        const nextMap: Record<string, boolean> = { ...prev, [targetId]: nextVal };
         if (matchingLayer) {
           if (matchingLayer.layer_id) nextMap[matchingLayer.layer_id] = nextVal;
           if (matchingLayer.source_id) nextMap[matchingLayer.source_id] = nextVal;
           if (matchingLayer.layer_name) nextMap[matchingLayer.layer_name] = nextVal;
-        }
-        try {
-          localStorage.setItem("aap_ortho_display_modes", JSON.stringify(nextMap));
-        } catch (err) {
-          console.warn("Gagal menyimpan preferensi display mode:", err);
         }
         return nextMap;
       });
@@ -406,7 +385,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
       map.closePopup();
     };
 
-    // Mencegah intervensi klik pada popup Leaflet
+    // Prevent click interference on Leaflet popups
     const handlePopupOpen = (e: L.PopupEvent) => {
       const container = e.popup.getElement();
       if (container) {
@@ -423,7 +402,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
     };
   }, [displayModes, layers, map]);
 
-  // Pasang listener event interaksi peta (moveend & zoomend)
+  // Attach map interaction event listeners (moveend & zoomend)
   useEffect(() => {
     updateOverlays();
 
@@ -440,7 +419,7 @@ export const SavedOrthoImageLayer: React.FC<SavedOrthoImageLayerProps> = ({
     };
   }, [map, updateOverlays]);
 
-  // Bersihkan group dan map saat unmount komponen
+  // Clean up group and map layers on component unmount
   useEffect(() => {
     const activeOverlays = activeOverlaysRef.current;
     const overlayUrls = overlayUrlsRef.current;

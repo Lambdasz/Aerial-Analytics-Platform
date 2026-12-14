@@ -1,7 +1,7 @@
 import React from "react";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface AoiTypeSelectorProps {
+interface AoiTypeSelectorProps {
   aoiName: string;
   setAoiName: (name: string) => void;
   aoiType: string;
@@ -19,7 +19,7 @@ export const AoiTypeSelector: React.FC<AoiTypeSelectorProps> = ({
   const { t } = useI18n();
   return (
     <>
-      {/* Input Nama Area */}
+      {/* Area Name Input */}
       <div style={{ marginBottom: "14px" }}>
         <div
           style={{
@@ -50,7 +50,7 @@ export const AoiTypeSelector: React.FC<AoiTypeSelectorProps> = ({
         />
       </div>
 
-      {/* Input Tipe Area */}
+      {/* Area Type Input */}
       <div style={{ marginBottom: "16px" }}>
         <div
           style={{

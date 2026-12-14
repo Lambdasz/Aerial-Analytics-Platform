@@ -1,21 +1,21 @@
-//! Berkas ini berisi definisi struct entitas Area of Interest (AOI) standar GeoJSON.
+//! GeoJSON-standard Area of Interest (AOI) entity struct definitions.
 //!
-//! Komponen dan tipe data yang didefinisikan dalam berkas ini:
-//! - `Coordinate`: Tipe alias untuk pasangan koordinat geografis [longitude, latitude].
-//! - `Polygon`: Tipe alias untuk cincin-cincin poligon GeoJSON.
-//! - `AoiProperties`: Struct metadata atribut AOI (nama, jenis, luas meter persegi, keliling).
-//! - `AoiGeometry`: Struct geometri poligon GeoJSON.
-//! - `AoiFeature`: Struct GeoJSON Feature lengkap yang merepresentasikan AOI.
+//! Components and data types defined in this file:
+//! - `Coordinate`: Type alias for a geographic coordinate pair `[longitude, latitude]`.
+//! - `Polygon`: Type alias for GeoJSON polygon linear rings.
+//! - `AoiProperties`: AOI attribute metadata struct (name, type, area in square meters, perimeter).
+//! - `AoiGeometry`: GeoJSON polygon geometry struct.
+//! - `AoiFeature`: Complete GeoJSON Feature struct representing an AOI.
 
 use serde::{Deserialize, Serialize};
 
-/// Satu titik koordinat `[longitude, latitude]` (RFC 7946, WGS84).
+/// A single `[longitude, latitude]` coordinate point (RFC 7946, WGS84).
 pub type Coordinate = [f64; 2];
 
-/// Polygon: daftar *linear ring*. Ring pertama = outer, sisanya = hole.
+/// Polygon: list of *linear rings*. First ring = outer boundary, remaining rings = holes.
 pub type Polygon = Vec<Vec<Coordinate>>;
 
-/// Metadata AOI untuk `properties` GeoJSON.
+/// AOI metadata for GeoJSON `properties`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AoiProperties {
     pub aoi_id: String,
@@ -31,14 +31,14 @@ pub struct AoiProperties {
     pub created_at: String,
 }
 
-/// Bagian `geometry` dari GeoJSON Feature.
+/// The `geometry` section of a GeoJSON Feature.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AoiGeometry {
     pub r#type: String,
     pub coordinates: Polygon,
 }
 
-/// AOI standar siap dipertukarkan ke Module 2 dan Module 4–10.
+/// Standard AOI ready to be exchanged with Module 2 and Modules 4–10.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AoiFeature {
     pub r#type: String,
@@ -46,7 +46,7 @@ pub struct AoiFeature {
     pub geometry: AoiGeometry,
 }
 
-/// Parameter input terstruktur untuk pembentukan entitas `AoiFeature` pada `create_aoi`.
+/// Structured input parameters for constructing an `AoiFeature` entity in `create_aoi`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CreateAoiInput {
     pub aoi_id: String,

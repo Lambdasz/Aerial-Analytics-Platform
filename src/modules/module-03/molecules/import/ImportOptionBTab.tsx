@@ -8,7 +8,7 @@ import { useI18n, type MessageKey } from "../../../../lib/i18n";
 import { errorKeyFor } from "../../../../lib/i18n/errors";
 import { Rich } from "../../../../lib/i18n/Rich";
 
-export interface ImportOptionBTabProps {
+interface ImportOptionBTabProps {
   selectedTiffFile: FileSelectionResult | null;
   onSelectTiffFile: (file: FileSelectionResult) => void;
   onRemoveTiffFile: () => void;
@@ -78,7 +78,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
         gap: "14px",
       }}
     >
-      {/* 1. PILIH BERKAS GEOTIFF */}
+      {/* 1. SELECT GEOTIFF FILE */}
       <div>
         <div
           style={{
@@ -131,7 +131,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
         )}
       </div>
 
-      {/* 2. NAMA LAYER KUSTOM TAB B */}
+      {/* 2. CUSTOM LAYER NAME (TAB B) */}
       <div>
         <div
           style={{
@@ -163,7 +163,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
         />
       </div>
 
-      {/* 3. CHECKBOX "Simpan file TIFF asli" */}
+      {/* 3. "Keep original TIFF file" CHECKBOX */}
       <div
         style={{
           background: saveOriginalTiff ? "#fef3c7" : "#f8fafc",
@@ -198,7 +198,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
         </div>
       </div>
 
-      {/* 4. GEOREFERENSI, KOREKSI BBOX HASIL DETEKSI, & FALLBACK MANUAL */}
+      {/* 4. GEOREFERENCING, DETECTED BBOX ADJUSTMENT, & MANUAL FALLBACK */}
       {selectedTiffFile && !isInspectingTiff && (
         <div style={{ borderTop: "1px solid #f1f5f9", paddingTop: "12px" }}>
           <div
@@ -276,7 +276,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
             </div>
           </div>
 
-          {/* FALLBACK INPUT MANUAL SAAT CRS TIDAK DIDUKUNG / GEOREFERENSI HILANG */}
+          {/* MANUAL INPUT FALLBACK WHEN CRS IS UNSUPPORTED / GEOREFERENCING IS MISSING */}
           {tiffInspection && !tiffInspection.is_crs_supported && (
             <div style={{ marginBottom: "10px" }}>
               <Callout
@@ -298,7 +298,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
             </div>
           )}
 
-          {/* KOREKSI BBOX HASIL DETEKSI */}
+          {/* DETECTED BBOX ADJUSTMENT */}
           {tiffInspection?.is_crs_supported && !isBboxEdited && (
             <div
               style={{

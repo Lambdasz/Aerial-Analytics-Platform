@@ -5,7 +5,7 @@ import { AoiCardItem } from "../molecules/AoiCardItem";
 import { useI18n } from "../../../lib/i18n";
 import { Rich } from "../../../lib/i18n/Rich";
 
-export interface AoiListSectionProps {
+interface AoiListSectionProps {
   savedAois: AoiFeature[];
   isLoadingAois: boolean;
   isModalOpen: boolean;
@@ -17,8 +17,8 @@ export interface AoiListSectionProps {
 }
 
 /**
- * Komponen sub-seksi untuk menampilkan daftar Area of Interest (AOI) tersimpan,
- * indikator loading, kartu kosong (empty state), dan daftar kartu AOI interaktif.
+ * Subsection component displaying saved Areas of Interest (AOIs),
+ * loading indicator, empty state card, and interactive AOI cards.
  */
 export const AoiListSection: React.FC<AoiListSectionProps> = ({
   savedAois,

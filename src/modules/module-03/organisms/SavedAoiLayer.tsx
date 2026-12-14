@@ -1,13 +1,15 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useMap } from "react-leaflet";
 import * as L from "leaflet";
-import { getSavedAois } from "../services/api";
 import { buildAoiPopupHtml } from "../lib/popupHtml";
 import { estimatePolygonArea, isPointInPolygon } from "../lib/geoJson";
 import { findImageryForAoi, type AoiMatchedImagery } from "../lib/aoiImageryMatcher";
+import { ensureLayerPane } from "../lib/layerOrder";
+import { aoiLayerIdForFeature, groupAoisByLayerId } from "../lib/sessionOverlays";
 import { useMapZoom } from "../hooks/useMapZoom";
 import { MIN_POLYGON_FEATURE_ZOOM } from "../config/mapConfig";
 import type { AoiFeature } from "../types/aoi";
+import type { LayerState } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
 import type { StoredImageMetadata } from "../types/storage";
 
@@ -19,22 +21,32 @@ export interface AoiContextMenuRequest {
   latlng: [number, number];
 }
 
-export interface SavedAoiLayerProps {
-  onAoisLoaded?: (aois: AoiFeature[]) => void;
+interface SavedAoiLayerProps {
+  /** Scoped active AOI list from the Single Source of Truth (`MapExplorer`). */
+  aois?: ReadonlyArray<AoiFeature>;
+  /** Individual AOIs hidden from the Layers panel sublist. */
+  hiddenAoiIds?: ReadonlySet<string>;
   minZoom?: number;
-  /** Foto sesi aktif dari MapExplorer untuk pencocokan spasial saat klik kanan AOI. */
+  /** Active layer list from the Layer Manager (controls pane z-index, ON/OFF, and opacity per AOI group). */
+  layers?: LayerState[];
+  /** Active session photos from MapExplorer for spatial matching on AOI right-click. */
   markers?: ReadonlyArray<DroneImageMetadata>;
-  /** Foto sesi yang sedang disembunyikan per-item di panel Layers. */
+  /** Session photos currently hidden per-item in the Layers panel. */
   hiddenPhotoIds?: ReadonlySet<string>;
-  /** Daftar citra orthomosaic aktif di MapExplorer. */
+  /** Active orthomosaic images list in MapExplorer. */
   orthoImages?: ReadonlyArray<StoredImageMetadata>;
-  /** True saat alat ukur spasial aktif agar klik kanan tidak bentrok. */
+  /** True while the spatial measurement tool is active so right-clicks do not conflict. */
   isInteractionBlocked?: boolean;
-  /** Callback saat pengguna klik kanan pada poligon AOI. */
+  /** Callback when the user right-clicks an AOI polygon. */
   onAoiContextMenu?: (request: AoiContextMenuRequest) => void;
-  /** Callback untuk menutup context menu saat peta digeser/zoom/diklik. */
+  /** Callback to dismiss the context menu when the map is panned/zoomed/clicked. */
   onDismissContextMenu?: () => void;
 }
+
+const BASE_FILL_OPACITY = 0.16;
+const HOVER_FILL_OPACITY = 0.28;
+const DEFAULT_AOI_Z_INDEX = 350;
+const EMPTY_AOIS: ReadonlyArray<AoiFeature> = [];
 
 const getAoiArea = (aoi: AoiFeature): number => {
   if (aoi.properties.calculated_area_sq_m && aoi.properties.calculated_area_sq_m > 0) {
@@ -44,21 +56,16 @@ const getAoiArea = (aoi: AoiFeature): number => {
 };
 
 /**
- * Komponen Leaflet untuk merender semua Area of Interest (AOI) yang tersimpan
- * di backend `/storage/aois/` dengan styling poligon biru dan popup informatif.
- *
- * Menggunakan custom pane `aoiPane` (z-index: 350) agar selalu berada di bawah layer
- * hasil analisis spasial (`overlayPane`, z-index: 400).
- * Jika ada AOI bertumpuk (nested), area terluas ditaruh di bawah dan area dalam yang
- * lebih kecil otomatis berada di layer paling atas.
- *
- * Mengimplementasikan `pointer-events: stroke` dengan delegasi klik peta agar citra
- * ortomosaik di bawahnya tetap dapat diklik secara tembus (*click-through*), sementara
- * garis tepi AOI dan area fill di luar ortomosaik tetap interaktif.
+ * Leaflet component that renders per-session (`aoi_session:<sid>`) and project-level
+ * (`aoi_polygons`) Areas of Interest (AOIs) on their respective independent unified panes,
+ * so stacking order, opacity, ON/OFF, and left/right clicks strictly follow
+ * drag-and-drop order in the Layer List.
  */
 export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
-  onAoisLoaded,
+  aois = EMPTY_AOIS,
+  hiddenAoiIds,
   minZoom = MIN_POLYGON_FEATURE_ZOOM,
+  layers = [],
   markers = [],
   hiddenPhotoIds,
   orthoImages = [],
@@ -68,11 +75,20 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
 }) => {
   const map = useMap();
   const currentZoom = useMapZoom();
-  const isVisible = currentZoom >= minZoom;
-  const layerGroupRef = useRef<L.LayerGroup | null>(null);
-  const aoisMapRef = useRef<Map<string, AoiFeature>>(new Map());
-  const polygonLayersRef = useRef<Map<string, L.Polygon>>(new Map());
+  const [editingAoiId, setEditingAoiId] = useState<string | null>(null);
 
+  const layerStateById = useMemo(
+    () => new Map(layers.map((layer) => [layer.layer_id, layer])),
+    [layers],
+  );
+
+  const groupedAois = useMemo(() => groupAoisByLayerId(aois), [aois]);
+
+  const layerGroupsRef = useRef<Map<string, L.LayerGroup>>(new Map());
+  const layerStateByIdRef = useRef(layerStateById);
+  const aoisRef = useRef(aois);
+  const hiddenAoiIdsRef = useRef(hiddenAoiIds);
+  const editingAoiIdRef = useRef(editingAoiId);
   const markersRef = useRef(markers);
   const hiddenPhotoIdsRef = useRef(hiddenPhotoIds);
   const orthoImagesRef = useRef(orthoImages);
@@ -81,6 +97,10 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
   const onDismissContextMenuRef = useRef(onDismissContextMenu);
 
   useEffect(() => {
+    layerStateByIdRef.current = layerStateById;
+    aoisRef.current = aois;
+    hiddenAoiIdsRef.current = hiddenAoiIds;
+    editingAoiIdRef.current = editingAoiId;
     markersRef.current = markers;
     hiddenPhotoIdsRef.current = hiddenPhotoIds;
     orthoImagesRef.current = orthoImages;
@@ -89,117 +109,32 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
     onDismissContextMenuRef.current = onDismissContextMenu;
   });
 
-  // Sinkronisasi visibilitas layer group AOI saat level zoom berubah
+  // Listen to Geoman edit events to temporarily hide the AOI being reshaped
   useEffect(() => {
-    const group = layerGroupRef.current;
-    if (!group) return;
-
-    if (isVisible && !map.hasLayer(group)) {
-      map.addLayer(group);
-    } else if (!isVisible && map.hasLayer(group)) {
-      map.removeLayer(group);
-    }
-  }, [isVisible, map]);
-
-  useEffect(() => {
-    // 1. Buat custom pane untuk AOI agar berada di bawah overlayPane (analisis spasial)
-    //
-    // CATATAN ARSITEKTUR & ROADMAP MASA DEPAN (Z-INDEX & CLICK DISAMBIGUATION):
-    // Saat ini seluruh poligon AOI (fill + stroke) berada di `aoiPane` (z-index: 350), yang berada
-    // di bawah `overlayPane` (z-index: 400) tempat fitur vektor Spatial Result berada.
-    //
-    // KASUS KHUSUS / TRADE-OFF:
-    // Jika terdapat poligon Spatial Result (misal: tutupan lahan) yang berukuran LEBIH BESAR
-    // daripada poligon AOI dan menutupi AOI kecil di dalamnya, maka klik pada area tumpang tindih
-    // tersebut di kanvas peta akan ditangkap oleh poligon Spatial Result (bukan AOI).
-    // Pengguna saat ini tetap dapat mengakses AOI tersebut via list kartu di Sidebar AOI atau
-    // mematikan sementara visibilitas layer Spatial Result.
-    //
-    // Opsi peningkatan untuk pengembang mendatang:
-    // 1. Opsi A (Pemisahan Pane Stroke): Buat pane khusus `aoiStrokePane` (z-index: 450) terpisah
-    //    dari `aoiFillPane` (z-index: 350), sehingga outline garis tepi AOI selalu melayang di atas
-    //    poligon spasial apa pun dan dijamin 100% selalu dapat diklik di peta.
-    // 2. Opsi B (Multi-Object Click Disambiguation): Tangkap event klik kanvas dan jika mengenai
-    //    lebih dari satu entitas (>1 poligon bertumpuk), buka popup gabungan dengan UI tab/accordion.
-    if (!map.getPane("aoiPane")) {
-      const pane = map.createPane("aoiPane");
-      pane.style.zIndex = "350"; // Di bawah default overlayPane (zIndex: 400)
-      pane.classList.add("aap-aoi-click-layer");
-    }
-
-    const group = L.layerGroup();
-    if (map.getZoom() >= minZoom) {
-      group.addTo(map);
-    }
-    layerGroupRef.current = group;
-    const aoisMap = aoisMapRef.current;
-    const polygonLayers = polygonLayersRef.current;
-
-    let editingAoiId: string | null = null;
-
-    // Render ulang seluruh AOI dalam urutan area terbesar ke terkecil
-    // sehingga area dalam (inner area) otomatis berada di layer paling atas
-    const renderSortedAois = () => {
-      group.clearLayers();
-      polygonLayers.clear();
-      const aois = Array.from(aoisMap.values());
-
-      // Urutkan area terbesar di bawah (dibuat duluan), area terkecil di atas
-      const sortedAois = [...aois].sort((a, b) => getAoiArea(b) - getAoiArea(a));
-
-      sortedAois.forEach((aoi) => {
-        // Jangan render poligon biru jika AOI ini sedang dalam mode edit (sedang digambar orange oleh editor)
-        if (editingAoiId && aoi.properties.aoi_id === editingAoiId) {
-          return;
-        }
-
-        // GeoJSON coordinates: [longitude, latitude] -> Leaflet: [latitude, longitude]
-        const rings = aoi.geometry.coordinates.map((ring) =>
-          ring.map(([lng, lat]) => [lat, lng] as [number, number]),
-        );
-
-        const polygon = L.polygon(rings, {
-          pane: "aoiPane",
-          color: "#007aff",
-          weight: 3.5,
-          dashArray: "6, 6",
-          fillColor: "#007aff",
-          fillOpacity: 0.16,
-          className: "aoi-polygon-path",
-        });
-
-        polygon.on("mouseover", () => {
-          polygon.setStyle({
-            weight: 4.5,
-            fillOpacity: 0.28,
-            dashArray: "",
-          });
-        });
-
-        polygon.on("mouseout", () => {
-          polygon.setStyle({
-            weight: 3.5,
-            fillOpacity: 0.16,
-            dashArray: "6, 6",
-          });
-        });
-
-        polygon.bindPopup(() => buildAoiPopupHtml(aoi), {
-          maxWidth: 320,
-          className: "aoi-custom-popup",
-        });
-
-        polygon.on("contextmenu", (ev: L.LeafletMouseEvent) => {
-          triggerContextMenuForAoi(aoi, ev);
-        });
-
-        polygon.addTo(group);
-        polygonLayers.set(aoi.properties.aoi_id, polygon);
-      });
+    const handleEditingStarted = (event: Event) => {
+      const customEvent = event as CustomEvent<{ aoiId?: string }>;
+      if (customEvent.detail?.aoiId) {
+        setEditingAoiId(customEvent.detail.aoiId);
+      }
+    };
+    const handleEditingStopped = () => {
+      setEditingAoiId(null);
     };
 
+    window.addEventListener("aoi:editing-started", handleEditingStarted);
+    window.addEventListener("aoi:editing-stopped", handleEditingStopped);
+    return () => {
+      window.removeEventListener("aoi:editing-started", handleEditingStarted);
+      window.removeEventListener("aoi:editing-stopped", handleEditingStopped);
+    };
+  }, []);
+
+  // Register map-level events (contextmenu & dismiss) once per `map` instance
+  useEffect(() => {
     const isContextMenuBlocked = (originalEvent: MouseEvent): boolean => {
-      if (isInteractionBlockedRef.current || editingAoiId !== null) return true;
+      if (isInteractionBlockedRef.current || editingAoiIdRef.current !== null) {
+        return true;
+      }
       const container = map.getContainer();
       if (
         container.classList.contains("map-drawing-passthrough") ||
@@ -208,10 +143,7 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
         return true;
       }
       const target = originalEvent.target as HTMLElement | null;
-      if (target?.closest(".leaflet-popup, .aoi-context-menu")) {
-        return true;
-      }
-      return false;
+      return Boolean(target?.closest(".leaflet-popup, .aoi-context-menu"));
     };
 
     const triggerContextMenuForAoi = (aoi: AoiFeature, e: L.LeafletMouseEvent) => {
@@ -237,75 +169,6 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
       });
     };
 
-    let cancelled = false;
-
-    // Muat seluruh AOI yang tersimpan dari Rust storage
-    getSavedAois()
-      .then((savedList) => {
-        if (cancelled) return;
-        const list = Array.isArray(savedList)
-          ? savedList
-          : ((savedList as unknown as { aois?: AoiFeature[] })?.aois ?? []);
-        list.forEach((aoi) => {
-          aoisMap.set(aoi.properties.aoi_id, aoi);
-        });
-        renderSortedAois();
-        onAoisLoaded?.(list);
-      })
-      .catch((err) => {
-        console.warn("[SavedAoiLayer] Belum dapat memuat saved AOIs:", err);
-      });
-
-    // Delegasi handler klik peta untuk area fill AOI di luar batas ortomosaik
-    const handleMapClick = (e: L.LeafletMouseEvent) => {
-      // 1. Abaikan jika event klik sudah dihentikan atau dicegah oleh layer lain
-      if (e.originalEvent.defaultPrevented) return;
-      if ((e.originalEvent as unknown as { _stopped?: boolean })._stopped) return;
-      if ((e.originalEvent as unknown as { _handledByAnnotation?: boolean })._handledByAnnotation) {
-        return;
-      }
-
-      // 2. PENTING: Periksa apakah klik mengenai elemen citra ortomosaik atau popup aktif
-      if (typeof document !== "undefined") {
-        const elements = document.elementsFromPoint(
-          e.originalEvent.clientX,
-          e.originalEvent.clientY,
-        );
-        const hitOrthoOrPopup = elements.some(
-          (el) =>
-            el.classList.contains("ortho-image-overlay") ||
-            el.classList.contains("ortho-outline-rect") ||
-            el.closest(".leaflet-popup") !== null,
-        );
-        if (hitOrthoOrPopup) {
-          return;
-        }
-      }
-
-      // 3. Konversi koordinat klik [lat, lng] ke format GeoJSON [lng, lat]
-      const clickPoint: [number, number] = [e.latlng.lng, e.latlng.lat];
-
-      // 4. Cari AOI dari area terkecil ke terbesar (prioritaskan area dalam jika nested)
-      const aois = Array.from(aoisMap.values()).sort((a, b) => getAoiArea(a) - getAoiArea(b));
-
-      for (const aoi of aois) {
-        if (editingAoiId && aoi.properties.aoi_id === editingAoiId) continue;
-
-        if (isPointInPolygon(clickPoint, aoi.geometry.coordinates)) {
-          const polyLayer = polygonLayers.get(aoi.properties.aoi_id);
-          if (polyLayer) {
-            polyLayer.openPopup(e.latlng);
-          } else {
-            L.popup({ maxWidth: 320, className: "aoi-custom-popup" })
-              .setLatLng(e.latlng)
-              .setContent(buildAoiPopupHtml(aoi))
-              .openOn(map);
-          }
-          break;
-        }
-      }
-    };
-
     const handleMapContextMenu = (e: L.LeafletMouseEvent) => {
       if (!onAoiContextMenuRef.current) return;
       if (isContextMenuBlocked(e.originalEvent)) return;
@@ -315,14 +178,26 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
       }
 
       const clickPoint: [number, number] = [e.latlng.lng, e.latlng.lat];
-      const aois = Array.from(aoisMap.values()).sort((a, b) => getAoiArea(a) - getAoiArea(b));
+      const matchedAoi = [...aoisRef.current]
+        .filter((aoi) => {
+          const id = aoi.properties.aoi_id;
+          if (editingAoiIdRef.current && id === editingAoiIdRef.current) return false;
+          if (hiddenAoiIdsRef.current?.has(id)) return false;
+          const groupState = layerStateByIdRef.current.get(aoiLayerIdForFeature(aoi));
+          return groupState ? groupState.is_visible : true;
+        })
+        .sort((a, b) => {
+          const zA =
+            layerStateByIdRef.current.get(aoiLayerIdForFeature(a))?.z_index ?? DEFAULT_AOI_Z_INDEX;
+          const zB =
+            layerStateByIdRef.current.get(aoiLayerIdForFeature(b))?.z_index ?? DEFAULT_AOI_Z_INDEX;
+          return zB - zA || getAoiArea(a) - getAoiArea(b);
+        })
+        .find((aoi) => isPointInPolygon(clickPoint, aoi.geometry.coordinates));
 
-      for (const aoi of aois) {
-        if (editingAoiId && aoi.properties.aoi_id === editingAoiId) continue;
-        if (isPointInPolygon(clickPoint, aoi.geometry.coordinates)) {
-          triggerContextMenuForAoi(aoi, e);
-          return;
-        }
+      if (matchedAoi) {
+        triggerContextMenuForAoi(matchedAoi, e);
+        return;
       }
 
       onDismissContextMenuRef.current?.();
@@ -332,72 +207,162 @@ export const SavedAoiLayer: React.FC<SavedAoiLayerProps> = ({
       onDismissContextMenuRef.current?.();
     };
 
-    map.on("click", handleMapClick);
     map.on("click", handleDismissContext);
     map.on("contextmenu", handleMapContextMenu);
     map.on("movestart", handleDismissContext);
     map.on("zoomstart", handleDismissContext);
 
-    // Event listener saat ada AOI baru yang berhasil disimpan
-    const handleAoiSaved = (event: Event) => {
-      const customEvent = event as CustomEvent<AoiFeature>;
-      if (customEvent.detail) {
-        aoisMap.set(customEvent.detail.properties.aoi_id, customEvent.detail);
-        renderSortedAois();
-      }
-    };
-
-    // Event listener saat ada AOI yang dihapus
-    const handleAoiDeleted = (event: Event) => {
-      const customEvent = event as CustomEvent<{ aoiId: string }>;
-      if (customEvent.detail?.aoiId) {
-        aoisMap.delete(customEvent.detail.aoiId);
-        polygonLayers.delete(customEvent.detail.aoiId);
-        renderSortedAois();
-      }
-    };
-
-    // Event listener saat mode edit poligon dimulai (sembunyikan layer biru untuk AOI ini)
-    const handleEditingStarted = (event: Event) => {
-      const customEvent = event as CustomEvent<{ aoiId: string }>;
-      if (customEvent.detail?.aoiId) {
-        editingAoiId = customEvent.detail.aoiId;
-        renderSortedAois();
-      }
-    };
-
-    // Event listener saat mode edit poligon selesai atau dibatalkan
-    const handleEditingStopped = () => {
-      if (editingAoiId !== null) {
-        editingAoiId = null;
-        renderSortedAois();
-      }
-    };
-
-    window.addEventListener("aoi:saved", handleAoiSaved);
-    window.addEventListener("aoi:deleted", handleAoiDeleted);
-    window.addEventListener("aoi:editing-started", handleEditingStarted);
-    window.addEventListener("aoi:editing-stopped", handleEditingStopped);
-
     return () => {
-      cancelled = true;
-      map.off("click", handleMapClick);
       map.off("click", handleDismissContext);
       map.off("contextmenu", handleMapContextMenu);
       map.off("movestart", handleDismissContext);
       map.off("zoomstart", handleDismissContext);
-      window.removeEventListener("aoi:saved", handleAoiSaved);
-      window.removeEventListener("aoi:deleted", handleAoiDeleted);
-      window.removeEventListener("aoi:editing-started", handleEditingStarted);
-      window.removeEventListener("aoi:editing-stopped", handleEditingStopped);
-      if (map.hasLayer(group)) {
-        map.removeLayer(group);
-      }
-      layerGroupRef.current = null;
-      aoisMap.clear();
-      polygonLayers.clear();
     };
-  }, [map, minZoom, onAoisLoaded]);
+  }, [map, minZoom]);
+
+  // Render & synchronize each AOI group (`aoi_session:<sid>` / `aoi_polygons`) on its own pane
+  useEffect(() => {
+    const groupsMap = layerGroupsRef.current;
+
+    // Clean up layer groups that no longer have any AOIs
+    Array.from(groupsMap.entries())
+      .filter(([groupId]) => !groupedAois.has(groupId))
+      .forEach(([groupId, group]) => {
+        if (map.hasLayer(group)) {
+          map.removeLayer(group);
+        }
+        groupsMap.delete(groupId);
+      });
+
+    const zoomVisible = currentZoom >= minZoom;
+
+    Array.from(groupedAois.entries()).forEach(([groupId, groupAois]) => {
+      const layerState = layerStateById.get(groupId);
+      const isLayerVisible = layerState ? layerState.is_visible : true;
+      const layerOpacity = layerState ? layerState.opacity : 1.0;
+      const layerZIndex = layerState ? layerState.z_index : DEFAULT_AOI_Z_INDEX;
+      const paneName = ensureLayerPane(map, groupId, layerZIndex);
+
+      const group = groupsMap.get(groupId) ?? L.layerGroup();
+      groupsMap.set(groupId, group);
+      group.clearLayers();
+
+      const shouldShowGroup = zoomVisible && isLayerVisible;
+      if (!shouldShowGroup) {
+        if (map.hasLayer(group)) {
+          map.removeLayer(group);
+        }
+        return;
+      }
+
+      if (!map.hasLayer(group)) {
+        group.addTo(map);
+      }
+
+      [...groupAois]
+        .filter((aoi) => {
+          const id = aoi.properties.aoi_id;
+          if (editingAoiId && id === editingAoiId) return false;
+          if (hiddenAoiIds?.has(id)) return false;
+          return true;
+        })
+        .sort((a, b) => getAoiArea(b) - getAoiArea(a))
+        .forEach((aoi) => {
+          const rings = aoi.geometry.coordinates.map((ring) =>
+            ring.map(([lng, lat]) => [lat, lng] as [number, number]),
+          );
+
+          const polygon = L.polygon(rings, {
+            pane: paneName,
+            interactive: true,
+            color: "#007aff",
+            opacity: layerOpacity,
+            weight: 3.5,
+            dashArray: "6, 6",
+            fillColor: "#007aff",
+            fillOpacity: BASE_FILL_OPACITY * layerOpacity,
+            className: "aoi-polygon-path",
+          });
+
+          polygon.on("mouseover", () => {
+            const currentOp = layerStateByIdRef.current.get(groupId)?.opacity ?? layerOpacity;
+            polygon.setStyle({
+              weight: 4.5,
+              opacity: currentOp,
+              fillOpacity: HOVER_FILL_OPACITY * currentOp,
+              dashArray: "",
+            });
+          });
+
+          polygon.on("mouseout", () => {
+            const currentOp = layerStateByIdRef.current.get(groupId)?.opacity ?? layerOpacity;
+            polygon.setStyle({
+              weight: 3.5,
+              opacity: currentOp,
+              fillOpacity: BASE_FILL_OPACITY * currentOp,
+              dashArray: "6, 6",
+            });
+          });
+
+          polygon.on("click", (ev: L.LeafletMouseEvent) => {
+            L.DomEvent.stopPropagation(ev.originalEvent);
+          });
+
+          polygon.bindPopup(() => buildAoiPopupHtml(aoi), {
+            pane: "popupPane",
+            maxWidth: 320,
+            className: "aoi-custom-popup",
+          });
+
+          polygon.on("contextmenu", (ev: L.LeafletMouseEvent) => {
+            if (!onAoiContextMenuRef.current) return;
+            if (isInteractionBlockedRef.current || editingAoiIdRef.current !== null) return;
+            const container = map.getContainer();
+            if (
+              container.classList.contains("map-drawing-passthrough") ||
+              container.classList.contains("map-measuring-passthrough")
+            ) {
+              return;
+            }
+            const target = ev.originalEvent.target as HTMLElement | null;
+            if (target?.closest(".leaflet-popup, .aoi-context-menu")) return;
+
+            L.DomEvent.preventDefault(ev.originalEvent);
+            L.DomEvent.stopPropagation(ev.originalEvent);
+            map.closePopup();
+
+            const matchedImagery = findImageryForAoi(
+              aoi,
+              markersRef.current,
+              hiddenPhotoIdsRef.current,
+              orthoImagesRef.current,
+            );
+            onAoiContextMenuRef.current({
+              aoi,
+              matchedImagery,
+              clientX: ev.originalEvent.clientX,
+              clientY: ev.originalEvent.clientY,
+              latlng: [ev.latlng.lat, ev.latlng.lng],
+            });
+          });
+
+          polygon.addTo(group);
+        });
+    });
+  }, [map, groupedAois, layerStateById, currentZoom, minZoom, editingAoiId, hiddenAoiIds]);
+
+  // Clean up all layerGroups on unmount
+  useEffect(() => {
+    const groupsMap = layerGroupsRef.current;
+    return () => {
+      groupsMap.forEach((group) => {
+        if (map.hasLayer(group)) {
+          map.removeLayer(group);
+        }
+      });
+      groupsMap.clear();
+    };
+  }, [map]);
 
   return null;
 };

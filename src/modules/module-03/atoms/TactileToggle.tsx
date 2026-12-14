@@ -1,7 +1,7 @@
 import React from "react";
 import { Button } from "@blueprintjs/core";
 
-export interface TactileToggleProps {
+interface TactileToggleProps {
   isChecked: boolean;
   onToggle: () => void;
   labelOn?: string;

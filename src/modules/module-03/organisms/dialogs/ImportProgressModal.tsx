@@ -13,7 +13,7 @@ import type { JobRecord } from "../../types/storage";
 import { translate, useI18n, type MessageKey, type TFunction } from "../../../../lib/i18n";
 import { errorKeyFor } from "../../../../lib/i18n/errors";
 
-export interface ImportProgressModalProps {
+interface ImportProgressModalProps {
   isOpen: boolean;
   jobId: string | null;
   onClose: () => void;
@@ -57,7 +57,7 @@ export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const pollTimerRef = useRef<number | null>(null);
 
-  // Cek apakah proses sudah memasuki Point of No Return
+  // Check whether the process has passed the Point of No Return
   const isPointOfNoReturn = jobRecord?.stage === "registrasi" || jobRecord?.stage === "selesai";
 
   const fetchStatus = useCallback(async () => {

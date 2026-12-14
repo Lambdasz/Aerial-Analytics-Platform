@@ -1,9 +1,9 @@
-//! Berkas ini berisi operasi I/O disk untuk pencarian dan pembacaan ESRI World File (.jgw, .pgw, .wld, .tfw) dan file proyeksi (.prj).
+//! Disk I/O operations for finding and reading ESRI World Files (.jgw, .pgw, .wld, .tfw) and projection files (.prj).
 //!
-//! Daftar Fungsi:
-//! - `find_candidate_world_file`: Mencari kandidat berkas world file di samping berkas citra utama.
-//! - `find_candidate_prj_file`: Mencari berkas pendamping .prj untuk deteksi CRS/EPSG.
-//! - `read_world_file_envelope`: Membaca world file serta .prj dari disk lalu mendelegasikan perhitungan ke logika murni.
+//! Functions:
+//! - `find_candidate_world_file`: Searches for a companion world file next to the main image file.
+//! - `find_candidate_prj_file`: Searches for a companion `.prj` file for CRS/EPSG detection.
+//! - `read_world_file_envelope`: Reads the world file and `.prj` from disk and delegates computation to pure logic.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,8 +12,8 @@ use super::world_file_parser_logic::compute_world_file_envelope;
 pub use super::world_file_struct::{WorldFileParameters, WorldFileResult};
 use crate::modules::module_03::error::OrthoImportError;
 
-/// Mencari kandidat world file yang bersesuaian dengan citra sumber.
-/// Contoh: `DJI_0042.jpg` -> `DJI_0042.jgw`, `DJI_0042.wld`, `DJI_0042.jpgw`
+/// Searches for a companion world file matching the source image.
+/// Example: `DJI_0042.jpg` -> `DJI_0042.jgw`, `DJI_0042.wld`, `DJI_0042.jpgw`
 pub fn find_candidate_world_file(image_path: &Path) -> Option<PathBuf> {
     let parent = image_path.parent()?;
     let stem = image_path.file_stem()?.to_str()?;
@@ -30,22 +30,18 @@ pub fn find_candidate_world_file(image_path: &Path) -> Option<PathBuf> {
         _ => ["wld"].as_slice(),
     };
 
-    for candidate_ext in specific_ext {
-        let candidate = parent.join(format!("{}.{}", stem, candidate_ext));
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-        // Coba versi huruf besar
-        let candidate_upper = parent.join(format!("{}.{}", stem, candidate_ext.to_uppercase()));
-        if candidate_upper.is_file() {
-            return Some(candidate_upper);
-        }
-    }
-
-    None
+    specific_ext
+        .iter()
+        .flat_map(|candidate_ext| {
+            [
+                parent.join(format!("{}.{}", stem, candidate_ext)),
+                parent.join(format!("{}.{}", stem, candidate_ext.to_uppercase())),
+            ]
+        })
+        .find(|candidate| candidate.is_file())
 }
 
-/// Mencari file pendamping .prj untuk citra sumber.
+/// Searches for a companion `.prj` file for the source image.
 pub fn find_candidate_prj_file(image_path: &Path) -> Option<PathBuf> {
     let parent = image_path.parent()?;
     let stem = image_path.file_stem()?.to_str()?;
@@ -62,8 +58,8 @@ pub fn find_candidate_prj_file(image_path: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Membaca berkas world file dan berkas pendamping `.prj` dari disk lalu menghitung
-/// batas koordinat WGS84 melalui `compute_world_file_envelope`.
+/// Reads the world file and companion `.prj` file from disk, then computes
+/// the WGS84 bounding box via `compute_world_file_envelope`.
 pub fn read_world_file_envelope(
     world_file_path: &Path,
     prj_file_path: Option<&Path>,
@@ -75,13 +71,12 @@ pub fn read_world_file_envelope(
             width: width_px,
             height: height_px,
             max_dimension: 16384,
-            message: "Dimensi citra tidak valid (0 piksel)".to_string(),
+            message: "Invalid image dimensions (0 pixels)".to_string(),
         });
     }
 
-    let content = fs::read_to_string(world_file_path).map_err(|e| {
-        OrthoImportError::FileKorup(format!("Gagal membaca berkas world file: {}", e))
-    })?;
+    let content = fs::read_to_string(world_file_path)
+        .map_err(|e| OrthoImportError::FileKorup(format!("Failed to read world file: {}", e)))?;
 
     let prj_text = prj_file_path
         .filter(|p| p.is_file())

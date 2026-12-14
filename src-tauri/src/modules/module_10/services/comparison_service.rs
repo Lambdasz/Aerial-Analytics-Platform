@@ -620,6 +620,7 @@ pub fn build_spatial_contract_payload(
 pub fn detect_change_areas_impl(
     app: Option<&tauri::AppHandle>,
     state: &AppState,
+    map_store: Option<&crate::modules::module_03::MapStore>,
     before_session_id: Uuid,
     after_session_id: Uuid,
     min_area_m2: Option<f64>,
@@ -632,7 +633,7 @@ pub fn detect_change_areas_impl(
 
     crate::modules::module_03::ortho_source::instance_lock::require_primary_instance()?;
 
-    let (_, before_images, after_images) = {
+    let (project_id, before_images, after_images) = {
         let conn = state.db.lock().map_err(lock_err)?;
         load_verified_session_pair(&conn, before_session_id, after_session_id)?
     };
@@ -751,6 +752,8 @@ pub fn detect_change_areas_impl(
         ];
         let payload = LayerPayload {
             layer_id,
+            project_id: Some(project_id),
+            session_id: None,
             layer_name,
             display_preference: LayerDisplayMode::Polygon {
                 color: "#b42318".to_string(),
@@ -763,12 +766,16 @@ pub fn detect_change_areas_impl(
             concurrency_token: None,
             extra: serde_json::Map::new(),
         };
-        if let Ok(saved) = crate::modules::module_03::db_io::with_db_connection(state, |conn| {
-            crate::modules::module_03::sp_result::sqlite_store::save_spatial_result(conn, &payload)
+        if let Some(store) = map_store {
+            if let Ok(saved) = store.with_db(|conn| {
+                crate::modules::module_03::sp_result::sqlite_store::save_spatial_result(
+                    conn, &payload,
+                )
                 .map(|()| payload)
-        }) {
-            if let Some(handle) = app {
-                let _ = handle.emit("spatial_result:saved", &saved);
+            }) {
+                if let Some(handle) = app {
+                    let _ = handle.emit("spatial_result:saved", &saved);
+                }
             }
         }
     }

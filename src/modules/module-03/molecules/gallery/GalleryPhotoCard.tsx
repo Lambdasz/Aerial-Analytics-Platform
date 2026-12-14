@@ -12,7 +12,7 @@ const formatBytes = (bytes: number): string => {
   return `${(bytes / 1024).toFixed(0)} KB`;
 };
 
-export interface RasterPhotoCardProps {
+interface RasterPhotoCardProps {
   type: "raster";
   image: StoredImageMetadata;
   thumbnailUrl: string;
@@ -21,14 +21,14 @@ export interface RasterPhotoCardProps {
   onFocus: (image: StoredImageMetadata) => void;
 }
 
-export interface DroneMarkerPhotoCardProps {
+interface DroneMarkerPhotoCardProps {
   type: "marker";
   marker: DroneImageMetadata;
   isSelected: boolean;
   onFocus: (markerId: string, lat: number, lng: number) => void;
 }
 
-export type GalleryPhotoCardProps = RasterPhotoCardProps | DroneMarkerPhotoCardProps;
+type GalleryPhotoCardProps = RasterPhotoCardProps | DroneMarkerPhotoCardProps;
 
 const MarkerPhotoCard: React.FC<DroneMarkerPhotoCardProps> = ({ marker, isSelected, onFocus }) => {
   const { t } = useI18n();

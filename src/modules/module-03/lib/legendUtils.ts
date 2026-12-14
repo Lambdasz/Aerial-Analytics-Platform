@@ -4,7 +4,7 @@ import { extractLayerClassSwatches, type FeatureClassSwatch } from "./featureSty
 export { extractLayerClassSwatches, type FeatureClassSwatch };
 
 /**
- * Menentukan warna utama kotak legenda untuk satu layer hasil spasial.
+ * Determines the primary legend swatch color for a spatial result layer.
  * Pure function.
  */
 export function resolveLayerLegendColor(layer: LayerPayload): string {
@@ -15,9 +15,9 @@ export function resolveLayerLegendColor(layer: LayerPayload): string {
 }
 
 /**
- * Mengelompokkan layer hasil spasial berdasarkan sektor nama (format: "Nama - Sektor").
+ * Groups spatial result layers by the sector suffix in their name (format: "Name - Sector").
  *
- * Fungsi murni deterministik. Hanya menyertakan layer non-image_overlay.
+ * Pure deterministic function. Includes only non-image_overlay layers.
  */
 export function groupLayersBySector(layers: LayerPayload[]): Record<string, LayerPayload[]> {
   const legendItems = layers.filter((layer) => layer.display_preference.type !== "image_overlay");

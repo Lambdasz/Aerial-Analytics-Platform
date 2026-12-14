@@ -27,7 +27,7 @@ import { latLngsToPolygon } from "../lib/geoJson";
 import { translate } from "../../../lib/i18n";
 
 /** Public API surface returned by {@link useAOI}. */
-export interface UseAOIReturn {
+interface UseAOIReturn {
   /** The current AOI feature (null until saved). */
   aoi: AoiFeature | null;
   /** The raw polygon being drawn/edited (before backend validation). */
@@ -45,7 +45,12 @@ export interface UseAOIReturn {
   /** Load an existing AOI polygon into Geoman editing mode on the map. */
   loadAoiForEditing: (targetAoi: AoiFeature, map: LeafletMap) => void;
   /** Validate, compute metrics, and persist the draft polygon as an AOI. */
-  saveAoi: (aoiId: string, name: string, aoiType?: string) => Promise<AoiFeature>;
+  saveAoi: (
+    aoiId: string,
+    name: string,
+    aoiType?: string,
+    scope?: { projectId?: string | null; sessionId?: string | null },
+  ) => Promise<AoiFeature>;
 }
 
 /**
@@ -99,7 +104,7 @@ export function useAOI(): UseAOIReturn {
   const mapRef = useRef<LeafletMap | null>(null);
 
   // ── Cleanup on unmount ──────────────────────────────────────────────
-  // Memastikan tidak ada layer oranye / handle Geoman yang tertinggal di peta saat pindah section
+  // Ensure no orange layer / Geoman handles are left on the map when switching sections
   useEffect(() => {
     return () => {
       if (drawnLayerRef.current) {
@@ -120,7 +125,7 @@ export function useAOI(): UseAOIReturn {
     setDraftPolygon(layerToPolygon(e.layer));
     setIsDrawing(false);
 
-    // Sinkronisasi koordinat jika poligon yang baru digambar diedit sebelum disimpan
+    // Sync coordinates if the newly drawn polygon is edited before saving
     const syncCreated = () => {
       if (drawnLayerRef.current) {
         setDraftPolygon(layerToPolygon(drawnLayerRef.current));
@@ -137,7 +142,7 @@ export function useAOI(): UseAOIReturn {
     (map: LeafletMap) => {
       mapRef.current = map;
 
-      // Bersihkan layer draft sebelumnya jika belum tersimpan
+      // Clear any previous unsaved draft layer
       if (drawnLayerRef.current) {
         detachDrawnLayer(drawnLayerRef.current, map);
         drawnLayerRef.current = null;
@@ -145,11 +150,11 @@ export function useAOI(): UseAOIReturn {
       setDraftPolygon(null);
       window.dispatchEvent(new CustomEvent("aoi:editing-stopped"));
 
-      // Pastikan listener Geoman terpasang
+      // Ensure the Geoman listener is attached
       map.off("pm:create", handleCreate as L.LeafletEventHandlerFn);
       map.on("pm:create", handleCreate as L.LeafletEventHandlerFn);
 
-      // Aktifkan mode drawing polygon Geoman
+      // Enable Geoman polygon drawing mode
       map.pm.enableDraw("Polygon");
       setIsDrawing(true);
     },
@@ -160,7 +165,7 @@ export function useAOI(): UseAOIReturn {
     map.pm.disableDraw();
     setIsDrawing(false);
 
-    // Hapus draft layer dari map jika ada
+    // Remove the draft layer from the map if present
     if (drawnLayerRef.current) {
       detachDrawnLayer(drawnLayerRef.current, map);
       drawnLayerRef.current = null;
@@ -180,8 +185,13 @@ export function useAOI(): UseAOIReturn {
   }, []);
 
   const saveAoi = useCallback(
-    async (aoiId: string, name: string, aoiType?: string): Promise<AoiFeature> => {
-      // Prioritaskan koordinat riil langsung dari layer polygon aktif di peta
+    async (
+      aoiId: string,
+      name: string,
+      aoiType?: string,
+      scope?: { projectId?: string | null; sessionId?: string | null },
+    ): Promise<AoiFeature> => {
+      // Prefer live coordinates directly from the active polygon layer on the map
       const currentPolygon =
         drawnLayerRef.current &&
         typeof (drawnLayerRef.current as L.Polygon).getLatLngs === "function"
@@ -196,19 +206,21 @@ export function useAOI(): UseAOIReturn {
       try {
         const feature = await saveNewAoi({
           aoiId,
+          projectId: scope?.projectId ?? null,
+          sessionId: scope?.sessionId ?? null,
           name,
           aoiType,
           polygon: currentPolygon,
           createdAt: new Date().toISOString(),
         });
 
-        // Hapus layer draft sementara Geoman agar digantikan oleh SavedAoiLayer permanen
+        // Remove the temporary Geoman draft layer so the permanent SavedAoiLayer replaces it
         if (drawnLayerRef.current) {
           detachDrawnLayer(drawnLayerRef.current, mapRef.current);
           drawnLayerRef.current = null;
         }
 
-        // Beritahu layer peta bahwa mode edit telah selesai dan data berhasil diperbarui
+        // Notify map layers that edit mode has finished and the data was updated
         window.dispatchEvent(new CustomEvent("aoi:editing-stopped", { detail: { aoiId } }));
         window.dispatchEvent(new CustomEvent("aoi:saved", { detail: feature }));
 
@@ -225,13 +237,13 @@ export function useAOI(): UseAOIReturn {
   const loadAoiForEditing = useCallback((targetAoi: AoiFeature, map: LeafletMap) => {
     mapRef.current = map;
 
-    // Bersihkan layer draft sebelumnya jika ada
+    // Clear any previous draft layer
     if (drawnLayerRef.current) {
       detachDrawnLayer(drawnLayerRef.current, map);
       drawnLayerRef.current = null;
     }
 
-    // Beritahu layer tersimpan bahwa AOI ini sedang diedit (SavedAoiLayer menyembunyikan versi biru sementara)
+    // Notify saved layers that this AOI is being edited (SavedAoiLayer temporarily hides its blue copy)
     window.dispatchEvent(
       new CustomEvent("aoi:editing-started", {
         detail: { aoiId: targetAoi.properties.aoi_id },
@@ -256,7 +268,7 @@ export function useAOI(): UseAOIReturn {
     setAoi(targetAoi);
     setIsDrawing(false);
 
-    // Sinkronisasi koordinat saat titik sudut digeser/ditambah/dihapus
+    // Sync coordinates when vertices are dragged, added, or removed
     const syncPolygonFromLayer = () => {
       if (drawnLayerRef.current) {
         const poly = layerToPolygon(drawnLayerRef.current);

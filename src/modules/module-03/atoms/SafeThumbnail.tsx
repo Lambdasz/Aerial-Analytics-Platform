@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Icon } from "@blueprintjs/core";
 import { useI18n } from "../../../lib/i18n";
 
-export interface SafeThumbnailProps {
+interface SafeThumbnailProps {
   src?: string;
   filename: string;
   format?: string;

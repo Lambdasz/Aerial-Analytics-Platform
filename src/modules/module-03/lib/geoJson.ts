@@ -2,17 +2,17 @@ import type { Polygon } from "../types/aoi";
 import { getLocale, INTL_TAG } from "../../../lib/i18n";
 
 /**
- * Mengonversi array cincin koordinat (LatLng) menjadi struktur GeoJSON Polygon (RFC 7946).
+ * Converts an array of coordinate rings (LatLng) into a GeoJSON Polygon structure (RFC 7946).
  *
- * Koordinat Leaflet menggunakan `[lat, lng]`; GeoJSON menggunakan `[lng, lat]`.
- * Fungsi ini murni deterministik dan memastikan setiap ring tertutup.
+ * Leaflet coordinates use `[lat, lng]`; GeoJSON uses `[lng, lat]`.
+ * This function is pure and deterministic, and ensures every ring is closed.
  */
 export function latLngsToPolygon(rawRings: unknown): Polygon {
   if (!rawRings || !Array.isArray(rawRings) || rawRings.length === 0) {
     return [];
   }
 
-  // Normalisasi ke bentuk Array<Array<{ lat: number; lng: number }>>
+  // Normalize into Array<Array<{ lat: number; lng: number }>>
   let rings: Array<Array<{ lat: number; lng: number }>> = [];
   const first = rawRings[0] as unknown;
 
@@ -37,7 +37,7 @@ export function latLngsToPolygon(rawRings: unknown): Polygon {
 
   return rings.map((ring) => {
     const coords = ring.map((ll): [number, number] => [ll.lng, ll.lat]);
-    // Pastikan cincin tertutup (persyaratan RFC 7946)
+    // Ensure the ring is closed (RFC 7946 requirement)
     if (coords.length > 0) {
       const firstCoord = coords[0];
       const lastCoord = coords[coords.length - 1];
@@ -50,9 +50,9 @@ export function latLngsToPolygon(rawRings: unknown): Polygon {
 }
 
 /**
- * Menghitung estimasi luas poligon GeoJSON dalam meter persegi (m²).
- * Menggunakan perhitungan geodesik metrik agar sebanding dengan properti area_sqm / luas riil.
- * Digunakan untuk mengurutkan layer area yang bertumpuk (area terbesar di bawah, area terkecil di atas).
+ * Estimates the area of a GeoJSON polygon in square meters (m²).
+ * Uses metric geodesic calculation so it is comparable with `area_sqm` / real-world area.
+ * Used to sort overlapping area layers (largest area underneath, smallest area on top).
  */
 export function estimatePolygonArea(coordinates?: number[][][]): number {
   if (!coordinates || coordinates.length === 0 || !coordinates[0] || coordinates[0].length < 3) {
@@ -62,7 +62,7 @@ export function estimatePolygonArea(coordinates?: number[][][]): number {
 }
 
 /**
- * Mengonversi array titik koordinat (LatLng) Leaflet Polyline menjadi struktur GeoJSON LineString coordinates.
+ * Converts a Leaflet Polyline LatLng coordinate array into GeoJSON LineString coordinates.
  * Leaflet: [lat, lng], GeoJSON: [lng, lat].
  */
 export function latLngsToLineString(rawPoints: unknown): [number, number][] {
@@ -70,27 +70,25 @@ export function latLngsToLineString(rawPoints: unknown): [number, number][] {
     return [];
   }
   const points = Array.isArray(rawPoints[0]) ? (rawPoints[0] as unknown[]) : rawPoints;
-  const result: [number, number][] = [];
-  for (const pt of points) {
+  return points.flatMap((pt): [number, number][] => {
     if (pt && typeof pt === "object" && "lat" in pt && "lng" in pt) {
       const ll = pt as { lat: number; lng: number };
-      result.push([Number(ll.lng), Number(ll.lat)]);
-    } else if (Array.isArray(pt) && pt.length >= 2) {
-      result.push([Number(pt[1]), Number(pt[0])]);
+      return [[Number(ll.lng), Number(ll.lat)]];
     }
-  }
-  return result;
+    if (Array.isArray(pt) && pt.length >= 2) {
+      return [[Number(pt[1]), Number(pt[0])]];
+    }
+    return [];
+  });
 }
 
 /**
- * Menghitung estimasi panjang garis dalam meter menggunakan Haversine.
+ * Estimates the length of a line in meters using the Haversine formula.
  */
 export function calculateLineLengthMeters(coords: [number, number][]): number {
   if (coords.length < 2) return 0;
-  let total = 0;
   const R = 6371000;
-  for (let i = 0; i < coords.length - 1; i++) {
-    const [lon1, lat1] = coords[i];
+  return coords.slice(0, -1).reduce((total, [lon1, lat1], i) => {
     const [lon2, lat2] = coords[i + 1];
     const phi1 = (lat1 * Math.PI) / 180;
     const phi2 = (lat2 * Math.PI) / 180;
@@ -100,62 +98,31 @@ export function calculateLineLengthMeters(coords: [number, number][]): number {
       Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
       Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    total += R * c;
-  }
-  return total;
+    return total + R * c;
+  }, 0);
 }
 
 /**
- * Menghitung luas area poligon dalam meter persegi (m²) dengan proyeksi lokal ekuator.
+ * Calculates polygon area in square meters (m²) using a local equirectangular projection.
  */
 export function calculateGeodesicAreaMeters(ring: [number, number][]): number {
   if (ring.length < 3) return 0;
   const avgLat = ring.reduce((acc, c) => acc + c[1], 0) / ring.length;
   const metersPerDegreeLat = 111139;
   const metersPerDegreeLon = 111139 * Math.cos((avgLat * Math.PI) / 180);
-  let area = 0;
-  for (let i = 0; i < ring.length - 1; i++) {
-    const [x1, y1] = ring[i];
+  const signedDoubleArea = ring.slice(0, -1).reduce((area, [x1, y1], i) => {
     const [x2, y2] = ring[i + 1];
     const mx1 = x1 * metersPerDegreeLon;
     const my1 = y1 * metersPerDegreeLat;
     const mx2 = x2 * metersPerDegreeLon;
     const my2 = y2 * metersPerDegreeLat;
-    area += mx1 * my2 - mx2 * my1;
-  }
-  return Math.abs(area) / 2;
+    return area + (mx1 * my2 - mx2 * my1);
+  }, 0);
+  return Math.abs(signedDoubleArea) / 2;
 }
 
 /**
- * Mengonversi teks multi-baris koordinat desimal "lat, lng" atau "lat lng" menjadi array [lng, lat] GeoJSON.
- */
-export function parseCoordinatesText(text: string): [number, number][] {
-  const lines = text.split("\n");
-  const coords: [number, number][] = [];
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const parts = trimmed.split(/[\s,;]+/).filter(Boolean);
-    if (parts.length >= 2) {
-      const lat = parseFloat(parts[0]);
-      const lng = parseFloat(parts[1]);
-      if (
-        !Number.isNaN(lat) &&
-        !Number.isNaN(lng) &&
-        lat >= -90 &&
-        lat <= 90 &&
-        lng >= -180 &&
-        lng <= 180
-      ) {
-        coords.push([lng, lat]);
-      }
-    }
-  }
-  return coords;
-}
-
-/**
- * Format luasan area dalam meter persegi atau hektar.
+ * Formats an area value in square meters or hectares.
  */
 export function formatArea(sqm: number): string {
   if (sqm >= 10_000) {
@@ -165,7 +132,7 @@ export function formatArea(sqm: number): string {
 }
 
 /**
- * Format keliling dalam meter atau kilometer.
+ * Formats a perimeter value in meters or kilometers.
  */
 export function formatPerimeter(meters: number): string {
   if (meters >= 1_000) {
@@ -175,40 +142,32 @@ export function formatPerimeter(meters: number): string {
 }
 
 /**
- * Memeriksa apakah sebuah titik koordinat berada di dalam cincin poligon
- * menggunakan algoritma Ray-Casting (Jordan Curve Theorem).
+ * Checks whether a coordinate point lies inside a polygon ring
+ * using the Ray-Casting algorithm (Jordan Curve Theorem).
  *
- * @param point Titik koordinat dalam format GeoJSON `[longitude, latitude]`.
- * @param ring Cincin batas poligon GeoJSON `[longitude, latitude][]`.
- * @returns `true` jika titik berada di dalam cincin poligon, sebaliknya `false``.
+ * @param point Coordinate point in GeoJSON format `[longitude, latitude]`.
+ * @param ring GeoJSON polygon boundary ring `[longitude, latitude][]`.
+ * @returns `true` if the point lies inside the polygon ring, otherwise `false`.
  */
-export function isPointInPolygonRing(point: [number, number], ring: [number, number][]): boolean {
+function isPointInPolygonRing(point: [number, number], ring: [number, number][]): boolean {
   if (!ring || ring.length < 3) return false;
   const [px, py] = point;
-  let isInside = false;
 
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-
-    // Evaluasi perpotongan sinar horizontal dari titik ke arah kanan
+  return ring.reduce((isInside, [xi, yi], i) => {
+    const [xj, yj] = ring[i === 0 ? ring.length - 1 : i - 1];
+    // Evaluate horizontal ray intersection extending to the right of the point
     const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
-
-    if (intersect) {
-      isInside = !isInside;
-    }
-  }
-
-  return isInside;
+    return intersect ? !isInside : isInside;
+  }, false);
 }
 
 /**
- * Memeriksa apakah sebuah titik koordinat `[lng, lat]` berada di dalam poligon GeoJSON
- * (memverifikasi outer ring dan mengecualikan jika berada di dalam lubang/inner ring).
+ * Checks whether a `[lng, lat]` coordinate point lies inside a GeoJSON polygon
+ * (verifies the outer ring and excludes points inside any inner ring / hole).
  *
- * @param point Titik koordinat GeoJSON `[longitude, latitude]`.
- * @param polygon Poligon GeoJSON (array of rings, di mana index 0 adalah outer ring).
- * @returns `true` jika titik berada di dalam area poligon, sebaliknya `false``.
+ * @param point GeoJSON coordinate point `[longitude, latitude]`.
+ * @param polygon GeoJSON polygon (array of rings, where index 0 is the outer ring).
+ * @returns `true` if the point lies inside the polygon area, otherwise `false`.
  */
 export function isPointInPolygon(
   point: [number, number],
@@ -218,26 +177,21 @@ export function isPointInPolygon(
     return false;
   }
 
-  // 1. Cek cincin luar (outer ring)
+  // 1. Check the outer ring
   const outerRing = polygon[0] as [number, number][];
   if (!isPointInPolygonRing(point, outerRing)) {
     return false;
   }
 
-  // 2. Jika ada cincin dalam (holes), titik tidak boleh berada di dalam lubang mana pun
-  for (let i = 1; i < polygon.length; i++) {
-    const holeRing = polygon[i] as [number, number][];
-    if (isPointInPolygonRing(point, holeRing)) {
-      return false;
-    }
-  }
-
-  return true;
+  // 2. If inner rings (holes) exist, the point must not lie inside any hole
+  return !polygon
+    .slice(1)
+    .some((holeRing) => isPointInPolygonRing(point, holeRing as [number, number][]));
 }
 
 /**
- * Memvalidasi apakah koordinat bounding box berada dalam rentang WGS84 derajat sah (-90..90, -180..180).
- * Mencegah browser / Leaflet membeku bila menerima koordinat proyeksi UTM (dalam meter).
+ * Validates whether bounding box coordinates fall within valid WGS84 degree ranges (-90..90, -180..180).
+ * Prevents the browser / Leaflet from freezing if given projected UTM coordinates (in meters).
  */
 export function isValidWgs84Bounds(
   bounds?: [[number, number], [number, number]] | number[][],

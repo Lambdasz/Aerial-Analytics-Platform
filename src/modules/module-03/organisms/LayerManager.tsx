@@ -1,9 +1,9 @@
 import React, { useState } from "react";
 import * as L from "leaflet";
 import "../leaflet-setup";
+import type { AoiFeature } from "../types/aoi";
 import type { LayerState, AnnotationFeature, SpatialGeometry } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
-import { useAnnotations } from "../hooks/useAnnotations";
 import { useManagedLayers } from "../hooks/useManagedLayers";
 import { LayerCategoryFilter } from "../molecules/LayerCategoryFilter";
 import { AnnotationModal } from "./dialogs/AnnotationModal";
@@ -12,23 +12,59 @@ import { RasterLayerListSection } from "./RasterLayerListSection";
 import { AnnotationListSection } from "./AnnotationListSection";
 import { useI18n } from "../../../lib/i18n";
 
-export interface LayerManagerProps {
+interface LayerManagerProps {
   map?: L.Map | null;
-  /** Marker sesi aktif — sumber daftar per-foto di bawah Flight Photos. */
-  markers?: ReadonlyArray<DroneImageMetadata>;
-  /** image_id yang sedang disembunyikan dari peta. */
+  activeProjectId?: string | null;
+  /** Dynamic active photo session layers (sessions with photos only; zero ghost layers). */
+  sessionLayers?: ReadonlyArray<LayerState>;
+  /** Dynamic per-session / project-level AOI layers (zero ghost layers). */
+  aoiLayers?: ReadonlyArray<LayerState>;
+  /** Dynamic per-session / project-level Annotation layers (zero ghost layers). */
+  annotationLayers?: ReadonlyArray<LayerState>;
+  /** Markers grouped by session_id — source for the per-photo list inside each session card. */
+  markersBySession?: ReadonlyMap<string, ReadonlyArray<DroneImageMetadata>>;
+  /** image_ids currently hidden from the map. */
   hiddenPhotoIds?: ReadonlySet<string>;
   onTogglePhotoHidden?: (imageId: string) => void;
-  onAnnotationsChange?: (annotations: AnnotationFeature[]) => void;
+  /** AOIs grouped by `layer_id` — source for the per-AOI sublist inside each AOI layer card. */
+  aoisByLayerId?: ReadonlyMap<string, ReadonlyArray<AoiFeature>>;
+  hiddenAoiIds?: ReadonlySet<string>;
+  onToggleAoiHidden?: (aoiId: string) => void;
+  /** Scoped active annotations from the Single Source of Truth (`MapExplorer`). */
+  annotations: AnnotationFeature[];
+  annotationsByLayerId?: ReadonlyMap<string, ReadonlyArray<AnnotationFeature>>;
+  hiddenAnnotationIds?: ReadonlySet<string>;
+  onToggleAnnotationHidden?: (annotationId: string) => void;
+  createScopeLabel?: string | null;
+  onAddAnnotation: (args: {
+    text: string;
+    geometry: SpatialGeometry;
+  }) => Promise<AnnotationFeature>;
+  onEditAnnotation: (annotation: AnnotationFeature) => Promise<AnnotationFeature>;
+  onRemoveAnnotation: (id: string) => Promise<boolean>;
   onLayersChange?: (layers: LayerState[]) => void;
 }
 
 export const LayerManager: React.FC<LayerManagerProps> = ({
   map,
-  markers,
+  activeProjectId = null,
+  sessionLayers,
+  aoiLayers,
+  annotationLayers,
+  markersBySession,
   hiddenPhotoIds,
   onTogglePhotoHidden,
-  onAnnotationsChange,
+  aoisByLayerId,
+  hiddenAoiIds,
+  onToggleAoiHidden,
+  annotations,
+  annotationsByLayerId,
+  hiddenAnnotationIds,
+  onToggleAnnotationHidden,
+  createScopeLabel,
+  onAddAnnotation,
+  onEditAnnotation,
+  onRemoveAnnotation,
   onLayersChange,
 }) => {
   const { t } = useI18n();
@@ -37,7 +73,7 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
   const [isPickingAnnotation, setIsPickingAnnotation] = useState(false);
   const [pickingGeomType, setPickingGeomType] = useState<AnnotationGeomType>("Point");
 
-  // Hook manajemen layer peta
+  // Map layer management hook (combines photo session layers, per-session AOIs, per-session Annotations, Orthos, & Spatial Results)
   const {
     categories,
     selectedCategory,
@@ -46,14 +82,13 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
     handleToggleVisibility,
     handleSetOpacity,
     handleReorder,
-  } = useManagedLayers({ onLayersChange });
-
-  // Hook manajemen anotasi mandiri
-  const { annotations, addAnnotation, editAnnotation, removeAnnotation } = useAnnotations();
-
-  React.useEffect(() => {
-    onAnnotationsChange?.(annotations);
-  }, [annotations, onAnnotationsChange]);
+  } = useManagedLayers({
+    activeProjectId,
+    sessionLayers,
+    aoiLayers,
+    annotationLayers,
+    onLayersChange,
+  });
 
   const handleFocusAnnotation = (annotation: AnnotationFeature) => {
     if (!map) return;
@@ -83,13 +118,13 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
   };
 
   const handleSaveAnnotation = async (args: { text: string; geometry: SpatialGeometry }) => {
-    await addAnnotation(args);
+    await onAddAnnotation(args);
   };
 
   const handleUpdateAnnotation = async (args: { text: string; geometry: SpatialGeometry }) => {
     if (!editingAnnotation) return;
     const targetId = editingAnnotation.id || editingAnnotation.annotation_id || "";
-    await editAnnotation({
+    await onEditAnnotation({
       ...editingAnnotation,
       id: targetId,
       annotation_id: targetId,
@@ -108,7 +143,7 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
       setIsAnnotationModalOpen(false);
       setEditingAnnotation(null);
     }
-    await removeAnnotation(id);
+    await onRemoveAnnotation(id);
   };
 
   return (
@@ -139,20 +174,27 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
         onSelectCategory={setSelectedCategory}
       />
 
-      {/* Raster Layer List & Flight Photos Section */}
+      {/* Unified Layer List & Per-Session Sublists (Photos, AOIs, Annotations) */}
       <RasterLayerListSection
         visibleLayers={visibleLayers}
         onToggleVisibility={handleToggleVisibility}
         onOpacityChange={handleSetOpacity}
         onReorder={handleReorder}
-        markers={markers}
+        markersBySession={markersBySession}
         hiddenPhotoIds={hiddenPhotoIds}
         onTogglePhotoHidden={onTogglePhotoHidden}
+        aoisByLayerId={aoisByLayerId}
+        hiddenAoiIds={hiddenAoiIds}
+        onToggleAoiHidden={onToggleAoiHidden}
+        annotationsByLayerId={annotationsByLayerId}
+        hiddenAnnotationIds={hiddenAnnotationIds}
+        onToggleAnnotationHidden={onToggleAnnotationHidden}
       />
 
       {/* Spatial Annotations Section */}
       <AnnotationListSection
         annotations={annotations}
+        createScopeLabel={createScopeLabel}
         isPickingAnnotation={isPickingAnnotation}
         pickingGeomType={pickingGeomType}
         isAnnotationModalOpen={isAnnotationModalOpen}
@@ -169,7 +211,7 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
         }}
       />
 
-      {/* Modal Dialog Pembuatan & Edit Anotasi Spasial */}
+      {/* Create & Edit Spatial Annotation Modal Dialog */}
       <AnnotationModal
         isOpen={isAnnotationModalOpen}
         onClose={() => {

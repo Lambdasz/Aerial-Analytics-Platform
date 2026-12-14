@@ -6,7 +6,7 @@ import { ResultPhoto } from "../ResultPhoto";
 import { isValidHexColor } from "../../lib/fieldValidation";
 import { useI18n, type MessageKey } from "../../../../lib/i18n";
 
-export interface SpResultInfoTabProps {
+interface SpResultInfoTabProps {
   item: SpatialResultSummary;
   name: string;
   onNameChange: (val: string) => void;
@@ -26,13 +26,13 @@ export interface SpResultInfoTabProps {
 }
 
 const COLOR_PRESETS = [
-  "#2ecc40", // Hijau terang
-  "#0074d9", // Biru
-  "#ff851b", // Oranye
-  "#e74c3c", // Merah
-  "#b10dc9", // Ungu
+  "#2ecc40", // Bright green
+  "#0074d9", // Blue
+  "#ff851b", // Orange
+  "#e74c3c", // Red
+  "#b10dc9", // Purple
   "#39cccc", // Teal
-  "#ffdc00", // Kuning
+  "#ffdc00", // Yellow
 ];
 
 const KNOWN_ICONS: ReadonlyArray<{ value: string; labelKey: MessageKey }> = [
@@ -69,7 +69,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-      {/* Ringkasan Metadata Immutable */}
+      {/* Immutable Metadata Summary */}
       <div
         style={{
           background: "#f8fafc",
@@ -97,7 +97,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
         </div>
       </div>
 
-      {/* Nama Layer */}
+      {/* Layer Name */}
       <div>
         <div
           style={{
@@ -133,7 +133,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
         </div>
       </div>
 
-      {/* Dropdown Ikon (Hanya jika geometri Point) */}
+      {/* Icon Dropdown (Point geometry only) */}
       {isPointGeom && (
         <div>
           <div
@@ -176,7 +176,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
         </div>
       )}
 
-      {/* Warna Tampilan */}
+      {/* Display Color */}
       <div>
         <div
           style={{
@@ -219,7 +219,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
               boxSizing: "border-box",
             }}
           />
-          {/* Palet Preset */}
+          {/* Preset Palette */}
           <div
             style={{
               display: "flex",
@@ -252,7 +252,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
         </div>
       </div>
 
-      {/* Pengaturan Foto Layer */}
+      {/* Layer Photo Settings */}
       <div>
         <div
           style={{

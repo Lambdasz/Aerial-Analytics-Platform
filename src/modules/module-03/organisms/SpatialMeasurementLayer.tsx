@@ -6,7 +6,7 @@ import type { LatLngPoint, MeasurementMode } from "../types/map";
 import { MeasurementResultCard } from "../molecules/MeasurementResultCard";
 import "../styles/SpatialMeasurement.css";
 
-export interface SpatialMeasurementLayerProps {
+interface SpatialMeasurementLayerProps {
   mode: MeasurementMode;
   onModeChange: (mode: MeasurementMode) => void;
 }
@@ -56,9 +56,9 @@ const toLeafletLatLngs = (pts: ReadonlyArray<LatLngPoint>): [number, number][] =
   pts.map(([lat, lng]) => [lat, lng]);
 
 /**
- * Organism orkestrator pengukuran spasial bergaya AOI/Geoman di atas peta Leaflet:
- * mendukung garis/poligon/kotak dengan titik simpul jelas dan preview rubber-band
- * yang mengikuti gerakan kursor mouse secara real-time.
+ * AOI/Geoman-style spatial measurement orchestrator organism over the Leaflet map:
+ * supports line/polygon/rectangle with clear vertices and real-time rubber-band previews
+ * following the mouse cursor.
  */
 export const SpatialMeasurementLayer: React.FC<SpatialMeasurementLayerProps> = ({
   mode,
@@ -81,7 +81,7 @@ export const SpatialMeasurementLayer: React.FC<SpatialMeasurementLayerProps> = (
     toggleLock,
   } = useSpatialMeasurement(map, mode, handleClose);
 
-  // Lindungi interaksi tombol panel agar tidak menembus menjadi klik titik di peta Leaflet
+  // Shield panel button interactions so clicks do not pass through as map vertex clicks
   useEffect(() => {
     const el = panelRef.current;
     if (!el) return;
@@ -93,7 +93,7 @@ export const SpatialMeasurementLayer: React.FC<SpatialMeasurementLayerProps> = (
 
   const activeHover = !isLocked ? hoverPoint : null;
 
-  // Geometri final & preview rubber-band berdasarkan mode
+  // Final geometry & rubber-band preview based on active mode
   const rectCommitted =
     mode === "rectangle" && points.length >= 2 ? toRectangleCorners(points[0], points[1]) : [];
   const rectPreview =
@@ -118,7 +118,7 @@ export const SpatialMeasurementLayer: React.FC<SpatialMeasurementLayerProps> = (
   return (
     <>
       <Pane name="measurementPane" style={{ zIndex: 450 }}>
-        {/* 1. Mode Jarak: garis solid + garis rubber-band mengikuti mouse */}
+        {/* 1. Distance Mode: solid line + rubber-band line following mouse */}
         {mode === "distance" && points.length >= 2 && (
           <Polyline
             positions={toLeafletLatLngs(points)}
@@ -134,7 +134,7 @@ export const SpatialMeasurementLayer: React.FC<SpatialMeasurementLayerProps> = (
           />
         )}
 
-        {/* 2. Mode Poligon: area solid + preview poligon/garis rubber-band mengikuti mouse */}
+        {/* 2. Polygon Mode: solid area + rubber-band polygon/line preview following mouse */}
         {mode === "area" && points.length >= 3 && (
           <Polygon
             positions={toLeafletLatLngs(points)}
@@ -164,7 +164,7 @@ export const SpatialMeasurementLayer: React.FC<SpatialMeasurementLayerProps> = (
           />
         )}
 
-        {/* 3. Mode Kotak: kotak final atau preview kotak dinamis mengikuti mouse */}
+        {/* 3. Rectangle Mode: committed rectangle or dynamic rectangle preview following mouse */}
         {rectCommitted.length === 4 && (
           <Polygon
             positions={toLeafletLatLngs(rectCommitted)}
@@ -180,7 +180,7 @@ export const SpatialMeasurementLayer: React.FC<SpatialMeasurementLayerProps> = (
           />
         )}
 
-        {/* 4. Titik-titik simpul tersimpan (putih berborder biru gaya AOI) */}
+        {/* 4. Committed vertex points (AOI-style white with blue border) */}
         {committedVertices.map((pos, index) => (
           <CircleMarker
             key={`measure-vertex-${index}-${pos[0]}-${pos[1]}`}
@@ -191,7 +191,7 @@ export const SpatialMeasurementLayer: React.FC<SpatialMeasurementLayerProps> = (
           />
         ))}
 
-        {/* 5. Titik preview yang ikut bergerak mengikuti mouse */}
+        {/* 5. Preview vertex point moving with the mouse */}
         {previewVertices.map((pos, index) => (
           <CircleMarker
             key={`measure-hover-${index}`}

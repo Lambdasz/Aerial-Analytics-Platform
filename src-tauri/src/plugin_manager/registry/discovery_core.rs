@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use rayon::prelude::*;
 
 use super::super::models::{
-    CachedHealthcheck, HealthStatusDto, InputsSpec, PluginBundle, PluginManifest, PluginSource,
+    CachedHealthcheck, HealthStatusDto, InputsSpec, PluginBundle, PluginManifest,
     PluginStateRecord, PluginStateStore,
 };
 use super::manifest_validator::parse_and_validate_plugin_yaml;
@@ -53,7 +53,6 @@ pub(super) fn assemble_plugin_bundle(
         parameters_raw,
         outputs_raw,
         enabled,
-        source: "builtin".to_string(),
         health_status: "unknown".to_string(),
         custom_parameters: serde_json::json!({}),
     }
@@ -160,7 +159,6 @@ pub(super) fn build_discovery_output(
 pub(super) struct HealthcheckStateInput<'a> {
     pub plugin_id: &'a str,
     pub bundle_version: &'a str,
-    pub source: PluginSource,
     pub enabled: bool,
     pub status: &'a str,
     pub error_msg: Option<&'a str>,
@@ -182,14 +180,7 @@ pub(super) fn with_healthcheck_state(
     store.with_updated_record(
         input.plugin_id,
         input.now_iso,
-        || {
-            PluginStateRecord::new_default(
-                input.bundle_version,
-                input.source.clone(),
-                input.enabled,
-                input.now_iso,
-            )
-        },
+        || PluginStateRecord::new_default(input.bundle_version, input.enabled, input.now_iso),
         |record| {
             record.last_healthcheck = Some(CachedHealthcheck {
                 status: input.status.to_string(),

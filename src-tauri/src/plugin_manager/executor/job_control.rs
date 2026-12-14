@@ -41,11 +41,7 @@ pub(crate) async fn abort_plugin_job_internal(
         // Forcibly terminate child OS process tree. Only for jobs that can still
         // be running: finished jobs keep no pid, and a stale pid could now belong
         // to an unrelated process (a negated pid would target its whole group).
-        let finished = matches!(
-            record.status,
-            JobStatusDto::Completed { .. } | JobStatusDto::Failed { .. } | JobStatusDto::Aborted
-        );
-        let pid = if finished {
+        let pid = if record.status.is_terminal() {
             record.child_pid = None;
             None
         } else {

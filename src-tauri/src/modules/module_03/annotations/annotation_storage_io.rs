@@ -1,6 +1,7 @@
-//! Layanan persistensi SQLite berbasis Diesel ORM untuk entitas catatan anotasi peta.
+//! Diesel ORM SQLite persistence service for map annotation entities.
 
-use diesel::dsl::count_star;
+use std::collections::HashSet;
+
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
 
@@ -8,9 +9,27 @@ use super::annotation_entity_struct::AnnotationFeature;
 use super::annotation_orm_struct::AnnotationRow;
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::ipc_handler;
-use crate::modules::module_03::orm_schema::annotation;
+use crate::modules::module_03::orm_schema::{annotation, session};
+use crate::modules::module_03::session_scope_logic::{
+    filter_scoped_entities, resolve_persisted_scope, EntityScopeQuery,
+};
 
-/// Menyimpan data anotasi ke tabel SQLite `annotation` via Diesel ORM.
+/// Lazily loads the set of `session.id` values with `archived` status from SQLite.
+fn load_archived_session_ids(
+    conn: &mut SqliteConnection,
+) -> Result<HashSet<String>, MapControllerError> {
+    let rows: Vec<(String, String)> = session::table
+        .select((session::id, session::status))
+        .load(conn)?;
+    Ok(rows
+        .into_iter()
+        .filter(|(_, status)| status.eq_ignore_ascii_case("archived"))
+        .map(|(id, _)| id)
+        .collect())
+}
+
+/// Saves or updates an annotation in the SQLite `annotation` table via Diesel ORM,
+/// preserving the persisted `(project_id, session_id)` ownership during edits.
 pub fn save_annotation(
     conn: &mut SqliteConnection,
     feature: &AnnotationFeature,
@@ -19,11 +38,24 @@ pub fn save_annotation(
     let now = chrono::Utc::now().to_rfc3339();
     let schema_version = feature.schema_version as i32;
 
+    let existing_scope: Option<(Option<String>, Option<String>)> = annotation::table
+        .filter(annotation::id.eq(&feature.id))
+        .select((annotation::project_id, annotation::session_id))
+        .first(conn)
+        .optional()?;
+
+    let (prev_project, prev_session) = existing_scope.unwrap_or((None, None));
+    let (merged_project_id, merged_session_id) = resolve_persisted_scope(
+        feature.project_id.as_deref(),
+        feature.session_id.as_deref(),
+        prev_project.as_deref(),
+        prev_session.as_deref(),
+    );
+
     let row = AnnotationRow {
         id: feature.id.clone(),
-        project_id: None,
-        session_id: None,
-        image_id: feature.image_id.clone(),
+        project_id: merged_project_id.clone(),
+        session_id: merged_session_id.clone(),
         schema_version,
         text: feature.text.clone(),
         geometry: geom_str.clone(),
@@ -38,7 +70,8 @@ pub fn save_annotation(
         .on_conflict(annotation::id)
         .do_update()
         .set((
-            annotation::image_id.eq(&feature.image_id),
+            annotation::project_id.eq(merged_project_id),
+            annotation::session_id.eq(merged_session_id),
             annotation::schema_version.eq(schema_version),
             annotation::text.eq(&feature.text),
             annotation::geometry.eq(&geom_str),
@@ -51,19 +84,40 @@ pub fn save_annotation(
     Ok(())
 }
 
-/// Mengambil seluruh data anotasi dari tabel SQLite `annotation` (terurut waktu terbaru).
-pub fn get_saved_annotations(
+/// Fetches saved annotations matching the `EntityScopeQuery` (project, session, and archive status).
+pub fn get_saved_annotations_scoped(
     conn: &mut SqliteConnection,
+    query: &EntityScopeQuery,
 ) -> Result<Vec<AnnotationFeature>, MapControllerError> {
-    let rows: Vec<AnnotationRow> = annotation::table
-        .order(annotation::created_at.desc())
-        .select(AnnotationRow::as_select())
-        .load(conn)?;
+    let rows: Vec<AnnotationRow> = match query.project_id.as_deref() {
+        Some(pid) => annotation::table
+            .filter(annotation::project_id.eq(pid))
+            .order(annotation::created_at.desc())
+            .select(AnnotationRow::as_select())
+            .load(conn)?,
+        None => annotation::table
+            .order(annotation::created_at.desc())
+            .select(AnnotationRow::as_select())
+            .load(conn)?,
+    };
 
-    Ok(rows.into_iter().map(AnnotationRow::into_feature).collect())
+    let archived_ids = if query.include_archived {
+        HashSet::new()
+    } else {
+        load_archived_session_ids(conn)?
+    };
+
+    let features: Vec<AnnotationFeature> =
+        rows.into_iter().map(AnnotationRow::into_feature).collect();
+    Ok(filter_scoped_entities(
+        features,
+        query,
+        &archived_ids,
+        |feat| (feat.project_id.as_deref(), feat.session_id.as_deref()),
+    ))
 }
 
-/// Mengambil satu anotasi spesifik berdasarkan ID dari SQLite.
+/// Fetches a single annotation by ID from SQLite.
 pub fn get_annotation_by_id(
     conn: &mut SqliteConnection,
     id: &str,
@@ -75,10 +129,10 @@ pub fn get_annotation_by_id(
         .optional()?;
 
     row.map(AnnotationRow::into_feature)
-        .ok_or_else(|| MapControllerError::NotFound(format!("Anotasi '{}' tidak ditemukan", id)))
+        .ok_or_else(|| MapControllerError::NotFound(format!("Annotation '{}' not found", id)))
 }
 
-/// Mengupdate data anotasi yang sudah ada di database SQLite.
+/// Updates an existing annotation in the SQLite database.
 pub fn update_annotation(
     conn: &mut SqliteConnection,
     feature: &AnnotationFeature,
@@ -87,33 +141,11 @@ pub fn update_annotation(
     save_annotation(conn, feature)
 }
 
-/// Menghapus anotasi dari tabel SQLite `annotation` berdasarkan ID.
+/// Deletes an annotation from the SQLite `annotation` table by ID.
 pub fn delete_saved_annotation(
     conn: &mut SqliteConnection,
     id: &str,
 ) -> Result<bool, MapControllerError> {
     let changes = diesel::delete(annotation::table.filter(annotation::id.eq(id))).execute(conn)?;
     Ok(changes > 0)
-}
-
-/// Menghitung jumlah anotasi yang terhubung ke ID citra tertentu di tabel SQLite `annotation`.
-pub fn count_annotations_by_image_id(
-    conn: &mut SqliteConnection,
-    image_id: &str,
-) -> Result<usize, MapControllerError> {
-    let count: i64 = annotation::table
-        .filter(annotation::image_id.eq(image_id))
-        .select(count_star())
-        .first(conn)?;
-    Ok(count.max(0) as usize)
-}
-
-/// Menghapus seluruh anotasi yang terhubung ke ID citra tertentu dari tabel SQLite `annotation`.
-pub fn delete_annotations_by_image_id(
-    conn: &mut SqliteConnection,
-    image_id: &str,
-) -> Result<usize, MapControllerError> {
-    let changes = diesel::delete(annotation::table.filter(annotation::image_id.eq(image_id)))
-        .execute(conn)?;
-    Ok(changes)
 }

@@ -416,12 +416,10 @@
 //! - [`plugin_manager::models`] — pure domain models, DTOs, and `plugin.schema.yaml`-conforming types.
 //! - [`plugin_manager::registry`] — discovery I/O (`plugin.yaml`; plugins tagged `demo` start disabled), registry indexing, compatibility queries, and health checks.
 //! - [`plugin_manager::lifecycle`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
-//! - [`plugin_manager::registry::roots`] — where plugins live: `.zip` installs and
-//!   `plugin_state.yaml` in `<app-data-dir>/plugins`; a debug build also reads the
-//!   repository's `plugins/` as read-only built-ins ([`init_plugin_registry_from_roots`]).
-//!   Release builds ship without plugins; `npm run plugins:pack` makes the installable zips.
-//!   Only the built-in folder decides what is built in: a `builtin` record left in
-//!   `plugin_state.yaml` by an older version is rewritten as `user` at startup.
+//! - Single writable plugin root — both `.zip` installs and `plugin_state.yaml` live
+//!   in `<app-data-dir>/plugins/` ([`init_plugin_registry_from_dir`]) across both debug
+//!   and release builds; all plugins are user-installed via `.zip` packages
+//!   (`npm run plugins:pack` creates installable zips from `plugins/`).
 //! - [`plugin_manager::assets`] — model weights and other large files a plugin lists under
 //!   `assets:` (https URL, SHA-256, size): downloaded only after the user confirms, as a
 //!   `PluginAssetDownload` background task, into `<app-data-dir>/plugin_assets/<id>/`,
@@ -429,7 +427,7 @@
 //! - [`plugin_manager::executor`] — request validation against `plugin.yaml` (parameter types/ranges/options and MIME type, before any process starts), async subprocess supervision, progress throttling, and `payload.yaml` / `result.yaml` parsing.
 //! - [`plugin_manager::batch`] — pure batch planner and sequential async runner across Project / Session / Image targets integrated with [`services::background_tasks`].
 //! - [`plugin_manager::result_store`] — SQLite persistence for per-image plugin metrics and artifacts (`plugin_image_result`).
-//! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale ones no stored result references.
+//! - Plugin run folders live under `<app-data-dir>/plugin_runs/` (`executor::init_job_root`); a startup sweep removes stale ones no stored result references (older than 7 days, or `AAP_JOB_RETENTION_DAYS`).
 //! - `commands::plugins` & `commands::plugin_batch` — thin Tauri IPC command wrappers for Module 2.
 //!
 //! ### Tauri Commands
@@ -449,6 +447,7 @@
 //! | `get_plugin_assets` | List a plugin's downloadable assets and whether each is on disk |
 //! | `download_plugin_assets` | Download a plugin's missing assets as a background task (checked against size and SHA-256) |
 //! | `start_plugin_job` | Launch an async plugin subprocess |
+//! | `inspect_plugin_batch` | Inspect dependency order and stored upstream artifacts for a batch scope |
 //! | `start_plugin_batch` | Launch an async background batch of enabled plugins across a project, session, or image |
 //! | `abort_plugin_job` | Kill a running plugin subprocess |
 //! | `get_job_status` | Poll the lifecycle state of a job |
@@ -487,13 +486,13 @@
 //! | Command | Description |
 //! |---------|-------------|
 //! | `measure_distance` / `measure_area` / `measure_perimeter` | Geometry & spatial measurement |
-//! | `save_new_aoi_cmd` / `save_aoi` / `get_saved_aois` / `delete_saved_aoi` | AOI lifecycle |
-//! | `get_saved_layers` | Layer management |
+//! | `save_aoi` / `get_saved_aois` / `delete_saved_aoi` | AOI lifecycle |
+//! | `get_saved_layers` / `upsert_layer_state` / `save_layers_order` | Layer management & SQLite view state |
 //! | `create_annotation_cmd` / `get_saved_annotations` / `update_annotation_cmd` / `delete_annotation_cmd` | Annotation CRUD |
-//! | `save_spatial_result` / `get_saved_spatial_results` / `delete_saved_spatial_result` | Spatial result integration |
+//! | `get_saved_spatial_results` / `get_saved_spatial_results_summary` / `get_saved_spatial_result` / `update_saved_spatial_result` / `delete_saved_spatial_result` | Spatial result integration |
 //! | `list_ortho_images` / `start_import_ortho_job` / `delete_ortho_image` | Ortho image management |
 //! | `prepare_aoi_ortho_clip` | AOI-scoped orthomosaic single-image clipping for plugin execution |
-//! | `get_photos` | Geotagged photo markers |
+//! | `get_project_photo_sessions` / `get_photos` | Active session summary & geotagged photo markers |
 //! | `get_storage_root_path` | Storage root resolution |
 //!
 //! **Status**: Fully implemented. AOI, annotations, geometry, layers, ortho
@@ -688,6 +687,9 @@
 //! - `modules::module_09::ortho_analysis` — clip an orthomosaic per plot, run
 //!   the plugin per slice, merge slice metrics with the pure
 //!   [`modules::module_09::ortho_analysis::aggregate_slice_metrics`].
+//! - `modules::module_09::existing_results` — reuse a stored run's
+//!   `vegetation_mask` (`plugin_image_result`): clip it per plot (in the photo's
+//!   frame for a turned flight photo) and count coverage, without a new plugin run.
 //! - `modules::module_09::layer` — GeoJSON import tally and the plot map layer
 //!   (popup with area, perimeter and latest indicators).
 //! - `plot` — GeoJSON parser (`plot::parse_plots`) behind `import_plots_into_project`.
@@ -704,13 +706,16 @@
 //! | `publish_plots_layer` | Publish all plots of a project as one Map Explorer layer named `Plots — <project>` (popup includes latest indicators) |
 //! | `sync_plots_layer` | Keep that layer in step with the plots: republished after an analysis, rename, delete or import, removed once no plot is left |
 //! | `analyse_plots_from_ortho` | Analyse plots directly from an orthomosaic with georeferenced raster clipping and slicing |
+//! | `list_matching_plugin_results` / `analyse_plots_from_existing_result` | List stored plugin runs with a vegetation mask overlapping the selected plots, then measure each plot on that mask and save its indicators |
 //!
 //! **Status**: Implemented. The **Plots** tab in the Module 3 sidebar covers
 //! create-from-AOI, GeoJSON import, rename, delete, orthomosaic analysis,
 //! statistics (count/mean/min/max/std-dev), ranking with a sort direction and
 //! per-plugin indicators, plot summaries and the map layer, which follows
-//! every analysis, rename, delete and import automatically. Analysis from a
-//! single session image is disabled until plugins clip to the AOI (ISU-9.4).
+//! every analysis, rename, delete and import automatically. Plots can also be
+//! measured on the vegetation mask of a stored run (Existing Results); runs
+//! without that mask are not offered, since their whole-image metrics would
+//! give every plot the same value (ISU-9.4).
 //! The Plots tab is the only Module 9 UI: the former standalone "Area & Plot
 //! Analytics" page and its drawing map were removed (ISU-9.1).
 //!
@@ -867,7 +872,7 @@ pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
         }
     }
 
-    let state_file = dir.join("plugin_state.yaml");
+    let state_file = dir.join(plugin_manager::models::STATE_FILE);
     if let Ok(store) = plugin_manager::lifecycle::load_plugin_state(&state_file) {
         plugin_manager::lifecycle::apply_state_to_registry(&mut registry, &store);
     }
@@ -875,146 +880,14 @@ pub fn init_plugin_registry_from_dir(dir: &std::path::Path) -> PluginRegistry {
     registry
 }
 
-/// Discovers the built-in plugins and the user's installed plugins, then
-/// restores `plugin_state.yaml` from the user folder.
-///
-/// With no built-in folder (a release build) every plugin in `user` is a user
-/// plugin. A `builtin` record in the state whose id no built-in plugin uses is
-/// rewritten as `user` and saved, so its `.zip` can be installed and removed
-/// ([`plugin_manager::registry::roots::release_stale_builtin_records`]).
-/// With a built-in folder that is the user folder itself, this is
-/// [`init_plugin_registry_from_dir`] on `user`. See
-/// [`plugin_manager::registry::roots`] for where the two folders are.
-pub fn init_plugin_registry_from_roots(
-    builtin: Option<&std::path::Path>,
-    user: &std::path::Path,
-) -> PluginRegistry {
-    if builtin.is_some_and(|dir| same_dir(dir, user)) {
-        return init_plugin_registry_from_dir(user);
+/// Ensures the single writable plugins directory (`<app-data-dir>/plugins`) exists.
+fn resolve_plugins_dir(app_data: &std::path::Path) -> PathBuf {
+    let plugins_dir = app_data.join("plugins");
+    if let Err(err) = std::fs::create_dir_all(&plugins_dir) {
+        eprintln!("warning: cannot create the plugin folder {plugins_dir:?}: {err}");
     }
-    let discover =
-        |dir: &std::path::Path| plugin_manager::registry::discover_plugins(dir).unwrap_or_default();
-    let builtin_bundles = builtin.map(discover).unwrap_or_default();
-    let (bundles, warnings) =
-        plugin_manager::registry::roots::merge_root_bundles(builtin_bundles, discover(user), true);
-    for warning in warnings {
-        eprintln!("{warning}");
-    }
-    let builtin_ids: std::collections::HashSet<&str> = bundles
-        .iter()
-        .filter(|bundle| bundle.source == "builtin")
-        .map(|bundle| bundle.manifest.metadata.id.as_str())
-        .collect();
-    let state_file = user.join(plugin_manager::registry::roots::STATE_FILE);
-    let store = plugin_manager::lifecycle::load_plugin_state(&state_file)
-        .ok()
-        .map(|store| {
-            match plugin_manager::registry::roots::release_stale_builtin_records(
-                &store,
-                &builtin_ids,
-            ) {
-                Some(released) => {
-                    if let Err(err) =
-                        plugin_manager::lifecycle::save_plugin_state(&state_file, &released)
-                    {
-                        eprintln!("warning: cannot save the released plugin state: {err}");
-                    }
-                    released
-                }
-                None => store,
-            }
-        });
-    let mut registry = PluginRegistry::new();
-    for bundle in bundles {
-        registry.register(bundle);
-    }
-    if let Some(store) = store {
-        plugin_manager::lifecycle::apply_state_to_registry(&mut registry, &store);
-    }
-    registry
-}
-
-/// Whether two paths name the same folder (compared after canonicalising).
-fn same_dir(a: &std::path::Path, b: &std::path::Path) -> bool {
-    match (a.canonicalize(), b.canonicalize()) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => a == b,
-    }
-}
-
-/// Decides the built-in and user plugin folders at startup, creates the user
-/// folder, copies a legacy `plugin_state.yaml` into it once, and records the
-/// built-in folder for later rescans.
-fn resolve_plugin_roots(
-    app: &tauri::App,
-    app_data: &std::path::Path,
-) -> plugin_manager::registry::roots::PluginRoots {
-    use plugin_manager::registry::roots;
-    let dev_repo = cfg!(debug_assertions)
-        .then(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins"));
-    let candidates = roots::RootCandidates {
-        dev_repo,
-        resource: app
-            .path()
-            .resource_dir()
-            .ok()
-            .map(|dir| dir.join("plugins")),
-        // Only a debug build looks for a `plugins/` folder near the working
-        // directory: a release build must not pick up whatever folder of that
-        // name happens to sit where the user started it.
-        legacy: if cfg!(debug_assertions) {
-            ["plugins", "../plugins", "../../plugins"]
-                .iter()
-                .map(PathBuf::from)
-                .collect()
-        } else {
-            Vec::new()
-        },
-        user: app_data.join("plugins"),
-    };
-    let mut plugin_roots = roots::plan_plugin_roots(&candidates, std::path::Path::is_dir);
-    // Absolute, so spawned plugins never resolve against a changed cwd.
-    plugin_roots.builtin = plugin_roots
-        .builtin
-        .map(|dir| dir.canonicalize().unwrap_or(dir));
-    if let Err(err) = std::fs::create_dir_all(&plugin_roots.user) {
-        eprintln!(
-            "warning: cannot create the plugin folder {:?}: {err}",
-            plugin_roots.user
-        );
-    }
-    if let Some((from, to)) = roots::plan_state_migration(&plugin_roots, std::path::Path::is_file) {
-        match std::fs::copy(&from, &to) {
-            Ok(_) => eprintln!("info: copied plugin state from {from:?} to {to:?}"),
-            Err(err) => eprintln!("warning: cannot copy plugin state from {from:?}: {err}"),
-        }
-    }
-    match &plugin_roots.builtin {
-        Some(dir) => eprintln!("info: built-in plugins from {dir:?}"),
-        // Normal for a release build, which ships without plugins.
-        None => {
-            eprintln!("info: no built-in plugins; plugins are installed from the Plugin Manager")
-        }
-    }
-    roots::init_builtin_plugins_dir(plugin_roots.builtin.clone());
-    plugin_roots
-}
-
-/// Bootstraps discovery across candidate directory locations at application startup.
-pub fn init_plugin_registry() -> PluginRegistry {
-    let candidate_dirs = [
-        std::path::PathBuf::from("plugins"),
-        std::path::PathBuf::from("../plugins"),
-        std::path::PathBuf::from("../../plugins"),
-    ];
-
-    for dir in &candidate_dirs {
-        if dir.is_dir() {
-            return init_plugin_registry_from_dir(dir);
-        }
-    }
-
-    PluginRegistry::new()
+    eprintln!("info: plugins folder resolved to {plugins_dir:?}");
+    plugins_dir
 }
 
 /// Makes `path` absolute without requiring it to exist yet.
@@ -1193,18 +1066,18 @@ pub fn run() {
             // Plugin runs are written here, not to the OS temp folder, so the
             // artifact paths stored with published results survive a reboot.
             plugin_manager::executor::init_job_root(app_data.join("plugin_runs"));
-            let plugin_roots = resolve_plugin_roots(app, &app_data);
+            let plugins_dir = resolve_plugins_dir(&app_data);
             // Downloaded model weights and other plugin assets; never inside
             // a plugin's own folder, which may be read-only.
             plugin_manager::assets::init_asset_root(app_data.join("plugin_assets"));
 
-            // Penguncian single instance aplikasi pada <app-data-dir>/map_storage/.app.lock
+            // Single-instance application lock at <app-data-dir>/map_storage/.app.lock
             let is_primary_instance = match map_controller::ortho_source::instance_lock::acquire_global_instance_lock() {
                 Ok(()) => true,
                 Err(e) => {
-                    // Instansi sekunder: TIDAK BOLEH menjalankan cleanup atau rekonsiliasi agar tidak mengganggu instansi primer
+                    // Secondary instance: MUST NOT run cleanup or reconciliation to avoid interfering with the primary instance
                     eprintln!(
-                        "[WARN] Instansi aplikasi lain terdeteksi aktif ({:?}). Mode sekunder: melewati cleanup_stale_import_jobs dan reconcile_storage_layers.",
+                        "[WARN] Another active application instance detected ({:?}). Secondary mode: skipping cleanup_stale_import_jobs and reconcile_storage_layers.",
                         e
                     );
                     false
@@ -1256,35 +1129,21 @@ pub fn run() {
             {
                 eprintln!("warning: could not initialize the plugin result schema: {err}");
             }
-            match modules::module_03::db_io::init_orm_db(&db_path) {
-                Ok(orm_db) => {
-                    let migrate_result = orm_db
-                        .lock()
-                        .map_err(|e| format!("failed to lock module 03 orm db: {e}"))
-                        .and_then(|mut orm_conn| {
-                            modules::module_03::migrate_map_schema(&mut orm_conn)
-                                .map_err(|e| e.to_string())
-                        });
-                    if let Err(err) = migrate_result {
-                        eprintln!("warning: could not initialize the map schema: {err}");
-                    } else {
-                        eprintln!("info: module 03 map schema initialized successfully (Diesel ORM)");
-                    }
-                }
-                Err(err) => {
-                    eprintln!("warning: could not initialize module 03 ORM database: {err}");
-                }
-            }
+            let map_store = modules::module_03::MapStore::new(db_path.clone());
             let library_root = match std::env::var_os("AAP_LIBRARY_ROOT") {
                 Some(value) => absolute_path(PathBuf::from(value))?,
                 None => app_data.join("library"),
             };
             let db = Arc::new(Mutex::new(db_conn));
             if is_primary_instance {
-                if let Err(e) = map_controller::ortho_source::job_manager::cleanup_stale_import_jobs() {
+                if let Err(e) =
+                    map_controller::ortho_source::job_manager::cleanup_stale_import_jobs(&map_store)
+                {
                     eprintln!("[WARN] cleanup_stale_import_jobs error: {}", e);
                 }
-                if let Err(e) = map_controller::ortho_source::store::reconcile_storage_layers() {
+                if let Err(e) =
+                    map_controller::ortho_source::store::reconcile_storage_layers(&map_store)
+                {
                     eprintln!("[WARN] reconcile_storage_layers error: {}", e);
                 }
             }
@@ -1294,12 +1153,14 @@ pub fn run() {
             // off the startup path.
             let runs_db = Arc::clone(&db);
             let run_roots = vec![app_data.join("plugin_runs"), std::env::temp_dir()];
+            let retention = plugin_manager::executor::retention_from_setting(
+                std::env::var(plugin_manager::executor::JOB_RETENTION_ENV)
+                    .ok()
+                    .as_deref(),
+            );
             std::thread::spawn(move || {
-                let removed = plugin_manager::executor::sweep_stale_job_dirs(
-                    &runs_db,
-                    &run_roots,
-                    plugin_manager::executor::JOB_RETENTION,
-                );
+                let removed =
+                    plugin_manager::executor::sweep_stale_job_dirs(&runs_db, &run_roots, retention);
                 if removed > 0 {
                     eprintln!("info: removed {removed} stale plugin run folder(s)");
                 }
@@ -1322,14 +1183,12 @@ pub fn run() {
             let sweep_db = Arc::clone(&db);
             let sweep_root = Arc::clone(&library_root);
 
-            let state_path = plugin_roots.state_file();
-            let registry = init_plugin_registry_from_roots(
-                plugin_roots.builtin.as_deref(),
-                &plugin_roots.user,
-            );
+            let state_path = plugins_dir.join(plugin_manager::models::STATE_FILE);
+            let registry = init_plugin_registry_from_dir(&plugins_dir);
 
             app.manage(services::background_tasks::BackgroundTasks::default());
             app.manage(modules::module_01::orm::SessionStore::new(db_path));
+            app.manage(map_store);
             app.manage(AppState {
                 plugins: Arc::new(RwLock::new(registry)),
                 jobs: Arc::new(RwLock::new(ActiveJobTracker::new())),
@@ -1387,6 +1246,7 @@ pub fn run() {
             commands::plugins::download_plugin_assets,
             commands::plugins::set_plugin_status,
             commands::plugin_batch::set_plugins_status,
+            commands::plugin_batch::inspect_plugin_batch,
             commands::plugin_batch::start_plugin_batch,
             commands::plugins::install_plugin,
             commands::plugins::remove_plugin,
@@ -1396,20 +1256,19 @@ pub fn run() {
             map_controller::geometry::commands::measure_area,
             map_controller::geometry::commands::measure_perimeter,
             // Module 3 — AOI
-            map_controller::aoi::commands::save_new_aoi_cmd,
             map_controller::aoi::commands::save_aoi,
             map_controller::aoi::commands::get_saved_aois,
             map_controller::aoi::commands::delete_saved_aoi,
             // Module 3 — Layer Management
             map_controller::layers::commands::get_saved_layers,
+            map_controller::layers::commands::upsert_layer_state,
+            map_controller::layers::commands::save_layers_order,
             // Module 3 — Annotation
             map_controller::annotations::commands::create_annotation_cmd,
             map_controller::annotations::commands::get_saved_annotations,
-            map_controller::annotations::commands::get_annotation_by_id,
             map_controller::annotations::commands::update_annotation_cmd,
             map_controller::annotations::commands::delete_annotation_cmd,
             // Module 3 — Spatial Results
-            map_controller::sp_result::commands::save_spatial_result,
             commands::aoi_analysis::prepare_aoi_ortho_clip,
             commands::publish::publish_plugin_run,
             commands::plots::create_plot,
@@ -1423,6 +1282,8 @@ pub fn run() {
             commands::plots::publish_plots_layer,
             commands::plots::sync_plots_layer,
             commands::plots::analyse_plots_from_ortho,
+            commands::plots::list_matching_plugin_results,
+            commands::plots::analyse_plots_from_existing_result,
             commands::dashboard::get_project_dashboard,
             commands::dashboard::list_dashboard_plugin_results,
             commands::dashboard::export_dashboard_plot_csv,
@@ -1435,7 +1296,6 @@ pub fn run() {
             map_controller::sp_result::commands::update_saved_spatial_result,
             map_controller::sp_result::commands::count_spatial_result_dependents,
             map_controller::sp_result::commands::delete_saved_spatial_result,
-            map_controller::sp_result::commands::check_spatial_result_manual_edits,
             // Module 3 — Ortho & Raster Images
             map_controller::ortho_source::commands::list_ortho_images,
             map_controller::ortho_source::commands::get_ortho_image,
@@ -1448,6 +1308,7 @@ pub fn run() {
             map_controller::ortho_source::commands::get_instance_status,
             map_controller::ortho_source::commands::inspect_geotiff_header,
             // Module 3 — Photos
+            map_controller::photos::commands::get_project_photo_sessions,
             map_controller::photos::commands::get_photos,
             // Module 3 — Storage Root
             map_controller::ortho_source::commands::get_storage_root_path,
@@ -1550,21 +1411,16 @@ outputs:
     }
 
     #[test]
-    fn test_init_plugin_registry_discovers_builtin_plugins() {
-        let registry = init_plugin_registry();
-        for expected_id in [
-            "template-analysis-plugin",
-            "rgb-vegetation-detection",
-            "vegetation-coverage-analytics",
-            "vegetation-condition-analysis",
-            "tree-detection-counting",
-            "rgb-landcover-classification",
-        ] {
-            assert!(
-                registry.plugins.contains_key(expected_id),
-                "Built-in plugin '{expected_id}' should be discovered on startup"
-            );
-        }
+    fn test_resolve_plugins_dir_starts_empty_in_fresh_app_data_dir() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let plugins_dir = resolve_plugins_dir(temp_dir.path());
+        assert!(plugins_dir.is_dir());
+
+        let registry = init_plugin_registry_from_dir(&plugins_dir);
+        assert!(
+            registry.plugins.is_empty(),
+            "Fresh <app-data-dir>/plugins must start with zero discovered plugins"
+        );
     }
 
     #[test]
@@ -1612,9 +1468,10 @@ plugins:
       status: unhealthy
       checked_at: "2026-10-20T09:30:00Z"
       message: "Missing dependencies"
-    custom_parameters: {}
+    custom_parameters:
+      p1: 2
     stats:
-      execution_count: 0
+      execution_count: 3
       last_executed_at: null
 "#;
         std::fs::write(temp_dir.path().join("plugin_state.yaml"), state_yaml).unwrap();
@@ -1627,6 +1484,7 @@ plugins:
             !details.enabled,
             "Persisted enabled: false must be restored on startup"
         );
+        assert_eq!(details.custom_parameters["p1"], 2);
 
         let summaries = registry.get_summaries();
         assert_eq!(summaries.len(), 1);

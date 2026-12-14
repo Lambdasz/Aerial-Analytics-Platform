@@ -1,28 +1,28 @@
-//! Berkas ini berisi logika matematika murni perhitungan jarak geodesik menggunakan formula Haversine.
+//! Pure mathematical logic for geodesic distance calculation using the Haversine formula.
 //!
-//! Catatan fungsi bawaan Rust: pemanggilan `f64::to_radians` (serta `sin`, `cos`, `atan2`, `sqrt`,
-//! dan `powi` di fungsi `calculate_distance`) merupakan method bawaan pustaka standar Rust (`core::f64`,
-//! stabil sejak Rust 1.7.0, ekuivalen `deg * (PI / 180.0)`), bukan fungsi buatan sendiri.
+//! Rust built-in note: `f64::to_radians` (as well as `sin`, `cos`, `atan2`, `sqrt`,
+//! and `powi` in `calculate_distance`) are Rust standard library methods (`core::f64`,
+//! stable since Rust 1.7.0, equivalent to `deg * (PI / 180.0)`), not custom helpers.
 //!
-//! Komponen dan konstanta yang didefinisikan dalam berkas ini:
-//! - `EARTH_RADIUS_M`: Jari-jari rata-rata bola bumi WGS84 (6.371.008,8 meter).
-//! - `calculate_distance`: Menghitung jarak lingkaran besar antara dua koordinat geografis (zero I/O).
+//! Components and constants defined in this file:
+//! - `EARTH_RADIUS_M`: Mean Earth sphere radius under WGS84 (6,371,008.8 meters).
+//! - `calculate_distance`: Computes the great-circle distance between two geographic coordinates (zero I/O).
 
 use crate::modules::module_03::aoi::aoi_entity_struct::Coordinate;
 
-/// Jari-jari bumi rata-rata (meter).
+/// Mean Earth radius (meters).
 pub const EARTH_RADIUS_M: f64 = 6_371_008.8;
 
-/// Menghitung jarak lingkaran besar antara dua titik geografis (formula Haversine).
+/// Computes the great-circle distance between two geographic points (Haversine formula).
 ///
 /// # Arguments
 ///
-/// * `point_a` — koordinat `[longitude, latitude]` titik awal.
-/// * `point_b` — koordinat `[longitude, latitude]` titik akhir.
+/// * `point_a` — `[longitude, latitude]` coordinates of the starting point.
+/// * `point_b` — `[longitude, latitude]` coordinates of the ending point.
 ///
 /// # Returns
 ///
-/// Jarak dalam satuan **meter**.
+/// Distance in **meters**.
 ///
 /// # Example
 ///

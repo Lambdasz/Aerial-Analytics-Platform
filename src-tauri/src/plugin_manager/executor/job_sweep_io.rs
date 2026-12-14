@@ -6,7 +6,7 @@
 //! published results survive a reboot or a temp cleaner. Which folders to
 //! delete is decided by the pure [`super::job_retention::plan_job_sweep`].
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
@@ -51,6 +51,16 @@ fn list_entries(root: &Path, now: SystemTime) -> Vec<JobDirEntry> {
         .collect()
 }
 
+/// Artifact maps of every stored plugin result, or `None` when the database
+/// cannot be locked or read. The lock is released before returning.
+///
+/// # Purity
+/// Impure: takes the database mutex and runs a synchronous query.
+fn stored_artifacts(db: &Mutex<Connection>) -> Option<Vec<serde_json::Value>> {
+    let conn = db.lock().ok()?;
+    crate::plugin_manager::result_store::all_artifacts(&conn).ok()
+}
+
 /// Deletes run folders under `roots` that are older than `retention` and not
 /// referenced by any stored plugin result. Returns how many were removed.
 ///
@@ -62,13 +72,9 @@ pub fn sweep_stale_job_dirs(
     roots: &[PathBuf],
     retention: Duration,
 ) -> usize {
-    let artifacts = match db.lock() {
-        Ok(conn) => match crate::plugin_manager::result_store::all_artifacts(&conn) {
-            Ok(artifacts) => artifacts,
-            // Without the references nothing can be deleted safely.
-            Err(_) => return 0,
-        },
-        Err(_) => return 0,
+    // Without the references nothing can be deleted safely.
+    let Some(artifacts) = stored_artifacts(db) else {
+        return 0;
     };
     let referenced: HashSet<PathBuf> = referenced_job_dirs(&artifacts)
         .iter()
@@ -76,10 +82,11 @@ pub fn sweep_stale_job_dirs(
         .collect();
 
     let now = SystemTime::now();
-    let mut seen = HashSet::new();
-    let entries: Vec<JobDirEntry> = roots
-        .iter()
-        .filter(|root| seen.insert(canonical(root)))
+    // One root per canonical path, so a folder reachable twice is listed once.
+    let unique_roots: BTreeMap<PathBuf, &PathBuf> =
+        roots.iter().map(|root| (canonical(root), root)).collect();
+    let entries: Vec<JobDirEntry> = unique_roots
+        .values()
         .flat_map(|root| list_entries(root, now))
         .collect();
 

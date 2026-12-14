@@ -9,7 +9,7 @@ import { ImportOptionBTab } from "../../molecules/import/ImportOptionBTab";
 import { ImportProgressModal } from "./ImportProgressModal";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface ImportImageModalProps {
+interface ImportImageModalProps {
   isOpen: boolean;
   onClose: () => void;
   onImportSuccess: (image: StoredImageMetadata) => void;

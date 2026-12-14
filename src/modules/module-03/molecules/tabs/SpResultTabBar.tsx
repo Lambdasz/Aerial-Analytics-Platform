@@ -1,9 +1,9 @@
 import React from "react";
 import { useI18n } from "../../../../lib/i18n";
 
-export type SpResultTabKey = "general" | "fields" | "values" | "preview";
+type SpResultTabKey = "general" | "fields" | "values";
 
-export interface SpResultTabBarProps {
+interface SpResultTabBarProps {
   selectedTab: SpResultTabKey;
   onSelectTab: (tab: SpResultTabKey) => void;
   fieldsCount: number;
@@ -24,7 +24,6 @@ export const SpResultTabBar: React.FC<SpResultTabBarProps> = ({
     { key: "general", label: t("m03.sp.tab.general") },
     { key: "fields", label: t("m03.sp.tab.fields", { count: fieldsCount }) },
     { key: "values", label: t("m03.sp.tab.values") },
-    { key: "preview", label: t("m03.sp.tab.preview") },
   ];
 
   return (
