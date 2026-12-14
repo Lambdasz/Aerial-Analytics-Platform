@@ -12,9 +12,9 @@ use uuid::Uuid;
 use super::job_launch::start_plugin_job_internal;
 use super::process_runner::kill_process_tree;
 use super::types_and_gating::{JobProgress, JobStatusDto, StartJobRequestDto};
+use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::error::{CommandError, PluginError};
 use crate::plugin_manager::models::StandardJobResultDto;
-use crate::plugin_manager::result_store::ResultStore;
 
 /// Internal helper that aborts an in-flight job, releases `state.jobs` before
 /// blocking cleanup, and kills the OS process tree + removes sandbox outputs on
@@ -121,7 +121,7 @@ pub(crate) async fn run_job_and_wait(
     request: StartJobRequestDto,
     app: Option<tauri::AppHandle>,
     state: &crate::AppState,
-    result_store: &ResultStore,
+    session_store: &SessionStore,
     cancel: &AtomicBool,
 ) -> Result<StandardJobResultDto, CommandError> {
     if cancel.load(Ordering::Relaxed) {
@@ -131,7 +131,7 @@ pub(crate) async fn run_job_and_wait(
         ));
     }
 
-    let handle = start_plugin_job_internal(request, app, state, result_store).await?;
+    let handle = start_plugin_job_internal(request, app, state, session_store).await?;
 
     loop {
         let snapshot = {

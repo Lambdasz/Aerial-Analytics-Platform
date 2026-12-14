@@ -30,6 +30,7 @@ use crate::commands::publish::{publish_plugin_run_with_target, MapPersistTarget}
 use crate::models::background_task::{TaskKind, TaskSnapshot, TaskState};
 use crate::models::photo_frame::PhotoFrame;
 use crate::models::Image;
+use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::batch_dependencies::{
     evaluate_batch_dependencies, load_verified_stored_artifacts, resolve_chained_parameters,
     sort_plugins_by_dependencies, BatchDependencyIssueKind, BatchPreflightReport, ChainResolution,
@@ -464,7 +465,7 @@ where
         })?
 }
 
-/// Loads the sessions and stored images for `scope` via Diesel [`ResultStore`].
+/// Loads the sessions and stored images for `scope` via Module 1's Diesel [`SessionStore`].
 ///
 /// For `BatchTargetScope::Image`, a paired DNG transparently resolves to its
 /// linked JPEG sibling (consistent with Module 1's `analysis_input`), while a
@@ -472,48 +473,48 @@ where
 /// reports `NO_ANALYSABLE_IMAGES`.
 ///
 /// # Purity
-/// Impure — reads project, session, and image rows from SQLite via Diesel.
+/// Impure — reads project, session, and image rows from SQLite via [`SessionStore`].
 fn load_scope_sessions(
-    store: &ResultStore,
+    store: &SessionStore,
     scope: &BatchTargetScope,
 ) -> Result<(String, String, Vec<PlannedSessionImages>), CommandError> {
     match scope {
         BatchTargetScope::Project { project_id } => {
-            let project_name = store.get_project_name(*project_id)?;
-            let sessions = store.list_project_sessions(*project_id)?;
+            let project = store.get_project(*project_id)?;
+            let sessions = store.get_sessions_by_project(*project_id)?;
             let planned = sessions
                 .into_iter()
-                .map(|(session_id, session_name)| {
-                    let images = store.get_images_by_session(session_id)?;
+                .map(|session| {
+                    let images = store.get_images_by_session(session.id)?;
                     Ok(PlannedSessionImages {
-                        session_id,
-                        session_name,
+                        session_id: session.id,
+                        session_name: session.name,
                         images,
                     })
                 })
                 .collect::<Result<Vec<_>, crate::modules::module_01::error::SessionError>>()?;
             Ok((
                 format!("project:{project_id}"),
-                format!("Project: {project_name}"),
+                format!("Project: {}", project.name),
                 planned,
             ))
         }
         BatchTargetScope::Session { session_id } => {
-            let (sid, session_name) = store.get_session_name(*session_id)?;
-            let images = store.get_images_by_session(sid)?;
+            let session = store.get_session(*session_id)?;
+            let images = store.get_images_by_session(session.id)?;
             Ok((
                 format!("session:{session_id}"),
-                session_name.clone(),
+                session.name.clone(),
                 vec![PlannedSessionImages {
-                    session_id: sid,
-                    session_name,
+                    session_id: session.id,
+                    session_name: session.name,
                     images,
                 }],
             ))
         }
         BatchTargetScope::Image { image_id } => {
             let image = store.get_image(*image_id)?;
-            let (session_id, session_name) = store.get_session_name(image.session_id)?;
+            let session = store.get_session(image.session_id)?;
             let resolved = if is_dng_image(&image) {
                 match image.raw_sibling_id {
                     Some(sibling_id) => store.get_image(sibling_id).unwrap_or(image),
@@ -523,15 +524,16 @@ fn load_scope_sessions(
                 image
             };
             let label = format!(
-                "{session_name} · {}",
+                "{} · {}",
+                session.name,
                 file_name_for_path(&resolved.file_path)
             );
             Ok((
                 format!("image:{}", resolved.id),
                 label,
                 vec![PlannedSessionImages {
-                    session_id,
-                    session_name,
+                    session_id: session.id,
+                    session_name: session.name,
                     images: vec![resolved],
                 }],
             ))
@@ -623,6 +625,7 @@ fn dependency_preflight_error(report: &BatchPreflightReport) -> CommandError {
 pub(crate) async fn inspect_plugin_batch_preflight(
     state: &crate::AppState,
     result_store: &ResultStore,
+    session_store: &SessionStore,
     request: &StartPluginBatchRequest,
 ) -> Result<BatchPreflightReport, CommandError> {
     let (plugins, installed, enabled_ids) = {
@@ -632,15 +635,16 @@ pub(crate) async fn inspect_plugin_batch_preflight(
         (selected, inst, en)
     };
 
-    let store = result_store.clone();
+    let results_db = result_store.clone();
+    let sessions_db = session_store.clone();
     let scope = request.scope.clone();
     let plugins_for_db = plugins.clone();
     let (analysable_image_ids, skipped_dngs, verified_stored) =
         run_blocking("Batch inspection", move || {
-            let (_, _, sessions) = load_scope_sessions(&store, &scope)?;
+            let (_, _, sessions) = load_scope_sessions(&sessions_db, &scope)?;
             let (image_ids, skipped) = analysable_image_ids_from_sessions(&sessions);
             let stored =
-                load_verified_stored_artifacts(&store, &image_ids, &plugins_for_db, |p| {
+                load_verified_stored_artifacts(&results_db, &image_ids, &plugins_for_db, |p| {
                     p.is_file()
                 })?;
             Ok((image_ids, skipped, stored))
@@ -662,10 +666,11 @@ pub(crate) async fn inspect_plugin_batch_preflight(
 ///
 /// # Purity
 /// Imperative shell: reads `state.plugins` under a short async read lock and
-/// queries Diesel [`ResultStore`] on `tokio::task::spawn_blocking`.
+/// queries Diesel [`SessionStore`] + [`ResultStore`] on `tokio::task::spawn_blocking`.
 pub(crate) async fn prepare_plugin_batch(
     state: &crate::AppState,
     result_store: &ResultStore,
+    session_store: &SessionStore,
     request: &StartPluginBatchRequest,
 ) -> Result<BatchPlan, CommandError> {
     let (plugins, installed, enabled_ids) = {
@@ -675,15 +680,16 @@ pub(crate) async fn prepare_plugin_batch(
         (selected, inst, en)
     };
 
-    let store = result_store.clone();
+    let results_db = result_store.clone();
+    let sessions_db = session_store.clone();
     let scope = request.scope.clone();
     let plugins_for_db = plugins.clone();
     let (scope_key, scope_label, sessions, stored_artifacts) =
         run_blocking("Batch planning", move || {
-            let (key, label, sessions) = load_scope_sessions(&store, &scope)?;
+            let (key, label, sessions) = load_scope_sessions(&sessions_db, &scope)?;
             let (image_ids, _) = analysable_image_ids_from_sessions(&sessions);
             let stored =
-                load_verified_stored_artifacts(&store, &image_ids, &plugins_for_db, |p| {
+                load_verified_stored_artifacts(&results_db, &image_ids, &plugins_for_db, |p| {
                     p.is_file()
                 })?;
             Ok((key, label, sessions, stored))
@@ -720,6 +726,7 @@ pub(crate) async fn run_planned_batch(
     app: Option<tauri::AppHandle>,
     state: &crate::AppState,
     result_store: &ResultStore,
+    session_store: &SessionStore,
     tasks: &BackgroundTasks,
     map_target: MapPersistTarget,
     plan: BatchPlan,
@@ -782,16 +789,15 @@ pub(crate) async fn run_planned_batch(
                 BatchItemOutcome::Failed(reason)
             }
             ChainResolution::Ready(chained_params) => {
-                let (item_outcome, produced) = execute_and_publish_item(
-                    app.clone(),
+                let item_ctx = BatchItemContext {
+                    app: app.clone(),
                     state,
                     result_store,
-                    &map_target,
-                    &item,
-                    &cancel,
-                    chained_params,
-                )
-                .await;
+                    session_store,
+                    map_target: &map_target,
+                };
+                let (item_outcome, produced) =
+                    execute_and_publish_item(&item_ctx, &item, &cancel, chained_params).await;
 
                 match (&item_outcome, produced) {
                     (BatchItemOutcome::Succeeded, Some(artifacts)) => {
@@ -857,14 +863,20 @@ pub(crate) async fn run_planned_batch(
     final_snapshot
 }
 
+/// Shared runtime handles and persistence targets for running a single batch item.
+struct BatchItemContext<'a> {
+    app: Option<tauri::AppHandle>,
+    state: &'a crate::AppState,
+    result_store: &'a ResultStore,
+    session_store: &'a SessionStore,
+    map_target: &'a MapPersistTarget,
+}
+
 /// Executes one `(image, plugin)` item and publishes its outputs, mapping all
 /// subprocess and publishing paths into a single [`BatchItemOutcome`] and returning
 /// produced artifacts on success for downstream chaining.
 async fn execute_and_publish_item(
-    app: Option<tauri::AppHandle>,
-    state: &crate::AppState,
-    result_store: &ResultStore,
-    map_target: &MapPersistTarget,
+    ctx: &BatchItemContext<'_>,
     item: &BatchWorkItem,
     cancel: &AtomicBool,
     parameters: HashMap<String, serde_json::Value>,
@@ -882,7 +894,15 @@ async fn execute_and_publish_item(
         metadata: None,
     };
 
-    match executor::run_job_and_wait(job_request, app.clone(), state, result_store, cancel).await {
+    match executor::run_job_and_wait(
+        job_request,
+        ctx.app.clone(),
+        ctx.state,
+        ctx.session_store,
+        cancel,
+    )
+    .await
+    {
         Err(err) if err.code == "CANCELLED" && cancel.load(Ordering::Relaxed) => {
             (BatchItemOutcome::Cancelled, None)
         }
@@ -907,9 +927,9 @@ async fn execute_and_publish_item(
         }
         Ok(job_result) => {
             let publish_outcome = publish_batch_item(
-                app,
-                result_store.clone(),
-                map_target.clone(),
+                ctx.app.clone(),
+                ctx.result_store.clone(),
+                ctx.map_target.clone(),
                 item,
                 &job_result,
             )
@@ -982,12 +1002,13 @@ pub(crate) async fn run_plugin_batch_impl(
     app: Option<tauri::AppHandle>,
     state: &crate::AppState,
     result_store: &ResultStore,
+    session_store: &SessionStore,
     tasks: &BackgroundTasks,
     map_target: MapPersistTarget,
     request: StartPluginBatchRequest,
     emit: impl Fn(&TaskSnapshot) + Send + Sync,
 ) -> Result<TaskSnapshot, CommandError> {
-    let plan = prepare_plugin_batch(state, result_store, &request).await?;
+    let plan = prepare_plugin_batch(state, result_store, session_store, &request).await?;
     let started = tasks
         .try_start(
             TaskKind::PluginBatch,
@@ -1007,6 +1028,7 @@ pub(crate) async fn run_plugin_batch_impl(
         app,
         state,
         result_store,
+        session_store,
         tasks,
         map_target,
         plan,
@@ -1351,5 +1373,104 @@ mod tests {
         let default_order = select_batch_plugins(&registry, None).unwrap();
         let default_ids: Vec<&str> = default_order.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(default_ids, vec!["z-producer", "a-consumer"]);
+    }
+
+    #[test]
+    fn load_scope_sessions_orders_project_sessions_and_maps_missing_scopes() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("batch_scope.db");
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        crate::modules::module_01::flight_session::init_schema(&conn).unwrap();
+
+        let project_id = Uuid::new_v4();
+        let undated_s = Uuid::new_v4();
+        let late_s = Uuid::new_v4();
+        let early_s = Uuid::new_v4();
+        let img_b = Uuid::new_v4();
+        let img_a = Uuid::new_v4();
+        let paired_jpg = Uuid::new_v4();
+        let paired_dng = Uuid::new_v4();
+
+        conn.execute_batch(&format!(
+            "INSERT INTO project (id, name, created_at, updated_at)
+             VALUES ('{project_id}', 'North', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+             INSERT INTO session (id, project_id, name, date_start, status, created_at, updated_at)
+             VALUES ('{undated_s}', '{project_id}', 'Undated', NULL, 'active', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+             INSERT INTO session (id, project_id, name, date_start, status, created_at, updated_at)
+             VALUES ('{late_s}', '{project_id}', 'Late', '2026-05-02T08:00:00', 'active', '2026-01-02T00:00:00Z', '2026-01-02T00:00:00Z');
+             INSERT INTO session (id, project_id, name, date_start, status, created_at, updated_at)
+             VALUES ('{early_s}', '{project_id}', 'Early', '2026-05-01T08:00:00', 'active', '2026-01-03T00:00:00Z', '2026-01-03T00:00:00Z');
+             INSERT INTO image (id, session_id, file_path, location_lat, location_lon, width, height, gsd_m)
+             VALUES ('{img_b}', '{late_s}', '/lib/b.jpg', -1.25, 116.85, 4000, 3000, 0.03);
+             INSERT INTO image (id, session_id, file_path)
+             VALUES ('{img_a}', '{late_s}', '/lib/a.jpg');
+             INSERT INTO image (id, session_id, file_path)
+             VALUES ('{paired_jpg}', '{early_s}', '/lib/DJI_01.JPG');
+             INSERT INTO image (id, session_id, file_path, raw_sibling_id)
+             VALUES ('{paired_dng}', '{early_s}', '/lib/DJI_01.DNG', '{paired_jpg}');"
+        ))
+        .unwrap();
+
+        let store = SessionStore::new(db_path);
+
+        let (proj_key, proj_label, proj_sessions) =
+            load_scope_sessions(&store, &BatchTargetScope::Project { project_id }).unwrap();
+        assert_eq!(proj_key, format!("project:{project_id}"));
+        assert_eq!(proj_label, "Project: North");
+        let names: Vec<&str> = proj_sessions
+            .iter()
+            .map(|s| s.session_name.as_str())
+            .collect();
+        assert_eq!(names, vec!["Early", "Late", "Undated"]);
+
+        // `Session` scope preserves file_path order and computes Module 1 footprint_bounds.
+        let (sess_key, sess_label, sess_rows) =
+            load_scope_sessions(&store, &BatchTargetScope::Session { session_id: late_s }).unwrap();
+        assert_eq!(sess_key, format!("session:{late_s}"));
+        assert_eq!(sess_label, "Late");
+        assert_eq!(sess_rows.len(), 1);
+        assert_eq!(sess_rows[0].images[0].file_path, "/lib/a.jpg");
+        assert_eq!(sess_rows[0].images[1].file_path, "/lib/b.jpg");
+        assert!(sess_rows[0].images[1].footprint_bounds.is_some());
+
+        // `Image` scope resolves paired DNG to its linked JPEG sibling.
+        let (img_key, img_label, img_rows) = load_scope_sessions(
+            &store,
+            &BatchTargetScope::Image {
+                image_id: paired_dng,
+            },
+        )
+        .unwrap();
+        assert_eq!(img_key, format!("image:{paired_jpg}"));
+        assert_eq!(img_label, "Early · DJI_01.JPG");
+        assert_eq!(img_rows[0].images[0].id, paired_jpg);
+
+        // Missing IDs map to stable SessionError CommandError codes.
+        let missing_proj = load_scope_sessions(
+            &store,
+            &BatchTargetScope::Project {
+                project_id: Uuid::new_v4(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(missing_proj.code, "PROJECT_NOT_FOUND");
+
+        let missing_sess = load_scope_sessions(
+            &store,
+            &BatchTargetScope::Session {
+                session_id: Uuid::new_v4(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(missing_sess.code, "SESSION_NOT_FOUND");
+
+        let missing_img = load_scope_sessions(
+            &store,
+            &BatchTargetScope::Image {
+                image_id: Uuid::new_v4(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(missing_img.code, "IMAGE_NOT_FOUND");
     }
 }
