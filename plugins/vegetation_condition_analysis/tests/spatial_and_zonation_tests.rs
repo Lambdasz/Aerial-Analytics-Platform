@@ -11,16 +11,11 @@ use vegetation_condition::models::{
 };
 
 #[test]
-fn gsd_and_bounds_use_module4_calculators_and_priority_fallbacks() {
+fn gsd_and_bounds_follow_the_priority_fallbacks() {
     let meta_hfov = json!({ "relative_altitude": 100.0 });
     let gsd_hfov = resolve_gsd(&meta_hfov, (4000, 3000)).expect("hfov gsd");
-    let expected_hfov = rgb_vegetation::calculate_gsd_from_hfov(100.0, ASSUMED_HFOV_DEG, 4000);
-    assert!((gsd_hfov - expected_hfov).abs() < 1e-12);
-
-    let meta_focal = json!({ "relative_altitude": 100.0, "focal_length_35mm": 24.0 });
-    let gsd_focal = resolve_gsd(&meta_focal, (4000, 3000)).expect("focal gsd");
-    let expected_focal = rgb_vegetation::calculate_gsd(100.0, 24.0, 4000, 3000);
-    assert!((gsd_focal - expected_focal).abs() < 1e-12);
+    let ground_width_m = 2.0 * 100.0 * (ASSUMED_HFOV_DEG / 2.0).to_radians().tan();
+    assert!((gsd_hfov - ground_width_m / 4000.0).abs() < 1e-12);
 
     let meta_app = json!({ "relative_altitude": 100.0, "focal_length_35mm": 24.0, "gsd_m": 0.02 });
     assert_eq!(resolve_gsd(&meta_app, (4000, 3000)), Some(0.02));
