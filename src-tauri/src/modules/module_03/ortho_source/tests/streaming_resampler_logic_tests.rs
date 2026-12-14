@@ -1,9 +1,9 @@
 use crate::modules::module_03::error::OrthoImportError;
-use crate::modules::module_03::ortho_source::job_lifecycle_io::CancellationToken;
-use crate::modules::module_03::ortho_source::resampler_struct::ChannelCount;
-use crate::modules::module_03::ortho_source::streaming_resampler_logic::{
+use crate::modules::module_03::ortho_source::imaging::resampler_struct::ChannelCount;
+use crate::modules::module_03::ortho_source::imaging::streaming_resampler_logic::{
     resample_buffer_parallel, StreamingResampler,
 };
+use crate::modules::module_03::ortho_source::runtime::job_lifecycle_io::CancellationToken;
 
 /// Naive reference implementation (full-frame area averaging) to verify fidelity.
 fn naive_box_filter(

@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::domain::analysis::{detect_vegetation, visualize_detection};
 
 fn img(pixels: Vec<[f64; 3]>) -> RgbArray {
     RgbArray {
@@ -18,13 +19,13 @@ fn exg_detects_green_not_gray() {
         [0.0, 0.0, 0.0],
     ]);
     let idx = calculate_vegetation_index(&rgb, "ExG").unwrap();
-    assert_eq!(apply_threshold(&idx, 0.10).unwrap(), vec![1, 0, 0]);
+    assert_eq!(apply_threshold(&idx, "ExG", 0.10).unwrap(), vec![1, 0, 0]);
 }
 
 #[test]
 fn unknown_method_and_bad_threshold_fail() {
     assert!(calculate_vegetation_index(&img(vec![]), "XYZ").is_err());
-    assert!(apply_threshold(&[0.5], 1.5).is_err());
+    assert!(apply_threshold(&[0.5], "ExG", 1.5).is_err());
 }
 
 #[test]
@@ -49,18 +50,21 @@ fn overlay_tints_only_masked_pixels() {
 }
 
 #[test]
-fn bounds_from_geometry() {
-    let g = json!({"coordinates": [[[1.0, 2.0], [3.0, 0.5], [2.0, 4.0]]]});
-    assert_eq!(
-        calculate_bounds_from_geometry(&g).unwrap(),
-        vec![1.0, 0.5, 3.0, 4.0]
-    );
+fn exr_flags_green_below_the_negated_threshold() {
+    let rgb = img(vec![[40.0, 160.0, 40.0], [160.0, 100.0, 70.0]]);
+    let index = calculate_vegetation_index(&rgb, "ExR").unwrap();
+    assert!(index[0] < 0.0 && index[1] > 0.0);
+    assert_eq!(apply_threshold(&index, "ExR", 0.0).unwrap(), vec![1, 0]);
 }
 
 #[test]
-fn gps_bounds_are_centered() {
-    let b = calculate_bounds_from_gps(0.0, 100.0, 0.05, 4000, 3000);
-    assert!((b[0] + b[2] - 200.0).abs() < 1e-9 && (b[1] + b[3]).abs() < 1e-9);
+fn bounds_follow_the_aoi_polygon() {
+    let payload = json!({"aoi": {"geometry": {
+        "type": "Polygon",
+        "coordinates": [[[1.0, 2.0], [3.0, 0.5], [2.0, 4.0], [1.0, 2.0]]]
+    }}});
+    let request = crate::payload::AnalysisRequest::from_payload(&payload);
+    assert_eq!(request.bounds(4000, 3000), Some(vec![1.0, 0.5, 3.0, 4.0]));
 }
 
 #[test]
@@ -80,7 +84,7 @@ fn parallel_detection_preserves_mask_overlay_and_statistics() {
                     let threshold = default_threshold(method).unwrap();
                     let index = calculate_vegetation_index(&rgb, method).unwrap();
                     let mask = detect_vegetation(&rgb, method, threshold).unwrap();
-                    assert_eq!(mask, apply_threshold(&index, threshold).unwrap());
+                    assert_eq!(mask, apply_threshold(&index, method, threshold).unwrap());
                     assert_eq!(mask, expected_mask);
                     assert_eq!(count_green_pixels(&mask), pairs);
                     assert_eq!(visualize_detection(&rgb, &mask).unwrap(), expected_overlay);
@@ -112,12 +116,10 @@ fn app_gsd_wins_over_the_altitude_estimate() {
         "gsd_m": 0.02
     }}});
     let request = crate::payload::AnalysisRequest::from_payload(&payload);
-    assert_eq!(request.gsd_m(4000, 3000).unwrap(), Some(0.02));
-    let bounds = request.bounds(4000, 3000).unwrap().unwrap();
-    assert_eq!(
-        bounds,
-        calculate_bounds_from_gps(0.0, 100.0, 0.02, 4000, 3000)
-    );
+    assert_eq!(request.gsd_m(4000), Some(0.02));
+    let (width_m, height_m) =
+        aap_geo::ground_size_m(request.bounds(4000, 3000).unwrap().try_into().unwrap());
+    assert!((width_m - 80.0).abs() < 1e-6 && (height_m - 60.0).abs() < 1e-6);
 }
 
 #[test]
@@ -128,7 +130,7 @@ fn app_gsd_alone_is_enough_for_gps_bounds() {
         "gsd_m": 0.02
     }}});
     let request = crate::payload::AnalysisRequest::from_payload(&payload);
-    assert!(request.bounds(4000, 3000).unwrap().is_some());
+    assert!(request.bounds(4000, 3000).is_some());
 }
 
 #[test]
@@ -142,7 +144,7 @@ fn app_footprint_wins_over_gps_and_parameters_win_over_it() {
     let payload = json!({"target": {"metadata": metadata}});
     let request = crate::payload::AnalysisRequest::from_payload(&payload);
     assert_eq!(
-        request.bounds(4000, 3000).unwrap(),
+        request.bounds(4000, 3000),
         Some(vec![99.9, -0.1, 100.1, 0.1])
     );
     let payload = json!({
@@ -150,26 +152,17 @@ fn app_footprint_wins_over_gps_and_parameters_win_over_it() {
         "parameters": {"image_bounds": "[1, 2, 3, 4]"}
     });
     let request = crate::payload::AnalysisRequest::from_payload(&payload);
-    assert_eq!(
-        request.bounds(4000, 3000).unwrap(),
-        Some(vec![1.0, 2.0, 3.0, 4.0])
-    );
+    assert_eq!(request.bounds(4000, 3000), Some(vec![1.0, 2.0, 3.0, 4.0]));
 }
 
 #[test]
-fn gps_bounds_match_the_shared_footprint() {
-    let shared = aap_geo::photo_bounds(&aap_geo::FootprintInput {
-        lat: Some(-7.0),
-        lon: Some(110.0),
-        width_px: Some(4000),
-        height_px: Some(3000),
-        gsd_m: Some(0.02),
-        altitude_m: None,
-    })
-    .unwrap();
-    assert_eq!(
-        calculate_bounds_from_gps(-7.0, 110.0, 0.02, 4000, 3000),
-        shared.to_vec()
-    );
-    assert!(calculate_bounds_from_gps(-7.0, 110.0, 0.0, 4000, 3000).is_empty());
+fn altitude_estimates_the_gsd_when_the_app_sends_none() {
+    let payload = json!({"target": {"metadata": {
+        "gps": {"lat": 0.0, "lon": 100.0},
+        "relative_altitude": 100.0
+    }}});
+    let request = crate::payload::AnalysisRequest::from_payload(&payload);
+    let ground_width_m = 2.0 * 100.0 * 30.0_f64.to_radians().tan();
+    assert!((request.gsd_m(4000).unwrap() - ground_width_m / 4000.0).abs() < 1e-12);
+    assert!(request.bounds(4000, 3000).is_some());
 }

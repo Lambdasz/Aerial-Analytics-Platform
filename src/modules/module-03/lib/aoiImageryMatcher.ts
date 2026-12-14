@@ -1,3 +1,4 @@
+import { METERS_PER_DEG_LAT, metersPerDegreeLon } from "../../../lib/geo";
 import type { TargetDescriptorDto } from "../../../types/plugin";
 import type { AoiFeature, Polygon } from "../types/aoi";
 import type { DroneImageMetadata } from "../types/marker";
@@ -185,22 +186,133 @@ export function doesRectIntersectPolygon(rect: Wgs84BBox, polygon: Polygon): boo
   );
 }
 
+/** Removes a duplicated closing vertex and non-finite coordinates from a ring. Pure. */
+function openFiniteRing(ring: ReadonlyArray<ReadonlyArray<number>>): LonLat[] {
+  const finite = ring
+    .filter(([lon, lat]) => Number.isFinite(lon) && Number.isFinite(lat))
+    .map(([lon, lat]): LonLat => [lon, lat]);
+  if (finite.length < 2) return finite;
+  const first = finite[0];
+  const last = finite[finite.length - 1];
+  return first[0] === last[0] && first[1] === last[1] ? finite.slice(0, -1) : finite;
+}
+
+/** Projects a ring of `[lon, lat]` coordinates into local meters around `(refLon, refLat)`. Pure. */
+function toLocalMeters(
+  ring: ReadonlyArray<LonLat>,
+  refLon: number,
+  refLat: number,
+  lonScale: number,
+): LonLat[] {
+  return ring.map(([lon, lat]) => [(lon - refLon) * lonScale, (lat - refLat) * METERS_PER_DEG_LAT]);
+}
+
+/** Signed area of a simple 2D polygon ring via the shoelace formula (positive = CCW). Pure. */
+function signedRingArea(ring: ReadonlyArray<LonLat>): number {
+  if (ring.length < 3) return 0;
+  const twiceArea = ring.reduce((sum, [x1, y1], i) => {
+    const [x2, y2] = ring[(i + 1) % ring.length];
+    return sum + (x1 * y2 - x2 * y1);
+  }, 0);
+  return twiceArea / 2;
+}
+
+/** Clips a 2D polygon against the left half-plane of directed edge `edgeStart -> edgeEnd`. Pure. */
+function clipPolygonAgainstHalfPlane(
+  subject: ReadonlyArray<LonLat>,
+  edgeStart: LonLat,
+  edgeEnd: LonLat,
+): LonLat[] {
+  if (subject.length < 3) return [];
+  return subject.flatMap((end, i): LonLat[] => {
+    const start = subject[(i - 1 + subject.length) % subject.length];
+    const dStart = cross2d(edgeStart[0], edgeStart[1], edgeEnd[0], edgeEnd[1], start[0], start[1]);
+    const dEnd = cross2d(edgeStart[0], edgeStart[1], edgeEnd[0], edgeEnd[1], end[0], end[1]);
+    const startInside = dStart >= 0;
+    const endInside = dEnd >= 0;
+
+    if (startInside && endInside) return [end];
+    if (startInside === endInside) return [];
+
+    const t = dStart / (dStart - dEnd);
+    const intersection: LonLat = [
+      start[0] + t * (end[0] - start[0]),
+      start[1] + t * (end[1] - start[1]),
+    ];
+    return endInside ? [intersection, end] : [intersection];
+  });
+}
+
 /**
- * Estimates the fraction `[0..1]` of the AOI bounding box covered by `rect`. Pure.
+ * Clips an arbitrary simple polygon against a convex clip ring using Sutherland–Hodgman.
+ * Normalizes the clip ring to counter-clockwise winding before clipping. Pure.
  */
-export function estimateBboxOverlapRatio(rect: Wgs84BBox, polygon: Polygon): number {
-  const polyBBox = polygonBoundingBox(polygon);
-  if (!polyBBox) return 0;
+function clipPolygonByConvexRing(
+  subject: ReadonlyArray<LonLat>,
+  clipRing: ReadonlyArray<LonLat>,
+): LonLat[] {
+  if (subject.length < 3 || clipRing.length < 3) return [];
+  const ccwClip = signedRingArea(clipRing) < 0 ? [...clipRing].reverse() : clipRing;
+  return ccwClip.reduce<LonLat[]>(
+    (current, edgeStart, i) =>
+      current.length < 3
+        ? []
+        : clipPolygonAgainstHalfPlane(current, edgeStart, ccwClip[(i + 1) % ccwClip.length]),
+    [...subject],
+  );
+}
 
-  const [rMinLon, rMinLat, rMaxLon, rMaxLat] = rect;
-  const [pMinLon, pMinLat, pMaxLon, pMaxLat] = polyBBox;
+/**
+ * Computes the exact fraction `[0..1]` of a GeoJSON AOI polygon covered by a convex
+ * `[lon, lat]` ring (such as a camera-rotated photo footprint or orthomosaic rectangle).
+ * Accounts for arbitrary AOI shapes (including triangles and concave polygons) and holes. Pure.
+ */
+export function estimateRingOverlapRatio(
+  clipRing: ReadonlyArray<LonLat>,
+  polygon: Polygon,
+): number {
+  const outer = polygon[0] ? openFiniteRing(polygon[0]) : [];
+  const clip = openFiniteRing(clipRing);
+  if (outer.length < 3 || clip.length < 3) return 0;
 
-  const interLon = Math.max(0, Math.min(rMaxLon, pMaxLon) - Math.max(rMinLon, pMinLon));
-  const interLat = Math.max(0, Math.min(rMaxLat, pMaxLat) - Math.max(rMinLat, pMinLat));
-  const aoiArea = (pMaxLon - pMinLon) * (pMaxLat - pMinLat);
+  const [refLon, refLat] = outer[0];
+  const lonScale = metersPerDegreeLon(refLat);
+  const outerLocal = toLocalMeters(outer, refLon, refLat, lonScale);
+  const clipLocal = toLocalMeters(clip, refLon, refLat, lonScale);
+  const holesLocal = polygon
+    .slice(1)
+    .map((hole) => toLocalMeters(openFiniteRing(hole), refLon, refLat, lonScale))
+    .filter((hole) => hole.length >= 3);
+
+  const outerArea = Math.abs(signedRingArea(outerLocal));
+  const holesArea = holesLocal.reduce((sum, hole) => sum + Math.abs(signedRingArea(hole)), 0);
+  const aoiArea = outerArea - holesArea;
   if (aoiArea <= 0) return 0;
 
-  return Math.min(1, (interLon * interLat) / aoiArea);
+  const interOuter = Math.abs(signedRingArea(clipPolygonByConvexRing(outerLocal, clipLocal)));
+  const interHoles = holesLocal.reduce(
+    (sum, hole) => sum + Math.abs(signedRingArea(clipPolygonByConvexRing(hole, clipLocal))),
+    0,
+  );
+  const interArea = Math.max(0, interOuter - interHoles);
+
+  return Math.max(0, Math.min(1, interArea / aoiArea));
+}
+
+/**
+ * Computes the exact fraction `[0..1]` of the AOI polygon covered by axis-aligned `rect`. Pure.
+ */
+export function estimateBboxOverlapRatio(rect: Wgs84BBox, polygon: Polygon): number {
+  const [minLon, minLat, maxLon, maxLat] = rect;
+  return estimateRingOverlapRatio(
+    [
+      [minLon, minLat],
+      [maxLon, minLat],
+      [maxLon, maxLat],
+      [minLon, maxLat],
+    ],
+    polygon,
+  );
 }
 
 /** Infers MIME type from a file path or format token. Pure. */
@@ -279,7 +391,7 @@ export function findImageryForAoi(
       if (!centerInside && !footprintIntersects) return [];
 
       const overlapRatio = footprint
-        ? estimateBboxOverlapRatio(ringBoundingBox(footprint), polygon)
+        ? estimateRingOverlapRatio(footprint, polygon)
         : centerInside
           ? 0.5
           : 0;

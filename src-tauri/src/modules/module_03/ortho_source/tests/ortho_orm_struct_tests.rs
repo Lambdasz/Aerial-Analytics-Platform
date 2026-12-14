@@ -3,7 +3,7 @@
 use crate::modules::module_03::ortho_source::ortho_metadata_struct::{
     ImageCategory, JobRecord, StoredImageMetadata, UpdateOrthoImagePayload,
 };
-use crate::modules::module_03::ortho_source::ortho_orm_struct::{
+use crate::modules::module_03::ortho_source::storage::ortho_orm_struct::{
     apply_ortho_image_update, ImportJobRow, OrthoImageRow,
 };
 

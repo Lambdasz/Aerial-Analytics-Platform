@@ -86,21 +86,42 @@ pub(super) fn validate_aoi(aoi: Option<&Value>) -> Result<(), PluginError> {
         return Ok(());
     };
     let wrapper = serde_json::json!({ "aoi": aoi });
-    let in_wgs84 =
-        |(lon, lat): (f64, f64)| (-180.0..=180.0).contains(&lon) && (-90.0..=90.0).contains(&lat);
     if aoi.get("type").and_then(Value::as_str) == Some("geojson_bbox") {
-        return aap_geo::aoi_bounds(&wrapper)
-            .filter(|b| {
-                aap_geo::bounds_valid(*b) && in_wgs84((b[0], b[1])) && in_wgs84((b[2], b[3]))
-            })
-            .map(|_| ())
-            .ok_or_else(|| {
-                PluginError::InvalidAoi(
-                    "geojson_bbox needs [min_lon, min_lat, max_lon, max_lat] with min < max".into(),
-                )
-            });
+        return validate_bbox_aoi(&wrapper);
     }
-    let polygons = aap_geo::aoi_polygons(&wrapper).ok_or_else(|| {
+    validate_polygon_aoi(&wrapper)
+}
+
+/// `true` for a longitude/latitude pair inside WGS84 degrees.
+///
+/// # Purity
+/// Pure predicate.
+fn in_wgs84((lon, lat): (f64, f64)) -> bool {
+    (-180.0..=180.0).contains(&lon) && (-90.0..=90.0).contains(&lat)
+}
+
+/// Accepts a `geojson_bbox` AOI whose corners are ordered and inside WGS84.
+///
+/// # Purity
+/// Pure predicate.
+fn validate_bbox_aoi(wrapper: &Value) -> Result<(), PluginError> {
+    let valid = aap_geo::aoi_bounds(wrapper).is_some_and(|b| {
+        aap_geo::bounds_valid(b) && in_wgs84((b[0], b[1])) && in_wgs84((b[2], b[3]))
+    });
+    if valid {
+        return Ok(());
+    }
+    Err(PluginError::InvalidAoi(
+        "geojson_bbox needs [min_lon, min_lat, max_lon, max_lat] with min < max".into(),
+    ))
+}
+
+/// Accepts a Polygon/MultiPolygon AOI whose positions are all valid WGS84.
+///
+/// # Purity
+/// Pure predicate.
+fn validate_polygon_aoi(wrapper: &Value) -> Result<(), PluginError> {
+    let polygons = aap_geo::aoi_polygons(wrapper).ok_or_else(|| {
         PluginError::InvalidAoi(
             "expected a GeoJSON Polygon or MultiPolygon whose rings have at least 3 numeric [lon, lat] positions"
                 .into(),

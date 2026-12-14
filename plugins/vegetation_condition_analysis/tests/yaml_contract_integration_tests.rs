@@ -159,3 +159,111 @@ fn run_analysis_missing_payload_writes_failure_yaml() {
         assert!(parsed["error"].as_str().is_some());
     });
 }
+
+#[test]
+fn run_analysis_clips_zonation_geojson_to_aoi_and_defaults_aoi_grid_to_one() {
+    with_temp_dir("aoi_clip", |dir| {
+        let img_path = dir.join("ortho.png");
+        let img = image::RgbImage::from_fn(8, 8, |_, _| image::Rgb([30, 180, 30]));
+        img.save(&img_path).expect("save synthetic green image");
+
+        let out_dir = dir.join("out");
+        let out_dir_yaml =
+            serde_yaml::to_string(&out_dir.to_string_lossy().into_owned()).expect("yaml out_dir");
+        let img_path_yaml =
+            serde_yaml::to_string(&img_path.to_string_lossy().into_owned()).expect("yaml img_path");
+
+        // 1. Small sub-photo AOI with default grid_size (0 / omitted) -> 1x1 clipped to [1, 1, 3, 3].
+        let small_payload = dir.join("payload_small_aoi.yaml");
+        let small_result = dir.join("result_small_aoi.yaml");
+        let small_yaml = format!(
+            "execution_id: exec_small_aoi\noutput_dir: {}\ntarget:\n  granularity: single_image\n  image_path: {}\n  mime_type: image/png\n  metadata:\n    resolution: [8, 8]\naoi:\n  type: geojson_polygon\n  geometry:\n    type: Polygon\n    coordinates: [[[1.0, 1.0], [3.0, 1.0], [3.0, 3.0], [1.0, 3.0], [1.0, 1.0]]]\nparameters:\n  mask_source: auto\n  image_bounds: [0.0, 0.0, 8.0, 8.0]\n  grid_size: 0\n",
+            out_dir_yaml.trim(),
+            img_path_yaml.trim(),
+        );
+        fs::write(&small_payload, small_yaml).expect("write small AOI payload");
+        assert_eq!(
+            run_analysis(
+                &small_payload.to_string_lossy(),
+                &small_result.to_string_lossy()
+            ),
+            0
+        );
+        let small_res: Value = serde_yaml::from_str(
+            &fs::read_to_string(&small_result).expect("read small AOI result"),
+        )
+        .expect("parse small AOI result");
+        assert_eq!(small_res["status"], "success");
+        assert_eq!(small_res["metrics"]["grid_cells"], 1);
+        assert_eq!(small_res["metrics"]["total_pixels"], 4);
+
+        let small_geojson: Value = serde_json::from_str(
+            &fs::read_to_string(out_dir.join("exec_small_aoi_condition_zonation.geojson"))
+                .expect("read small AOI zonation geojson"),
+        )
+        .expect("parse small AOI zonation geojson");
+        let small_features = small_geojson["features"]
+            .as_array()
+            .expect("small AOI features");
+        assert_eq!(small_features.len(), 1);
+        assert_eq!(small_features[0]["properties"]["fill"], "#10b981");
+        assert_eq!(small_features[0]["properties"]["fill-opacity"], 0.4);
+        assert_eq!(small_features[0]["properties"]["stroke"], "#059669");
+        assert_eq!(
+            small_features[0]["properties"]["condition_class"],
+            "vigorous"
+        );
+        assert!(small_features[0]["geometry"]["coordinates"][0]
+            .as_array()
+            .expect("small ring")
+            .iter()
+            .all(|pt| {
+                let lon = pt[0].as_f64().expect("lon");
+                let lat = pt[1].as_f64().expect("lat");
+                (1.0 - 1e-9..=3.0 + 1e-9).contains(&lon) && (1.0 - 1e-9..=3.0 + 1e-9).contains(&lat)
+            }));
+
+        // 2. Triangular AOI with explicit grid_size: 2 -> omits upper-right cell and clips boundary cells.
+        let tri_payload = dir.join("payload_tri_aoi.yaml");
+        let tri_result = dir.join("result_tri_aoi.yaml");
+        let tri_yaml = format!(
+            "execution_id: exec_tri_aoi\noutput_dir: {}\ntarget:\n  granularity: single_image\n  image_path: {}\n  mime_type: image/png\n  metadata:\n    resolution: [8, 8]\naoi:\n  type: geojson_polygon\n  geometry:\n    type: Polygon\n    coordinates: [[[0.0, 0.0], [8.0, 0.0], [0.0, 8.0], [0.0, 0.0]]]\nparameters:\n  mask_source: auto\n  image_bounds: [0.0, 0.0, 8.0, 8.0]\n  grid_size: 2\n",
+            out_dir_yaml.trim(),
+            img_path_yaml.trim(),
+        );
+        fs::write(&tri_payload, tri_yaml).expect("write triangle AOI payload");
+        assert_eq!(
+            run_analysis(
+                &tri_payload.to_string_lossy(),
+                &tri_result.to_string_lossy()
+            ),
+            0
+        );
+        let tri_res: Value =
+            serde_yaml::from_str(&fs::read_to_string(&tri_result).expect("read tri AOI result"))
+                .expect("parse tri AOI result");
+        assert_eq!(tri_res["status"], "success");
+        assert_eq!(tri_res["metrics"]["grid_cells"], 3);
+
+        let tri_geojson: Value = serde_json::from_str(
+            &fs::read_to_string(out_dir.join("exec_tri_aoi_condition_zonation.geojson"))
+                .expect("read tri AOI zonation geojson"),
+        )
+        .expect("parse tri AOI zonation geojson");
+        let tri_features = tri_geojson["features"]
+            .as_array()
+            .expect("tri AOI features");
+        assert_eq!(tri_features.len(), 3);
+        assert!(tri_features.iter().all(|f| {
+            f["geometry"]["coordinates"][0]
+                .as_array()
+                .expect("tri ring")
+                .iter()
+                .all(|pt| {
+                    let lon = pt[0].as_f64().expect("lon");
+                    let lat = pt[1].as_f64().expect("lat");
+                    lon >= -1e-9 && lat >= -1e-9 && lon + lat <= 8.0 + 1e-9
+                })
+        }));
+    });
+}

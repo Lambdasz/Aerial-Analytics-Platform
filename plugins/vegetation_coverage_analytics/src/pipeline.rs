@@ -39,7 +39,7 @@ pub async fn load_image(image_path: &str) -> Result<RgbArray> {
     rgb_from_dynamic(img)
 }
 
-/// Converts a decoded image into a normalized RGB array. Pure.
+/// Converts a decoded image into a Module 4 RGB array (0..255 channels). Pure.
 pub fn rgb_from_dynamic(image: DynamicImage) -> Result<RgbArray> {
     let rgb = image.to_rgb8();
     let (width, height) = (rgb.width() as usize, rgb.height() as usize);
@@ -48,13 +48,7 @@ pub fn rgb_from_dynamic(image: DynamicImage) -> Result<RgbArray> {
     }
     let pixels = rgb
         .pixels()
-        .map(|p| {
-            [
-                p[0] as f64 / 255.0,
-                p[1] as f64 / 255.0,
-                p[2] as f64 / 255.0,
-            ]
-        })
+        .map(|p| [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])])
         .collect();
     Ok(RgbArray {
         width,
@@ -175,7 +169,7 @@ pub async fn healthcheck_info() -> Value {
         "plugin_id": plugin_id,
         "version": version,
         "runtime": "rust",
-        "dependencies": { "image": "available", "serde_json": "available" },
+        "dependencies": { "image": "available", "serde_json": "available", "rgb_vegetation": "available" },
     })
 }
 
@@ -453,19 +447,22 @@ pub async fn finish(
         )
     };
 
-    let mask_path = output_dir.join(format!("{exec_id}_vegetation_mask.png"));
-    write_mask_png(mask, keep, &mask_path.to_string_lossy()).await?;
-    let artifacts: Map<String, Value> = [
-        zonation_entry,
-        plots_entry,
+    // Skip echoing `vegetation_mask` when reading an upstream file mask without an AOI
+    // to avoid duplicating the producer's overlay layer in Map Explorer.
+    let mask_entry = if mask_source != "file" || aoi.is_some() {
+        let mask_path = output_dir.join(format!("{exec_id}_vegetation_mask.png"));
+        write_mask_png(mask, keep, &mask_path.to_string_lossy()).await?;
         Some((
             "vegetation_mask".to_string(),
             artifact(&mask_path, "image/png", bounds),
-        )),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+        ))
+    } else {
+        None
+    };
+    let artifacts: Map<String, Value> = [zonation_entry, plots_entry, mask_entry]
+        .into_iter()
+        .flatten()
+        .collect();
 
     let comparison = compare_plots(&plots);
     let status = if warnings.is_empty() {
@@ -731,6 +728,59 @@ mod tests {
         let first_props = &geo["features"][0]["properties"];
         assert!(first_props["vegetation_area_sqm"].as_f64().is_some());
         assert!(first_props["total_area_sqm"].as_f64().is_some());
+        assert!(parsed["artifacts"]["vegetation_mask"]["file_path"]
+            .as_str()
+            .is_some());
+    }
+
+    #[tokio::test]
+    async fn run_analysis_skips_vegetation_mask_in_file_mode_without_aoi() {
+        let dir = TempDirGuard::new("file_no_mask_echo");
+        let mask_in = dir.0.join("upstream_mask.png");
+        let mut luma = image::GrayImage::new(4, 4);
+        for y in 0..4 {
+            for x in 0..4 {
+                luma.put_pixel(x, y, image::Luma([if x < 2 { 255 } else { 0 }]));
+            }
+        }
+        luma.save(&mask_in).unwrap();
+
+        let payload_path = dir.0.join("payload.yaml");
+        let result_path = dir.0.join("result.yaml");
+        let out_dir = dir.0.join("out");
+        let payload = json!({
+            "execution_id": "m5-file-1",
+            "target": {
+                "image_path": mask_in.to_string_lossy(),
+                "metadata": {
+                    "resolution": [4, 4],
+                    "gps": { "lat": 0.0, "lon": 0.0 },
+                    "gsd_m": 0.05
+                }
+            },
+            "parameters": {
+                "mask_source": "file",
+                "mask_path": mask_in.to_string_lossy(),
+                "grid_size": 2
+            },
+            "output_dir": out_dir.to_string_lossy()
+        });
+        write_yaml_file(&payload_path, &payload).await.unwrap();
+
+        let code = run_analysis(
+            payload_path.to_str().unwrap(),
+            result_path.to_str().unwrap(),
+        )
+        .await;
+        assert_eq!(code, 0);
+        let parsed: Value =
+            serde_yaml::from_str(&std::fs::read_to_string(&result_path).unwrap()).unwrap();
+        assert_eq!(parsed["status"], "success");
+        assert!(parsed["artifacts"]["coverage_zonation"]["file_path"]
+            .as_str()
+            .is_some());
+        assert!(parsed["artifacts"].get("vegetation_mask").is_none());
+        assert!(!out_dir.join("m5-file-1_vegetation_mask.png").exists());
     }
 
     #[test]

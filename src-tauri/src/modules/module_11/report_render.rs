@@ -7,7 +7,9 @@
 
 use serde_json::{json, Value};
 
-use super::models::{IndicatorAggregate, PlotIndicatorRow, PluginUsage, ProjectDashboard};
+use super::models::{
+    ImageMetadataRow, IndicatorAggregate, PlotIndicatorRow, PluginUsage, ProjectDashboard,
+};
 use super::report_text::ReportText;
 use super::transform::format_signed_delta;
 use crate::modules::module_09::plots::PlotRecord;
@@ -267,6 +269,80 @@ pub fn render_explorer_row(row: &(String, String, String, String)) -> String {
     render_table_row(&[image.clone(), plugin.clone(), metric.clone(), value.clone()])
 }
 
+fn format_gps(lat: Option<f64>, lon: Option<f64>) -> String {
+    match (lat, lon) {
+        (Some(lat), Some(lon)) => format!("{lat:.6}, {lon:.6}"),
+        _ => "-".to_string(),
+    }
+}
+
+fn format_altitude(gps_alt: Option<f64>, rel_alt: Option<f64>) -> String {
+    match (gps_alt, rel_alt) {
+        (Some(gps), Some(rel)) => format!("{gps:.1} / {rel:.1}"),
+        (Some(gps), None) => format!("{gps:.1}"),
+        (None, Some(rel)) => format!("{rel:.1} rel"),
+        (None, None) => "-".to_string(),
+    }
+}
+
+fn format_sharpness(score: Option<f64>, is_blurry: Option<bool>, text: &ReportText) -> String {
+    let label = match is_blurry {
+        Some(true) => Some(text.quality_blurry),
+        Some(false) => Some(text.quality_sharp),
+        None => None,
+    };
+    match (score, label) {
+        (Some(score), Some(tag)) => format!("{score:.1} ({tag})"),
+        (Some(score), None) => format!("{score:.1}"),
+        (None, Some(tag)) => tag.to_string(),
+        (None, None) => "-".to_string(),
+    }
+}
+
+/// One per-image metadata and Module 1 quality-check table row. Pure.
+pub fn render_image_metadata_row(row: &ImageMetadataRow, text: &ReportText) -> String {
+    let gsd = row
+        .gsd_m
+        .map(|value| format!("{value:.4}"))
+        .unwrap_or_else(|| "-".to_string());
+    let exposure = row
+        .exposure_status
+        .clone()
+        .unwrap_or_else(|| "-".to_string());
+    render_table_row(&[
+        row.session_name.clone(),
+        row.filename.clone(),
+        format_gps(row.latitude, row.longitude),
+        format_altitude(row.gps_altitude_m, row.relative_altitude_m),
+        gsd,
+        format_sharpness(row.blur_score, row.is_blurry, text),
+        exposure,
+    ])
+}
+
+fn render_image_metadata_section(images: &[ImageMetadataRow], text: &ReportText) -> String {
+    if images.is_empty() {
+        return format!(
+            "<p class=\"muted\">{}</p>",
+            html_escape(text.no_images_data)
+        );
+    }
+    let rows = render_rows(images, |row| render_image_metadata_row(row, text));
+    format!(
+        "<table><thead><tr>\
+         <th>{c_session}</th><th>{c_image}</th><th>{c_gps}</th>\
+         <th>{c_altitude}</th><th>{c_gsd}</th><th>{c_sharpness}</th><th>{c_exposure}</th>\
+         </tr></thead><tbody>{rows}</tbody></table>",
+        c_session = html_escape(text.col_session),
+        c_image = html_escape(text.col_image),
+        c_gps = html_escape(text.col_gps),
+        c_altitude = html_escape(text.col_altitude),
+        c_gsd = html_escape(text.col_gsd),
+        c_sharpness = html_escape(text.col_sharpness),
+        c_exposure = html_escape(text.col_exposure),
+    )
+}
+
 /// Escaped one-line summary of the latest comparison for the header card.
 /// Pure.
 pub fn latest_comparison_summary(
@@ -299,17 +375,31 @@ pub struct ReportMeta<'a> {
     pub text: &'a ReportText,
 }
 
+/// Table slices rendered inside [`render_report_html`].
+#[derive(Debug, Clone, Copy)]
+pub struct ReportTables<'a> {
+    pub plots: &'a [PlotRecord],
+    pub comparisons: &'a [ComparisonRecord],
+    pub plot_indicators: &'a [PlotIndicatorRow],
+    pub result_rows: &'a [(String, String, String, String)],
+    pub images: &'a [ImageMetadataRow],
+}
+
 /// Renders the complete report document. Pure.
 pub fn render_report_html(
     project_name: &str,
     dashboard: &ProjectDashboard,
-    plots: &[PlotRecord],
-    comparisons: &[ComparisonRecord],
-    plot_indicators: &[PlotIndicatorRow],
-    result_rows: &[(String, String, String, String)],
+    tables: ReportTables<'_>,
     meta: ReportMeta<'_>,
 ) -> String {
     let ReportMeta { generated_at, text } = meta;
+    let ReportTables {
+        plots,
+        comparisons,
+        plot_indicators,
+        result_rows,
+        images,
+    } = tables;
     let aggregates: Vec<(String, f64)> = dashboard
         .indicator_aggregates
         .iter()
@@ -359,6 +449,7 @@ pub fn render_report_html(
          <h2>{s_results}</h2>\
          <table><thead><tr><th>{c_target}</th><th>{c_plugin}</th><th>{c_metric}</th><th>{c_value}</th></tr></thead>\
          <tbody>{explorer_rows}</tbody></table>\
+         <h2>{s_image_metadata}</h2>{image_metadata_section}\
          <footer><p class=\"muted\">{footer}</p></footer>\
          </body></html>\n",
         html_lang = text.html_lang,
@@ -380,6 +471,7 @@ pub fn render_report_html(
         s_usage = html_escape(text.section_plugin_usage),
         s_comparisons = html_escape(text.section_comparisons),
         s_results = html_escape(text.section_results),
+        s_image_metadata = html_escape(text.section_image_metadata),
         c_indicator = html_escape(text.col_indicator),
         c_unit = html_escape(text.col_unit),
         c_plot = html_escape(text.col_plot),
@@ -420,6 +512,7 @@ pub fn render_report_html(
             render_comparison_row(comparison, text)
         }),
         explorer_rows = render_rows(result_rows, render_explorer_row),
+        image_metadata_section = render_image_metadata_section(images, text),
     )
 }
 

@@ -4,10 +4,13 @@
 //! [`PluginRegistry`], plus deterministic removal planning. Performs zero I/O,
 //! clock reads, or state mutation.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::plugin_manager::error::PluginError;
-use crate::plugin_manager::models::{is_valid_plugin_id, PluginStateRecord, PluginStateStore};
+use crate::plugin_manager::models::{
+    is_valid_plugin_id, PluginBundle, PluginStateRecord, PluginStateStore,
+};
 use crate::plugin_manager::registry::PluginRegistry;
 
 /// Returns a new [`PluginStateStore`] with the plugin's enabled status updated.
@@ -59,18 +62,40 @@ pub(super) fn with_bulk_status_update(
     enabled: bool,
     now_iso: &str,
 ) -> PluginStateStore {
-    let initial = PluginStateStore {
+    // Iterate in reverse so the first occurrence wins if `items` contains duplicates.
+    let requested: HashMap<&str, &str> = items
+        .iter()
+        .rev()
+        .map(|item| (item.plugin_id, item.version))
+        .collect();
+
+    let updated_existing = store.plugins.iter().map(|(id, record)| {
+        let next_record = if requested.contains_key(id.as_str()) {
+            PluginStateRecord {
+                enabled,
+                ..record.clone()
+            }
+        } else {
+            record.clone()
+        };
+        (id.clone(), next_record)
+    });
+
+    let inserted_new = requested
+        .iter()
+        .filter(|(id, _)| !store.plugins.contains_key(**id))
+        .map(|(id, version)| {
+            (
+                (*id).to_string(),
+                PluginStateRecord::new_default(version, enabled, now_iso),
+            )
+        });
+
+    PluginStateStore {
+        schema_version: store.schema_version,
         updated_at: now_iso.to_string(),
-        ..store.clone()
-    };
-    items.iter().fold(initial, |mut acc, item| {
-        let record = acc
-            .plugins
-            .entry(item.plugin_id.to_string())
-            .or_insert_with(|| PluginStateRecord::new_default(item.version, enabled, now_iso));
-        record.enabled = enabled;
-        acc
-    })
+        plugins: updated_existing.chain(inserted_new).collect(),
+    }
 }
 
 /// Returns a new [`PluginStateStore`] recording a plugin installation or reinstall.
@@ -139,10 +164,36 @@ pub(super) fn with_removed_plugin(
     plugin_id: &str,
     now_iso: &str,
 ) -> PluginStateStore {
-    let mut next_store = store.clone();
-    next_store.plugins.remove(plugin_id);
-    next_store.updated_at = now_iso.to_string();
-    next_store
+    PluginStateStore {
+        schema_version: store.schema_version,
+        updated_at: now_iso.to_string(),
+        plugins: store
+            .plugins
+            .iter()
+            .filter(|(id, _)| id.as_str() != plugin_id)
+            .map(|(id, record)| (id.clone(), record.clone()))
+            .collect(),
+    }
+}
+
+/// Applies one optional persisted [`PluginStateRecord`] onto a discovered [`PluginBundle`].
+fn apply_record_to_bundle(
+    bundle: &PluginBundle,
+    record: Option<&PluginStateRecord>,
+) -> PluginBundle {
+    let Some(record) = record else {
+        return bundle.clone();
+    };
+    let health_status = record
+        .last_healthcheck
+        .as_ref()
+        .map_or_else(|| bundle.health_status.clone(), |hc| hc.status.clone());
+    PluginBundle {
+        enabled: record.enabled,
+        health_status,
+        custom_parameters: record.custom_parameters.clone(),
+        ..bundle.clone()
+    }
 }
 
 /// Returns a new [`PluginRegistry`] with persisted state records applied to matching bundles.
@@ -155,23 +206,22 @@ pub(super) fn with_removed_plugin(
 /// value and performs no I/O.
 ///
 /// # Complexity
-/// Time and Space: `O(n + s)` for cloning `n` registered bundles and applying `s` stored plugin records
-/// (`O(1)` average hash lookup per record).
-pub(super) fn with_applied_state(
+/// Time and Space: `O(n)` average for mapping `n` registered bundles with `O(1)` hash lookup in `store`.
+pub(crate) fn with_applied_state(
     registry: &PluginRegistry,
     store: &PluginStateStore,
 ) -> PluginRegistry {
-    let mut next_registry = registry.clone();
-    for (id, record) in &store.plugins {
-        if let Some(bundle) = next_registry.plugins.get_mut(id) {
-            bundle.enabled = record.enabled;
-            if let Some(ref hc) = record.last_healthcheck {
-                bundle.health_status = hc.status.clone();
-            }
-            bundle.custom_parameters = record.custom_parameters.clone();
-        }
-    }
-    next_registry
+    let plugins = registry
+        .plugins
+        .iter()
+        .map(|(id, bundle)| {
+            (
+                id.clone(),
+                apply_record_to_bundle(bundle, store.plugins.get(id)),
+            )
+        })
+        .collect();
+    PluginRegistry { plugins }
 }
 
 /// Borrowed input fields for [`plan_plugin_removal`].

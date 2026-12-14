@@ -9,9 +9,6 @@ use std::sync::{Mutex, OnceLock};
 use crate::plugin_manager::error::PluginError;
 use crate::plugin_manager::executor::JobStatusDto;
 use crate::plugin_manager::models::PluginStateStore;
-use crate::plugin_manager::registry::PluginRegistry;
-
-use super::state_planner::with_applied_state;
 
 /// Process-wide mutex serializing `plugin_state.yaml` read-modify-write cycles so
 /// concurrent writers (e.g. startup healthcheck sweep + bulk Enable/Disable All +
@@ -71,14 +68,6 @@ where
         })
     })
     .await
-}
-
-/// Compatibility wrapper delegating to [`with_applied_state`].
-///
-/// # Purity
-/// Impure in-place mutation facade over pure [`with_applied_state`].
-pub(crate) fn apply_state_to_registry(registry: &mut PluginRegistry, store: &PluginStateStore) {
-    *registry = with_applied_state(registry, store);
 }
 
 /// Requires a configured `plugin_state.yaml` path so operations stay scoped to `<app-data-dir>/plugins`.

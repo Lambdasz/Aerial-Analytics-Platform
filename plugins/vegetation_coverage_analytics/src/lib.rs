@@ -5,8 +5,8 @@
 //! artifact writing) partitioned into distinct functional modules.
 //!
 //! Key Contracts:
-//! - Default standalone mode (`mask_source = "auto"`): derives mask directly from
-//!   RGB imagery using normalized spectral vegetation indices (ExG, ExR, VARI).
+//! - Default standalone mode (`mask_source = "auto"`): derives mask from
+//!   RGB imagery via Module 4 (`rgb_vegetation`: ExG, ExR, VARI).
 //! - File mode (`mask_source = "file"`): consumes vegetation mask PNG produced
 //!   by Module 4 (Vegetation Detection) via `mask_path`.
 //! - Automated test suite covering indices, GSD/bounds resolution, coverage math,
@@ -14,7 +14,7 @@
 //!
 //! Structure:
 //! - `types`: Domain structs, enums, errors, and constants.
-//! - `indices`: Vegetation index mathematical formulas (ExG, ExR, VARI) and thresholding.
+//! - `indices`: Vegetation index and thresholding wrappers delegating to Module 4 (`rgb_vegetation`).
 //! - `coverage`: Coverage percentage, low/medium/high classification, and area calculations.
 //! - `geo`: Parameter parsing, GSD selection, and shared bounds resolution via `aap-geo`.
 //! - `zonation`: NxN grid partitioning, AOI polygon clipping, and GeoJSON layer generation.

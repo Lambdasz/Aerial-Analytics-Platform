@@ -323,4 +323,44 @@ export const plugins: Translation<typeof en> = {
   "plugins.batch.customParams": "Atur Parameter & Jalankan...",
   "plugins.batch.runAction": "Jalankan Analisis",
   "plugins.batch.runActionCount": "Jalankan Analisis ({count})",
+  "plugins.retention.openButton": "Penyimpanan Run",
+  "plugins.retention.dialogTitle": "Penyimpanan & Retensi Run Plugin",
+  "plugins.retention.sectionAuto": "Pembersihan Otomatis Saat Startup",
+  "plugins.retention.option7Days": "7 hari",
+  "plugins.retention.option30Days": "30 hari",
+  "plugins.retention.optionNever": "Tidak pernah",
+  "plugins.retention.autoHelp":
+    "Pembersihan otomatis berjalan saat aplikasi dibuka kembali. Folder run yang masih dirujuk oleh hasil tersimpan tidak pernah dihapus.",
+  "plugins.retention.corruptTitle": "Berkas pengaturan retensi tidak dapat dibaca",
+  "plugins.retention.corruptBody":
+    "Pembersihan run otomatis dijeda sementara hingga Anda memilih opsi di bawah, yang akan memperbaiki berkas pengaturan.",
+  "plugins.retention.corruptWithEnvBody":
+    "Berkas pengaturan tersimpan rusak, tetapi {env} ({days} hari) sedang berlaku saat ini. Memilih opsi di bawah akan memperbaiki berkas tersimpan.",
+  "plugins.retention.envTitle": "Ditindih oleh variabel lingkungan",
+  "plugins.retention.envBody_other":
+    "{env} disetel ke {count} hari dan menimpa pengaturan tersimpan untuk saat ini. Perubahan di bawah tetap disimpan dan akan berlaku setelah variabel tersebut dihapus.",
+  "plugins.retention.savedNotice": "Kebijakan retensi berhasil disimpan.",
+  "plugins.retention.savedWhileEnvNotice_other":
+    "Tersimpan ke disk, tetapi {env} ({count} hari) masih menimpanya untuk saat ini.",
+  "plugins.retention.sectionManual": "Pembersihan Manual",
+  "plugins.retention.manualNoteSession":
+    "Run dari sesi aplikasi ini dilewati dan baru bisa dihapus setelah aplikasi dibuka ulang; run yang selesai kurang dari 15 detik lalu juga dilewati.",
+  "plugins.retention.manualNoteRoots":
+    "Pemindaian mencakup folder plugin_runs/ aplikasi serta sisa folder run lama di direktori sementara (temp) sistem.",
+  "plugins.retention.previewLoading": "Memindai folder run yang tidak dirujuk...",
+  "plugins.retention.previewEmpty": "Tidak ada folder run tidak dirujuk yang siap dihapus.",
+  "plugins.retention.previewReady_other":
+    "{count} folder run tidak dirujuk ({size}) dapat dihapus.",
+  "plugins.retention.cleanupAction": "Hapus Run Tidak Dirujuk",
+  "plugins.retention.cleanupActionCount": "Hapus Run Tidak Dirujuk ({count})",
+  "plugins.retention.confirmTitle": "Hapus folder run yang tidak dirujuk?",
+  "plugins.retention.confirmBody_other":
+    "Hapus {count} folder run yang tidak dirujuk ({size})? Tindakan ini tidak dapat dibatalkan.",
+  "plugins.retention.confirmAction": "Hapus",
+  "plugins.retention.cleanupDone_other":
+    "Menghapus {count} folder run tidak dirujuk dan membebaskan {size}.",
+  "plugins.retention.cleanupNoneRemoved":
+    "Tidak ada folder yang dihapus (kemungkinan sudah terhapus proses lain).",
+  "plugins.retention.cleanupPartialFail_other":
+    "{count} folder gagal dihapus (berkas mungkin masih digunakan proses lain).",
 };

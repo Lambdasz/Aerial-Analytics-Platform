@@ -2,25 +2,21 @@ use serde_json::json;
 
 use vegetation_condition::domain::{
     bounds_from_aoi, bounds_from_geometry, bounds_from_gps_metadata, cell_dominant, compare_plots,
-    evaluate_plot, generate_zonation, point_in_polygon, polygon_pixel_mask, rank_plots_descending,
-    resolve_bounds, resolve_gsd,
+    evaluate_plot, generate_zonation, generate_zonation_with_aoi, point_in_polygon,
+    polygon_pixel_mask, rank_plots_descending, resolve_bounds, resolve_gsd,
 };
 use vegetation_condition::models::{
     BinaryMask, CanopyContext, GeoBounds, GeoPoint, PlotQuery, PlotResult, RasterExtent,
     ASSUMED_HFOV_DEG,
 };
+use vegetation_condition::views::{clip_ring_to_rect, zonation_geojson_with_aoi};
 
 #[test]
-fn gsd_and_bounds_use_module4_calculators_and_priority_fallbacks() {
+fn gsd_and_bounds_follow_the_priority_fallbacks() {
     let meta_hfov = json!({ "relative_altitude": 100.0 });
     let gsd_hfov = resolve_gsd(&meta_hfov, (4000, 3000)).expect("hfov gsd");
-    let expected_hfov = rgb_vegetation::calculate_gsd_from_hfov(100.0, ASSUMED_HFOV_DEG, 4000);
-    assert!((gsd_hfov - expected_hfov).abs() < 1e-12);
-
-    let meta_focal = json!({ "relative_altitude": 100.0, "focal_length_35mm": 24.0 });
-    let gsd_focal = resolve_gsd(&meta_focal, (4000, 3000)).expect("focal gsd");
-    let expected_focal = rgb_vegetation::calculate_gsd(100.0, 24.0, 4000, 3000);
-    assert!((gsd_focal - expected_focal).abs() < 1e-12);
+    let ground_width_m = 2.0 * 100.0 * (ASSUMED_HFOV_DEG / 2.0).to_radians().tan();
+    assert!((gsd_hfov - ground_width_m / 4000.0).abs() < 1e-12);
 
     let meta_app = json!({ "relative_altitude": 100.0, "focal_length_35mm": 24.0, "gsd_m": 0.02 });
     assert_eq!(resolve_gsd(&meta_app, (4000, 3000)), Some(0.02));
@@ -178,4 +174,131 @@ fn app_footprint_comes_after_the_aoi_and_before_gps() {
         resolve_bounds(&with_aoi, (4000, 3000)),
         Some(GeoBounds([1.0, 0.5, 3.0, 4.0]))
     );
+}
+
+#[test]
+fn triangular_aoi_omits_outside_cells_and_clips_boundary_polygons() {
+    let extent = RasterExtent {
+        bounds: GeoBounds([0.0, 0.0, 4.0, 4.0]),
+        width: 4,
+        height: 4,
+    };
+    let triangle = [(0.0, 0.0), (4.0, 0.0), (0.0, 4.0), (0.0, 0.0)];
+    let keep = polygon_pixel_mask(&extent, &triangle);
+    let expected_aoi_pixels = keep.iter().filter(|&&inside| inside).count();
+    let canopy_data: Vec<u8> = keep.iter().map(|&inside| u8::from(inside)).collect();
+    let canopy = BinaryMask {
+        width: 4,
+        height: 4,
+        data: canopy_data,
+    };
+    let vari = vec![0.4; 16];
+    let classes: Vec<u8> = keep
+        .iter()
+        .map(|&inside| if inside { 3 } else { 0 })
+        .collect();
+    let ctx = CanopyContext {
+        canopy: &canopy,
+        vari_grid: &vari,
+        classes: &classes,
+    };
+
+    let cells = generate_zonation_with_aoi(&ctx, (2, Some(&keep))).expect("triangle zonation");
+    // Top-right cell (row=0, col=1) lies completely outside the triangle (lon + lat > 4).
+    assert_eq!(cells.len(), 3);
+    assert_eq!(
+        cells.iter().map(|c| c.total_pixels).sum::<usize>(),
+        expected_aoi_pixels
+    );
+    assert!(cells.iter().all(|c| c.canopy_pixels == c.total_pixels));
+
+    let geojson = zonation_geojson_with_aoi(&cells, (&extent, Some(&triangle)));
+    let features = geojson["features"].as_array().expect("features array");
+    assert_eq!(features.len(), 3);
+    assert!(features.iter().all(|feature| {
+        let props = &feature["properties"];
+        let ring = feature["geometry"]["coordinates"][0]
+            .as_array()
+            .expect("clipped ring");
+        let closed = ring.len() >= 4 && ring.first() == ring.last();
+        let inside_triangle = ring.iter().all(|pt| {
+            let lon = pt[0].as_f64().expect("lon");
+            let lat = pt[1].as_f64().expect("lat");
+            lon >= -1e-9 && lat >= -1e-9 && lon + lat <= 4.0 + 1e-9
+        });
+        closed
+            && inside_triangle
+            && props["canopy_pct"].as_f64() == Some(100.0)
+            && props["dominant_condition"] == "vigorous"
+            && props["condition_class"] == "vigorous"
+            && props["fill"] == "#10b981"
+            && props["fill-opacity"] == 0.4
+            && props["stroke"] == "#059669"
+    }));
+}
+
+#[test]
+fn small_sub_photo_aoi_restricts_grid_and_geometry_strictly_to_aoi() {
+    let extent = RasterExtent {
+        bounds: GeoBounds([0.0, 0.0, 8.0, 8.0]),
+        width: 8,
+        height: 8,
+    };
+    let small_aoi = [(1.0, 1.0), (3.0, 1.0), (3.0, 3.0), (1.0, 3.0), (1.0, 1.0)];
+    let keep = polygon_pixel_mask(&extent, &small_aoi);
+    let expected_aoi_pixels = keep.iter().filter(|&&inside| inside).count();
+    assert_eq!(expected_aoi_pixels, 4);
+
+    let canopy_data: Vec<u8> = keep.iter().map(|&inside| u8::from(inside)).collect();
+    let canopy = BinaryMask {
+        width: 8,
+        height: 8,
+        data: canopy_data,
+    };
+    let vari = vec![0.10; 64];
+    let classes: Vec<u8> = keep
+        .iter()
+        .map(|&inside| if inside { 2 } else { 0 })
+        .collect();
+    let ctx = CanopyContext {
+        canopy: &canopy,
+        vari_grid: &vari,
+        classes: &classes,
+    };
+
+    let single_cell = generate_zonation_with_aoi(&ctx, (1, Some(&keep))).expect("1x1 sub-photo");
+    assert_eq!(single_cell.len(), 1);
+    assert_eq!(single_cell[0].total_pixels, 4);
+    let single_fc = zonation_geojson_with_aoi(&single_cell, (&extent, Some(&small_aoi)));
+    let single_features = single_fc["features"].as_array().expect("single features");
+    assert_eq!(single_features.len(), 1);
+    assert_eq!(single_features[0]["properties"]["fill"], "#f59e0b");
+
+    let sub_grid = generate_zonation_with_aoi(&ctx, (2, Some(&keep))).expect("2x2 sub-photo");
+    assert_eq!(sub_grid.len(), 4);
+    assert_eq!(
+        sub_grid.iter().map(|c| c.total_pixels).sum::<usize>(),
+        expected_aoi_pixels
+    );
+    let sub_fc = zonation_geojson_with_aoi(&sub_grid, (&extent, Some(&small_aoi)));
+    let sub_features = sub_fc["features"].as_array().expect("sub-grid features");
+    assert_eq!(sub_features.len(), 4);
+    assert!(sub_features.iter().all(|feature| {
+        feature["geometry"]["coordinates"][0]
+            .as_array()
+            .expect("ring")
+            .iter()
+            .all(|pt| {
+                let lon = pt[0].as_f64().expect("lon");
+                let lat = pt[1].as_f64().expect("lat");
+                (1.0 - 1e-9..=3.0 + 1e-9).contains(&lon) && (1.0 - 1e-9..=3.0 + 1e-9).contains(&lat)
+            })
+    }));
+
+    let outside_aoi = [(10.0, 10.0), (12.0, 10.0), (12.0, 12.0), (10.0, 12.0)];
+    let empty_keep = polygon_pixel_mask(&extent, &outside_aoi);
+    assert!(generate_zonation_with_aoi(&ctx, (2, Some(&empty_keep)))
+        .expect("empty AOI")
+        .is_empty());
+    assert!(clip_ring_to_rect(&outside_aoi, [0.0, 0.0, 8.0, 8.0]).is_none());
 }

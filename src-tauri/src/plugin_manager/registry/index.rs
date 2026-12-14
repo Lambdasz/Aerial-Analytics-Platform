@@ -116,17 +116,15 @@ pub fn is_compatible(spec: &InputsSpec, target: &TargetDescriptorDto) -> bool {
         .any(|m| m.eq_ignore_ascii_case(&target.mime_type));
     let granularity_match = spec.granularity.eq_ignore_ascii_case(&target.granularity);
     let aoi_valid = !target.has_aoi || spec.supports_aoi;
-    let metadata_valid = spec.requires_metadata.iter().all(|req| {
-        if req.eq_ignore_ascii_case("gps") {
-            target.has_gps
-        } else if req.eq_ignore_ascii_case("altitude") {
-            target.has_altitude
-        } else if req.eq_ignore_ascii_case("resolution") {
-            target.has_resolution
-        } else {
-            false
-        }
-    });
+    let metadata_valid =
+        spec.requires_metadata
+            .iter()
+            .all(|req| match req.to_ascii_lowercase().as_str() {
+                "gps" => target.has_gps,
+                "altitude" => target.has_altitude,
+                "resolution" => target.has_resolution,
+                _ => false,
+            });
 
     mime_match && granularity_match && aoi_valid && metadata_valid
 }
