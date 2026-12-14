@@ -1,6 +1,7 @@
 import { useEffect, useState, type FC } from "react";
 import { useI18n } from "../../../lib/i18n";
 import type { ProjectImageStats } from "../projectCommands";
+import type { QualityStats } from "../qualityStats";
 import type { SessionStats } from "../sessionStats";
 import { formatRelativeDays, formatTimestamp } from "../sessionStats";
 
@@ -12,6 +13,7 @@ interface SummaryBoxesProps {
   stats: SessionStats;
   sessionStatus: "loading" | "unavailable" | "ready";
   imageStats: ProjectImageStats | undefined;
+  qualityStats: QualityStats | undefined;
 }
 
 interface SummaryTileProps {
@@ -37,6 +39,7 @@ export const SummaryBoxes: FC<SummaryBoxesProps> = ({
   stats,
   sessionStatus,
   imageStats,
+  qualityStats,
 }) => {
   const { t, formatNumber } = useI18n();
   // Held in state (refreshed every minute) so "Today" / "N days ago" stay correct
@@ -53,6 +56,31 @@ export const SummaryBoxes: FC<SummaryBoxesProps> = ({
       : t("m01.summary.sessionsUnavailable");
   const imageCount = imageStats?.imageCount;
   const averageSharpness = imageStats?.averageSharpness;
+  const quality = sessionStatus === "ready" ? qualityStats : undefined;
+  const formatScore = (score: number) => formatNumber(score, { maximumFractionDigits: 2 });
+  const sharpnessRange =
+    quality && quality.minSharpness !== null && quality.maxSharpness !== null
+      ? t("m01.summary.sharpnessRange", {
+          min: formatScore(quality.minSharpness),
+          max: formatScore(quality.maxSharpness),
+        })
+      : undefined;
+  let exposureSubtext: string;
+  if (sessionStatus !== "ready") exposureSubtext = sessionStatusLabel;
+  else if (!quality) exposureSubtext = t("m01.summary.exposureUnavailable");
+  else if (quality.total === 0) exposureSubtext = t("m01.stats.noImages");
+  else if (quality.unassessed > 0) {
+    exposureSubtext = t("m01.summary.exposureBreakdownPending", {
+      over: quality.over,
+      under: quality.under,
+      pending: quality.unassessed,
+    });
+  } else {
+    exposureSubtext = t("m01.summary.exposureBreakdown", {
+      over: quality.over,
+      under: quality.under,
+    });
+  }
 
   return (
     <>
@@ -89,18 +117,19 @@ export const SummaryBoxes: FC<SummaryBoxesProps> = ({
         />
         <SummaryTile
           label={t("m01.summary.averageSharpness")}
-          value={
-            averageSharpness == null
-              ? "—"
-              : formatNumber(averageSharpness, { maximumFractionDigits: 2 })
-          }
+          value={averageSharpness == null ? "—" : formatScore(averageSharpness)}
           subtext={
             imageStats === undefined
               ? t("m01.summary.sharpnessUnavailable")
               : averageSharpness === null
                 ? t("m01.summary.noSharpnessScores")
-                : t("m01.summary.sharpnessAverageHint")
+                : (sharpnessRange ?? t("m01.summary.sharpnessAverageHint"))
           }
+        />
+        <SummaryTile
+          label={t("m01.summary.normalExposure")}
+          value={quality && quality.total > 0 ? `${quality.normal} / ${quality.total}` : "—"}
+          subtext={exposureSubtext}
         />
         <SummaryTile
           label={t("m01.summary.timeRange")}
