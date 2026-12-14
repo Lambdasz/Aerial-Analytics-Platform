@@ -24,7 +24,7 @@ function integerFormat(locale: Locale): Intl.NumberFormat {
 }
 
 /** Pick the message for `key`, honouring `_one` / `_other` plural forms when `count` is given. */
-export function lookup(
+function lookup(
   catalog: Catalog,
   locale: Locale,
   key: string,

@@ -1,24 +1,24 @@
-//! Berkas ini berisi logika matematika murni perhitungan luas poligon bola dan keliling.
+//! Pure mathematical logic for spherical polygon area and perimeter calculation.
 //!
-//! Catatan fungsi bawaan Rust: pemanggilan `f64::to_radians`, `sin`, dan `abs` di berkas ini
-//! merupakan method bawaan pustaka standar Rust (`core::f64`, stabil sejak Rust 1.7.0, ekuivalen
-//! `deg * (PI / 180.0)`), disertai iterator fungsional `core::slice::windows`, `enumerate`,
-//! `fold`, dan `sum`, bukan fungsi buatan sendiri.
+//! Rust built-in note: `f64::to_radians`, `sin`, and `abs` in this file are Rust standard
+//! library methods (`core::f64`, stable since Rust 1.7.0, equivalent to `deg * (PI / 180.0)`),
+//! paired with functional iterators `core::slice::windows`, `enumerate`, `fold`, and `sum`,
+//! rather than custom helpers.
 //!
-//! Komponen dan fungsi yang didefinisikan dalam berkas ini:
-//! - `calculate_area`: Menghitung luas permukaan poligon WGS84 berbasis metode Spherical Excess (zero I/O).
-//! - `calculate_perimeter`: Menghitung keliling total batas luar poligon menggunakan Haversine (zero I/O).
+//! Components and functions defined in this file:
+//! - `calculate_area`: Computes WGS84 polygon surface area using the Spherical Excess method (zero I/O).
+//! - `calculate_perimeter`: Computes total polygon boundary perimeter using Haversine (zero I/O).
 
 use super::haversine_distance_logic::{calculate_distance, EARTH_RADIUS_M};
 use crate::modules::module_03::aoi::aoi_entity_struct::Polygon;
 
-/// Menghitung luas poligon bola (spherical excess).
+/// Computes the spherical polygon area (spherical excess).
 ///
-/// Ring pertama = outer (ditambah), ring berikutnya = hole (dikurangi).
+/// First ring = outer boundary (added), subsequent rings = holes (subtracted).
 ///
 /// # Returns
 ///
-/// Luas dalam satuan **meter persegi**.
+/// Area in **square meters**.
 ///
 /// # Example
 ///
@@ -55,11 +55,11 @@ pub fn calculate_area(polygon: &Polygon) -> f64 {
     total.abs()
 }
 
-/// Menghitung keliling poligon (total panjang batas).
+/// Computes the polygon perimeter (total boundary length).
 ///
 /// # Returns
 ///
-/// Keliling dalam satuan **meter**.
+/// Perimeter in **meters**.
 ///
 /// # Example
 ///

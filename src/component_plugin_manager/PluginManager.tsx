@@ -362,6 +362,7 @@ export function PluginManager() {
         result,
         layerName: structuredLayerName,
         imageId: target?.imageId ?? null,
+        projectId: target?.projectId ?? null,
         sessionId: target?.sessionId ?? null,
         pluginId,
         photoFrame: photoFrameArgs(target?.photoFrame),
@@ -840,17 +841,15 @@ export function PluginManager() {
                   style={{ marginTop: 8 }}
                 />
 
-                {selectedPlugin.source === "user" && (
-                  <Button
-                    intent={Intent.DANGER}
-                    icon="trash"
-                    text={t("plugins.action.uninstall")}
-                    onClick={() => setIsConfirmRemoveOpen(true)}
-                    loading={isRemoving}
-                    fill
-                    style={{ marginTop: 8 }}
-                  />
-                )}
+                <Button
+                  intent={Intent.DANGER}
+                  icon="trash"
+                  text={t("plugins.action.uninstall")}
+                  onClick={() => setIsConfirmRemoveOpen(true)}
+                  loading={isRemoving}
+                  fill
+                  style={{ marginTop: 8 }}
+                />
               </aside>
             )}
           </section>

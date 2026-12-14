@@ -1,11 +1,11 @@
-//! Kontrak data geometri geospasial dasar (RFC 7946 GeoJSON).
+//! Core geospatial geometry data contracts (RFC 7946 GeoJSON).
 //!
-//! Komponen yang didefinisikan dalam berkas ini:
-//! - `SpatialGeometry`: Representasi bentuk geometri GeoJSON (Point, Polygon, LineString).
+//! Components defined in this file:
+//! - `SpatialGeometry`: Representation of GeoJSON geometry shapes (Point, Polygon, LineString).
 
 use serde::{Deserialize, Serialize};
 
-/// Bentuk geometri dari hasil spasial yang didukung (GeoJSON RFC 7946).
+/// Supported geometry shapes for spatial results (GeoJSON RFC 7946).
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(tag = "type")]
 pub enum SpatialGeometry {

@@ -4,6 +4,7 @@
 use crate::modules::module_03::ortho_source::clipper::{
     clip_orthomosaic_for_aoi_single, AoiOrthoClipResult,
 };
+use crate::modules::module_03::MapStore;
 use crate::plugin_manager::error::CommandError;
 
 const MAX_AOI_CLIP_DIMENSION_PX: u32 = 2048;
@@ -12,6 +13,7 @@ const MAX_AOI_CLIP_DIMENSION_PX: u32 = 2048;
 /// single-image plugins can analyse the AOI without loading the full raster.
 #[tauri::command]
 pub async fn prepare_aoi_ortho_clip(
+    map_store: tauri::State<'_, MapStore>,
     ortho_id: String,
     aoi_id: String,
     polygon_coords: Vec<[f64; 2]>,
@@ -19,19 +21,21 @@ pub async fn prepare_aoi_ortho_clip(
     if ortho_id.trim().is_empty() {
         return Err(CommandError {
             code: "INVALID_INPUT".to_string(),
-            message: "ortho_id tidak boleh kosong".to_string(),
+            message: "ortho_id must not be empty".to_string(),
         });
     }
     if polygon_coords.len() < 3 {
         return Err(CommandError {
             code: "INVALID_GEOMETRY".to_string(),
-            message: "Poligon AOI membutuhkan minimal 3 koordinat".to_string(),
+            message: "AOI polygon requires at least 3 coordinates".to_string(),
         });
     }
 
+    let store = map_store.inner().clone();
     tokio::task::spawn_blocking(move || {
         let staging_dir = std::env::temp_dir().join("aap_aoi_clips");
         clip_orthomosaic_for_aoi_single(
+            &store,
             &ortho_id,
             &polygon_coords,
             &staging_dir,
@@ -46,6 +50,6 @@ pub async fn prepare_aoi_ortho_clip(
     .await
     .map_err(|err| CommandError {
         code: "TASK_JOIN_ERROR".to_string(),
-        message: format!("Gagal menjalankan pemotongan AOI: {err}"),
+        message: format!("Failed to execute AOI clip: {err}"),
     })?
 }

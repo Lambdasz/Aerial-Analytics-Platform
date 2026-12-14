@@ -37,7 +37,7 @@ export const AoiGeometryMetricsCard: React.FC<AoiGeometryMetricsCardProps> = ({
       </div>
 
       {!isEditing ? (
-        /* Mode Buat */
+        /* Create Mode */
         hasGeometry ? (
           <div
             style={{
@@ -126,7 +126,7 @@ export const AoiGeometryMetricsCard: React.FC<AoiGeometryMetricsCardProps> = ({
           </div>
         )
       ) : (
-        /* Mode Edit */
+        /* Edit Mode */
         <div
           style={{
             background: "#f8fafc",

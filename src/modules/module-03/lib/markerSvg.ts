@@ -1,7 +1,7 @@
 /**
- * Menghasilkan markup string SVG untuk marker foto drone.
+ * Generates an SVG markup string for a drone photo marker.
  *
- * Fungsi murni deterministik tanpa dependensi React maupun Leaflet DOM.
+ * Pure deterministic function with no React or Leaflet DOM dependencies.
  */
 export function createDroneMarkerSvg(
   headingDeg: number,

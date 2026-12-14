@@ -40,7 +40,7 @@ pub(super) fn stage_plugin_archive(
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|e| PluginError::ArchiveError(format!("Invalid zip archive: {}", e)))?;
 
-    let state_path = resolve_state_path(configured_state_path);
+    let state_path = resolve_state_path(configured_state_path)?;
     let plugins_dir = plugins_dir_from_state_path(&state_path);
     std::fs::create_dir_all(&plugins_dir)
         .map_err(|e| PluginError::Io(format!("Cannot create plugins directory: {}", e)))?;
@@ -100,21 +100,12 @@ pub(super) fn stage_plugin_archive(
 pub(super) fn commit_staged_plugin(
     staged: StagedPluginArchive,
     is_job_active: bool,
-    existing_reg_source: Option<&str>,
     now_iso: &str,
 ) -> Result<PluginBundle, PluginError> {
     let plugin_id = staged.contract.manifest.metadata.id.clone();
     let plugin_version = staged.contract.manifest.metadata.version.clone();
 
-    let store = load_plugin_state(&staged.state_path).unwrap_or_default();
-    let existing_state_source = store.plugins.get(&plugin_id).map(|r| r.source.clone());
-
-    validate_installation_preconditions(
-        &plugin_id,
-        is_job_active,
-        existing_reg_source,
-        existing_state_source.as_ref(),
-    )?;
+    validate_installation_preconditions(&plugin_id, is_job_active)?;
 
     let target_dir = staged.plugins_dir.join(&plugin_id);
     if target_dir.exists() {
@@ -213,21 +204,23 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), PluginError> {
 ///
 /// # Purity
 /// Impure archive extraction and filesystem write/permission helper.
-pub(super) fn verify_and_extract_entry(
-    entry: &mut zip::read::ZipFile,
+pub(super) fn verify_and_extract_entry<R: std::io::Read + ?Sized>(
+    entry: &mut zip::read::ZipFile<'_, R>,
     dest_dir: &Path,
 ) -> Result<PathBuf, PluginError> {
+    let entry_name = entry.name()?;
+
     if let Some(mode) = entry.unix_mode() {
         if (mode & 0o170000) == 0o120000 {
             return Err(PluginError::SecurityViolation(format!(
                 "Symlinks are prohibited in plugin archives: {}",
-                entry.name()
+                entry_name
             )));
         }
     }
 
     let enclosed = entry.enclosed_name().ok_or_else(|| {
-        PluginError::SecurityViolation(format!("Zip-Slip attempt: {}", entry.name()))
+        PluginError::SecurityViolation(format!("Zip-Slip attempt: {}", entry_name))
     })?;
 
     let target_path = dest_dir.join(enclosed);
@@ -235,11 +228,11 @@ pub(super) fn verify_and_extract_entry(
     if !target_path.starts_with(dest_dir) {
         return Err(PluginError::SecurityViolation(format!(
             "Path escapes sandbox: {}",
-            entry.name()
+            entry_name
         )));
     }
 
-    if entry.is_dir() || entry.name().ends_with('/') {
+    if entry.is_dir() || entry_name.ends_with('/') {
         std::fs::create_dir_all(&target_path).map_err(|e| {
             PluginError::Io(format!("Failed to create dir {:?}: {}", target_path, e))
         })?;

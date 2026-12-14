@@ -17,6 +17,12 @@ export interface ParametersSchema {
   parameters: ParameterDefinition[];
 }
 
+export interface PluginConsumptionSummary {
+  from_plugin: string;
+  artifact: string;
+  path_param: string;
+}
+
 export interface PluginSummary {
   id: string;
   name: string;
@@ -27,8 +33,8 @@ export interface PluginSummary {
   tags: string[];
   runtime_type: "python" | "binary" | "wasm";
   enabled: boolean;
-  source: string;
   health_status: "healthy" | "unhealthy" | "unknown";
+  consumes?: PluginConsumptionSummary[];
 }
 
 export interface PluginMetadata {
@@ -146,6 +152,37 @@ export type BatchTargetScope =
 export interface StartPluginBatchRequest {
   scope: BatchTargetScope;
   pluginIds?: string[];
+}
+
+export type BatchDependencyIssueKind =
+  "wrong_order" | "missing_upstream_artifact" | "producer_unavailable";
+
+export interface BatchDependencyIssue {
+  consumerId: string;
+  consumerName: string;
+  producerId: string;
+  producerName: string;
+  artifact: string;
+  kind: BatchDependencyIssueKind;
+  missingImageCount: number;
+  totalImageCount: number;
+}
+
+export interface StoredDependencyStatus {
+  consumerId: string;
+  producerId: string;
+  artifact: string;
+  readyImageCount: number;
+  totalImageCount: number;
+}
+
+export interface BatchPreflightReport {
+  ready: boolean;
+  analysableImageCount: number;
+  skippedDngs: number;
+  storedReady: StoredDependencyStatus[];
+  issues: BatchDependencyIssue[];
+  suggestedPluginIds: string[];
 }
 
 export type ValidationResult<T> =

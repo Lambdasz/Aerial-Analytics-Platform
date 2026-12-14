@@ -39,7 +39,7 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
         borderBottom: "1px solid #f1f5f9",
       }}
     >
-      {/* Urutan */}
+      {/* Order */}
       <td style={{ textAlign: "center", padding: "6px 4px" }}>
         <ButtonGroup minimal>
           <Button icon="chevron-up" small disabled={isFirst} onClick={() => onMove(index, -1)} />
@@ -47,7 +47,7 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
         </ButtonGroup>
       </td>
 
-      {/* Toggle Tampil */}
+      {/* Visibility Toggle */}
       <td style={{ textAlign: "center", padding: "6px 4px" }}>
         <Button
           icon={field.visible ? "eye-open" : "eye-off"}
@@ -59,7 +59,7 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
         />
       </td>
 
-      {/* Label Inline */}
+      {/* Inline Label */}
       <td style={{ padding: "6px 4px" }}>
         <input
           type="text"
@@ -83,7 +83,7 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
         </div>
       </td>
 
-      {/* Unit Inline */}
+      {/* Inline Unit */}
       <td style={{ padding: "6px 4px" }}>
         <input
           type="text"
@@ -125,7 +125,7 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
         </span>
       </td>
 
-      {/* Aksi Hapus */}
+      {/* Delete Action */}
       <td style={{ textAlign: "center", padding: "6px 4px" }}>
         {isCustom ? (
           <Button

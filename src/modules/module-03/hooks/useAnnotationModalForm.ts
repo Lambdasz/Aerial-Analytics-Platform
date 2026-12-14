@@ -15,8 +15,8 @@ export interface UseAnnotationModalFormOptions {
 }
 
 /**
- * Controller hook untuk form modal anotasi spasial.
- * Mengelola state input teks, tipe geometri, koordinat (peta / manual), validasi, dan persistensi.
+ * Controller hook for the spatial annotation modal form.
+ * Manages text input state, geometry type, coordinates (map / manual), validation, and persistence.
  */
 export function useAnnotationModalForm({
   map,
@@ -205,12 +205,13 @@ export function useAnnotationModalForm({
         .filter((l) => l.length > 0);
       const parsedPoints: [number, number][] = lines.map((line) => {
         const parts = line.split(/[,\s]+/).filter(Boolean);
-        if (parts.length < 2) throw new Error("Format baris harus 'lat, lng'");
+        if (parts.length < 2) throw new Error("Row format must be 'lat, lng'");
         const lat = parseFloat(parts[0]);
         const lng = parseFloat(parts[1]);
-        if (Number.isNaN(lat) || Number.isNaN(lng)) throw new Error("Koordinat bukan angka valid");
+        if (Number.isNaN(lat) || Number.isNaN(lng))
+          throw new Error("Coordinates must be valid numbers");
         if (lat < -90 || lat > 90 || lng < -180 || lng > 180)
-          throw new Error("Koordinat di luar rentang WGS84");
+          throw new Error("Coordinates out of WGS84 range");
         return [lng, lat];
       });
 

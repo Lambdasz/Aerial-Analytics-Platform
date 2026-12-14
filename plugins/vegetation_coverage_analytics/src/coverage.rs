@@ -41,12 +41,15 @@ pub fn area_metrics(coverage: &Coverage, gsd_m: Option<f64>) -> (Option<f64>, Op
 }
 
 /// Low/medium/high classification from user thresholds. Pure Function.
+#[allow(clippy::manual_range_contains)]
 pub fn classify_coverage(
     coverage_percentage: f64,
     low_threshold: f64,
     medium_threshold: f64,
 ) -> Result<String> {
-    if !(0.0..=100.0).contains(&low_threshold) || !(0.0..=100.0).contains(&medium_threshold) {
+    if !(low_threshold >= 0.0 && low_threshold <= 100.0)
+        || !(medium_threshold >= 0.0 && medium_threshold <= 100.0)
+    {
         return Err(PluginError::Value(
             "coverage thresholds must be between 0 and 100".into(),
         ));
@@ -148,6 +151,10 @@ mod tests {
         assert_eq!(classify_coverage(50.0, 20.0, 50.0).unwrap(), "medium");
         assert_eq!(classify_coverage(50.1, 20.0, 50.0).unwrap(), "high");
         assert!(classify_coverage(10.0, 60.0, 40.0).is_err());
+        assert!(classify_coverage(10.0, f64::NAN, 50.0).is_err());
+        assert!(classify_coverage(10.0, 20.0, f64::NAN).is_err());
+        assert!(classify_coverage(10.0, f64::NEG_INFINITY, 50.0).is_err());
+        assert!(classify_coverage(10.0, 20.0, f64::INFINITY).is_err());
     }
 
     #[test]

@@ -47,8 +47,7 @@ pub(crate) async fn reload_plugins_internal(
     Ok(summaries)
 }
 
-/// Rebuilds the registry from the built-in folder recorded at startup and the
-/// user folder holding `state_path`.
+/// Rebuilds the registry from the writable plugins folder holding `state_path`.
 ///
 /// # Purity
 /// Impure filesystem I/O: inspects parent directory and scans plugin bundles on disk.
@@ -56,14 +55,11 @@ fn rescan_plugins_from_state_path(state_path: Option<&Path>) -> PluginRegistry {
     if let Some(state_path) = state_path {
         if let Some(parent) = state_path.parent() {
             if parent.is_dir() {
-                return crate::init_plugin_registry_from_roots(
-                    super::roots::builtin_plugins_dir(),
-                    parent,
-                );
+                return crate::init_plugin_registry_from_dir(parent);
             }
         }
     }
-    crate::init_plugin_registry()
+    PluginRegistry::new()
 }
 
 /// Internal helper to rescan the plugins directory, honoring custom `state_path` if configured.

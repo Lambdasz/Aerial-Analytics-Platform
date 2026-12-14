@@ -1,63 +1,63 @@
-//! Berkas ini berisi definisi struct DTO (Data Transfer Object) untuk pengukuran geometri spasial.
+//! DTO (Data Transfer Object) struct definitions for spatial geometry measurements.
 //!
-//! Komponen dan tipe data yang didefinisikan dalam berkas ini:
-//! - `MeasureDistanceRequest`: Parameter koordinat dua titik [longitude, latitude] untuk hitung jarak.
-//! - `MeasureDistanceResponse`: Hasil perhitungan jarak dalam satuan meter.
-//! - `MeasureAreaRequest`: Parameter poligon GeoJSON untuk hitung luas.
-//! - `MeasureAreaResponse`: Hasil perhitungan luas dalam meter persegi.
-//! - `MeasurePerimeterRequest`: Parameter poligon GeoJSON untuk hitung keliling.
-//! - `MeasurePerimeterResponse`: Hasil perhitungan keliling dalam satuan meter.
+//! Components and data types defined in this file:
+//! - `MeasureDistanceRequest`: Two `[longitude, latitude]` coordinate points for distance calculation.
+//! - `MeasureDistanceResponse`: Computed distance result in meters.
+//! - `MeasureAreaRequest`: GeoJSON polygon payload for area calculation.
+//! - `MeasureAreaResponse`: Computed area result in square meters.
+//! - `MeasurePerimeterRequest`: GeoJSON polygon payload for perimeter calculation.
+//! - `MeasurePerimeterResponse`: Computed perimeter result in meters.
 
 use serde::{Deserialize, Serialize};
 
 use crate::modules::module_03::aoi::aoi_entity_struct::{Coordinate, Polygon};
 
-/// Parameter permintaan untuk mengukur jarak lingkaran besar (*great-circle distance*) antara dua titik.
+/// Request payload for measuring the great-circle distance between two points.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MeasureDistanceRequest {
-    /// Titik koordinat awal `[longitude, latitude]` dalam format derajat desimal WGS84.
+    /// Starting coordinate point `[longitude, latitude]` in WGS84 decimal degrees.
     pub point_a: Coordinate,
-    /// Titik koordinat tujuan `[longitude, latitude]` dalam format derajat desimal WGS84.
+    /// Destination coordinate point `[longitude, latitude]` in WGS84 decimal degrees.
     pub point_b: Coordinate,
 }
 
-/// Hasil pengukuran jarak lingkaran besar antara dua titik.
+/// Result of measuring the great-circle distance between two points.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MeasureDistanceResponse {
-    /// Jarak terhitung dalam satuan meter (`m`).
+    /// Computed distance in meters (`m`).
     pub distance_meters: f64,
 }
 
-/// Parameter permintaan untuk mengukur luas poligon pada permukaan lengkung bumi.
+/// Request payload for measuring the area of a polygon on Earth's curved surface.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MeasureAreaRequest {
-    /// Koordinat poligon berformat GeoJSON RFC 7946 (cincin luar dan lubang opsional).
+    /// Polygon coordinates in RFC 7946 GeoJSON format (outer ring and optional holes).
     pub polygon: Polygon,
 }
 
-/// Hasil pengukuran luas poligon.
+/// Result of measuring polygon area.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MeasureAreaResponse {
-    /// Luas area terhitung dalam satuan meter persegi (`m²`).
+    /// Computed area in square meters (`m²`).
     pub area_square_meters: f64,
 }
 
-/// Parameter permintaan untuk mengukur panjang keliling poligon.
+/// Request payload for measuring polygon perimeter length.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MeasurePerimeterRequest {
-    /// Koordinat poligon berformat GeoJSON RFC 7946 (cincin luar dan lubang opsional).
+    /// Polygon coordinates in RFC 7946 GeoJSON format (outer ring and optional holes).
     pub polygon: Polygon,
 }
 
-/// Hasil pengukuran keliling poligon.
+/// Result of measuring polygon perimeter.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MeasurePerimeterResponse {
-    /// Total keliling terhitung dalam satuan meter (`m`).
+    /// Total computed perimeter in meters (`m`).
     pub perimeter_meters: f64,
 }

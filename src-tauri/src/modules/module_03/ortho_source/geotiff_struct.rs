@@ -1,10 +1,10 @@
-//! Berkas ini mendefinisikan struktur data header dan georeferensi GeoTIFF.
+//! GeoTIFF header and georeferencing data structures.
 //!
-//! Komponen yang didefinisikan dalam berkas ini:
-//! - `GeoTiffHeaderSummary`: Ringkasan header berkas GeoTIFF setelah validasi fast-fail.
-//! - `GeoTiffGeoreference`: Informasi proyeksi CRS dan bounding box WGS84 hasil ekstraksi tag GeoTIFF.
+//! Components defined in this file:
+//! - `GeoTiffHeaderSummary`: Summary of a GeoTIFF file header after fast-fail validation.
+//! - `GeoTiffGeoreference`: CRS projection and WGS84 bounding box information extracted from GeoTIFF tags.
 
-/// Ringkasan header berkas GeoTIFF setelah validasi awal.
+/// Summary of a GeoTIFF file header after initial validation.
 #[derive(Debug, Clone)]
 pub struct GeoTiffHeaderSummary {
     pub width: u32,
@@ -16,7 +16,7 @@ pub struct GeoTiffHeaderSummary {
     pub is_min_is_white: bool,
 }
 
-/// Informasi georeferensi yang diekstrak dari tag GeoTIFF.
+/// Georeferencing information extracted from GeoTIFF tags.
 #[derive(Debug, Clone)]
 pub struct GeoTiffGeoreference {
     pub crs_code: u32,

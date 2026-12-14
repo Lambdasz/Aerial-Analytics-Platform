@@ -28,9 +28,9 @@ export interface UseAnnotationMapPickerReturn {
 }
 
 /**
- * Custom hook untuk mengelola interaksi pemungutan lokasi/geometri pada peta Leaflet dan Geoman.
- * Menangani cursor crosshair, event map click, event pm:create Geoman,
- * sinkronisasi preview layer sementara, dan event window picking.
+ * Custom hook for managing location/geometry picking interactions on the Leaflet and Geoman map.
+ * Handles the crosshair cursor, map click events, Geoman `pm:create` events,
+ * temporary preview layer synchronization, and window picking events.
  */
 export function useAnnotationMapPicker({
   map,
@@ -45,7 +45,7 @@ export function useAnnotationMapPicker({
   const [isPickingLocation, setIsPickingLocation] = useState(false);
   const [isTemporarilyClosedForMap, setIsTemporarilyClosedForMap] = useState(false);
 
-  // Sinkronisasi state saat isOpen berubah (hindari setState dalam effect)
+  // Sync state when isOpen changes (avoid setState inside an effect)
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   if (isOpen !== prevIsOpen) {
     setPrevIsOpen(isOpen);
@@ -55,7 +55,7 @@ export function useAnnotationMapPicker({
     }
   }
 
-  // Ref layer pratinjau sementara di peta Leaflet
+  // Ref for the temporary preview layer on the Leaflet map
   const previewLayerRef = useRef<L.Layer | null>(null);
 
   const clearPreviewLayer = useCallback(() => {
@@ -75,7 +75,7 @@ export function useAnnotationMapPicker({
     onDrawingStateChange?.(false, geomType);
   }, [map, geomType, onDrawingStateChange]);
 
-  // Bersihkan interaksi peta eksternal saat modal ditutup
+  // Clean up external map interactions when the modal closes
   useEffect(() => {
     if (!isOpen) {
       clearPreviewLayer();
@@ -86,7 +86,7 @@ export function useAnnotationMapPicker({
     }
   }, [isOpen, map, clearPreviewLayer]);
 
-  // Mode Titik: Listener klik pada peta
+  // Point mode: map click listener
   useEffect(() => {
     if (!map || !isPickingLocation || geomType !== "Point") return;
 
@@ -114,7 +114,7 @@ export function useAnnotationMapPicker({
     };
   }, [map, isPickingLocation, geomType, onDrawingStateChange, onGeometryPicked, onError]);
 
-  // Mode Garis & Poligon: Listener Geoman pm:create
+  // Line & Polygon mode: Geoman pm:create listener
   useEffect(() => {
     if (!map) return;
 
@@ -164,7 +164,7 @@ export function useAnnotationMapPicker({
     };
   }, [map, isPickingLocation, geomType, onDrawingStateChange, onGeometryPicked, onError]);
 
-  // Sinkronisasi layer pratinjau sementara di peta saat koordinat berubah
+  // Sync the temporary preview layer on the map when coordinates change
   useEffect(() => {
     if (!map) return;
 
@@ -246,7 +246,7 @@ export function useAnnotationMapPicker({
     }
   }, [map, draftGeometry, isPickingLocation, geomType, coordMode, clearPreviewLayer]);
 
-  // Event listener eksternal untuk pembatalan atau penyelesaian picking dari sidebar banner
+  // External event listeners for cancelling or finishing picking from the sidebar banner
   useEffect(() => {
     const handleCancelPicking = () => {
       stopPicking();
@@ -265,7 +265,7 @@ export function useAnnotationMapPicker({
     };
   }, [stopPicking]);
 
-  // Bersihkan preview layer saat unmount
+  // Clean up preview layer on unmount
   useEffect(() => {
     return () => {
       clearPreviewLayer();
@@ -295,7 +295,7 @@ export function useAnnotationMapPicker({
     onDrawingStateChange?.(true, geomType);
 
     if (geomType === "Point") {
-      // Map on click listener akan aktif via effect
+      // Map click listener is activated via effect
     } else if (geomType === "LineString") {
       map.pm?.enableDraw?.("Line", {
         pathOptions: {

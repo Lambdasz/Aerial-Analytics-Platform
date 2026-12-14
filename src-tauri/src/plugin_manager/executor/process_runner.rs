@@ -66,10 +66,7 @@ fn process_group_of(pid: u32) -> Option<u32> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     // Fields after the parenthesised command name: state ppid pgrp ...
     let after_comm = stat.rsplit_once(')')?.1;
-    let mut fields = after_comm.split_whitespace();
-    let _state = fields.next()?;
-    let _ppid = fields.next()?;
-    fields.next()?.parse().ok()
+    after_comm.split_whitespace().nth(2)?.parse().ok()
 }
 
 /// Non-Unix stub for process group lookup.
@@ -83,20 +80,88 @@ fn process_group_of(_pid: u32) -> Option<u32> {
 
 /// Error text for a binary plugin whose entrypoint file does not exist.
 ///
-/// Says how to fix it, because "unhealthy" alone leaves a new user stuck: a
-/// built-in plugin in a checkout has not been built yet, and a `.zip` plugin
-/// was packed without the binary for this system.
+/// Says how to fix it, because "unhealthy" alone leaves a new user stuck: a `.zip`
+/// plugin may have been packed without the binary for this system.
 ///
 /// # Purity
 /// Pure string formatting.
 pub(crate) fn missing_binary_message(bin_path: &Path) -> String {
     format!(
-        "Plugin binary not found: {bin_path:?}. In a source checkout, build the \
-         built-in plugins with `npm run plugins:build`. A plugin installed from \
-         a .zip must contain its binary for this system ({os}/{arch}).",
+        "Plugin binary not found: {bin_path:?}. A plugin installed from a .zip \
+         must contain its binary for this system ({os}/{arch}). When packaging from \
+         a source checkout, run `npm run plugins:build` before `npm run plugins:pack`.",
         os = std::env::consts::OS,
         arch = std::env::consts::ARCH,
     )
+}
+
+/// Program and leading arguments needed to start a plugin entrypoint.
+struct PluginProgram {
+    program: PathBuf,
+    leading_args: Vec<PathBuf>,
+}
+
+impl PluginProgram {
+    fn into_command(self) -> tokio::process::Command {
+        let mut command = tokio::process::Command::new(self.program);
+        command.args(self.leading_args);
+        command
+    }
+}
+
+/// Interpreter and script for a Python plugin; prefers the plugin's own venv.
+///
+/// # Purity
+/// Impure: probes the venv and the script on disk.
+fn python_program(plugin_dir: &Path, entrypoint: &str) -> Result<PluginProgram, PluginError> {
+    let venv_python = if cfg!(windows) {
+        plugin_dir.join(".venv").join("Scripts").join("python.exe")
+    } else {
+        plugin_dir.join(".venv").join("bin").join("python")
+    };
+
+    let interpreter = if venv_python.exists() {
+        venv_python
+    } else if cfg!(windows) {
+        PathBuf::from("python")
+    } else {
+        PathBuf::from("python3")
+    };
+
+    let script_path = plugin_dir.join(entrypoint);
+    if !script_path.exists() {
+        return Err(PluginError::SpawnFailed(format!(
+            "Plugin Python entrypoint script not found: {:?}",
+            script_path
+        )));
+    }
+
+    Ok(PluginProgram {
+        program: interpreter,
+        leading_args: vec![script_path],
+    })
+}
+
+/// Executable path of a binary plugin; on Windows an `.exe` sibling wins when
+/// the entrypoint has no extension.
+///
+/// # Purity
+/// Impure: probes the candidate paths on disk.
+fn binary_program(plugin_dir: &Path, entrypoint: &str) -> Result<PluginProgram, PluginError> {
+    let plain = plugin_dir.join(entrypoint);
+    let exe_candidate = (cfg!(windows) && !entrypoint.ends_with(".exe"))
+        .then(|| plugin_dir.join(format!("{}.exe", entrypoint)))
+        .filter(|candidate| candidate.exists());
+    let bin_path = exe_candidate.unwrap_or(plain);
+
+    if !bin_path.exists() {
+        return Err(PluginError::SpawnFailed(missing_binary_message(&bin_path)));
+    }
+
+    Ok(PluginProgram {
+        program: bin_path,
+        leading_args: Vec::new(),
+    })
 }
 
 /// Builds a cross-platform `tokio::process::Command` for a Python or native binary plugin
@@ -118,49 +183,9 @@ pub(crate) fn build_plugin_command(
     let absolute_dir = std::path::absolute(plugin_dir).unwrap_or_else(|_| plugin_dir.to_path_buf());
     let plugin_dir = absolute_dir.as_path();
 
-    let mut cmd = match runtime_type {
-        "python" => {
-            let venv_python = if cfg!(windows) {
-                plugin_dir.join(".venv").join("Scripts").join("python.exe")
-            } else {
-                plugin_dir.join(".venv").join("bin").join("python")
-            };
-
-            let interpreter = if venv_python.exists() {
-                venv_python
-            } else if cfg!(windows) {
-                PathBuf::from("python")
-            } else {
-                PathBuf::from("python3")
-            };
-
-            let script_path = plugin_dir.join(entrypoint);
-            if !script_path.exists() {
-                return Err(PluginError::SpawnFailed(format!(
-                    "Plugin Python entrypoint script not found: {:?}",
-                    script_path
-                )));
-            }
-
-            let mut command = tokio::process::Command::new(interpreter);
-            command.arg(&script_path);
-            command
-        }
-        "binary" => {
-            let mut bin_path = plugin_dir.join(entrypoint);
-            if cfg!(windows) && !entrypoint.ends_with(".exe") {
-                let exe_candidate = plugin_dir.join(format!("{}.exe", entrypoint));
-                if exe_candidate.exists() {
-                    bin_path = exe_candidate;
-                }
-            }
-
-            if !bin_path.exists() {
-                return Err(PluginError::SpawnFailed(missing_binary_message(&bin_path)));
-            }
-
-            tokio::process::Command::new(&bin_path)
-        }
+    let program = match runtime_type {
+        "python" => python_program(plugin_dir, entrypoint)?,
+        "binary" => binary_program(plugin_dir, entrypoint)?,
         other => {
             return Err(PluginError::SpawnFailed(format!(
                 "Unsupported runtime type: '{}'",
@@ -169,6 +194,9 @@ pub(crate) fn build_plugin_command(
         }
     };
 
+    // `Command`'s builder methods take `&mut self`, so the one binding below
+    // is the only mutation left in this function.
+    let mut cmd = program.into_command();
     cmd.args(args)
         .current_dir(plugin_dir)
         .stdout(std::process::Stdio::piped())

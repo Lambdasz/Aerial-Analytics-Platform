@@ -1,34 +1,33 @@
-//! Berkas ini mendefinisikan struktur data metadata dan entitas inti citra ortomosaik dan raster.
+//! Metadata data structures and core entities for orthomosaic and raster imagery.
 //!
-//! Daftar Tipe Data & Struktur:
-//! - `ImageCategory`: Enum kategori citra (`Ortho`, `Raster`, `Tiff`).
-//! - `ImportBoundsPayload`: Parameter bounds manual (west, south, east, north).
-//! - `ImportDualModePayload`: Payload fleksibel untuk mode impor Opsi A (citra+georef) dan Opsi B (GeoTIFF).
-//! - `GeorefSource`: Enum sumber georeferensi citra (`WorldFile`, `Exif`, `Sidecar`, `InternalGeoTiff`, `Manual`).
-//! - `BoundsMetadata`: Metadata koordinat batas geografis WGS84.
-//! - `TechnicalMetadata`: Metadata teknis citra (dimensi, format, resolusi GSD, ukuran berkas).
-//! - `StoredImageMetadata`: Entitas lengkap citra tersimpan di disk `map_storage/images/`.
-//! - `UpdateOrthoImagePayload`: Parameter pembaruan nama layer atau batas bounds citra.
-//! - `JobRecord`: Struktur pelacak progres asynchronous background job.
-//! - `DeleteOrthoSummary`: Ringkasan dependensi citra sebelum proses penghapusan.
+//! Data Types & Structs:
+//! - `ImageCategory`: Image category enum (`Ortho`, `Raster`, `Tiff`).
+//! - `ImportBoundsPayload`: Manual bounding box parameters (west, south, east, north).
+//! - `ImportDualModePayload`: Flexible payload for Option A (image+georef) and Option B (GeoTIFF) import modes.
+//! - `BoundsMetadata`: WGS84 geographic boundary coordinate metadata.
+//! - `TechnicalMetadata`: Technical image metadata (dimensions, format, file sizes, bounds, CRS).
+//! - `StoredImageMetadata`: Complete stored image entity in `map_storage/images/`.
+//! - `UpdateOrthoImagePayload`: Parameters for updating an image's layer name or bounds.
+//! - `JobRecord`: Progress tracking structure for asynchronous background import jobs.
+//! - `DeleteOrthoSummary`: Summary of image cascade dependencies prior to deletion.
 
 use serde::{Deserialize, Serialize};
 
-/// Kategori citra yang didukung oleh sistem penyimpanan.
+/// Image categories supported by the storage system.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ImageCategory {
-    /// Citra Orthomosaic Berkoordinat (WGS84)
+    /// Georeferenced Orthomosaic Image (WGS84)
     #[serde(rename = "ortho")]
     Ortho,
-    /// Citra Raster Standar
+    /// Standard Raster Image
     #[serde(rename = "raster")]
     Raster,
-    /// Backward-compatibility fallback jika ada entitas lama
+    /// Backward-compatibility fallback for legacy entities
     #[serde(rename = "tiff")]
     Tiff,
 }
 
-/// Parameter koordinat bounding box manual untuk impor citra.
+/// Manual bounding box coordinate parameters for image import.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ImportBoundsPayload {
     pub west: f64,
@@ -37,31 +36,34 @@ pub struct ImportBoundsPayload {
     pub north: f64,
 }
 
-/// Payload impor citra dual-mode (Opsi A: Citra + Metadata, Opsi B: TIFF -> Konversi).
+/// Dual-mode image import payload (Option A: Image + Metadata, Option B: TIFF -> Conversion).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ImportDualModePayload {
-    /// Mode impor: "A" (Citra + Metadata) atau "B" (TIFF -> Konversi)
+    /// Import mode: "A" (Image + Metadata) or "B" (TIFF -> Conversion)
     pub mode: String,
-    /// Path berkas sumber di disk lokal
+    /// Source file path on local disk
     pub file_path: String,
-    /// Simpan berkas asli ke folder images/{id}/ (default true untuk Opsi A, false untuk Opsi B)
+    /// Whether to save the original file to images/{id}/ (default true for Option A, false for Option B)
     #[serde(default)]
     pub save_original: bool,
-    /// Koordinat bounding box manual jika tidak ada world file / GeoKeys
+    /// Manual bounding box coordinates if no world file / GeoKeys are available
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manual_bounds: Option<ImportBoundsPayload>,
-    /// Nama kustom opsional dari pengguna
+    /// Optional custom filename provided by the user
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_filename: Option<String>,
+    /// Module 1 project ID owning this orthomosaic image
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
 }
 
-/// Status dan catatan pekerjaan impor yang disimpan pada tabel SQLite `import_job`.
+/// Import job status and record stored in the SQLite `import_job` table.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct JobRecord {
     pub job_id: String,
     /// "running", "completed", "failed", "cancelled", "interrupted"
     pub status: String,
-    /// Tahap aktif: "validasi", "salin_asli", "dekompresi", "resampling", "loop_adaptif", "registrasi", "selesai"
+    /// Active stage: "validasi", "salin_asli", "dekompresi", "resampling", "loop_adaptif", "registrasi", "selesai"
     pub stage: String,
     pub progress_percent: f64,
     pub message: String,
@@ -73,7 +75,7 @@ pub struct JobRecord {
     pub result_image_id: Option<String>,
 }
 
-/// Ringkasan metadata EXIF kamera drone (hanya titik posisi kamera, bukan bounding box).
+/// Drone camera EXIF metadata summary (single camera position point only, not a bounding box).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExifSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -90,7 +92,7 @@ pub struct ExifSummary {
     pub gps_altitude_agl_m: Option<f64>,
 }
 
-/// Detail teknis file GeoTIFF yang diproses pada Opsi B.
+/// Technical details of a GeoTIFF file processed in Option B.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TiffTechnicalDetails {
     pub bands: u32,
@@ -109,7 +111,7 @@ pub struct TiffTechnicalDetails {
     pub software: Option<String>,
 }
 
-/// Informasi sumber batas koordinat untuk arsip `TechnicalMetadata` pada tabel SQLite `ortho_image`.
+/// Coordinate bounds source info for `TechnicalMetadata` archived in the SQLite `ortho_image` table.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct BoundsMetadata {
     pub south: f64,
@@ -120,13 +122,13 @@ pub struct BoundsMetadata {
     pub source: String,
 }
 
-/// Metadata teknis detail yang disimpan pada kolom `technical_metadata` tabel SQLite `ortho_image`.
+/// Detailed technical metadata stored in the `technical_metadata` column of the SQLite `ortho_image` table.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TechnicalMetadata {
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
     pub image_id: String,
-    /// "A" atau "B"
+    /// "A" or "B"
     pub import_mode: String,
     pub source_format: String,
     pub source_filename: String,
@@ -146,13 +148,15 @@ pub struct TechnicalMetadata {
     pub warnings: Vec<String>,
 }
 
-/// Metadata citra yang berhasil disimpan di dalam storage atomic.
+/// Metadata for an image stored in atomic storage.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StoredImageMetadata {
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
     #[serde(default)]
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
     pub filename: String,
     pub category: ImageCategory,
     pub extension: String,
@@ -180,7 +184,7 @@ pub struct StoredImageMetadata {
     pub is_corrupted: Option<bool>,
 }
 
-/// Parameter pembaruan metadata citra orthomosaic.
+/// Parameters for updating orthomosaic image metadata.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UpdateOrthoImagePayload {
     pub id: String,
@@ -196,13 +200,12 @@ pub struct UpdateOrthoImagePayload {
     pub north: Option<f64>,
 }
 
-/// Ringkasan dampak penghapusan data cascade citra orthomosaic.
+/// Summary of cascade deletion impact for an orthomosaic image.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DeleteOrthoSummary {
     pub id: String,
     pub image_deleted: bool,
     pub layer_deleted: bool,
-    pub annotations_deleted_count: usize,
 }
 
 /// Returns the default schema version (1) for stored orthomosaic metadata.

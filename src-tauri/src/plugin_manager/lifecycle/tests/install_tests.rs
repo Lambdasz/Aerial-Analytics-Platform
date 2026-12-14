@@ -6,11 +6,10 @@ use zip::write::SimpleFileOptions;
 use crate::plugin_manager::error::PluginError;
 use crate::plugin_manager::lifecycle::install_plugin_internal;
 use crate::plugin_manager::lifecycle::state_io::load_plugin_state;
-use crate::plugin_manager::models::PluginSource;
 
 use super::fixtures::{
     create_legacy_json_zip_archive, create_test_app_state, create_valid_nested_zip_archive,
-    create_valid_zip_archive, insert_running_job, make_bundle,
+    create_valid_zip_archive, insert_running_job,
 };
 
 #[tokio::test]
@@ -24,7 +23,6 @@ async fn test_install_plugin_success() {
         .await
         .expect("installation should succeed");
     assert_eq!(summary.id, "user-test-plugin");
-    assert_eq!(summary.source, "user");
     assert!(summary.enabled);
 
     // Registry verification
@@ -42,7 +40,6 @@ async fn test_install_plugin_success() {
     let state_path = temp_dir.path().join("plugin_state.yaml");
     let store = load_plugin_state(&state_path).unwrap();
     let rec = store.plugins.get("user-test-plugin").unwrap();
-    assert_eq!(rec.source, PluginSource::User);
     assert!(rec.enabled);
 }
 
@@ -57,7 +54,6 @@ async fn test_install_plugin_nested_dir_success() {
         .await
         .expect("nested plugin.yaml installation should succeed");
     assert_eq!(summary.id, "nested-test-plugin");
-    assert_eq!(summary.source, "user");
     assert!(summary.enabled);
 
     let target_dir = temp_dir.path().join("nested-test-plugin");
@@ -123,25 +119,27 @@ async fn test_install_plugin_zip_slip_rejected() {
 }
 
 #[tokio::test]
-async fn test_install_plugin_cannot_overwrite_builtin() {
+async fn test_install_plugin_overwrites_existing_plugin_when_idle() {
     let temp_dir = tempdir().unwrap();
     let app_state = create_test_app_state(temp_dir.path());
+    let zip_path = temp_dir.path().join("first.zip");
+    create_valid_zip_archive(&zip_path, "replaceable-plugin");
 
-    // Pre-register builtin plugin
-    {
-        let mut reg = app_state.plugins.write().await;
-        reg.register(make_bundle(
-            "builtin-plugin",
-            "builtin",
-            temp_dir.path().join("builtin-plugin"),
-        ));
-    }
+    install_plugin_internal(&zip_path, &app_state)
+        .await
+        .expect("initial install should succeed");
 
-    let zip_path = temp_dir.path().join("overwrite.zip");
-    create_valid_zip_archive(&zip_path, "builtin-plugin");
+    let target_dir = temp_dir.path().join("replaceable-plugin");
+    std::fs::write(target_dir.join("stale.txt"), b"old file").unwrap();
 
-    let res = install_plugin_internal(&zip_path, &app_state).await;
-    assert!(matches!(res, Err(PluginError::SecurityViolation(_))));
+    let overwrite_zip = temp_dir.path().join("overwrite.zip");
+    create_valid_zip_archive(&overwrite_zip, "replaceable-plugin");
+    let summary = install_plugin_internal(&overwrite_zip, &app_state)
+        .await
+        .expect("overwriting existing idle plugin should succeed");
+    assert_eq!(summary.id, "replaceable-plugin");
+    assert!(!target_dir.join("stale.txt").exists());
+    assert!(target_dir.join("plugin.yaml").exists());
 }
 
 #[tokio::test]

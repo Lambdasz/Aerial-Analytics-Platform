@@ -1,8 +1,8 @@
-//! Utilitas umum untuk resolusi direktori penyimpanan biner Modul 03 di luar folder repositori.
+//! Common utilities for resolving Module 03's binary storage directory outside the repository folder.
 //!
-//! Seluruh metadata persisten Modul 03 disimpan di database SQLite (`aerial.db`) via Diesel ORM,
-//! sedangkan direktori `<app-data-dir>/map_storage` hanya menampung berkas biner citra
-//! (`images/{id}/original.*`, `display.*`) dan lock file single-instance (`.app.lock`).
+//! All persistent Module 03 metadata is stored in the SQLite database (`aerial.db`) via Diesel ORM,
+//! while `<app-data-dir>/map_storage` holds only binary image files
+//! (`images/{id}/original.*`, `display.*`) and the single-instance lock file (`.app.lock`).
 
 use std::fs;
 use std::path::PathBuf;
@@ -10,18 +10,18 @@ use std::sync::OnceLock;
 
 static APP_STORAGE_ROOT: OnceLock<PathBuf> = OnceLock::new();
 
-/// Menetapkan root penyimpanan biner runtime Modul 03 (dipanggil sekali saat startup ke `<app-data-dir>/map_storage`).
+/// Sets Module 03's runtime binary storage root (called once at startup with `<app-data-dir>/map_storage`).
 pub fn init_storage_root(path: PathBuf) {
     let _ = fs::create_dir_all(&path);
     let _ = APP_STORAGE_ROOT.set(path);
 }
 
-/// Mengembalikan path root penyimpanan biner Modul 03 tanpa pernah membuat folder `map_storage` di root repo.
+/// Returns Module 03's binary storage root path without ever creating a `map_storage` folder in the repo root.
 ///
-/// Hierarki resolusi:
-/// 1. Environment variable `AAP_STORAGE_DIR` (prioritas utama untuk testing / custom).
-/// 2. Path yang diinisialisasi via `init_storage_root` (`<app-data-dir>/map_storage`).
-/// 3. Fallback direktori temp OS (`<temp_dir>/aerial-analytics-map-storage`).
+/// Resolution hierarchy:
+/// 1. `AAP_STORAGE_DIR` environment variable (highest priority for testing / custom setups).
+/// 2. Path initialized via `init_storage_root` (`<app-data-dir>/map_storage`).
+/// 3. OS temp directory fallback (`<temp_dir>/aerial-analytics-map-storage`).
 pub fn get_storage_root() -> PathBuf {
     if let Ok(custom_dir) = std::env::var("AAP_STORAGE_DIR") {
         let path = PathBuf::from(custom_dir);
@@ -39,7 +39,7 @@ pub fn get_storage_root() -> PathBuf {
     fallback
 }
 
-/// Sanitasi string ID atau nama file agar aman digunakan pada filesystem.
+/// Sanitizes an ID string or filename so it is safe to use on the filesystem.
 pub fn sanitize_filename(id: &str) -> String {
     let sanitized: String = id
         .chars()

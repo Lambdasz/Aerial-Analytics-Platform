@@ -1,6 +1,11 @@
 # Technical Reference
 
-`Aerial-Analytics-Platform-Technical-Reference.pdf` is the printable technical reference. The diagrams cover analyst use cases, plugin execution across process boundaries, and the path from imported imagery to published results and reporting.
+`Aerial-Analytics-Platform-Technical-Reference.pdf` is the printable technical reference. The
+diagrams cover analyst use cases, plugin execution across process boundaries, and the path from
+imported imagery to published results and reporting.
+
+The current file is edition 1.0 (December 2026). Its imprint names the commit it describes; rebuild
+the PDF after a change that alters the architecture, the dependency set or the module status.
 
 ## Rebuild
 

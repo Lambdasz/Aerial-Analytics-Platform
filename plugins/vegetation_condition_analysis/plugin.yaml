@@ -4,7 +4,7 @@ metadata:
   id: vegetation-condition-analysis
   name: RGB Vegetation Condition Analysis
   version: 1.2.1
-  author: PBL Team 2026
+  author: Lambdasz
   license: GPL-3.0
   description: "Assesses visible vegetation condition from RGB aerial imagery: VARI green intensity,
     canopy colour statistics, vigorous/moderate/severe condition classes, yellowing (chlorosis)
@@ -450,3 +450,10 @@ examples:
           - 115.977221
           - 29.762364
     error: null
+consumes:
+  - from_plugin: rgb-vegetation-detection
+    artifact: vegetation_mask
+    path_param: mask_path
+    format_prefix: image/
+    set_params:
+      mask_source: file

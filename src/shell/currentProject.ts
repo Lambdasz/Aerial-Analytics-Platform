@@ -3,7 +3,7 @@ import { createContext, useContext } from "react";
 import type { Project } from "../modules/module-01/projectCommands";
 import { isValidUuid } from "../modules/module-01/sessionStats";
 
-export const ACTIVE_PROJECT_STORAGE_KEY = "m1_last_project_id";
+const ACTIVE_PROJECT_STORAGE_KEY = "m1_last_project_id";
 
 export interface CurrentProjectContextValue {
   /** The currently selected project across the app, or `null` when none is selected. */
@@ -47,6 +47,19 @@ export function writeStoredProject(project: Project | null): void {
   } catch {
     // Ignore storage write errors (private mode / quota)
   }
+}
+
+/**
+ * Pure reconciler matching the cached `localStorage` project against live rows
+ * from SQLite. Drops stale project IDs (e.g. after DB reset or project delete)
+ * and refreshes metadata when the project still exists.
+ */
+export function reconcileStoredProject(
+  stored: Project | null,
+  liveProjects: readonly Project[],
+): Project | null {
+  if (!stored) return null;
+  return liveProjects.find((project) => project.id === stored.id) ?? null;
 }
 
 /**

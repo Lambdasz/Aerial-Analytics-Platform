@@ -33,6 +33,5 @@ pub(crate) use operations_io::{
     set_plugins_status_internal, update_plugin_config_internal,
 };
 pub(crate) use state_io::{
-    apply_state_to_registry, default_state_path, load_plugin_state, save_plugin_state,
-    with_state_file_lock,
+    apply_state_to_registry, load_plugin_state, save_plugin_state, with_state_file_lock,
 };

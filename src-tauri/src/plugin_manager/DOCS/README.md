@@ -1,7 +1,7 @@
 # Module 2: Plugin Architecture & Extension Manager
 
 > **Master Overview & System Architecture**  
-> **Project**: Aerial Analytics Platform (PBL 2026 - Pemrograman Fungsional)  
+> **Project**: Aerial Analytics Platform  
 > **Scope**: Module 2 (Extension System & Plugin Manager)
 
 ---
@@ -14,7 +14,7 @@
 
 1. **Dynamic Extensibility**: Analytical plugins can be discovered, installed, configured, enabled, disabled, and executed at runtime without modifying or recompiling the core desktop application.
 2. **Platform Stability & Fault Isolation**: An analytical plugin (Python script or native binary) **MUST NOT** crash, freeze, or destabilize the host application under any circumstances (including unhandled exceptions, memory exhaustion, segmentation faults, invalid output formats, or infinite loops).
-3. **Strict Contract-Driven Communication**: All host-plugin communication is strictly mediated by three validated YAML schemas located in [`schemas/`](file:///home/perhanjay/Documents/Programming/Aerial-Analytics-Platform/schemas): `plugin.schema.yaml`, `execution_payload.schema.yaml`, and `execution_result.schema.yaml`.
+3. **Strict Contract-Driven Communication**: All host-plugin communication is strictly mediated by three validated YAML schemas located in [`schemas/`](../../../../schemas): `plugin.schema.yaml`, `execution_payload.schema.yaml`, and `execution_result.schema.yaml`.
 4. **Functional Programming (FP) Rigor**: Pure domain calculations (parsers, validators, payload assemblers) are strictly separated from impure side effects (filesystem I/O, process spawning, OS signals).
 
 ---

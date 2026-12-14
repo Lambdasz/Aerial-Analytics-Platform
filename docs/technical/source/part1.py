@@ -16,18 +16,19 @@ H2, H3, P, ui = mk.H2, mk.H3, mk.P, mk.ui
 
 def front_matter():
     return mk.cover_and_front_matter(imprint=[
-        "<b>Aerial Analytics Platform — Technical Reference</b><br/>Edition 1.0, December 2026",
-        "This edition describes the repository as of commit <i>488912d</i> on the <i>main</i> branch "
+        "<b>Aerial Analytics Platform — Technical Reference</b><br/>Edition 1.1, December 2026",
+        "This edition describes the repository as of commit <i>ad31d04</i> on the <i>main</i> branch "
         "(<i>chore(legacy): remove legacy json in map_storage</i>), read from the source tree on "
-        "6 December 2026. Everything here was taken from code, manifests and schema constants rather "
+        "14 December 2026. Everything here was taken from code, manifests and schema constants rather "
         "than from earlier prose, so a discrepancy between this document and a running build means "
         "the code has moved on.",
-        "The module list, the lecturer's three requirements and the technology constraint quoted in "
-        "chapter 1 are reproduced from the project brief. Implementation status, file paths, command "
+        "The module list, the three product requirements and the technology constraint quoted in "
+        "chapter 1 come from the project goals. Implementation status, file paths, command "
         "names, table columns and parameter names were read from the working tree.",
         "No screenshots are used: a technical reference documents structure and contracts, and every "
         "claim made here can be checked against a file path or a command name.",
-        "Licence: MIT. Copyright © 2026 Lambdaz. Typeset with ReportLab in the project's "
+        "Licence: GNU General Public License v3.0 or later. Copyright © 2026 Lambdaz. Typeset with "
+        "ReportLab in the project's "
         "guidebook house style; the build script and its sources stay outside the repository so the "
         "tree carries only the document.",
     ])
@@ -36,7 +37,7 @@ def front_matter():
 def chapter_intro():
     story = mk.chapter(
         "1", "The Platform and Its Requirements",
-        "What the platform is for, what the brief demands of it, and how this document is arranged.",
+        "What the platform is for, what the project requires of it, and how this document is arranged.",
         "Before you begin")
 
     story += [H2("What the platform does")]
@@ -55,12 +56,12 @@ def chapter_intro():
         "contract. The core therefore remains stable while the analytical surface grows, which is the "
         "central architectural claim of the project.")]
 
-    story += [H2("The brief in one page")]
+    story += [H2("The project in one page")]
     story += [P(
-        "The project brief fixes three things: the lecturer's requirements, the technology "
+        "The project fixes three things: the product requirements, the technology "
         "constraint, and eleven modules with their possible features. They are reproduced here "
         "because the rest of this document is organised around them.")]
-    story += [H3("Lecturer's main task")]
+    story += [H3("Main task")]
     story += mk.bullets([
         "Ensure that the project and its outcomes are <i>verifiable</i>.",
         "Ensure that <i>functional thinking</i> has been properly implemented throughout the "
@@ -89,7 +90,7 @@ def chapter_intro():
          "and are unit-tested without a filesystem; commands stay thin; plugins receive a payload "
          "and return a value.", "3, 5, 19"],
         ["Open-source readiness",
-         "MIT licence, CONTRIBUTING and SECURITY policies, Conventional Commits enforced by a hook, "
+         "GPL-3.0 licence, CONTRIBUTING and SECURITY policies, Conventional Commits enforced by a hook, "
          "four formatting and lint gates, cross-platform CI, no credentials in the tree, and a "
          "plugin contract that a stranger can implement without reading the core.", "3, 5, 19"],
     ], [22, 60, 8])]
@@ -98,21 +99,21 @@ def chapter_intro():
     story += [P(
         "The document has three parts. Part I describes the platform as a system: its technology, its "
         "repository, its architecture, its data model and its plugin contract. Part II takes the "
-        "eleven modules of the brief one at a time and states, for each, what the code actually does, "
+        "eleven modules one at a time and states, for each, what the code actually does, "
         "which files own it, which data it reads and writes, and where it stops. Part III covers "
         "verification, known limitations and the reference appendices.")]
     story += [mk.table([
         ["Part", "Chapters", "Contents"],
         ["Foundations", "1–6", "Requirements, technology, repository and layering, data model, plugin "
          "system, frontend architecture"],
-        ["Modules", "7–17", "Modules 1 to 11 of the brief, one chapter each"],
+        ["Modules", "7–17", "Modules 1 to 11, one chapter each"],
         ["Verification", "18–19", "Cross-module data flow, tests, quality gates, open issues"],
         ["Appendices", "A–D", "Command reference, schema reference, file locations, glossary"],
     ], [16, 12, 62])]
     story += [P(
-        "Part II keeps the brief's numbering: chapter 7 is Module 1, chapter 17 is Module 11, and "
+        "Part II keeps the module numbering: chapter 7 is Module 1, chapter 17 is Module 11, and "
         "section numbers inside a chapter restart at each chapter opener (section 7.3 is the third "
-        "section of the Module 1 chapter). The appendix tables use the brief's module numbers, never "
+        "section of the Module 1 chapter). The appendix tables use the module numbers, never "
         "chapter numbers, when naming a module.")]
 
     story += [H2("Conventions")]
@@ -174,7 +175,7 @@ def chapter_technology():
         " entry fails the Tauri build script.")]
     story += [P(
         "SQLite rather than a server database follows from the deployment model: a desktop "
-        "application that must work offline, on a student laptop, with the database as one portable "
+        "application that must work offline, on a laptop in the field, with the database as one portable "
         "file. " + cin("rusqlite") + " is compiled with the " +
         cin("bundled") + " feature, so no system SQLite is required. Diesel is used where "
         "typed queries pay for themselves: Module 1's routine reads and all of Module 3's "
@@ -186,7 +187,7 @@ def chapter_technology():
         "implementation detail. Module 8's earlier Python implementation survives as training and "
         "ONNX-export tooling next to the shipped Rust binary. No core code path imports Python.")]
     story += [P(
-        "Blueprint.js carries light computation as the brief asks: table sorting, dialog state, form "
+        "Blueprint.js carries light computation as the design intends: table sorting, dialog state, form "
         "handling and toast bookkeeping live in the interface, while anything that touches a file, "
         "the database or a subprocess lives in Rust. Chapter 6 draws that boundary in detail.")]
 
@@ -212,7 +213,7 @@ def chapter_technology():
     story += [P(
         "A plugin that crashes or hangs cannot take the window with it: the supervisor owns the "
         "child, keeps its stdin and stdout, enforces the timeout and can kill the process group. This "
-        "is the property the brief calls <i>error isolation</i> and it is structural, not defensive "
+        "is the property called <i>error isolation</i> and it is structural, not defensive "
         "coding sprinkled through the core.")]
 
     story += [H2("Build, run and test")]
@@ -296,7 +297,7 @@ def chapter_repository():
 
     story += [H2("Layering and the purity boundary")]
     story += [P(
-        "The codebase answers the brief's <i>functional thinking</i> requirement with a rule about "
+        "The codebase answers the <i>functional thinking</i> requirement with a rule about "
         "where decisions live. A decision is a pure function of its inputs: it reads no file, opens no "
         "connection, starts no process. Doing the thing is an imperative shell that calls the "
         "decision and then acts on the result. The naming convention makes the boundary visible in "

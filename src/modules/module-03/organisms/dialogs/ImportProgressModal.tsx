@@ -57,7 +57,7 @@ export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const pollTimerRef = useRef<number | null>(null);
 
-  // Cek apakah proses sudah memasuki Point of No Return
+  // Check whether the process has passed the Point of No Return
   const isPointOfNoReturn = jobRecord?.stage === "registrasi" || jobRecord?.stage === "selesai";
 
   const fetchStatus = useCallback(async () => {

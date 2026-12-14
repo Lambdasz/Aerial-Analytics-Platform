@@ -1,15 +1,34 @@
-//! Layanan persistensi SQLite berbasis Diesel ORM untuk entitas Area of Interest (AOI).
+//! Diesel ORM SQLite persistence service for Area of Interest (AOI) entities.
+
+use std::collections::HashSet;
 
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
 
+use super::aoi_entity_struct::AoiFeature;
 use super::aoi_orm_struct::AoiRow;
-use super::types::AoiFeature;
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::ipc_handler;
-use crate::modules::module_03::orm_schema::aoi;
+use crate::modules::module_03::orm_schema::{aoi, session};
+use crate::modules::module_03::session_scope_logic::{
+    filter_scoped_entities, resolve_persisted_scope, EntityScopeQuery,
+};
 
-/// Menyimpan atau memperbarui entitas AOI ke dalam database SQLite via Diesel ORM.
+/// Lazily loads the set of `session.id` values with `archived` status from SQLite.
+fn load_archived_session_ids(
+    conn: &mut SqliteConnection,
+) -> Result<HashSet<String>, MapControllerError> {
+    let rows: Vec<(String, String)> = session::table
+        .select((session::id, session::status))
+        .load(conn)?;
+    Ok(rows
+        .into_iter()
+        .filter(|(_, status)| status.eq_ignore_ascii_case("archived"))
+        .map(|(id, _)| id)
+        .collect())
+}
+
+/// Saves or updates an AOI entity in the SQLite database via Diesel ORM.
 pub fn save_aoi(
     conn: &mut SqliteConnection,
     feature: &AoiFeature,
@@ -31,8 +50,12 @@ pub fn save_aoi(
         .optional()?;
 
     let (prev_project, prev_session) = existing_scope.unwrap_or((None, None));
-    let merged_project_id = feature.properties.project_id.clone().or(prev_project);
-    let merged_session_id = feature.properties.session_id.clone().or(prev_session);
+    let (merged_project_id, merged_session_id) = resolve_persisted_scope(
+        feature.properties.project_id.as_deref(),
+        feature.properties.session_id.as_deref(),
+        prev_project.as_deref(),
+        prev_session.as_deref(),
+    );
 
     let row = AoiRow {
         id: feature.properties.aoi_id.clone(),
@@ -66,17 +89,44 @@ pub fn save_aoi(
     Ok(())
 }
 
-/// Mengambil seluruh data AOI yang tersimpan di SQLite, terurut berdasarkan waktu pembuatan terbaru.
-pub fn get_saved_aois(conn: &mut SqliteConnection) -> Result<Vec<AoiFeature>, MapControllerError> {
-    let rows: Vec<AoiRow> = aoi::table
-        .order(aoi::created_at.desc())
-        .select(AoiRow::as_select())
-        .load(conn)?;
+/// Fetches saved AOIs matching the `EntityScopeQuery` (project, session, and archive status).
+pub fn get_saved_aois_scoped(
+    conn: &mut SqliteConnection,
+    query: &EntityScopeQuery,
+) -> Result<Vec<AoiFeature>, MapControllerError> {
+    let rows: Vec<AoiRow> = match query.project_id.as_deref() {
+        Some(pid) => aoi::table
+            .filter(aoi::project_id.eq(pid))
+            .order(aoi::created_at.desc())
+            .select(AoiRow::as_select())
+            .load(conn)?,
+        None => aoi::table
+            .order(aoi::created_at.desc())
+            .select(AoiRow::as_select())
+            .load(conn)?,
+    };
 
-    Ok(rows.into_iter().map(AoiRow::into_feature).collect())
+    let archived_ids = if query.include_archived {
+        HashSet::new()
+    } else {
+        load_archived_session_ids(conn)?
+    };
+
+    let features: Vec<AoiFeature> = rows.into_iter().map(AoiRow::into_feature).collect();
+    Ok(filter_scoped_entities(
+        features,
+        query,
+        &archived_ids,
+        |feat| {
+            (
+                feat.properties.project_id.as_deref(),
+                feat.properties.session_id.as_deref(),
+            )
+        },
+    ))
 }
 
-/// Menghapus AOI berdasarkan ID dari tabel SQLite `aoi`.
+/// Deletes an AOI by ID from the SQLite `aoi` table.
 pub fn delete_saved_aoi(
     conn: &mut SqliteConnection,
     aoi_id: &str,

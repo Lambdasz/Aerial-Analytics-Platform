@@ -20,7 +20,7 @@ export type LonLatBounds = readonly [number, number, number, number];
 export type LatLngBox = [[number, number], [number, number]];
 
 /** `cos(lat)`, floored near the poles exactly like the crate. Pure. */
-export function cosLat(lat: number): number {
+function cosLat(lat: number): number {
   return Math.max(Math.abs(Math.cos((lat * Math.PI) / 180)), 0.01);
 }
 

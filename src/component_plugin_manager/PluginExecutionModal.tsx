@@ -21,6 +21,7 @@ export interface PluginExecutionTarget {
   /** Stored image id, so results can be keyed per image downstream. */
   imageId?: string;
   mimeType: string;
+  projectId?: string;
   sessionId?: string;
   /** Optional display name of the flight session for structured layer naming. */
   sessionName?: string;

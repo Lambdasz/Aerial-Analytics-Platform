@@ -223,3 +223,49 @@ export function analysePlotsFromOrtho(
 ): Promise<PlotAnalysisOutcome> {
   return invoke<PlotAnalysisOutcome>("analyse_plots_from_ortho", { payload });
 }
+
+/** One scalar metric of a stored run (`MetricSummaryItem` in `existing_results.rs`). */
+export interface MetricSummaryItem {
+  key: string;
+  value: number | null;
+  textValue: string | null;
+  unit: string | null;
+}
+
+/** What a stored run was measured on. */
+export type ResultSourceKind = "image" | "orthomosaic";
+
+/** A stored run with a vegetation mask that overlaps at least one selected plot. */
+export interface MatchingPluginResult {
+  id: string;
+  pluginId: string;
+  imageId: string;
+  sourceName: string;
+  sourceKind: ResultSourceKind;
+  createdAt: string;
+  executionId: string | null;
+  /** Whole-run metrics, for display only (never stored per plot). */
+  metricsSummary: MetricSummaryItem[];
+  matchingPlotIds: string[];
+}
+
+/** Lists stored plugin runs with a vegetation mask that overlaps at least one plot. */
+export function listMatchingPluginResults(
+  plotIds: string[],
+  projectId: string | null,
+): Promise<MatchingPluginResult[]> {
+  return isTauri()
+    ? invoke<MatchingPluginResult[]>("list_matching_plugin_results", { plotIds, projectId })
+    : Promise.resolve([]);
+}
+
+/** Measures the plots on a stored run's vegetation mask and saves their indicators. */
+export function analysePlotsFromExistingResult(
+  plotIds: string[],
+  resultId: string,
+): Promise<PlotAnalysisOutcome> {
+  return invoke<PlotAnalysisOutcome>("analyse_plots_from_existing_result", {
+    plotIds,
+    resultId,
+  });
+}

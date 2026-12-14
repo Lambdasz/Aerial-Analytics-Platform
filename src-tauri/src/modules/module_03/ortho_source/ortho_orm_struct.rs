@@ -1,8 +1,8 @@
-//! Struktur baris Diesel ORM dan fungsi transformasi murni (pure functions)
-//! untuk tabel SQLite `ortho_image` dan `import_job`.
+//! Diesel ORM row structs and pure transformation functions
+//! for the SQLite `ortho_image` and `import_job` tables.
 //!
-//! Seluruh fungsi di berkas ini bersifat murni (tanpa I/O disk maupun database)
-//! sehingga mudah diuji secara deterministik sesuai prinsip functional programming.
+//! All functions in this file are pure (zero disk or database I/O),
+//! making them easy to test deterministically following functional programming principles.
 
 use diesel::prelude::*;
 
@@ -13,7 +13,7 @@ use super::pipeline::pipeline_validation_logic::validate_wgs84_bounds;
 use crate::modules::module_03::error::MapControllerError;
 use crate::modules::module_03::orm_schema::{import_job, ortho_image};
 
-/// Representasi baris tabel SQLite `ortho_image` untuk Diesel ORM.
+/// Row representation of the SQLite `ortho_image` table for Diesel ORM.
 #[derive(Debug, Clone, Queryable, Selectable, Insertable, PartialEq)]
 #[diesel(table_name = ortho_image)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -44,7 +44,7 @@ pub struct OrthoImageRow {
     pub updated_at: Option<String>,
 }
 
-/// Representasi baris tabel SQLite `import_job` untuk Diesel ORM.
+/// Row representation of the SQLite `import_job` table for Diesel ORM.
 #[derive(Debug, Clone, Queryable, Selectable, Insertable, PartialEq)]
 #[diesel(table_name = import_job)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
@@ -60,8 +60,8 @@ pub struct ImportJobRow {
     pub updated_at: String,
 }
 
-/// Fungsi murni: memetakan `ImageCategory` ke representasi teks kanonikal SQLite.
-pub fn category_to_str(category: &ImageCategory) -> &'static str {
+/// Pure function: maps `ImageCategory` to its canonical SQLite text representation.
+fn category_to_str(category: &ImageCategory) -> &'static str {
     match category {
         ImageCategory::Ortho => "ortho",
         ImageCategory::Raster => "raster",
@@ -69,8 +69,8 @@ pub fn category_to_str(category: &ImageCategory) -> &'static str {
     }
 }
 
-/// Fungsi murni: memetakan teks kategori SQLite ke `ImageCategory`.
-pub fn category_from_str(value: &str) -> ImageCategory {
+/// Pure function: maps SQLite category text to `ImageCategory`.
+fn category_from_str(value: &str) -> ImageCategory {
     match value {
         "raster" => ImageCategory::Raster,
         "tiff" => ImageCategory::Tiff,
@@ -78,7 +78,7 @@ pub fn category_from_str(value: &str) -> ImageCategory {
     }
 }
 
-/// Fungsi murni: merakit pasangan dimensi opsional `[width, height]` dari kolom SQLite.
+/// Pure function: assembles an optional `[width, height]` dimension pair from SQLite columns.
 fn unpack_dimensions(w: Option<i64>, h: Option<i64>) -> Option<[u32; 2]> {
     match (w, h) {
         (Some(width), Some(height)) if width >= 0 && height >= 0 => {
@@ -88,7 +88,7 @@ fn unpack_dimensions(w: Option<i64>, h: Option<i64>) -> Option<[u32; 2]> {
     }
 }
 
-/// Fungsi murni: merakit bounding box WGS84 `[[south, west], [north, east]]` dari 4 kolom skalar.
+/// Pure function: assembles a WGS84 bounding box `[[south, west], [north, east]]` from 4 scalar columns.
 fn unpack_bounds(
     south: Option<f64>,
     west: Option<f64>,
@@ -102,8 +102,8 @@ fn unpack_bounds(
 }
 
 impl OrthoImageRow {
-    /// Fungsi murni: mengonversi `StoredImageMetadata` (dan opsional `TechnicalMetadata`)
-    /// menjadi baris `OrthoImageRow` siap simpan ke SQLite.
+    /// Pure function: converts `StoredImageMetadata` (and optional `TechnicalMetadata`)
+    /// into an `OrthoImageRow` ready to be stored in SQLite.
     pub fn from_metadata(
         meta: &StoredImageMetadata,
         technical_meta: Option<&TechnicalMetadata>,
@@ -167,7 +167,7 @@ impl OrthoImageRow {
         })
     }
 
-    /// Fungsi murni: mengonversi baris SQLite `OrthoImageRow` menjadi DTO `StoredImageMetadata`.
+    /// Pure function: converts a SQLite `OrthoImageRow` into a `StoredImageMetadata` DTO.
     pub fn into_metadata(
         self,
         is_corrupted: bool,
@@ -186,6 +186,7 @@ impl OrthoImageRow {
         StoredImageMetadata {
             schema_version: self.schema_version.max(1) as u32,
             id: self.id,
+            project_id: self.project_id,
             filename: self.filename,
             category: category_from_str(&self.category),
             extension: self.extension,
@@ -211,7 +212,7 @@ impl OrthoImageRow {
 }
 
 impl ImportJobRow {
-    /// Fungsi murni: mengonversi `JobRecord` menjadi baris `ImportJobRow` siap simpan.
+    /// Pure function: converts a `JobRecord` into an `ImportJobRow` ready for persistence.
     pub fn from_record(record: &JobRecord) -> Self {
         Self {
             job_id: record.job_id.clone(),
@@ -226,7 +227,7 @@ impl ImportJobRow {
         }
     }
 
-    /// Fungsi murni: mengonversi baris SQLite `ImportJobRow` menjadi DTO `JobRecord`.
+    /// Pure function: converts a SQLite `ImportJobRow` into a `JobRecord` DTO.
     pub fn into_record(self) -> JobRecord {
         JobRecord {
             job_id: self.job_id,
@@ -242,8 +243,8 @@ impl ImportJobRow {
     }
 }
 
-/// Fungsi murni: menerapkan pembaruan nama dan/atau koordinat WGS84 secara immutable
-/// pada salinan `StoredImageMetadata` tanpa mengubah field immutable (`id`, `imported_at`, `schema_version`).
+/// Pure function: immutably applies name and/or WGS84 coordinate updates
+/// to a clone of `StoredImageMetadata` without modifying immutable fields (`id`, `imported_at`, `schema_version`).
 pub fn apply_ortho_image_update(
     current: &StoredImageMetadata,
     payload: &UpdateOrthoImagePayload,
@@ -254,7 +255,7 @@ pub fn apply_ortho_image_update(
             let trimmed = raw.trim();
             if trimmed.is_empty() {
                 return Err(MapControllerError::InvalidGeometry(
-                    "Nama citra tidak boleh kosong".to_string(),
+                    "Image name must not be empty".to_string(),
                 ));
             }
             trimmed.to_string()

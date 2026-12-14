@@ -9,8 +9,10 @@ use tauri::{AppHandle, Emitter, State};
 use crate::commands::publish::MapPersistTarget;
 use crate::models::background_task::{TaskKind, TaskSnapshot, BACKGROUND_TASK_EVENT};
 use crate::plugin_manager::batch::{
-    prepare_plugin_batch, run_planned_batch, StartPluginBatchRequest,
+    inspect_plugin_batch_preflight, prepare_plugin_batch, run_planned_batch,
+    StartPluginBatchRequest,
 };
+use crate::plugin_manager::batch_dependencies::BatchPreflightReport;
 use crate::plugin_manager::error::CommandError;
 use crate::plugin_manager::lifecycle;
 use crate::plugin_manager::models::PluginSummaryDto;
@@ -39,6 +41,23 @@ pub async fn set_plugins_status(
     set_plugins_status_impl(&state, &plugin_ids, enabled).await
 }
 
+/// Testable core behind [`inspect_plugin_batch`].
+pub(crate) async fn inspect_plugin_batch_impl(
+    state: &AppState,
+    request: StartPluginBatchRequest,
+) -> Result<BatchPreflightReport, CommandError> {
+    inspect_plugin_batch_preflight(state, &request).await
+}
+
+/// Inspects dependency order and stored upstream artifact readiness for a batch run.
+#[tauri::command]
+pub async fn inspect_plugin_batch(
+    state: State<'_, AppState>,
+    request: StartPluginBatchRequest,
+) -> Result<BatchPreflightReport, CommandError> {
+    inspect_plugin_batch_impl(&state, request).await
+}
+
 /// Validates a batch execution request synchronously, registers a watchable
 /// `TaskKind::PluginBatch` in [`BackgroundTasks`], spawns the sequential async
 /// runner, and immediately returns the initial [`TaskSnapshot`].
@@ -46,6 +65,7 @@ pub async fn set_plugins_status(
 pub async fn start_plugin_batch(
     app: AppHandle,
     state: State<'_, AppState>,
+    map_store: State<'_, crate::modules::module_03::MapStore>,
     tasks: State<'_, BackgroundTasks>,
     request: StartPluginBatchRequest,
 ) -> Result<TaskSnapshot, CommandError> {
@@ -70,6 +90,7 @@ pub async fn start_plugin_batch(
     let _ = app.emit(BACKGROUND_TASK_EVENT, &initial_snapshot);
 
     let state_cloned = state.inner().clone();
+    let map_store_cloned = map_store.inner().clone();
     let tasks_cloned = tasks.inner().clone();
     let app_cloned = app.clone();
     let task_id = started.snapshot.id;
@@ -81,7 +102,7 @@ pub async fn start_plugin_batch(
             Some(app_cloned),
             &state_cloned,
             &tasks_cloned,
-            MapPersistTarget::Global,
+            MapPersistTarget::Store(map_store_cloned),
             plan,
             task_id,
             cancel,
