@@ -13,14 +13,14 @@ import type { DroneImageMetadata } from "../types/marker";
 import type { StoredImageMetadata } from "../types/storage";
 import { translate } from "../../../lib/i18n";
 
-export interface AoiPluginExecutionSession {
+interface AoiPluginExecutionSession {
   aoi: AoiFeature;
   imagery: AoiMatchedImagery;
   plugin: PluginSummary;
   target: PluginExecutionTarget;
 }
 
-export interface UseAoiPluginWorkflowParams {
+interface UseAoiPluginWorkflowParams {
   map: L.Map | null;
   activeProjectId?: string | null;
   markers: ReadonlyArray<DroneImageMetadata>;

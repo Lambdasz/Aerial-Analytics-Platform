@@ -97,11 +97,6 @@ export function toPhotoFrame(point: LonLat, frame: PhotoFrame): LonLat {
   return rotateLonLat(point, frame.center, -frame.rotationDeg);
 }
 
-/** Moves a position from the photo's unrotated frame back to the map. Pure. */
-export function fromPhotoFrame(point: LonLat, frame: PhotoFrame): LonLat {
-  return rotateLonLat(point, frame.center, frame.rotationDeg);
-}
-
 /** A photo frame from loose fields (e.g. a Module 1 row); null without a position. */
 export function makePhotoFrame(
   longitude: number | null | undefined,

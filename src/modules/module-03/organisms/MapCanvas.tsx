@@ -18,7 +18,7 @@ import type { LayerState, AnnotationFeature } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
 import type { StoredImageMetadata } from "../types/storage";
 
-export interface MapCanvasProps {
+interface MapCanvasProps {
   /** Active basemap currently in use */
   activeBasemap?: BasemapKey;
   /** Active project ID from Module 1 (isolates spatial result rendering per project) */

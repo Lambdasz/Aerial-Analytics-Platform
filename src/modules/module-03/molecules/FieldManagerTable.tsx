@@ -6,7 +6,7 @@ import { AddCustomFieldDialog } from "./spatial/AddCustomFieldDialog";
 import { DeleteCustomFieldDialog } from "./spatial/DeleteCustomFieldDialog";
 import { useI18n, type MessageKey } from "../../../lib/i18n";
 
-export interface FieldManagerTableProps {
+interface FieldManagerTableProps {
   fields: FieldDef[];
   onChange: (fields: FieldDef[]) => void;
   onDeleteCustomField: (field: FieldDef) => void;

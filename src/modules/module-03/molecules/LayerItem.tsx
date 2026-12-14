@@ -6,7 +6,7 @@ import { LayerOpacitySlider } from "./LayerOpacitySlider";
 import { formatCategoryLabel } from "../lib/layerCategory";
 import { useI18n } from "../../../lib/i18n";
 
-export interface LayerItemProps {
+interface LayerItemProps {
   layer: LayerState;
   onToggleVisibility: (layer: LayerState) => void;
   onOpacityChange: (layer: LayerState, opacity: number) => void;

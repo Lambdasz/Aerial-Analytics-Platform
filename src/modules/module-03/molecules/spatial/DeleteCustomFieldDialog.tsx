@@ -4,7 +4,7 @@ import type { FieldDef } from "../../types/spatialResult";
 import { useI18n } from "../../../../lib/i18n";
 import { Rich } from "../../../../lib/i18n/Rich";
 
-export interface DeleteCustomFieldDialogProps {
+interface DeleteCustomFieldDialogProps {
   field: FieldDef | null;
   onClose: () => void;
   onConfirm: (field: FieldDef) => void;

@@ -8,7 +8,7 @@ import { translate } from "../../../lib/i18n";
 
 export type { AnnotationGeomType };
 
-export interface UseAnnotationMapPickerOptions {
+interface UseAnnotationMapPickerOptions {
   map: L.Map | null;
   isOpen: boolean;
   geomType: AnnotationGeomType;
@@ -19,7 +19,7 @@ export interface UseAnnotationMapPickerOptions {
   onError?: (err: string | null) => void;
 }
 
-export interface UseAnnotationMapPickerReturn {
+interface UseAnnotationMapPickerReturn {
   isPickingLocation: boolean;
   isTemporarilyClosedForMap: boolean;
   togglePickLocation: () => void;

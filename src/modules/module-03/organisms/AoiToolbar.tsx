@@ -9,7 +9,7 @@ import type { AoiFeature } from "../types/aoi";
 import type { EntityCreateScope } from "../lib/sessionOverlays";
 import { useI18n } from "../../../lib/i18n";
 
-export interface AoiToolbarProps {
+interface AoiToolbarProps {
   map: L.Map | null;
   /** Scoped active AOI list from the Single Source of Truth (`MapExplorer`). */
   savedAois: AoiFeature[];

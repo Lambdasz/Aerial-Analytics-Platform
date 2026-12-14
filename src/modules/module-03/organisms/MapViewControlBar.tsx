@@ -8,7 +8,7 @@ import "../styles/MapViewControlBar.css";
 import { useI18n } from "../../../lib/i18n";
 import { localizeError } from "../../../lib/i18n/errors";
 
-export interface MapViewControlBarProps {
+interface MapViewControlBarProps {
   /** Active state of the spatial measurement tool (Distance / Area & Perimeter). */
   isMeasuring?: boolean;
   /** Toggle callback for the spatial measurement tool. */

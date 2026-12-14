@@ -155,7 +155,7 @@ export interface SavedLayerPref {
  * Returns `true` if the `layer` table row stores preferences for a dynamic layer
  * (`session_images`, `aoi`, `annotation`) whose existence is determined by its source table.
  */
-export function isSyntheticLayerSource(layer: LayerState): boolean {
+function isSyntheticLayerSource(layer: LayerState): boolean {
   const src = layer.source_type?.toLowerCase();
   return (
     src === "session_images" ||

@@ -67,13 +67,13 @@ describe("resolveSessionSelection", () => {
 
 describe("session selection encoding and scope keys", () => {
   it("round-trips select option values", () => {
-    for (const sel of [
+    [
       { type: "none" as const },
       { type: "all" as const },
       { type: "session" as const, sessionId: "ses_2" },
-    ]) {
+    ].forEach((sel) => {
       expect(decodeSessionSelectionValue(encodeSessionSelectionValue(sel))).toEqual(sel);
-    }
+    });
   });
 
   it("builds distinct scope keys per project and mode", () => {

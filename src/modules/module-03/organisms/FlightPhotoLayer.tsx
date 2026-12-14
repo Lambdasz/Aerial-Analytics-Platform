@@ -20,7 +20,7 @@ const THUMB_WORKERS = 6;
 const PLACEHOLDER_URL =
   "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
-export interface FlightPhotoLayerProps {
+interface FlightPhotoLayerProps {
   markers: ReadonlyArray<DroneImageMetadata>;
   layers: LayerState[];
   /** image_ids individually hidden from the Layers panel per-photo list. */
@@ -181,9 +181,10 @@ export const FlightPhotoLayer: React.FC<FlightPhotoLayerProps> = ({
 
   useEffect(() => {
     if (!zoomAllowsRender || overlayCandidates.length === 0) return;
-    // Technical reason for mutable `let`: React useEffect cleanup must cancel async
-    // thumbnail workers when the candidate list changes, and `next` is a shared queue
-    // cursor for 6 parallel workers so each photo is processed only once.
+    // Technical reason for mutable `let` and `while`: React useEffect cleanup must cancel
+    // async thumbnail workers on unmount, and each of the 6 bounded-concurrency workers pulls
+    // the next item lazily with sequential `await` via the shared `next` cursor; array
+    // combinators (`.map`/`.forEach`) cannot enforce bounded sequential awaits or abort mid-queue.
     let cancelled = false;
     let next = 0;
 

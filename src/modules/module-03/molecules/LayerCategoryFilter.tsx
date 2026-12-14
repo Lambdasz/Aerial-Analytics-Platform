@@ -2,7 +2,7 @@ import React from "react";
 import { useI18n } from "../../../lib/i18n";
 import { formatCategoryLabel } from "../lib/layerCategory";
 
-export interface LayerCategoryFilterProps {
+interface LayerCategoryFilterProps {
   categories: string[];
   selectedCategory: string;
   onSelectCategory: (category: string) => void;

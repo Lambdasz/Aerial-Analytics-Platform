@@ -4,7 +4,7 @@ import type { AnnotationGeomType } from "../../types/layer";
 import { useI18n } from "../../../../lib/i18n";
 import { Rich } from "../../../../lib/i18n/Rich";
 
-export interface AnnotationMapPickControlProps {
+interface AnnotationMapPickControlProps {
   geomType: AnnotationGeomType;
   isPickingLocation: boolean;
   hasGeometry: boolean;

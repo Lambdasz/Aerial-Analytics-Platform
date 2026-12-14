@@ -2,7 +2,7 @@ import React from "react";
 import { Icon } from "@blueprintjs/core";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface OrthoBoundingBoxInputsProps {
+interface OrthoBoundingBoxInputsProps {
   westStr: string;
   setWestStr: (val: string) => void;
   southStr: string;

@@ -2,7 +2,7 @@ import React from "react";
 import type { AnnotationGeomType } from "../../types/layer";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface AnnotationManualCoordInputsProps {
+interface AnnotationManualCoordInputsProps {
   geomType: AnnotationGeomType;
   latitude: string;
   longitude: string;

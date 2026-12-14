@@ -57,11 +57,12 @@ export function subscribeStorageRoot(listener: () => void): () => void {
   };
 }
 
-export function isSafeImageUrl(url: string): boolean {
-  for (const character of url) {
+function isSafeImageUrl(url: string): boolean {
+  const hasControlChar = Array.from(url).some((character) => {
     const code = character.charCodeAt(0);
-    if (code <= 0x1f || code === 0x7f) return false;
-  }
+    return code <= 0x1f || code === 0x7f;
+  });
+  if (hasControlChar) return false;
   if (SAFE_DATA_IMAGE_URL.test(url)) return true;
   if (url.startsWith("/") && !url.startsWith("//")) return true;
 

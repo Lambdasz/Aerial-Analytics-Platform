@@ -6,9 +6,9 @@ import { isPointInPolygon, isValidWgs84Bounds } from "./geoJson";
 import { estimatePhotoBounds, photoFootprintCorners, type LonLat } from "./photoFootprint";
 
 /** WGS84 bounding box in `[minLon, minLat, maxLon, maxLat]` order. */
-export type Wgs84BBox = [number, number, number, number];
+type Wgs84BBox = [number, number, number, number];
 
-export interface MatchedSessionPhoto {
+interface MatchedSessionPhoto {
   kind: "session_photo";
   id: string;
   label: string;
@@ -26,7 +26,7 @@ export interface MatchedSessionPhoto {
   hasResolution: boolean;
 }
 
-export interface MatchedOrthomosaic {
+interface MatchedOrthomosaic {
   kind: "orthomosaic";
   id: string;
   label: string;
@@ -40,22 +40,22 @@ export interface MatchedOrthomosaic {
 export type AoiMatchedImagery = MatchedSessionPhoto | MatchedOrthomosaic;
 
 /** Computes the axis-aligned WGS84 bounding box of a GeoJSON polygon outer ring. Pure. */
-export function polygonBoundingBox(coordinates: Polygon): Wgs84BBox | null {
+function polygonBoundingBox(coordinates: Polygon): Wgs84BBox | null {
   const ring = coordinates[0];
   if (!ring || ring.length < 3) return null;
 
-  let minLon = Infinity;
-  let minLat = Infinity;
-  let maxLon = -Infinity;
-  let maxLat = -Infinity;
-
-  for (const [lon, lat] of ring) {
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
-    if (lon < minLon) minLon = lon;
-    if (lon > maxLon) maxLon = lon;
-    if (lat < minLat) minLat = lat;
-    if (lat > maxLat) maxLat = lat;
-  }
+  const [minLon, minLat, maxLon, maxLat] = ring.reduce<Wgs84BBox>(
+    ([accMinLon, accMinLat, accMaxLon, accMaxLat], [lon, lat]) =>
+      !Number.isFinite(lon) || !Number.isFinite(lat)
+        ? [accMinLon, accMinLat, accMaxLon, accMaxLat]
+        : [
+            Math.min(accMinLon, lon),
+            Math.min(accMinLat, lat),
+            Math.max(accMaxLon, lon),
+            Math.max(accMaxLat, lat),
+          ],
+    [Infinity, Infinity, -Infinity, -Infinity],
+  );
 
   if (!Number.isFinite(minLon) || minLon >= maxLon || minLat >= maxLat) {
     return null;
@@ -64,7 +64,7 @@ export function polygonBoundingBox(coordinates: Polygon): Wgs84BBox | null {
 }
 
 /** Converts Leaflet `[[south, west], [north, east]]` into `[minLon, minLat, maxLon, maxLat]`. Pure. */
-export function leafletBoundsToWgs84(bounds: [[number, number], [number, number]]): Wgs84BBox {
+function leafletBoundsToWgs84(bounds: [[number, number], [number, number]]): Wgs84BBox {
   const [[south, west], [north, east]] = bounds;
   return [
     Math.min(west, east),
@@ -119,7 +119,7 @@ function segmentsIntersect(
 }
 
 /** Axis-aligned bounding box of a ring of `[lon, lat]` points. Pure. */
-export function ringBoundingBox(ring: ReadonlyArray<LonLat>): Wgs84BBox {
+function ringBoundingBox(ring: ReadonlyArray<LonLat>): Wgs84BBox {
   const lons = ring.map(([lon]) => lon);
   const lats = ring.map(([, lat]) => lat);
   return [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
@@ -129,7 +129,7 @@ export function ringBoundingBox(ring: ReadonlyArray<LonLat>): Wgs84BBox {
  * Checks whether a convex ring of `[lon, lat]` corners (such as a turned photo
  * footprint) intersects a GeoJSON polygon. Pure.
  */
-export function doesRingIntersectPolygon(ring: ReadonlyArray<LonLat>, polygon: Polygon): boolean {
+function doesRingIntersectPolygon(ring: ReadonlyArray<LonLat>, polygon: Polygon): boolean {
   const polyBBox = polygonBoundingBox(polygon);
   if (!polyBBox || ring.length < 3) return false;
 
@@ -145,10 +145,8 @@ export function doesRingIntersectPolygon(ring: ReadonlyArray<LonLat>, polygon: P
 
   // 1. Any vertex of the polygon inside the ring
   const outerRing = polygon[0];
-  for (const vertex of outerRing) {
-    if (isPointInPolygon(vertex, closedRing)) {
-      return true;
-    }
+  if (outerRing.some((vertex) => isPointInPolygon(vertex, closedRing))) {
+    return true;
   }
 
   // 2. Any corner (or the centre) of the ring inside the polygon
@@ -159,24 +157,15 @@ export function doesRingIntersectPolygon(ring: ReadonlyArray<LonLat>, polygon: P
   if (isPointInPolygon(center, polygon)) {
     return true;
   }
-  for (const corner of ring) {
-    if (isPointInPolygon(corner, polygon)) {
-      return true;
-    }
+  if (ring.some((corner) => isPointInPolygon(corner, polygon))) {
+    return true;
   }
 
   // 3. Any ring edge crosses any outer polygon edge
-  for (let i = 0; i < outerRing.length - 1; i++) {
-    const p1 = outerRing[i];
+  return outerRing.slice(0, -1).some((p1, i) => {
     const p2 = outerRing[i + 1];
-    for (let j = 0; j < ring.length; j++) {
-      if (segmentsIntersect(p1, p2, ring[j], ring[(j + 1) % ring.length])) {
-        return true;
-      }
-    }
-  }
-
-  return false;
+    return ring.some((r1, j) => segmentsIntersect(p1, p2, r1, ring[(j + 1) % ring.length]));
+  });
 }
 
 /**
@@ -215,7 +204,7 @@ export function estimateBboxOverlapRatio(rect: Wgs84BBox, polygon: Polygon): num
 }
 
 /** Infers MIME type from a file path or format token. Pure. */
-export function inferImageMimeType(pathOrName: string, formatHint?: string | null): string {
+function inferImageMimeType(pathOrName: string, formatHint?: string | null): string {
   const fmt = (formatHint ?? "").toLowerCase();
   const ext = pathOrName.split(".").pop()?.toLowerCase() ?? "";
   if (fmt === "png" || ext === "png") return "image/png";
@@ -239,73 +228,78 @@ export function findImageryForAoi(
     return [];
   }
 
-  const matchedOrthos: MatchedOrthomosaic[] = [];
-  for (const ortho of orthoImages) {
-    if (
-      ortho.is_corrupted ||
-      ortho.category === "raster" ||
-      ortho.file_path?.includes("result_image") ||
-      !ortho.id ||
-      !ortho.bounds ||
-      !isValidWgs84Bounds(ortho.bounds)
-    ) {
-      continue;
-    }
+  const matchedOrthos = orthoImages
+    .flatMap((ortho): MatchedOrthomosaic[] => {
+      if (
+        ortho.is_corrupted ||
+        ortho.category === "raster" ||
+        ortho.file_path?.includes("result_image") ||
+        !ortho.id ||
+        !ortho.bounds ||
+        !isValidWgs84Bounds(ortho.bounds)
+      ) {
+        return [];
+      }
 
-    const rect = leafletBoundsToWgs84(ortho.bounds);
-    if (!doesRectIntersectPolygon(rect, polygon)) continue;
+      const rect = leafletBoundsToWgs84(ortho.bounds);
+      if (!doesRectIntersectPolygon(rect, polygon)) return [];
 
-    matchedOrthos.push({
-      kind: "orthomosaic",
-      id: ortho.id,
-      label: ortho.filename || ortho.id,
-      ortho,
-      bounds: rect,
-      // Clipped orthomosaic staging outputs are written as PNG by `prepare_aoi_ortho_clip`.
-      mimeType: "image/png",
-      overlapRatio: estimateBboxOverlapRatio(rect, polygon),
-    });
-  }
-  matchedOrthos.sort((a, b) => b.overlapRatio - a.overlapRatio);
+      return [
+        {
+          kind: "orthomosaic",
+          id: ortho.id,
+          label: ortho.filename || ortho.id,
+          ortho,
+          bounds: rect,
+          // Clipped orthomosaic staging outputs are written as PNG by `prepare_aoi_ortho_clip`.
+          mimeType: "image/png",
+          overlapRatio: estimateBboxOverlapRatio(rect, polygon),
+        },
+      ];
+    })
+    .sort((a, b) => b.overlapRatio - a.overlapRatio);
 
-  const matchedPhotos: MatchedSessionPhoto[] = [];
-  for (const marker of markers) {
-    if (!marker.file_path || hiddenPhotoIds?.has(marker.image_id)) continue;
+  const matchedPhotos = markers
+    .flatMap((marker): MatchedSessionPhoto[] => {
+      if (!marker.file_path || hiddenPhotoIds?.has(marker.image_id)) return [];
 
-    const hasGps = Number.isFinite(marker.latitude) && Number.isFinite(marker.longitude);
-    const hasAltitude = Number.isFinite(marker.altitude_agl) && marker.altitude_agl > 0;
-    const hasResolution =
-      marker.width != null && marker.height != null && marker.width > 0 && marker.height > 0;
+      const hasGps = Number.isFinite(marker.latitude) && Number.isFinite(marker.longitude);
+      const hasAltitude = Number.isFinite(marker.altitude_agl) && marker.altitude_agl > 0;
+      const hasResolution =
+        marker.width != null && marker.height != null && marker.width > 0 && marker.height > 0;
 
-    const rawBounds = estimatePhotoBounds(marker);
-    const rect = rawBounds ? leafletBoundsToWgs84(rawBounds) : null;
-    const footprint = photoFootprintCorners(marker);
+      const rawBounds = estimatePhotoBounds(marker);
+      const rect = rawBounds ? leafletBoundsToWgs84(rawBounds) : null;
+      const footprint = photoFootprintCorners(marker);
 
-    const centerInside = hasGps && isPointInPolygon([marker.longitude, marker.latitude], polygon);
-    const footprintIntersects = footprint !== null && doesRingIntersectPolygon(footprint, polygon);
+      const centerInside = hasGps && isPointInPolygon([marker.longitude, marker.latitude], polygon);
+      const footprintIntersects =
+        footprint !== null && doesRingIntersectPolygon(footprint, polygon);
 
-    if (!centerInside && !footprintIntersects) continue;
+      if (!centerInside && !footprintIntersects) return [];
 
-    const overlapRatio = footprint
-      ? estimateBboxOverlapRatio(ringBoundingBox(footprint), polygon)
-      : centerInside
-        ? 0.5
-        : 0;
+      const overlapRatio = footprint
+        ? estimateBboxOverlapRatio(ringBoundingBox(footprint), polygon)
+        : centerInside
+          ? 0.5
+          : 0;
 
-    matchedPhotos.push({
-      kind: "session_photo",
-      id: marker.image_id,
-      label: marker.file_name || marker.file_path.split(/[/\\]/).pop() || marker.image_id,
-      marker,
-      bounds: rect,
-      mimeType: inferImageMimeType(marker.file_path),
-      overlapRatio,
-      hasGps,
-      hasAltitude,
-      hasResolution,
-    });
-  }
-  matchedPhotos.sort((a, b) => b.overlapRatio - a.overlapRatio);
+      return [
+        {
+          kind: "session_photo",
+          id: marker.image_id,
+          label: marker.file_name || marker.file_path.split(/[/\\]/).pop() || marker.image_id,
+          marker,
+          bounds: rect,
+          mimeType: inferImageMimeType(marker.file_path),
+          overlapRatio,
+          hasGps,
+          hasAltitude,
+          hasResolution,
+        },
+      ];
+    })
+    .sort((a, b) => b.overlapRatio - a.overlapRatio);
 
   return [...matchedOrthos, ...matchedPhotos];
 }

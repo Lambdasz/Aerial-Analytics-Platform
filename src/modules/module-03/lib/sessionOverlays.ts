@@ -9,7 +9,7 @@ export interface EntityCreateScope {
   sessionId: string | null;
 }
 
-export interface ScopedEntityQuery {
+interface ScopedEntityQuery {
   projectId: string | null;
   sessionId: string | null;
   projectLevelOnly: boolean;

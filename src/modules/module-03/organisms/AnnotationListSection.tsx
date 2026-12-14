@@ -6,7 +6,7 @@ import { AnnotationInteractiveBanner } from "../molecules/AnnotationInteractiveB
 import { AnnotationCardItem } from "../molecules/annotation/AnnotationCardItem";
 import { useI18n } from "../../../lib/i18n";
 
-export interface AnnotationListSectionProps {
+interface AnnotationListSectionProps {
   annotations: AnnotationFeature[];
   /** Target session context label when creating a new annotation. */
   createScopeLabel?: string | null;

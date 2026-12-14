@@ -1,14 +1,14 @@
 import type { LayerDisplayMode, LayerPayload } from "../types/map";
 import { isValidHexColor } from "./fieldValidation";
 
-export interface ResolvedPolygonStyle {
+interface ResolvedPolygonStyle {
   readonly color: string;
   readonly fillColor: string;
   readonly fillOpacity: number;
   readonly weight: number;
 }
 
-export interface ResolvedLineStyle {
+interface ResolvedLineStyle {
   readonly color: string;
   readonly weight: number;
   readonly opacity: number;
@@ -30,45 +30,41 @@ const CLASS_LABEL_KEYS: ReadonlyArray<string> = [
   "category",
 ];
 
+const parseUnitFloat = (raw: unknown): number | null => {
+  const parsed = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : null;
+};
+
+const parsePositiveFloat = (raw: unknown): number | null => {
+  const parsed = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+};
+
 const readHexProperty = (
   props: Record<string, unknown>,
   keys: ReadonlyArray<string>,
 ): string | null => {
-  for (const key of keys) {
+  const matchedKey = keys.find((key) => {
     const raw = props[key];
-    if (typeof raw === "string" && isValidHexColor(raw)) {
-      return raw.trim();
-    }
-  }
-  return null;
+    return typeof raw === "string" && isValidHexColor(raw);
+  });
+  return matchedKey !== undefined ? (props[matchedKey] as string).trim() : null;
 };
 
 const readUnitFloat = (
   props: Record<string, unknown>,
   keys: ReadonlyArray<string>,
 ): number | null => {
-  for (const key of keys) {
-    const raw = props[key];
-    const parsed = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
-    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) {
-      return parsed;
-    }
-  }
-  return null;
+  const matchedKey = keys.find((key) => parseUnitFloat(props[key]) !== null);
+  return matchedKey !== undefined ? parseUnitFloat(props[matchedKey]) : null;
 };
 
 const readPositiveFloat = (
   props: Record<string, unknown>,
   keys: ReadonlyArray<string>,
 ): number | null => {
-  for (const key of keys) {
-    const raw = props[key];
-    const parsed = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
-    if (Number.isFinite(parsed) && parsed > 0) {
-      return parsed;
-    }
-  }
-  return null;
+  const matchedKey = keys.find((key) => parsePositiveFloat(props[key]) !== null);
+  return matchedKey !== undefined ? parsePositiveFloat(props[matchedKey]) : null;
 };
 
 const formatClassLabel = (raw: string): string =>
@@ -134,29 +130,28 @@ export function resolveFeaturePointColor(
  * classes low/medium/high, Module 6 condition classes, Module 10 gain/loss). Pure function.
  */
 export function extractLayerClassSwatches(layer: LayerPayload): ReadonlyArray<FeatureClassSwatch> {
-  const seen = new Map<string, FeatureClassSwatch>();
-
-  for (const feature of layer.spatial_results) {
+  const seen = layer.spatial_results.reduce((acc, feature) => {
     const props = feature.properties;
     const fill = readHexProperty(props, ["fill", "fill_color", "marker-color", "stroke"]);
-    if (!fill) continue;
+    if (!fill) return acc;
 
     const rawClass = CLASS_LABEL_KEYS.map((key) => props[key]).find(
       (val): val is string => typeof val === "string" && val.trim().length > 0,
     );
-    if (!rawClass) continue;
+    if (!rawClass) return acc;
 
     const normalizedKey = `${rawClass.trim().toLowerCase()}|${fill.toLowerCase()}`;
-    if (!seen.has(normalizedKey)) {
+    if (!acc.has(normalizedKey)) {
       const fillOpacity =
         readUnitFloat(props, ["fill-opacity", "fill_opacity", "fillOpacity"]) ?? 0.6;
-      seen.set(normalizedKey, {
+      acc.set(normalizedKey, {
         label: formatClassLabel(rawClass),
         color: fill,
         fillOpacity,
       });
     }
-  }
+    return acc;
+  }, new Map<string, FeatureClassSwatch>());
 
   return Array.from(seen.values());
 }

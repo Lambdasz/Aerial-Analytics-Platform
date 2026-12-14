@@ -3,7 +3,7 @@ import { Button, Icon } from "@blueprintjs/core";
 import type { AnnotationGeomType } from "./AnnotationForm";
 import { useI18n } from "../../../lib/i18n";
 
-export interface AnnotationInteractiveBannerProps {
+interface AnnotationInteractiveBannerProps {
   pickingGeomType: AnnotationGeomType;
   onCancel?: () => void;
   onFinish?: () => void;

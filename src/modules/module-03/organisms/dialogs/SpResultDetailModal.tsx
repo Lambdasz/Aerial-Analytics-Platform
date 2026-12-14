@@ -23,7 +23,7 @@ import {
 import { SpResultFeaturesTable } from "../../molecules/SpResultFeaturesTable";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface SpResultDetailModalProps {
+interface SpResultDetailModalProps {
   isOpen: boolean;
   item: SpatialResultSummary | null;
   initialFeatureIndex?: number;

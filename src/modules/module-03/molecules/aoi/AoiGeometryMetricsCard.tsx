@@ -3,7 +3,7 @@ import { Button, Icon } from "@blueprintjs/core";
 import { useI18n } from "../../../../lib/i18n";
 import { Rich } from "../../../../lib/i18n/Rich";
 
-export interface AoiGeometryMetricsCardProps {
+interface AoiGeometryMetricsCardProps {
   isEditing: boolean;
   hasGeometry: boolean;
   formattedArea: string;

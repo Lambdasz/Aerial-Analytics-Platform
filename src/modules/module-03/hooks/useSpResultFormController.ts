@@ -13,7 +13,7 @@ import { isValidHexColor, sanitizeFileName, validateFieldLabel } from "../lib/fi
 import { translate } from "../../../lib/i18n";
 import { localizeError } from "../../../lib/i18n/errors";
 
-export interface UseSpResultFormControllerOptions {
+interface UseSpResultFormControllerOptions {
   item: SpatialResultSummary;
   onClose: () => void;
   onSave: (payload: UpdateSpatialResultPayload) => Promise<void>;

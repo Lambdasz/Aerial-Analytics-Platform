@@ -4,7 +4,7 @@ import { useI18n } from "../../../../lib/i18n";
 
 export type CoordMode = "map" | "manual";
 
-export interface AnnotationCoordModeSelectorProps {
+interface AnnotationCoordModeSelectorProps {
   coordMode: CoordMode;
   onChange: (mode: CoordMode) => void;
   disabled?: boolean;

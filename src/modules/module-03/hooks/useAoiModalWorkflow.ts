@@ -11,13 +11,13 @@ function generateAoiId(): string {
   return "aoi-" + Date.now();
 }
 
-export interface UseAoiModalWorkflowOptions {
+interface UseAoiModalWorkflowOptions {
   map: L.Map | null;
   /** Target `(projectId, sessionId)` scope for creating a new AOI. */
   createScope?: EntityCreateScope;
 }
 
-export interface UseAoiModalWorkflowReturn {
+interface UseAoiModalWorkflowReturn {
   isDrawing: boolean;
   isModifyingPolygon: boolean;
   isSaving: boolean;

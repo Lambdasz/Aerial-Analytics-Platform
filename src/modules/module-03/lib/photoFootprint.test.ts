@@ -4,7 +4,6 @@ import { METERS_PER_DEG_LAT, metersPerDegreeLon } from "../../../lib/geo";
 import type { DroneImageMetadata } from "../types/marker";
 import {
   estimatePhotoBounds,
-  fromPhotoFrame,
   photoFootprintCorners,
   photoFrame,
   photoRotationDeg,
@@ -82,7 +81,7 @@ describe("photoRotationDeg", () => {
 
 describe("photoFootprintCorners", () => {
   it("matches the north-up box when the heading is 0 or missing", () => {
-    for (const heading_deg of [0, null]) {
+    [0, null].forEach((heading_deg) => {
       const image = photo({ heading_deg });
       const [[south, west], [north, east]] = estimatePhotoBounds(image)!;
       const corners = photoFootprintCorners(image)!;
@@ -96,7 +95,7 @@ describe("photoFootprintCorners", () => {
         expect(corner[0]).toBeCloseTo(expected[i][0], 9);
         expect(corner[1]).toBeCloseTo(expected[i][1], 9);
       });
-    }
+    });
   });
 
   it("turns the top edge toward the heading, keeping the ground size", () => {
@@ -124,7 +123,7 @@ describe("photoFootprintCorners", () => {
 });
 
 describe("photo frame", () => {
-  it("maps the unrotated box corners onto the turned footprint", () => {
+  it("maps the turned footprint corners back onto the unrotated box", () => {
     const image = photo({ heading_deg: 63, latitude: -7.25 });
     const frame = photoFrame(image)!;
     const [[south, west], [north, east]] = estimatePhotoBounds(image)!;
@@ -135,17 +134,18 @@ describe("photo frame", () => {
       [west, south],
     ];
     const footprint = photoFootprintCorners(image)!;
-    boxCorners.forEach((corner, i) => {
-      const moved = fromPhotoFrame(corner, frame);
-      expect(moved[0]).toBeCloseTo(footprint[i][0], 9);
-      expect(moved[1]).toBeCloseTo(footprint[i][1], 9);
+    footprint.forEach((corner, i) => {
+      const unrotated = toPhotoFrame(corner, frame);
+      expect(unrotated[0]).toBeCloseTo(boxCorners[i][0], 9);
+      expect(unrotated[1]).toBeCloseTo(boxCorners[i][1], 9);
     });
   });
 
-  it("round-trips a point and leaves north-up photos untouched", () => {
+  it("round-trips a point via inverse rotation and leaves north-up photos untouched", () => {
     const frame = photoFrame(photo({ heading_deg: 200, latitude: 48 }))!;
+    const inverseFrame = { center: frame.center, rotationDeg: -frame.rotationDeg };
     const point: [number, number] = [100.0004, 48.0003];
-    const back = fromPhotoFrame(toPhotoFrame(point, frame), frame);
+    const back = toPhotoFrame(toPhotoFrame(point, frame), inverseFrame);
     expect(back[0]).toBeCloseTo(point[0], 12);
     expect(back[1]).toBeCloseTo(point[1], 12);
     const northUp = photoFrame(photo({ heading_deg: null }))!;

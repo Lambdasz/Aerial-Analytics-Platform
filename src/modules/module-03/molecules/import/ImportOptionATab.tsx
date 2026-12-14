@@ -5,7 +5,7 @@ import { ImportMetadataCard } from "./ImportMetadataCard";
 import { OrthoBoundingBoxInputs } from "../ortho/OrthoBoundingBoxInputs";
 import { useI18n } from "../../../../lib/i18n";
 
-export interface ImportOptionATabProps {
+interface ImportOptionATabProps {
   selectedFile: FileSelectionResult | null;
   onSelectFile: (file: FileSelectionResult) => void;
   onRemoveFile: () => void;

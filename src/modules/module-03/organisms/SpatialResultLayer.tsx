@@ -4,7 +4,7 @@ import { MIN_POLYGON_FEATURE_ZOOM, MIN_POINT_FEATURE_ZOOM } from "../config/mapC
 import type { LayerPayload } from "../types/map";
 import type { LayerState } from "../types/layer";
 
-export interface SpatialResultLayerProps {
+interface SpatialResultLayerProps {
   activeProjectId?: string | null;
   onLayersChange?: (layers: LayerPayload[]) => void;
   minPolygonZoom?: number;

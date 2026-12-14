@@ -12,7 +12,7 @@ import { RasterLayerListSection } from "./RasterLayerListSection";
 import { AnnotationListSection } from "./AnnotationListSection";
 import { useI18n } from "../../../lib/i18n";
 
-export interface LayerManagerProps {
+interface LayerManagerProps {
   map?: L.Map | null;
   activeProjectId?: string | null;
   /** Dynamic active photo session layers (sessions with photos only; zero ghost layers). */
