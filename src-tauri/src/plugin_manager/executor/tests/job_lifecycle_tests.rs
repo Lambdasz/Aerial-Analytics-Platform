@@ -42,23 +42,20 @@ out_path.write_text(
     std::fs::write(&image_path, b"jpg").unwrap();
     let image_str = image_path.to_string_lossy().into_owned();
 
-    use diesel::connection::SimpleConnection;
-
-    let store = crate::plugin_manager::result_store::ResultStore::in_memory_with_library();
+    let db_path = temp_dir.path().join("library.db");
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    crate::modules::module_01::flight_session::init_schema(&conn).unwrap();
     let project_id = uuid::Uuid::new_v4().to_string();
     let session_id = uuid::Uuid::new_v4().to_string();
     let image_id = uuid::Uuid::new_v4().to_string();
     let escaped_img = image_str.replace('\'', "''");
-    store
-        .with_connection(|conn| {
-            conn.batch_execute(&format!(
-                "INSERT INTO project (id, name, created_at, updated_at) VALUES ('{project_id}', 'Proj', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
-                 INSERT INTO session (id, project_id, name, created_at, updated_at) VALUES ('{session_id}', '{project_id}', 'Sess', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
-                 INSERT INTO image (id, session_id, file_path, width, height) VALUES ('{image_id}', '{session_id}', '{escaped_img}', 2000, 1500);"
-            ))?;
-            Ok(())
-        })
-        .unwrap();
+    conn.execute_batch(&format!(
+        "INSERT INTO project (id, name, created_at, updated_at) VALUES ('{project_id}', 'Proj', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+         INSERT INTO session (id, project_id, name, created_at, updated_at) VALUES ('{session_id}', '{project_id}', 'Sess', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+         INSERT INTO image (id, session_id, file_path, width, height) VALUES ('{image_id}', '{session_id}', '{escaped_img}', 2000, 1500);"
+    ))
+    .unwrap();
+    let store = crate::modules::module_01::orm::SessionStore::new(db_path);
 
     let mut registry = PluginRegistry::new();
     registry.register(mock_plugin_bundle(

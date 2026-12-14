@@ -14,7 +14,6 @@
 //!   for external modules still holding `&rusqlite::Connection`.
 
 mod legacy_compat;
-mod library_read;
 mod models;
 mod queries;
 mod schema;

@@ -229,7 +229,6 @@ impl SessionStore {
 
     /// `None` when no row holds this library path, e.g. an image outside the
     /// app library.
-    #[allow(dead_code)]
     pub(crate) fn find_image_by_path(
         &self,
         file_path: &str,
