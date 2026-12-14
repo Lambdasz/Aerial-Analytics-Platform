@@ -1,52 +1,29 @@
-//! Vegetation indices and canopy mask thresholding algorithms (Module 5 §2).
+//! Vegetation indices and canopy mask thresholding delegated to Module 4 (`rgb_vegetation`).
 //!
-//! Pure mathematical transformations mapping normalized RGB pixels to canopy indicators.
+//! Pure functional wrappers ensuring identical `"auto"` and `"file"` canopy masks.
 
-use crate::types::{BinaryMask, PluginError, Result, RgbArray, EPSILON};
+use crate::types::{BinaryMask, PluginError, Result, RgbArray};
 
-/// Per-pixel vegetation index value on normalized channels. Pure.
-pub fn pixel_index(method: &str, p: [f64; 3]) -> Result<f64> {
-    let [r, g, b] = p;
-    match method {
-        "ExG" => Ok(2.0 * g - r - b),
-        "ExR" => Ok(1.4 * r - g),
-        "VARI" => Ok((g - r) / (g + r - b + EPSILON)),
-        _ => Err(PluginError::Value(format!("Unknown method: {method}"))),
-    }
-}
-
-/// Default detection threshold per index, mirroring the Module 4 suggestion. Pure.
+/// Default detection threshold per index from Module 4. Pure.
 pub fn default_threshold(method: &str) -> f64 {
-    match method {
-        "ExR" => 0.0,
-        "VARI" => 0.03,
-        _ => 0.10,
-    }
+    rgb_vegetation::default_threshold(method).unwrap_or(0.10)
 }
 
-/// Maps every pixel to its index value. Pure.
+/// Maps every pixel to its index value using Module 4. Pure.
 pub fn vegetation_index(rgb: &RgbArray, method: &str) -> Result<Vec<f64>> {
-    rgb.pixels.iter().map(|&p| pixel_index(method, p)).collect()
+    rgb_vegetation::calculate_vegetation_index(rgb, method).map_err(PluginError::from_module4)
 }
 
-/// Thresholds index values into a 0/1 mask. Pure.
-#[allow(clippy::manual_range_contains)]
-pub fn apply_threshold(index: &[f64], threshold_value: f64) -> Result<Vec<u8>> {
-    if !(threshold_value >= 0.0 && threshold_value <= 1.0) {
-        return Err(PluginError::Value(format!(
-            "threshold_value must be between 0.0 and 1.0, got {threshold_value}"
-        )));
-    }
-    Ok(index
-        .iter()
-        .map(|&v| u8::from(v > threshold_value))
-        .collect())
+/// Thresholds index values into a 0/1 mask using Module 4. Pure.
+pub fn apply_threshold(index: &[f64], method: &str, threshold_value: f64) -> Result<Vec<u8>> {
+    rgb_vegetation::apply_threshold(index, method, threshold_value)
+        .map_err(PluginError::from_module4)
 }
 
-/// Derives a mask straight from an RGB image. Pure.
+/// Derives a mask straight from an RGB image using Module 4. Pure.
 pub fn mask_from_rgb(rgb: &RgbArray, method: &str, threshold_value: f64) -> Result<BinaryMask> {
     let index = vegetation_index(rgb, method)?;
-    let data = apply_threshold(&index, threshold_value)?;
+    let data = apply_threshold(&index, method, threshold_value)?;
     Ok(BinaryMask {
         width: rgb.width,
         height: rgb.height,
@@ -67,18 +44,37 @@ mod tests {
     }
 
     #[test]
-    fn exg_flags_green_but_not_gray() {
-        let rgb = img(vec![[0.04, 0.78, 0.04], [0.4, 0.4, 0.4], [0.0, 0.0, 0.0]]);
-        let mask = mask_from_rgb(&rgb, "ExG", 0.1).unwrap();
-        assert_eq!(mask.data, vec![1, 0, 0]);
+    fn default_thresholds_match_module4() {
+        assert_eq!(default_threshold("ExG"), 0.10);
+        assert_eq!(default_threshold("ExR"), 0.0);
+        assert_eq!(default_threshold("VARI"), 0.08);
+    }
+
+    #[test]
+    fn exg_exr_and_vari_delegate_to_module4() {
+        let rgb = img(vec![
+            [10.0, 200.0, 10.0],
+            [100.0, 100.0, 100.0],
+            [0.0, 0.0, 0.0],
+        ]);
+        assert_eq!(
+            mask_from_rgb(&rgb, "ExG", 0.10).unwrap().data,
+            vec![1, 0, 0]
+        );
+        assert_eq!(mask_from_rgb(&rgb, "ExR", 0.0).unwrap().data, vec![1, 0, 0]);
+        assert_eq!(
+            mask_from_rgb(&rgb, "VARI", 0.08).unwrap().data,
+            vec![1, 0, 0]
+        );
     }
 
     #[test]
     fn unknown_method_and_out_of_range_threshold_fail() {
-        assert!(pixel_index("XYZ", [0.1, 0.2, 0.3]).is_err());
-        assert!(apply_threshold(&[0.5], 1.5).is_err());
-        assert!(apply_threshold(&[0.5], f64::NAN).is_err());
-        assert!(apply_threshold(&[0.5], f64::INFINITY).is_err());
-        assert!(apply_threshold(&[0.5], f64::NEG_INFINITY).is_err());
+        let rgb = img(vec![[10.0, 200.0, 10.0]]);
+        assert!(vegetation_index(&rgb, "XYZ").is_err());
+        assert!(apply_threshold(&[0.5], "ExG", 1.5).is_err());
+        assert!(apply_threshold(&[0.5], "ExG", f64::NAN).is_err());
+        assert!(apply_threshold(&[0.5], "ExG", f64::INFINITY).is_err());
+        assert!(apply_threshold(&[0.5], "ExG", f64::NEG_INFINITY).is_err());
     }
 }

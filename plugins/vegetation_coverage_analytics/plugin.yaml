@@ -62,7 +62,7 @@ parameters:
     max: 1.0
     step: 0.01
     description: "Pixels with an index above this value count as vegetation (auto mask
-      only). Suggested starts: ExG 0.10, ExR 0.00, VARI 0.03."
+      only). Suggested starts: ExG 0.10, ExR 0.00, VARI 0.08."
   - name: gsd_m
     label: Ground Sample Distance
     type: number

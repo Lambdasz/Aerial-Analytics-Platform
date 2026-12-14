@@ -25,17 +25,22 @@ impl fmt::Display for PluginError {
 
 impl std::error::Error for PluginError {}
 
-pub const EPSILON: f64 = 1e-6;
+impl PluginError {
+    /// Maps a Module 4 `AnalysisError` into a Module 5 `PluginError`. Pure.
+    pub fn from_module4(err: rgb_vegetation::AnalysisError) -> Self {
+        match err {
+            rgb_vegetation::AnalysisError::FileNotFound(m) => Self::FileNotFound(m),
+            rgb_vegetation::AnalysisError::Io(m) => Self::Io(m),
+            rgb_vegetation::AnalysisError::UnsupportedFormat(m)
+            | rgb_vegetation::AnalysisError::Value(m) => Self::Value(m),
+        }
+    }
+}
+
 /// Suggestion table from Module 4 — used when the payload omits a threshold.
 pub const VALID_METHODS: [&str; 3] = ["ExG", "ExR", "VARI"];
 
-/// Normalized RGB image: channels in 0..1, row-major.
-#[derive(Debug, Clone)]
-pub struct RgbArray {
-    pub width: usize,
-    pub height: usize,
-    pub pixels: Vec<[f64; 3]>,
-}
+pub use rgb_vegetation::RgbArray;
 
 /// Binary vegetation mask: one byte per pixel, 0 or 1.
 #[derive(Debug, Clone)]
