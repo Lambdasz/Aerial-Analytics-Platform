@@ -4,6 +4,7 @@ use crate::types::{PluginError, PreprocessingSpec};
 use std::path::Path;
 
 #[cfg(feature = "onnx")]
+#[allow(clippy::too_many_arguments)]
 pub fn run_tiled_onnx_inference(
     model_path: &Path,
     rgb: &[u8],
