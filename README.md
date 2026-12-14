@@ -22,7 +22,7 @@ The Aerial Analytics Platform is designed to process and analyze RGB aerial imag
 [![commitlint](https://img.shields.io/badge/commitlint-20-8B0000?style=for-the-badge&logo=commitlint&logoColor=white)](https://commitlint.js.org/)
 [![Husky](https://img.shields.io/badge/Husky-9-D2691E?style=for-the-badge&logo=husky&logoColor=white)](https://typicode.github.io/husky/)
 [![Node](https://img.shields.io/badge/Node.js-%3E%3D24-8B0000?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-D2691E?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE.md)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-D2691E?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE)
 
 ## Table of Contents
 
@@ -183,4 +183,4 @@ See [SECURITY.md](SECURITY.md) for how to report vulnerabilities.
 
 Copyright © 2026 Lambdaz.
 
-This software project is licensed under the GNU General Public License v3.0 or later. See [LICENSE.md](LICENSE.md).
+This software project is licensed under the GNU General Public License v3.0 or later. See [LICENSE](LICENSE).
