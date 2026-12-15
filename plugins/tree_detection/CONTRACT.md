@@ -1,7 +1,7 @@
 # Module 7 Contract: Tree Detection & Counting
 
 > For: the Module 2 (Plugin Manager), 3 (Map Explorer), 9 (Area & Plot), 10 (Temporal), and 11 (Dashboard) teams.
-> Status: **v1.3.0**. A Rust binary plugin; `deepforest` (pre-trained RetinaNet, run through
+> Status: **v1.4.0**. A Rust binary plugin; `deepforest` (pre-trained RetinaNet, run through
 > ONNX Runtime inside the binary, no Python) is the primary detector, with `stub` available for offline pipeline checks. Field
 > names and defaults in this document match `plugin.yaml` and the code exactly.
 
@@ -230,13 +230,14 @@ Differences from the progress report, with the reasons:
 
 ## 7. Version history
 
-| Version | Date       | Changes                                                                                                              |
-| :------ | :--------- | :------------------------------------------------------------------------------------------------------------------- |
-| 1.3.0   | 2026-12-13 | DeepForest runs through ONNX Runtime in the binary; no Python. `model_path` takes an `.onnx` file. Outputs unchanged |
-| 1.1.0   | 2026-12-03 | Rewritten in Rust (`runtime: binary`); Python only runs DeepForest inference via a bridge. Contract unchanged        |
-| 1.0.0   | 2026-12-03 | Unified `plugin.yaml` contract, 4-scale DeepForest TTA, PNG overlay, altitude GSD estimation, FP refactor            |
-| 0.5.0   | 2026-11-01 | `deepforest` detector (released model or a fine-tuned checkpoint via `model_path`)                                   |
-| 0.4.0   | 2026-10-21 | M9/M10 connectors (`plot_summaries`, `compare_plot_summaries`, `tree_points_of`); metrics and artifacts unchanged    |
-| 0.3.0   | 2026-10-21 | `deeplabv3plus` detector with `model_path`, `backbone`, `probability_threshold`                                      |
-| 0.2.0   | 2026-10-18 | `opencv_watershed` becomes the default detector; manifest version bumped to 0.2.0                                    |
-| 0.1.0   | 2026-09-21 | Initial draft: plugin skeleton, input/output contract, `stub` detector                                               |
+| Version | Date       | Changes                                                                                                                               |
+| :------ | :--------- | :------------------------------------------------------------------------------------------------------------------------------------ |
+| 1.4.0   | 2026-12-15 | Optional GPU build with a `device` parameter and metric, Detection Review parameters and metrics, overlay transparent outside the AOI |
+| 1.3.0   | 2026-12-13 | DeepForest runs through ONNX Runtime in the binary; no Python. `model_path` takes an `.onnx` file. Outputs unchanged                  |
+| 1.1.0   | 2026-12-03 | Rewritten in Rust (`runtime: binary`); Python only runs DeepForest inference via a bridge. Contract unchanged                         |
+| 1.0.0   | 2026-12-03 | Unified `plugin.yaml` contract, 4-scale DeepForest TTA, PNG overlay, altitude GSD estimation, FP refactor                             |
+| 0.5.0   | 2026-11-01 | `deepforest` detector (released model or a fine-tuned checkpoint via `model_path`)                                                    |
+| 0.4.0   | 2026-10-21 | M9/M10 connectors (`plot_summaries`, `compare_plot_summaries`, `tree_points_of`); metrics and artifacts unchanged                     |
+| 0.3.0   | 2026-10-21 | `deeplabv3plus` detector with `model_path`, `backbone`, `probability_threshold`                                                       |
+| 0.2.0   | 2026-10-18 | `opencv_watershed` becomes the default detector; manifest version bumped to 0.2.0                                                     |
+| 0.1.0   | 2026-09-21 | Initial draft: plugin skeleton, input/output contract, `stub` detector                                                                |

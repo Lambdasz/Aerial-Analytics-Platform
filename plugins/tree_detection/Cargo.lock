@@ -789,7 +789,7 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "tree-detection-counting"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "aap-geo",
  "font8x8",
