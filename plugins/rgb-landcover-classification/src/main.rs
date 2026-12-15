@@ -1,14 +1,21 @@
 //! Imperative Shell for Module 8 (CLI, YAML/JSON I/O, image loading, PROGRESS emission).
 
-use rgb_landcover_classification::geo::{rasterize_geometry_mask, resolve_wgs84_georeference};
+use rgb_landcover_classification::geo::{
+    rasterize_geometry_mask, resolve_wgs84_georeference, GeoReference,
+};
 use rgb_landcover_classification::health::{health_report, manifest_metadata, HealthProbe};
 use rgb_landcover_classification::inference::run_tiled_onnx_inference;
 use rgb_landcover_classification::params::validate_parameters;
 use rgb_landcover_classification::paths::resolve_from_env;
 use rgb_landcover_classification::pipeline::run_functional_core;
-use rgb_landcover_classification::plots::{analyze_plots, build_grid_plots, parse_plots};
+use rgb_landcover_classification::plots::{
+    analyze_plots, build_grid_plots, parse_plots, PlotAnalysisReport,
+};
 use rgb_landcover_classification::scale::{resolve_gsd, ScaleMetadata};
-use rgb_landcover_classification::types::{ArtifactRef, Backbone, PluginError, PluginResult, PreprocessingSpec};
+use rgb_landcover_classification::types::{
+    format_unix_timestamp, ArtifactRef, Backbone, ClassSpec, PluginError, PluginResult,
+    PreprocessingSpec,
+};
 use rgb_landcover_classification::vector::{build_boundary_geojson, georeference_boundary};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -16,7 +23,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 fn load_preprocessing_sidecar(model_path: &Path) -> Option<PreprocessingSpec> {
     let sidecar = model_path.with_extension("onnx.json");
@@ -55,6 +62,50 @@ fn write_failure(path: &Path, execution_id: &str, message: &str) -> ExitCode {
     let _ = write_result_yaml(path, &fail);
     eprintln!("{message}");
     ExitCode::from(1)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_boundary_artifact(
+    out_dir: &Path,
+    georef: &GeoReference,
+    labels: &[u8],
+    classes: &[ClassSpec],
+    analysis_mask: &[bool],
+    width: usize,
+    height: usize,
+    gsd_m_per_px: Option<f64>,
+) -> Option<(String, ArtifactRef)> {
+    let pixel_boundary =
+        build_boundary_geojson(labels, classes, analysis_mask, width, height, gsd_m_per_px);
+    let geo_boundary = georeference_boundary(&pixel_boundary, georef, width, height).ok()?;
+    let boundary_path = out_dir.join("boundary.geojson");
+    let text = serde_json::to_string_pretty(&geo_boundary).ok()?;
+    fs::write(&boundary_path, text).ok()?;
+    Some((
+        "boundary_vector".to_string(),
+        ArtifactRef {
+            file_path: boundary_path.to_string_lossy().into_owned(),
+            format: "application/geo+json".into(),
+            bounds: None,
+        },
+    ))
+}
+
+fn write_plot_artifact(
+    out_dir: &Path,
+    report: &PlotAnalysisReport,
+) -> Option<(String, ArtifactRef)> {
+    let plot_path = out_dir.join("plot_analysis.json");
+    let text = serde_json::to_string_pretty(report).ok()?;
+    fs::write(&plot_path, text).ok()?;
+    Some((
+        "plot_analysis".to_string(),
+        ArtifactRef {
+            file_path: plot_path.to_string_lossy().into_owned(),
+            format: "application/json".into(),
+            bounds: None,
+        },
+    ))
 }
 
 /// Plugin id and version read from the `plugin.yaml` in the plugin folder, so
@@ -258,19 +309,21 @@ fn run_execution(input_path: &Path, output_path: &Path) -> ExitCode {
     );
 
     report_progress(&execution_id, 85, "analyzing_plots");
-    let mut plots = match parse_plots(&params.plots_json) {
+    let parsed_plots = match parse_plots(&params.plots_json) {
         Ok(p) => p,
         Err(e) => return write_failure(output_path, &execution_id, &e.to_string()),
     };
-    if plots.is_empty() && params.grid_rows > 0 && params.grid_cols > 0 {
-        plots = build_grid_plots(
+    let plots = if parsed_plots.is_empty() && params.grid_rows > 0 && params.grid_cols > 0 {
+        build_grid_plots(
             width,
             height,
             params.grid_rows,
             params.grid_cols,
             georef.as_ref(),
-        );
-    }
+        )
+    } else {
+        parsed_plots
+    };
 
     let plot_report = if !plots.is_empty() {
         match analyze_plots(
@@ -313,9 +366,8 @@ fn run_execution(input_path: &Path, output_path: &Path) -> ExitCode {
         return write_failure(output_path, &execution_id, &format!("Mask write error: {e}"));
     }
 
-    let mut artifacts = BTreeMap::new();
-    artifacts.insert(
-        "mask_raster".into(),
+    let mask_entry = (
+        "mask_raster".to_string(),
         ArtifactRef {
             file_path: mask_path.to_string_lossy().into_owned(),
             format: "image/png".into(),
@@ -323,53 +375,36 @@ fn run_execution(input_path: &Path, output_path: &Path) -> ExitCode {
         },
     );
 
-    if let Some(ref g) = georef {
-        let pixel_boundary = build_boundary_geojson(
+    let boundary_entry = georef.as_ref().and_then(|g| {
+        write_boundary_artifact(
+            &out_dir,
+            g,
             &core_out.labels,
             &params.classes,
             &analysis_mask,
             width,
             height,
             core_out.scale.gsd_m_per_px,
-        );
-        if let Ok(geo_boundary) = georeference_boundary(&pixel_boundary, g, width, height) {
-            let boundary_path = out_dir.join("boundary.geojson");
-            if let Ok(text) = serde_json::to_string_pretty(&geo_boundary) {
-                if fs::write(&boundary_path, text).is_ok() {
-                    artifacts.insert(
-                        "boundary_vector".into(),
-                        ArtifactRef {
-                            file_path: boundary_path.to_string_lossy().into_owned(),
-                            format: "application/geo+json".into(),
-                            bounds: None,
-                        },
-                    );
-                }
-            }
-        }
-    }
+        )
+    });
 
-    if let Some(ref rep) = plot_report {
-        let plot_path = out_dir.join("plot_analysis.json");
-        if let Ok(text) = serde_json::to_string_pretty(rep) {
-            if fs::write(&plot_path, text).is_ok() {
-                artifacts.insert(
-                    "plot_analysis".into(),
-                    ArtifactRef {
-                        file_path: plot_path.to_string_lossy().into_owned(),
-                        format: "application/json".into(),
-                        bounds: None,
-                    },
-                );
-            }
-        }
-    }
+    let plot_entry = plot_report
+        .as_ref()
+        .and_then(|rep| write_plot_artifact(&out_dir, rep));
+
+    let executed_epoch_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let executed_at = format_unix_timestamp(executed_epoch_secs, params.timezone);
 
     let stats_path = out_dir.join("class_statistics.json");
     let stats_doc = json!({
         "backbone": params.backbone.as_str(),
         "model_family": "DeepLabV3+",
         "runtime": "rust-functional-core",
+        "timezone": params.timezone.as_str(),
+        "timezone_label": params.timezone.label(),
+        "executed_at": executed_at,
         "tiles_processed": tiles_processed,
         "scale": core_out.scale,
         "classes": core_out.class_statistics,
@@ -382,14 +417,24 @@ fn run_execution(input_path: &Path, output_path: &Path) -> ExitCode {
     ) {
         return write_failure(output_path, &execution_id, &format!("Stats write error: {e}"));
     }
-    artifacts.insert(
-        "class_statistics".into(),
+    let stats_entry = (
+        "class_statistics".to_string(),
         ArtifactRef {
             file_path: stats_path.to_string_lossy().into_owned(),
             format: "application/json".into(),
             bounds: None,
         },
     );
+
+    let artifacts: BTreeMap<String, ArtifactRef> = [
+        Some(mask_entry),
+        boundary_entry,
+        plot_entry,
+        Some(stats_entry),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
 
     let result = PluginResult {
         execution_id: execution_id.clone(),

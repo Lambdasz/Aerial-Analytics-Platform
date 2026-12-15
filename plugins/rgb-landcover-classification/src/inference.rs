@@ -39,21 +39,31 @@ pub fn run_tiled_onnx_inference(
     let ys = tile_starts(height, eff_tile, tile_overlap);
     let xs = tile_starts(width, eff_tile, tile_overlap);
 
-    let hw = width * height;
-    let mut accum = vec![0.0_f32; num_classes * hw];
-    let mut weights = vec![0.0_f32; hw];
-    let mut tiles_processed = 0usize;
+    struct TileOutput {
+        y0: usize,
+        x0: usize,
+        th: usize,
+        tw: usize,
+        probs: Vec<f32>,
+        blend: Vec<f32>,
+    }
 
-    for &y0 in &ys {
-        let th = eff_tile.min(height - y0);
-        for &x0 in &xs {
+    let tile_coords: Vec<(usize, usize)> = ys
+        .iter()
+        .flat_map(|&y0| xs.iter().map(move |&x0| (y0, x0)))
+        .collect();
+
+    let tile_outputs: Vec<TileOutput> = tile_coords
+        .into_iter()
+        .map(|(y0, x0)| {
+            let th = eff_tile.min(height - y0);
             let tw = eff_tile.min(width - x0);
-            let mut tile_rgb = vec![0u8; th * tw * 3];
-            for ty in 0..th {
-                let src = ((y0 + ty) * width + x0) * 3;
-                let dst = ty * tw * 3;
-                tile_rgb[dst..dst + tw * 3].copy_from_slice(&rgb[src..src + tw * 3]);
-            }
+            let tile_rgb: Vec<u8> = (0..th)
+                .flat_map(|ty| {
+                    let src = ((y0 + ty) * width + x0) * 3;
+                    rgb[src..src + tw * 3].iter().copied()
+                })
+                .collect();
 
             let input_nchw = normalize_rgb_nchw(&tile_rgb, tw, th, prep);
             let tensor = Tensor::from_array(([1usize, 3, th, tw], input_nchw))
@@ -67,28 +77,64 @@ pub fn run_tiled_onnx_inference(
                 .try_extract_tensor::<f32>()
                 .map_err(|e| PluginError::InferenceUnavailable(e.to_string()))?;
 
-            let tile_probs = softmax_chw(logits, num_classes, th * tw);
+            let probs = softmax_chw(logits, num_classes, th * tw);
             let blend = make_blend_window(th, tw, tile_overlap);
+            Ok(TileOutput {
+                y0,
+                x0,
+                th,
+                tw,
+                probs,
+                blend,
+            })
+        })
+        .collect::<Result<Vec<_>, PluginError>>()?;
 
-            for (ty, tx) in (0..th).flat_map(|ty| (0..tw).map(move |tx| (ty, tx))) {
-                let t_idx = ty * tw + tx;
-                let g_idx = (y0 + ty) * width + (x0 + tx);
-                let w = blend[t_idx];
-                weights[g_idx] += w;
-                for (c, tp) in tile_probs.chunks_exact(th * tw).enumerate() {
-                    accum[c * hw + g_idx] += tp[t_idx] * w;
-                }
-            }
-            tiles_processed += 1;
-        }
-    }
+    let tiles_processed = tile_outputs.len();
+    let weights: Vec<f32> = (0..height)
+        .flat_map(|y| {
+            let row_tiles: Vec<&TileOutput> = tile_outputs
+                .iter()
+                .filter(|t| y >= t.y0 && y < t.y0 + t.th)
+                .collect();
+            (0..width)
+                .map(|x| {
+                    row_tiles
+                        .iter()
+                        .filter(|t| x >= t.x0 && x < t.x0 + t.tw)
+                        .map(|t| t.blend[(y - t.y0) * t.tw + (x - t.x0)])
+                        .sum::<f32>()
+                        .max(1e-12)
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
 
-    // max(1) keeps `chunks_mut` valid when `hw == 0`, where the loop is a no-op anyway.
-    for row in accum.chunks_mut(hw.max(1)) {
-        for (a, &w) in row.iter_mut().zip(weights.iter()) {
-            *a /= w.max(1e-12);
-        }
-    }
+    let tile_slice = tile_outputs.as_slice();
+    let weights_slice = weights.as_slice();
+    let accum: Vec<f32> = (0..num_classes)
+        .flat_map(|c| {
+            (0..height).flat_map(move |y| {
+                let row_tiles: Vec<&TileOutput> = tile_slice
+                    .iter()
+                    .filter(|t| y >= t.y0 && y < t.y0 + t.th)
+                    .collect();
+                (0..width)
+                    .map(|x| {
+                        let weighted_sum: f32 = row_tiles
+                            .iter()
+                            .filter(|t| x >= t.x0 && x < t.x0 + t.tw)
+                            .map(|t| {
+                                let t_idx = (y - t.y0) * t.tw + (x - t.x0);
+                                t.probs[c * t.th * t.tw + t_idx] * t.blend[t_idx]
+                            })
+                            .sum();
+                        weighted_sum / weights_slice[y * width + x]
+                    })
+                    .collect::<Vec<_>>()
+            })
+        })
+        .collect();
 
     Ok((accum, tiles_processed))
 }

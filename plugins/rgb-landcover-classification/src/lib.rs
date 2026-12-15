@@ -22,7 +22,10 @@ mod tests {
     use crate::scale::{resolve_gsd, ScaleMetadata};
     use crate::statistics::calculate_metrics;
     use crate::tiling::{make_blend_window, normalize_rgb_nchw, softmax_chw, tile_starts};
-    use crate::types::{default_classes, PreprocessingSpec, ScaleConfidence, ScaleSource};
+    use crate::types::{
+        default_classes, format_unix_timestamp, PreprocessingSpec, ScaleConfidence, ScaleSource,
+        Timezone,
+    };
     use serde_json::json;
 
     #[test]
@@ -77,14 +80,10 @@ mod tests {
             180, 145, 95, 85, 165, 235,
         ];
         // Model falsely predicts water (class index 2) everywhere
-        let mut probs = vec![0.0_f32; 5 * 4];
-        for px in 0..4 {
-            probs[px] = 0.10;
-            probs[4 + px] = 0.08;
-            probs[8 + px] = 0.70;
-            probs[12 + px] = 0.08;
-            probs[16 + px] = 0.04;
-        }
+        let probs: Vec<f32> = [0.10_f32, 0.08, 0.70, 0.08, 0.04]
+            .into_iter()
+            .flat_map(|v| std::iter::repeat_n(v, 4))
+            .collect();
         let refined = apply_spectral_refinement(&probs, &rgb, 5, 4);
         let (labels, _) = apply_confidence_threshold(&refined, 5, 4, 0.2);
         assert_eq!(labels, vec![1, 4, 2, 4]);
@@ -271,5 +270,26 @@ mod tests {
         let transformed = georeference_boundary(&boundary, &georef, 3, 3).unwrap();
         assert_eq!(transformed["coordinate_system"], json!("WGS84"));
         assert_eq!(transformed["crs"], json!("EPSG:4326"));
+    }
+
+    #[test]
+    fn timezone_defaults_to_balikpapan_wita_and_formats_iso8601() {
+        let default_params = validate_parameters(&json!({})).unwrap();
+        assert_eq!(default_params.timezone, Timezone::AsiaMakassar);
+        assert_eq!(format_unix_timestamp(0, Timezone::Utc), "1970-01-01T00:00:00Z");
+        assert_eq!(
+            format_unix_timestamp(0, Timezone::AsiaMakassar),
+            "1970-01-01T08:00:00+08:00"
+        );
+        assert_eq!(
+            format_unix_timestamp(0, Timezone::AsiaJakarta),
+            "1970-01-01T07:00:00+07:00"
+        );
+        assert_eq!(
+            format_unix_timestamp(0, Timezone::AsiaJayapura),
+            "1970-01-01T09:00:00+09:00"
+        );
+        assert_eq!(Timezone::parse("balikpapan").unwrap(), Timezone::AsiaMakassar);
+        assert!(Timezone::parse("Europe/Berlin").is_err());
     }
 }

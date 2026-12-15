@@ -24,11 +24,10 @@ pub fn calculate_metrics(
     let total = selected.len();
     let gsd_val = gsd_m_per_px.filter(|&g| g > 0.0 && g.is_finite());
 
-    let counts_by_id: HashMap<u8, usize> =
-        selected.iter().fold(HashMap::new(), |mut acc, &lbl| {
-            *acc.entry(lbl).or_insert(0) += 1;
-            acc
-        });
+    let counts_by_id: HashMap<u8, usize> = std::iter::once(0u8)
+        .chain(classes.iter().map(|c| c.id))
+        .map(|id| (id, selected.iter().filter(|&&lbl| lbl == id).count()))
+        .collect();
 
     let id_by_name: HashMap<&str, u8> = classes
         .iter()

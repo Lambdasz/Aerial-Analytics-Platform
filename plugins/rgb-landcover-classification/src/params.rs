@@ -1,6 +1,6 @@
 //! Pure parameter validation and parsing (Functional Core — zero I/O).
 
-use crate::types::{default_classes, Backbone, ClassSpec, PluginError, ValidatedParams};
+use crate::types::{default_classes, Backbone, ClassSpec, PluginError, Timezone, ValidatedParams};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -154,6 +154,12 @@ pub fn validate_parameters(raw: &Value) -> Result<ValidatedParams, PluginError> 
             .unwrap_or(""),
     )?;
 
+    let timezone = Timezone::parse(
+        obj.get("timezone")
+            .and_then(Value::as_str)
+            .unwrap_or("Asia/Makassar"),
+    )?;
+
     Ok(ValidatedParams {
         backbone,
         weights_path,
@@ -167,5 +173,6 @@ pub fn validate_parameters(raw: &Value) -> Result<ValidatedParams, PluginError> 
         classes,
         plots_json,
         image_bounds,
+        timezone,
     })
 }

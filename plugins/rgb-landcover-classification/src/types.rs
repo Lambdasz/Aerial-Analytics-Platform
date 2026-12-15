@@ -99,6 +99,96 @@ pub fn default_classes() -> Vec<ClassSpec> {
     ]
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Timezone {
+    #[serde(rename = "Asia/Makassar")]
+    AsiaMakassar,
+    #[serde(rename = "Asia/Jakarta")]
+    AsiaJakarta,
+    #[serde(rename = "Asia/Jayapura")]
+    AsiaJayapura,
+    #[serde(rename = "UTC")]
+    Utc,
+}
+
+impl Timezone {
+    pub fn parse(raw: &str) -> Result<Self, PluginError> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "asia/makassar" | "wita" | "balikpapan" | "utc+8" | "+08:00" => {
+                Ok(Self::AsiaMakassar)
+            }
+            "asia/jakarta" | "wib" | "utc+7" | "+07:00" => Ok(Self::AsiaJakarta),
+            "asia/jayapura" | "wit" | "utc+9" | "+09:00" => Ok(Self::AsiaJayapura),
+            "utc" | "z" | "utc+0" | "+00:00" => Ok(Self::Utc),
+            other => Err(PluginError::InvalidParameter(format!(
+                "timezone must be 'Asia/Makassar' (WITA/Balikpapan), 'Asia/Jakarta' (WIB), 'Asia/Jayapura' (WIT), or 'UTC', got '{other}'"
+            ))),
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::AsiaMakassar => "Asia/Makassar",
+            Self::AsiaJakarta => "Asia/Jakarta",
+            Self::AsiaJayapura => "Asia/Jayapura",
+            Self::Utc => "UTC",
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::AsiaMakassar => "WITA (Balikpapan, UTC+8)",
+            Self::AsiaJakarta => "WIB (Jakarta, UTC+7)",
+            Self::AsiaJayapura => "WIT (Jayapura, UTC+9)",
+            Self::Utc => "UTC (+00:00)",
+        }
+    }
+
+    pub fn offset_seconds(&self) -> i64 {
+        match self {
+            Self::AsiaMakassar => 8 * 3_600,
+            Self::AsiaJakarta => 7 * 3_600,
+            Self::AsiaJayapura => 9 * 3_600,
+            Self::Utc => 0,
+        }
+    }
+
+    pub fn offset_iso(&self) -> &'static str {
+        match self {
+            Self::AsiaMakassar => "+08:00",
+            Self::AsiaJakarta => "+07:00",
+            Self::AsiaJayapura => "+09:00",
+            Self::Utc => "Z",
+        }
+    }
+}
+
+/// Pure ISO-8601 formatter converting UNIX epoch seconds to the selected [`Timezone`].
+pub fn format_unix_timestamp(epoch_secs: u64, tz: Timezone) -> String {
+    let shifted = (epoch_secs as i64).saturating_add(tz.offset_seconds());
+    let days = shifted.div_euclid(86_400);
+    let secs_of_day = shifted.rem_euclid(86_400);
+    let hour = secs_of_day / 3_600;
+    let minute = (secs_of_day % 3_600) / 60;
+    let second = secs_of_day % 60;
+
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + i64::from(m <= 2);
+
+    format!(
+        "{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}{}",
+        tz.offset_iso()
+    )
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidatedParams {
     pub backbone: Backbone,
@@ -113,6 +203,7 @@ pub struct ValidatedParams {
     pub classes: Vec<ClassSpec>,
     pub plots_json: String,
     pub image_bounds: Option<[f64; 4]>,
+    pub timezone: Timezone,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
