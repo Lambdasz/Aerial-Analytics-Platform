@@ -15,10 +15,11 @@ import {
   abortPluginJob,
   getInstalledPlugins,
   getJobResult,
+  getPluginDetails,
   getJobStatus,
   startPluginJob,
 } from "../../component_plugin_manager/pluginCommands";
-import type { PluginSummary } from "../../types/plugin";
+import type { PluginSummary, StartJobRequestDto } from "../../types/plugin";
 import { listProjects, type Project } from "../module-01/projectCommands";
 import {
   getImagesBySession,
@@ -31,27 +32,32 @@ import type { StoredImageMetadata } from "../module-03/types/storage";
 import {
   errorMessage,
   errorSummary,
-  humanizeIndicator,
+  initialProjectId,
+  jobParameters,
+  keptOrthoId,
   type LonLatBounds,
+  parameterDefaults,
   photoBounds,
+  photoFileName,
   plotInPhotoFrame,
   plotTouchesBounds,
   runIssueKind,
   type RunIssueKind,
   SKIPPED_SUFFIX,
+  usableOrthos,
 } from "./plotAnalytics";
 import {
-  analysePlotsFromExistingResult,
   analysePlotsFromOrtho,
-  currentProjectId,
-  listMatchingPluginResults,
+  matchPlotPhotos,
+  resolvePlotMaskChain,
   savePlotIndicators,
-  type MatchingPluginResult,
-  type MetricSummaryItem,
+  type MaskChainStep,
   type PlotAnalysisProgressEvent,
+  type PlotPhotoMatch,
   type PlotRecord,
-  type ResultSourceKind,
+  type ProducedRun,
 } from "./plotCommands";
+import { PlotPhotoMatches } from "./PlotPhotoMatches";
 import { translate, useI18n, type MessageKey } from "../../lib/i18n";
 
 interface JobStatusPayload {
@@ -59,7 +65,7 @@ interface JobStatusPayload {
   data?: { error?: string };
 }
 
-type SourceType = "session" | "ortho" | "existing";
+type SourceType = "session" | "ortho";
 type JobVerdict = "completed" | "failed";
 
 /** How a polled job ended, with the Plugin Manager's error when it failed. */
@@ -78,17 +84,7 @@ const RUN_ISSUE_VIEWS: Record<RunIssueKind, { title: MessageKey; intent: Intent 
 const SOURCE_NOTES: Record<SourceType, MessageKey> = {
   ortho: "m09.analyse.noteOrtho",
   session: "m09.analyse.noteSession",
-  existing: "m09.analyse.noteExisting",
 };
-
-/** What a stored run was measured on, as shown in the Existing Results details. */
-const SOURCE_KIND_LABELS: Record<ResultSourceKind, MessageKey> = {
-  image: "m09.analyse.kindImage",
-  orthomosaic: "m09.analyse.kindOrthomosaic",
-};
-
-/** Whole-run metrics shown for a stored result; never stored per plot. */
-const SUMMARY_METRIC_COUNT = 4;
 
 /**
  * FR-9.3.4 / ISU-9.4: each job sends the photo footprint as `image_bounds`
@@ -127,28 +123,84 @@ const readOutcome = (status: unknown): JobOutcome | null => {
   return verdict === undefined ? null : { verdict, error: payload?.data?.error ?? null };
 };
 
+/** Default parameters per plugin id (schema defaults with the user's saved values). */
+type ParameterDefaults = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+
+/** Loads every plugin's default parameters; a plugin whose details fail gets none. */
+const loadParameterDefaults = (plugins: readonly PluginSummary[]): Promise<ParameterDefaults> =>
+  Promise.all(
+    plugins.map((plugin) =>
+      getPluginDetails(plugin.id)
+        .then(parameterDefaults)
+        .catch(() => ({}))
+        .then((defaults): [string, Record<string, unknown>] => [plugin.id, defaults]),
+    ),
+  ).then(Object.fromEntries);
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** A plot's run on its photo: the failure or skip message (null when stored) and the photo's producer runs so far. */
+interface PlotOutcome {
+  failure: string | null;
+  runs: ProducedRun[];
+}
+
+/** A mask producer's run: its artifacts, or why the plot cannot use them. */
+interface ProducerOutcome {
+  run: ProducedRun | null;
+  failure: string | null;
+}
+
+/** Producer runs per photo id, carried from plot to plot so a mask is made once per photo. */
+type ProducedByPhoto = Readonly<Record<string, ProducedRun[]>>;
+
+/** Flight-session run state threaded through the plots. */
+interface SessionProgress {
+  failures: string[];
+  produced: ProducedByPhoto;
+}
+
+/** One handler per mask-chaining step, each given its own step type. */
+type ChainHandlers = {
+  [K in MaskChainStep["kind"]]: (step: Extract<MaskChainStep, { kind: K }>) => Promise<PlotOutcome>;
+};
+
+/** Calls the handler of the step's kind (a lookup table instead of branching). */
+const onChainStep = (handlers: ChainHandlers, step: MaskChainStep): Promise<PlotOutcome> =>
+  (handlers[step.kind] as (value: MaskChainStep) => Promise<PlotOutcome>)(step);
 
 /**
  * Runs one plugin over every selected plot, stores the resulting indicators,
  * and reports progress. The source is an orthomosaic stored in the
- * application, clipped per plot by the backend, or one flight-session photo
- * placed at its footprint (see `SESSION_SOURCE_ENABLED`).
+ * application, clipped per plot by the backend, or the flight session: each
+ * plot runs on its own photo (`match_plot_photos`), placed at its footprint
+ * (see `SESSION_SOURCE_ENABLED`). A plugin that consumes a vegetation mask
+ * gets that mask's path (`resolve_plot_mask_chain`), made by the producer
+ * plugin on the photo first when no stored whole-photo mask exists. Every
+ * job gets the plugin's default parameters (`parameterDefaults`) under the
+ * values the run sets itself.
+ *
+ * The dialog opens on the Map Explorer's active project (Issue #276); both the
+ * Flight Session and the Map Orthomosaic sources can switch to another one.
  */
 export function AnalysePlotsDialog({
   isOpen,
   plots,
+  activeProjectId = null,
   onClose,
   onFinished,
 }: {
   isOpen: boolean;
   plots: PlotRecord[];
+  /** The Map Explorer's active project, selected when the dialog opens. */
+  activeProjectId?: string | null;
   onClose: () => void;
   /** Called after a run with the number of plots whose indicators were stored. */
   onFinished: (successfulPlots: number) => void;
 }) {
-  const { t, formatDateTime, formatNumber } = useI18n();
+  const { t } = useI18n();
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
+  const [defaultsById, setDefaultsById] = useState<ParameterDefaults>({});
   const [projects, setProjects] = useState<Project[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [images, setImages] = useState<StoredImage[]>([]);
@@ -156,14 +208,14 @@ export function AnalysePlotsDialog({
   const [sourceType, setSourceType] = useState<SourceType>("ortho");
   const [orthos, setOrthos] = useState<StoredImageMetadata[]>([]);
   const [orthoId, setOrthoId] = useState("");
-  const [existingResults, setExistingResults] = useState<MatchingPluginResult[]>([]);
-  const [existingLoading, setExistingLoading] = useState(false);
-  const [selectedResultId, setSelectedResultId] = useState("");
 
   const [pluginId, setPluginId] = useState("");
   const [projectId, setProjectId] = useState("");
   const [sessionId, setSessionId] = useState("");
-  const [imageId, setImageId] = useState("");
+  const [photoMatches, setPhotoMatches] = useState<PlotPhotoMatch[]>([]);
+  const [matchesLoading, setMatchesLoading] = useState(false);
+  // Photos picked by hand for plots without an automatic match, by plot id.
+  const [manualImageIds, setManualImageIds] = useState<Readonly<Record<string, string>>>({});
 
   const [isLoading, setIsLoading] = useState(true);
   const [isRunning, setIsRunning] = useState(false);
@@ -180,22 +232,38 @@ export function AnalysePlotsDialog({
   const abortRef = useRef(false);
   const activeJobRef = useRef<string | null>(null);
 
-  // Load plugins and projects when the dialog opens.
+  // Load plugins (with their default parameters) and projects when the dialog
+  // opens, and select the Map Explorer's active project (Issue #276).
   useEffect(() => {
     const controller = new AbortController();
     const live = () => !controller.signal.aborted;
-    const request = isOpen ? Promise.all([getInstalledPlugins(), listProjects()]) : null;
-    const apply = ([installed, projectList]: [PluginSummary[], Project[]]) => {
-      const enabled = installed.filter((plugin) => plugin.enabled);
+    const request = isOpen
+      ? Promise.all([getInstalledPlugins(), listProjects()]).then(([installed, projectList]) => {
+          const enabled = installed.filter((plugin) => plugin.enabled);
+          return loadParameterDefaults(enabled).then(
+            (defaults): [PluginSummary[], Project[], ParameterDefaults] => [
+              enabled,
+              projectList,
+              defaults,
+            ],
+          );
+        })
+      : null;
+    const apply = ([enabled, projectList, defaults]: [
+      PluginSummary[],
+      Project[],
+      ParameterDefaults,
+    ]) => {
       setPlugins(enabled);
+      setDefaultsById(defaults);
       setPluginId((previous) => previous || enabled[0]?.id || "");
       setProjects(projectList);
-      setProjectId((previous) => previous || projectList[0]?.id || "");
+      setProjectId(initialProjectId(activeProjectId, projectList));
       setIsLoading(false);
     };
     request?.then((loaded) => live() && apply(loaded)).catch(() => live() && setIsLoading(false));
     return () => controller.abort();
-  }, [isOpen]);
+  }, [isOpen, activeProjectId]);
 
   // Load sessions and project-scoped orthomosaics whenever the selected project changes.
   useEffect(() => {
@@ -205,17 +273,12 @@ export function AnalysePlotsDialog({
       Session[],
       StoredImageMetadata[] | null | undefined,
     ]) => {
-      const validOrthos = (orthoList ?? []).filter(
-        (ortho) => ortho.bounds && !ortho.is_corrupted && ortho.id,
-      );
+      const validOrthos = usableOrthos(orthoList);
       setSessions(loadedSessions);
       setSessionId(loadedSessions[0]?.id ?? "");
       setImages([]);
-      setImageId("");
       setOrthos(validOrthos);
-      setOrthoId((previous) =>
-        validOrthos.some((ortho) => ortho.id === previous) ? previous : (validOrthos[0]?.id ?? ""),
-      );
+      setOrthoId((previous) => keptOrthoId(previous, validOrthos));
     };
     const request = projectId
       ? Promise.all([getSessionsByProject(projectId), listOrthoImages(projectId)])
@@ -228,10 +291,7 @@ export function AnalysePlotsDialog({
   useEffect(() => {
     const controller = new AbortController();
     const live = () => !controller.signal.aborted;
-    const apply = (usable: StoredImage[]) => {
-      setImages(usable);
-      setImageId(usable[0]?.id ?? "");
-    };
+    const apply = (usable: StoredImage[]) => setImages(usable);
     const request = sessionId ? getImagesBySession(sessionId) : null;
     request
       ?.then((loaded) => live() && apply(loaded.filter((image) => image.analysisReady !== false)))
@@ -241,55 +301,51 @@ export function AnalysePlotsDialog({
 
   // The panel passes a new `plots` array on every render; key the lookup on the ids instead.
   const plotKey = plots.map((plot) => plot.id).join("\n");
-  const plotProjectId = plots[0]?.projectId ?? null;
-
-  // Load stored results with a vegetation mask whenever Existing Results mode is active.
+  // Match every plot to its own photo whenever the Flight Session source or its session changes.
   useEffect(() => {
     const controller = new AbortController();
     const live = () => !controller.signal.aborted;
-    const active = isOpen && sourceType === "existing" && plotKey !== "";
-    const apply = (loaded: MatchingPluginResult[]) => {
-      setExistingResults(loaded);
-      setSelectedResultId((previous) =>
-        loaded.some((item) => item.id === previous) ? previous : (loaded[0]?.id ?? ""),
-      );
-      setExistingLoading(false);
+    const active = isOpen && sourceType === "session" && sessionId !== "" && plotKey !== "";
+    const apply = (loaded: PlotPhotoMatch[]) => {
+      setPhotoMatches(loaded);
+      setManualImageIds({});
+      setMatchesLoading(false);
     };
     const request = active
       ? (() => {
-          setExistingLoading(true);
-          return listMatchingPluginResults(
-            plotKey.split("\n"),
-            plotProjectId ?? currentProjectId(),
-          );
+          setMatchesLoading(true);
+          return matchPlotPhotos(plotKey.split("\n"), sessionId);
         })()
       : null;
     request?.then((loaded) => live() && apply(loaded)).catch(() => live() && apply([]));
     return () => controller.abort();
-  }, [isOpen, sourceType, plotKey, plotProjectId]);
+  }, [isOpen, sourceType, sessionId, plotKey]);
 
-  const selectedImage = images.find((image) => image.id === imageId) ?? null;
+  /** The photo a plot runs on: its automatic match, or the one picked by hand. */
+  const imageFor = (plot: PlotRecord): StoredImage | null => {
+    const matched = photoMatches.find((entry) => entry.plotId === plot.id)?.photo ?? null;
+    const imageId = matched?.imageId ?? manualImageIds[plot.id] ?? "";
+    return images.find((image) => image.id === imageId) ?? null;
+  };
   const selectedOrtho = orthos.find((ortho) => ortho.id === orthoId) ?? null;
-  const selectedExistingResult =
-    existingResults.find((item) => item.id === selectedResultId) ?? null;
+
+  /** Default parameters of a plugin, or none when its details could not be read. */
+  const defaultsOf = (id: string): Readonly<Record<string, unknown>> => defaultsById[id] ?? {};
 
   /** Display name of an enabled plugin, or its id when it is not enabled. */
   const pluginName = (id: string): string => plugins.find((plugin) => plugin.id === id)?.name ?? id;
 
-  /** `key: value unit` for one whole-run metric. */
-  const formatMetric = (metric: MetricSummaryItem): string =>
-    [
-      `${humanizeIndicator(metric.key)}:`,
-      metric.value !== null ? formatNumber(metric.value) : (metric.textValue ?? ""),
-      metric.unit ?? "",
-    ]
-      .filter((part) => part !== "")
-      .join(" ");
+  /** The selected plugin's first mask rule, when it measures a producer's mask. */
+  const maskRule = plugins.find((plugin) => plugin.id === pluginId)?.consumes?.[0] ?? null;
 
   const canRunBySource: Record<SourceType, boolean> = {
-    session: Boolean(pluginId && SESSION_SOURCE_ENABLED && selectedImage),
+    session: Boolean(
+      pluginId &&
+      SESSION_SOURCE_ENABLED &&
+      !matchesLoading &&
+      plots.some((plot) => imageFor(plot) !== null),
+    ),
     ortho: Boolean(pluginId && selectedOrtho?.id),
-    existing: Boolean(selectedExistingResult),
   };
 
   const canRun = Boolean(plots.length > 0 && !isRunning && canRunBySource[sourceType]);
@@ -337,6 +393,16 @@ export function AnalysePlotsDialog({
       });
   };
 
+  /** Starts a job and polls it until it ends; Stop aborts it while it runs. */
+  const runJob = (request: StartJobRequestDto): Promise<{ jobId: string; outcome: JobOutcome }> =>
+    startPluginJob(request).then((handle) => {
+      activeJobRef.current = handle.job_id;
+      return waitForJob(handle.job_id).then((outcome) => {
+        activeJobRef.current = null;
+        return { jobId: handle.job_id, outcome };
+      });
+    });
+
   /** Reads a finished job and stores its metrics; resolves to a failure message or null. */
   const storeJobResult = (plot: PlotRecord, jobId: string): Promise<string | null> =>
     getJobResult(jobId).then((result) =>
@@ -349,15 +415,17 @@ export function AnalysePlotsDialog({
    * One plugin job for one plot; resolves to a failure message or null.
    * `image_bounds` places the photo at its own footprint, so plugins that read
    * it (M4–M6) clip with the plot AOI instead of stretching the photo over it.
+   * `chained` holds the mask parameters from `resolve_plot_mask_chain`.
    */
   const runPlotJob = (
     image: StoredImage,
     bounds: LonLatBounds,
     plot: PlotRecord,
     geometry: PlotRecord["geometry"],
+    chained: Record<string, unknown>,
   ): Promise<string | null> => {
     setCurrentPlot(plot.name);
-    return startPluginJob({
+    return runJob({
       plugin_id: pluginId,
       session_id: image.sessionId,
       target_image_path: image.filePath,
@@ -366,22 +434,116 @@ export function AnalysePlotsDialog({
         type: "geojson_polygon",
         geometry,
       },
-      parameters: { image_bounds: [...bounds] },
+      parameters: jobParameters(defaultsOf(pluginId), {
+        ...chained,
+        image_bounds: [...bounds],
+      }),
     })
-      .then((handle) => {
-        activeJobRef.current = handle.job_id;
-        return waitForJob(handle.job_id).then((outcome) => {
-          activeJobRef.current = null;
-          return outcome.verdict === "completed"
-            ? storeJobResult(plot, handle.job_id)
-            : `${plot.name}: ${errorSummary(outcome.error ?? "plugin run failed")}`;
-        });
-      })
+      .then(({ jobId, outcome }) =>
+        outcome.verdict === "completed"
+          ? storeJobResult(plot, jobId)
+          : `${plot.name}: ${errorSummary(outcome.error ?? "plugin run failed")}`,
+      )
       .catch((error) => {
         activeJobRef.current = null;
         return `${plot.name}: ${errorMessage(error)}`;
       });
   };
+
+  /** Failure of a plot whose mask producer failed. */
+  const producerFailure = (
+    plot: PlotRecord,
+    producerId: string,
+    error: string,
+  ): ProducerOutcome => ({
+    run: null,
+    failure: `${plot.name}: ${translate("m09.analyse.maskFailed", {
+      plugin: pluginName(producerId),
+      error: errorSummary(error),
+    })}`,
+  });
+
+  /** The producer's artifacts from its finished job. */
+  const readProducerResult = (
+    plot: PlotRecord,
+    producerId: string,
+    jobId: string,
+  ): Promise<ProducerOutcome> =>
+    getJobResult(jobId).then((result) =>
+      String(result.status).toLowerCase() === "failure"
+        ? producerFailure(plot, producerId, result.error ?? "plugin reported failure")
+        : { run: { pluginId: producerId, artifacts: result.artifacts ?? {} }, failure: null },
+    );
+
+  /**
+   * Runs the mask producer on the whole photo (no AOI), placed at its
+   * footprint, so its mask serves every plot on that photo.
+   */
+  const runProducer = (
+    image: StoredImage,
+    bounds: LonLatBounds,
+    plot: PlotRecord,
+    producerId: string,
+  ): Promise<ProducerOutcome> => {
+    setProgressMessage(
+      translate("m09.analyse.makingMask", {
+        photo: photoFileName(image),
+        plugin: pluginName(producerId),
+      }),
+    );
+    return runJob({
+      plugin_id: producerId,
+      session_id: image.sessionId,
+      target_image_path: image.filePath,
+      mime_type: mimeFor(image),
+      parameters: jobParameters(defaultsOf(producerId), { image_bounds: [...bounds] }),
+    })
+      .then(({ jobId, outcome }) =>
+        outcome.verdict === "completed"
+          ? readProducerResult(plot, producerId, jobId)
+          : producerFailure(plot, producerId, outcome.error ?? "plugin run failed"),
+      )
+      .catch((error) => {
+        activeJobRef.current = null;
+        return producerFailure(plot, producerId, errorMessage(error));
+      })
+      .finally(() => setProgressMessage(null));
+  };
+
+  /**
+   * Resolves the plugin's mask inputs on this photo, running a producer first
+   * when needed (recursion: each producer runs at most once per photo), then
+   * runs the plugin on the plot with the mask's path.
+   */
+  const runWithMask = (
+    image: StoredImage,
+    bounds: LonLatBounds,
+    plot: PlotRecord,
+    geometry: PlotRecord["geometry"],
+    runs: ProducedRun[],
+  ): Promise<PlotOutcome> =>
+    resolvePlotMaskChain(pluginId, image.id, runs)
+      .then((step) =>
+        onChainStep(
+          {
+            ready: (ready) =>
+              runPlotJob(image, bounds, plot, geometry, ready.parameters).then((failure) => ({
+                failure,
+                runs,
+              })),
+            blocked: (blocked) =>
+              Promise.resolve({ failure: `${plot.name}: ${blocked.reason}`, runs }),
+            runProducer: (next) =>
+              runProducer(image, bounds, plot, next.producerId).then((made) =>
+                made.run === null
+                  ? { failure: made.failure, runs }
+                  : runWithMask(image, bounds, plot, geometry, [...runs, made.run]),
+              ),
+          },
+          step,
+        ),
+      )
+      .catch((error) => ({ failure: `${plot.name}: ${errorMessage(error)}`, runs }));
 
   /**
    * Plot job, or a skip message when the plot does not touch the photo footprint.
@@ -392,11 +554,37 @@ export function AnalysePlotsDialog({
     image: StoredImage,
     bounds: LonLatBounds,
     plot: PlotRecord,
-  ): Promise<string | null> => {
+    runs: ProducedRun[],
+  ): Promise<PlotOutcome> => {
     const framed = plotInPhotoFrame(plot, image);
+    setCurrentPlot(plot.name);
     return plotTouchesBounds(framed, bounds)
-      ? runPlotJob(image, bounds, plot, framed.geometry)
-      : Promise.resolve(`${plot.name}: not covered by this photo ${SKIPPED_SUFFIX}`);
+      ? runWithMask(image, bounds, plot, framed.geometry, runs)
+      : Promise.resolve({
+          failure: `${plot.name}: not covered by this photo ${SKIPPED_SUFFIX}`,
+          runs,
+        });
+  };
+
+  /** Why a plot cannot run: no photo chosen (skipped), or a photo without a footprint. */
+  const plotPhotoIssue = (plot: PlotRecord, image: StoredImage | null): string =>
+    image === null
+      ? `${plot.name}: ${translate("m09.analyse.noPhotoMatch")} ${SKIPPED_SUFFIX}`
+      : `${plot.name}: ${translate("m09.analyse.noFootprint")}`;
+
+  /** One plot on its own photo; the photo's producer runs are carried to the next plot. */
+  const runSessionPlot = (
+    plot: PlotRecord,
+    produced: ProducedByPhoto,
+  ): Promise<{ failure: string | null; produced: ProducedByPhoto }> => {
+    const image = imageFor(plot);
+    const bounds = image === null ? null : photoBounds(image);
+    return image === null || bounds === null
+      ? Promise.resolve({ failure: plotPhotoIssue(plot, image), produced })
+      : runOrSkip(image, bounds, plot, produced[image.id] ?? []).then((outcome) => ({
+          failure: outcome.failure,
+          produced: { ...produced, [image.id]: outcome.runs },
+        }));
   };
 
   /** Ends a flight-session run with the collected failure and skip messages. */
@@ -409,65 +597,32 @@ export function AnalysePlotsDialog({
     onFinished(plots.length - failures.length);
   };
 
-  // Flight-session processing runs one plugin job per selected plot, in order.
-  const runSessionPlots = (image: StoredImage, bounds: LonLatBounds): Promise<void> =>
+  // Flight-session processing runs one plugin job per selected plot, in order, each on its photo.
+  const runSession = (): Promise<void> =>
     plots
-      .reduce<Promise<string[]>>(
+      .reduce<Promise<SessionProgress>>(
         (previous, plot, index) =>
-          previous.then((failures) =>
+          previous.then((progress) =>
             abortRef.current
-              ? failures
-              : runOrSkip(image, bounds, plot)
-                  .then((failure) => (failure === null ? failures : [...failures, failure]))
+              ? progress
+              : runSessionPlot(plot, progress.produced)
+                  .then(({ failure, produced }) => ({
+                    failures:
+                      failure === null ? progress.failures : [...progress.failures, failure],
+                    produced,
+                  }))
                   .finally(() => setDone(index + 1)),
           ),
-        Promise.resolve([]),
+        Promise.resolve({ failures: [], produced: {} }),
       )
-      .then(finishSession);
-
-  // Without GPS and altitude the footprint is unknown, so no plot can be clipped.
-  const runSession = (image: StoredImage): Promise<void> => {
-    const bounds = photoBounds(image);
-    return bounds === null
-      ? Promise.resolve(finishSession([translate("m09.analyse.noFootprint")]))
-      : runSessionPlots(image, bounds);
-  };
-
-  // A stored run's vegetation mask is clipped per plot by the backend; no plugin runs.
-  const runExisting = (result: MatchingPluginResult): Promise<void> => {
-    setProgressMessage(translate("m09.analyse.measuring"));
-    setProgressPercent(50);
-    return analysePlotsFromExistingResult(
-      plots.map((plot) => plot.id),
-      result.id,
-    )
-      .then((outcome) => {
-        setErrors(outcome.failedPlots);
-        setDone(outcome.successfulPlots);
-        setStored(outcome.successfulPlots);
-        setFinished(true);
-        onFinished(outcome.successfulPlots);
-      })
-      .catch((error) => setErrors([errorMessage(error)]))
-      .finally(() => {
-        setIsRunning(false);
-        setProgressMessage(null);
-        setProgressPercent(null);
-        setCurrentPlot(null);
-      });
-  };
+      .then(({ failures }) => finishSession(failures));
 
   const runners: Record<SourceType, () => Promise<void>> = {
     ortho: () =>
       selectedOrtho?.id
         ? runOrtho({ ...selectedOrtho, id: selectedOrtho.id })
         : Promise.resolve(setIsRunning(false)),
-    session: () =>
-      selectedImage ? runSession(selectedImage) : Promise.resolve(setIsRunning(false)),
-    existing: () =>
-      selectedExistingResult
-        ? runExisting(selectedExistingResult)
-        : Promise.resolve(setIsRunning(false)),
+    session: runSession,
   };
 
   const run = (): Promise<void> => {
@@ -524,8 +679,7 @@ export function AnalysePlotsDialog({
         )}
         {!isLoading && (
           <>
-            {/* A stored result already names its plugin. */}
-            <div style={{ display: sourceType === "existing" ? "none" : undefined }}>
+            <div>
               <div
                 style={{
                   fontSize: 12,
@@ -571,12 +725,6 @@ export function AnalysePlotsDialog({
                 onClick={() => setSourceType("ortho")}
                 disabled={isRunning}
               />
-              <Button
-                text={t("m09.analyse.existingResults")}
-                intent={sourceType === "existing" ? Intent.PRIMARY : Intent.NONE}
-                onClick={() => setSourceType("existing")}
-                disabled={isRunning}
-              />
             </ButtonGroup>
 
             {!SESSION_SOURCE_ENABLED && (
@@ -588,6 +736,27 @@ export function AnalysePlotsDialog({
                 {t("m09.analyse.orthoOnly")}
               </Callout>
             )}
+
+            {/* Flight Session and Map Orthomosaic both read from one project (Issue #276). */}
+            <div style={{ marginBottom: 12 }}>
+              <div className="bp6-label">{t("plugins.target.project")}</div>
+              <HTMLSelect
+                fill
+                value={projectId}
+                disabled={projects.length === 0 || isRunning}
+                onChange={(event) => {
+                  setProjectId(event.currentTarget.value);
+                  setSessions([]);
+                  setSessionId("");
+                  setImages([]);
+                  setOrthos([]);
+                }}
+                options={projects.map((project) => ({
+                  label: project.name,
+                  value: project.id,
+                }))}
+              />
+            </div>
 
             {sourceType === "ortho" && (
               <>
@@ -623,101 +792,9 @@ export function AnalysePlotsDialog({
               </>
             )}
 
-            {sourceType === "existing" && (
-              <>
-                {existingLoading && (
-                  <div style={{ textAlign: "center", padding: 16 }}>
-                    <Spinner size={22} />
-                  </div>
-                )}
-                {!existingLoading && existingResults.length === 0 && (
-                  <Callout
-                    intent={Intent.PRIMARY}
-                    icon="info-sign"
-                    style={{ marginBottom: 12, borderRadius: 10, fontSize: 12 }}
-                  >
-                    {t("m09.analyse.noExisting")}
-                  </Callout>
-                )}
-                {!existingLoading && existingResults.length > 0 && (
-                  <>
-                    <div className="bp6-label">
-                      {t("m09.analyse.existingCount", { count: existingResults.length })}
-                    </div>
-                    <HTMLSelect
-                      fill
-                      value={selectedResultId}
-                      disabled={isRunning}
-                      onChange={(event) => setSelectedResultId(event.currentTarget.value)}
-                      options={existingResults.map((item) => ({
-                        label: `${pluginName(item.pluginId)} · ${item.sourceName} (${formatDateTime(item.createdAt)})`,
-                        value: item.id,
-                      }))}
-                    />
-                    {selectedExistingResult && (
-                      <div
-                        style={{
-                          marginTop: 8,
-                          padding: "8px 10px",
-                          borderRadius: 8,
-                          background: "#f8fafc",
-                          border: "1px solid #e2e8f0",
-                          fontSize: 11,
-                          color: "#475569",
-                          lineHeight: 1.5,
-                        }}
-                      >
-                        <div>
-                          {t("m09.analyse.existingSource", {
-                            name: selectedExistingResult.sourceName,
-                            kind: t(SOURCE_KIND_LABELS[selectedExistingResult.sourceKind]),
-                          })}
-                        </div>
-                        <div>
-                          {t("m09.analyse.existingPlots", {
-                            count: selectedExistingResult.matchingPlotIds.length,
-                          })}
-                        </div>
-                        {selectedExistingResult.metricsSummary.length > 0 && (
-                          <div>
-                            {t("m09.analyse.existingMetrics", {
-                              metrics: selectedExistingResult.metricsSummary
-                                .slice(0, SUMMARY_METRIC_COUNT)
-                                .map(formatMetric)
-                                .join(" · "),
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-
             {sourceType === "session" && (
               <>
-                <div className="bp6-label">{t("plugins.target.project")}</div>
-                <HTMLSelect
-                  fill
-                  value={projectId}
-                  disabled={projects.length === 0 || isRunning}
-                  onChange={(event) => {
-                    setProjectId(event.currentTarget.value);
-                    setSessions([]);
-                    setSessionId("");
-                    setImages([]);
-                    setImageId("");
-                  }}
-                  options={projects.map((project) => ({
-                    label: project.name,
-                    value: project.id,
-                  }))}
-                />
-
-                <div className="bp6-label" style={{ marginTop: 12 }}>
-                  {t("plugins.target.session")}
-                </div>
+                <div className="bp6-label">{t("plugins.target.session")}</div>
                 <HTMLSelect
                   fill
                   value={sessionId}
@@ -726,7 +803,6 @@ export function AnalysePlotsDialog({
                   onChange={(event) => {
                     setSessionId(event.currentTarget.value);
                     setImages([]);
-                    setImageId("");
                   }}
                   options={sessions.map((session) => ({
                     label: `${session.name} (${session.dateStart?.slice(0, 10) || t("plugins.target.noDate")})`,
@@ -734,20 +810,35 @@ export function AnalysePlotsDialog({
                   }))}
                 />
 
-                <div className="bp6-label" style={{ marginTop: 12 }}>
-                  {t("m09.analyse.image", { count: images.length })}
-                </div>
-                <HTMLSelect
-                  fill
-                  value={imageId}
-                  disabled={images.length === 0 || isRunning}
-                  placeholder={t("m09.analyse.noImage")}
-                  onChange={(event) => setImageId(event.currentTarget.value)}
-                  options={images.map((image) => ({
-                    label: image.filePath.split(/[/\\]/).pop() ?? image.filePath,
-                    value: image.id,
-                  }))}
+                <PlotPhotoMatches
+                  plots={plots}
+                  matches={photoMatches}
+                  images={images}
+                  manualImageIds={manualImageIds}
+                  loading={matchesLoading}
+                  disabled={isRunning}
+                  onPick={(plotId, imageId) =>
+                    setManualImageIds((previous) => ({ ...previous, [plotId]: imageId }))
+                  }
                 />
+                {!matchesLoading && sessionId !== "" && images.length === 0 && (
+                  <div style={{ marginTop: 6, fontSize: 11, color: "var(--color-slate)" }}>
+                    {t("m09.analyse.noImage")}
+                  </div>
+                )}
+
+                {maskRule && (
+                  <Callout
+                    intent={Intent.PRIMARY}
+                    icon="layers"
+                    style={{ marginTop: 12, borderRadius: 10, fontSize: 12 }}
+                  >
+                    {t("m09.analyse.maskChainNote", {
+                      plugin: pluginName(pluginId),
+                      producer: pluginName(maskRule.from_plugin),
+                    })}
+                  </Callout>
+                )}
               </>
             )}
 

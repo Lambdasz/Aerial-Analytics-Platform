@@ -144,11 +144,8 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
     markers,
     markersBySession,
     sessions,
-    archivedSessionCount,
     defaultSessionId,
     selection,
-    setSelection,
-    isLoading: isLoadingSessions,
     activeProjectId,
     scopeKey,
   } = useSessionImageMarkers();
@@ -423,11 +420,6 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
               map={mapInstance}
               activeProjectId={activeProjectId}
               sessions={sessions}
-              archivedSessionCount={archivedSessionCount}
-              defaultSessionId={defaultSessionId}
-              selection={selection}
-              onChangeSelection={setSelection}
-              isLoadingSessions={isLoadingSessions}
               sessionLayers={sessionLayers}
               aoiLayers={aoiLayers}
               annotationLayers={annotationLayers}

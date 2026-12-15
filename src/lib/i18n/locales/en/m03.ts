@@ -55,6 +55,7 @@ export const m03 = {
   "m03.gallery.importOrtho": "Import Ortho Image (JPG/PNG)",
   "m03.gallery.orthoSection": "Drone Orthomosaic Photos",
   "m03.gallery.rasterSection": "Raster Photos (Analysis Results)",
+  "m03.gallery.otherSession": "Other flight photos",
   "m03.gallery.filterAll": "All ({count})",
   "m03.gallery.filterOrtho": "Orthomosaic ({count})",
   "m03.gallery.filterRaster": "Raster photos ({count})",

@@ -25,6 +25,7 @@ export const m09 = {
   "m09.panel.emptyDescription":
     "Draw and save an AOI on the map, then add it here with From AOI — or import a GeoJSON file.",
   "m09.panel.selectAll": "Select all",
+  "m09.panel.clearAois": "Clear",
   "m09.panel.showSummary": "Show plot summary",
   "m09.panel.summary": "Plot summary",
   "m09.panel.delete": "Delete plot",
@@ -56,7 +57,7 @@ export const m09 = {
   "m09.analyse.noteOrtho":
     "The orthomosaic is clipped to each selected plot and the plugin runs per slice.",
   "m09.analyse.noteSession":
-    "The photo is placed at its GPS footprint and each plot is sent as the AOI; plots outside the photo are skipped.",
+    "Each plot runs on its own photo, the one whose footprint covers most of it, and is sent as the AOI; plots outside their photo are skipped.",
   "m09.analyse.replaced": "Existing indicator values for the same plugin are replaced.",
   "m09.analyse.startingClip": "Starting georeferenced raster clipping...",
   "m09.analyse.noFootprint":
@@ -76,7 +77,16 @@ export const m09 = {
   "m09.analyse.clipNote":
     "Each plot's sub-image is clipped and split into tiles (max. 1024×1024 px) from the orthomosaic automatically to prevent RAM spikes (OOM).",
   "m09.analyse.noSessions": "No sessions in this project",
-  "m09.analyse.image": "Image ({count} available)",
+  "m09.analyse.photoPerPlot": "Photo per plot (matched automatically)",
+  "m09.analyse.matching": "Matching plots to photos...",
+  "m09.analyse.matchOverlap": "{name} · {coverage}% of the plot covered",
+  "m09.analyse.matchNearest": "{name} · nearest photo, {distance} m away (plot not covered)",
+  "m09.analyse.choosePhoto": "No geotagged photo matches: choose one",
+  "m09.analyse.noPhotoMatch": "no photo chosen",
+  "m09.analyse.maskChainNote":
+    "{plugin} measures the vegetation mask from {producer}: a stored mask of the whole photo is reused, otherwise {producer} runs on the photo first. The mask is sent to {plugin}, never the raw photo as its mask.",
+  "m09.analyse.makingMask": "Making the vegetation mask of {photo} with {plugin}...",
+  "m09.analyse.maskFailed": "vegetation mask from {plugin} failed: {error}",
   "m09.analyse.noImage": "No analysis-ready image",
   "m09.analyse.progress": "{done}/{total} plots · {current}",
   "m09.analyse.starting": "starting",
@@ -84,17 +94,4 @@ export const m09 = {
   "m09.analyse.runAgain": "Run again",
   "m09.analyse.run": "Run analysis",
   "m09.analyse.orthoCount": "Orthomosaic ({count} available)",
-  "m09.analyse.existingResults": "Existing Results",
-  "m09.analyse.noteExisting":
-    "Reuses a stored vegetation mask without running the plugin again: the mask is clipped to each plot and coverage is counted inside it.",
-  "m09.analyse.existingCount": "Stored result ({count} matching)",
-  "m09.analyse.noExisting":
-    "No stored result with a vegetation mask overlaps the selected plots. Run a vegetation plugin on a photo or orthomosaic and place its result on the map first.",
-  "m09.analyse.existingSource": "Source: {name} ({kind})",
-  "m09.analyse.kindImage": "flight photo",
-  "m09.analyse.kindOrthomosaic": "orthomosaic",
-  "m09.analyse.existingPlots_one": "{count} selected plot overlaps this result",
-  "m09.analyse.existingPlots_other": "{count} selected plots overlap this result",
-  "m09.analyse.existingMetrics": "Whole-run metrics (not stored per plot): {metrics}",
-  "m09.analyse.measuring": "Measuring plots on the stored vegetation mask...",
 };

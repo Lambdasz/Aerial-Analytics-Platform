@@ -54,7 +54,7 @@ export function annotationLayerIdForFeature(annotation: AnnotationFeature): stri
 
 /**
  * Deterministically resolves the target `(projectId, sessionId)` when the user creates
- * a new AOI or Annotation, following the active selection in `FlightSessionSelector`. Pure.
+ * a new AOI or Annotation, following the active session selection. Pure.
  */
 export function resolveScopeForNewFeature(
   activeProjectId: string | null,

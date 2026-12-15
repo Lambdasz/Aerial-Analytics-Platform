@@ -48,6 +48,39 @@ export function groupMarkersBySession(
   }, new Map<string, DroneImageMetadata[]>());
 }
 
+/** One flight session's photos in the Gallery, under the session's name. */
+export interface GallerySessionGroup {
+  /** `null` for photos whose session is not an active session of the project. */
+  sessionId: string | null;
+  /** The session's name, or `null` for the group of photos without a known session. */
+  name: string | null;
+  markers: DroneImageMetadata[];
+}
+
+/**
+ * Groups the Gallery's flight photos by session, in the order of `sessions`
+ * (newest first from Module 1), each under its session name. Sessions without
+ * photos are left out; photos of an unknown session come last in one
+ * unnamed group. Photo order within a session is kept. Pure.
+ */
+export function groupGalleryPhotosBySession(
+  markers: ReadonlyArray<DroneImageMetadata>,
+  sessions: ReadonlyArray<SessionPhotoSummary>,
+): GallerySessionGroup[] {
+  const knownIds = new Set(sessions.map((session) => session.session_id));
+  const named = sessions.map((session) => ({
+    sessionId: session.session_id,
+    name: session.name,
+    markers: markers.filter((marker) => marker.session_id === session.session_id),
+  }));
+  const unknown = {
+    sessionId: null,
+    name: null,
+    markers: markers.filter((marker) => !marker.session_id || !knownIds.has(marker.session_id)),
+  };
+  return [...named, unknown].filter((group) => group.markers.length > 0);
+}
+
 /**
  * Builds dynamic per-session `LayerState` entries ONLY for sessions that actually have
  * at least one loaded photo — guaranteeing zero ghost layers when empty or `None`. Pure.

@@ -5,20 +5,28 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  clampedDefault,
   comparisonEntries,
   defaultDirection,
   errorSummary,
   indicatorOptionKey,
   indicatorOptions,
   indicatorStats,
+  initialProjectId,
   isCountIndicator,
+  jobParameters,
+  keptOrthoId,
   LOWER_IS_BETTER,
+  parameterDefaults,
   photoBounds,
+  photoFileName,
   plotInPhotoFrame,
   plotTouchesBounds,
   rankEntries,
   runIssueKind,
   summaryValue,
+  toggleAll,
+  usableOrthos,
   visibleSummaryRows,
   withMember,
   type ComparisonEntry,
@@ -365,5 +373,166 @@ describe("Plot di frame foto yang berputar", () => {
     const [lon, lat] = plotInPhotoFrame(eastPlot, turned).geometry.coordinates[0][0];
     expect(lon).toBeCloseTo(meters(2), 9);
     expect(lat).toBeCloseTo(meters(50), 9);
+  });
+});
+
+describe("Nama berkas foto per plot", () => {
+  it("memakai bagian terakhir path, dengan pemisah / maupun \\", () => {
+    expect(photoFileName({ filePath: "C:\\library\\sessions\\DJI_0001.JPG" })).toBe("DJI_0001.JPG");
+    expect(photoFileName({ filePath: "/library/sessions/DJI_0002.JPG" })).toBe("DJI_0002.JPG");
+    expect(photoFileName({ filePath: "DJI_0003.JPG" })).toBe("DJI_0003.JPG");
+  });
+});
+
+describe("Proyek aktif di dialog Analyse (Issue #276)", () => {
+  const projects = [{ id: "p1" }, { id: "p2" }, { id: "p3" }];
+
+  it("memilih proyek aktif Map Explorer, bukan proyek pertama", () => {
+    expect(initialProjectId("p2", projects)).toBe("p2");
+  });
+
+  it("kembali ke proyek pertama hanya bila proyek aktif kosong atau tidak ada di daftar", () => {
+    expect(initialProjectId(null, projects)).toBe("p1");
+    expect(initialProjectId(undefined, projects)).toBe("p1");
+    expect(initialProjectId("hilang", projects)).toBe("p1");
+    expect(initialProjectId("p2", [])).toBe("");
+  });
+});
+
+describe("Ganti proyek di mode Map Orthomosaic", () => {
+  const ortho = (id: string, extra: { bounds?: boolean; is_corrupted?: boolean } = {}) => ({
+    id,
+    bounds:
+      extra.bounds === false
+        ? undefined
+        : ([
+            [0, 0],
+            [1, 1],
+          ] as [[number, number], [number, number]]),
+    is_corrupted: extra.is_corrupted ?? false,
+  });
+
+  it("hanya orthomosaic bergeoreferensi dan utuh yang bisa dipilih", () => {
+    const list = [
+      ortho("a"),
+      ortho("b", { bounds: false }),
+      ortho("c", { is_corrupted: true }),
+      ortho(""),
+    ];
+    expect(usableOrthos(list).map((item) => item.id)).toEqual(["a"]);
+    expect(usableOrthos(null)).toEqual([]);
+  });
+
+  it("pilihan lama tetap bila masih ada di proyek baru", () => {
+    expect(keptOrthoId("b", [ortho("a"), ortho("b")])).toBe("b");
+  });
+
+  it("pindah proyek memilih orthomosaic pertama proyek baru", () => {
+    // Orthomosaic proyek lama ("a") tidak ada di daftar proyek kedua.
+    expect(keptOrthoId("a", [ortho("x"), ortho("y")])).toBe("x");
+    expect(keptOrthoId("a", [])).toBe("");
+  });
+});
+
+describe("Parameter bawaan plugin", () => {
+  const coverageSchema = [
+    { name: "grid_size", label: "Grid", type: "number" as const, default: 0, min: 0, max: 32 },
+    { name: "low_threshold", label: "Low", type: "number" as const, default: 20 },
+    { name: "mask_source", label: "Mask", type: "select" as const, default: "derive" },
+    { name: "gsd_m", label: "GSD", type: "number" as const, default: null },
+  ];
+
+  it("mengisi setiap default skema, termasuk grid_size, dan melewati default kosong", () => {
+    expect(parameterDefaults({ parameters: coverageSchema })).toEqual({
+      grid_size: 0,
+      low_threshold: 20,
+      mask_source: "derive",
+    });
+  });
+
+  it("membaca skema yang dibungkus `parameters`", () => {
+    expect(
+      parameterDefaults({ parameters: { schema_version: 1, parameters: coverageSchema } }),
+    ).toMatchObject({ grid_size: 0, low_threshold: 20 });
+  });
+
+  it("nilai simpanan pengguna menimpa default skema", () => {
+    expect(
+      parameterDefaults({
+        parameters: coverageSchema,
+        custom_parameters: { grid_size: 3, low_threshold: null },
+      }),
+    ).toMatchObject({ grid_size: 3, low_threshold: 20 });
+  });
+
+  it("skema yang tidak dikenali menghasilkan objek kosong", () => {
+    expect(parameterDefaults({ parameters: {} })).toEqual({});
+  });
+
+  it("nilai run (mask, image_bounds) menimpa default tanpa membuang default lain", () => {
+    const defaults = parameterDefaults({ parameters: coverageSchema });
+    expect(
+      jobParameters(defaults, {
+        mask_source: "file",
+        mask_path: "/runs/mask.png",
+        image_bounds: [1, 2, 3, 4],
+      }),
+    ).toEqual({
+      grid_size: 0,
+      low_threshold: 20,
+      mask_source: "file",
+      mask_path: "/runs/mask.png",
+      image_bounds: [1, 2, 3, 4],
+    });
+    expect(defaults).not.toHaveProperty("mask_path");
+  });
+});
+
+describe("Dialog Add plots from saved AOIs", () => {
+  const ids = ["aoi-1", "aoi-2", "aoi-3"];
+
+  it("Select all mencentang semua AOI dari kondisi kosong saat dialog dibuka", () => {
+    expect([...toggleAll(new Set<string>(), ids)]).toEqual(ids);
+  });
+
+  it("Select all melengkapi pilihan sebagian", () => {
+    expect([...toggleAll(new Set(["aoi-2"]), ids)]).toEqual(ids);
+  });
+
+  it("Clear mengosongkan pilihan bila semua sudah dicentang", () => {
+    expect(toggleAll(new Set(ids), ids).size).toBe(0);
+  });
+
+  it("tanpa AOI tersimpan tidak ada yang dicentang", () => {
+    expect(toggleAll(new Set<string>(), []).size).toBe(0);
+  });
+});
+
+describe("Default parameter dijaga dalam rentang skema", () => {
+  it("default di bawah min dinaikkan ke min (grid_size 0 → 1)", () => {
+    const schema = [
+      { name: "grid_size", label: "Grid", type: "number" as const, default: 0, min: 1, max: 32 },
+    ];
+    expect(parameterDefaults({ parameters: schema })).toEqual({ grid_size: 1 });
+  });
+
+  it("default di atas max diturunkan ke max", () => {
+    expect(clampedDefault({ default: 50, min: 1, max: 32 })).toBe(32);
+  });
+
+  it("default dalam rentang, tanpa batas, atau bukan angka tidak berubah", () => {
+    expect(clampedDefault({ default: 4, min: 1, max: 32 })).toBe(4);
+    expect(clampedDefault({ default: -3 })).toBe(-3);
+    expect(clampedDefault({ default: "ExG", min: 1 })).toBe("ExG");
+    expect(clampedDefault({ default: null, min: 1 })).toBeNull();
+  });
+
+  it("nilai simpanan pengguna tetap menang atas default yang dijepit", () => {
+    const schema = [
+      { name: "grid_size", label: "Grid", type: "number" as const, default: 0, min: 1 },
+    ];
+    expect(parameterDefaults({ parameters: schema, custom_parameters: { grid_size: 6 } })).toEqual({
+      grid_size: 6,
+    });
   });
 });
