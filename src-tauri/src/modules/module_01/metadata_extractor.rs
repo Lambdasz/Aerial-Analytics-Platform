@@ -1094,6 +1094,7 @@ fn xmp_packet_span(text: &str) -> Option<(usize, usize)> {
 /// is all the extractor needs. A truncated or invalid structure is not an
 /// error here: whatever was read is returned and [`jpeg_segments`] reports
 /// the exact problem.
+/// SOURCE ABOUT CURSOR : https://doc.rust-lang.org/std/io/trait.Read.html
 fn read_jpeg_head<R: Read>(reader: &mut R) -> std::io::Result<Vec<u8>> {
     fn read_byte<R: Read>(reader: &mut R, out: &mut Vec<u8>) -> std::io::Result<Option<u8>> {
         let mut byte = [0u8; 1];
