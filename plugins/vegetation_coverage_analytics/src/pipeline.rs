@@ -57,6 +57,8 @@ pub fn rgb_from_dynamic(image: DynamicImage) -> Result<RgbArray> {
     })
 }
 
+// Referensi: Chen et al. (2024), Frontiers in Environmental Science 12, 1439045 (hal. 5, Pers. 4-5).
+// Konvensi mask biner vegetasi: piksel non-nol (255) = vegetasi, nol (0) = non-vegetasi.
 /// Reads a mask PNG from disk (any non-zero pixel counts as vegetation). I/O edge.
 pub async fn load_mask_file(mask_path: &str) -> Result<BinaryMask> {
     if !fs::metadata(mask_path).await.is_ok_and(|m| m.is_file()) {

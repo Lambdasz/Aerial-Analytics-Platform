@@ -29,6 +29,8 @@ pub fn lon_lat_to_pixel(bounds: Bounds, width: usize, height: usize, at: Positio
     )
 }
 
+// Referensi: OGC GeoTIFF Standard 1.1 (OGC 19-008r4, 2019, hal. 29 §7.2.1 & hal. 70-71: RasterPixelIsArea +0.5);
+// Santos et al. (2023), Int. J. Appl. Earth Obs. Geoinf. 125 (hal. 4, Pers. 2-3: offset pusat piksel 0.5).
 /// The position of the centre of pixel `(col, row)`. Pure.
 pub fn pixel_center(
     bounds: Bounds,

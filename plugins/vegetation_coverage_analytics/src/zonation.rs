@@ -7,6 +7,8 @@ use serde_json::{json, Value};
 use crate::coverage::{area_metrics, classification_style, classify_coverage};
 use crate::types::{BinaryMask, Coverage, GridCell, PluginError, Result};
 
+// Referensi: Martinez-Casasnovas et al. (2022), Agronomy 12(1), 102 (hal. 8, 13).
+// Pembagian spasial lahan menjadi sel grid NxN untuk pemetaan zona manajemen vegetasi.
 /// Splits the mask into `grid_size` × `grid_size` cells and counts coverage in each.
 /// When an AOI pixel selector (`keep`) is provided, the grid subdivides the
 /// selector's tight pixel bounding box so even small AOIs receive a full NxN
@@ -118,6 +120,9 @@ pub fn cell_ring(cell: &GridCell, bounds: [f64; 4], width: usize, height: usize)
     corners.iter().map(|&(lon, lat)| vec![lon, lat]).collect()
 }
 
+// Referensi: Sutherland & Hodgman (1974), Reentrant Polygon Clipping, CACM 17(1), 32-42;
+// Qatawneh et al. (2009), Am. J. Applied Sci. 6(2), 214-218 (hal. 1-2, Ref. 12 hal. 5).
+// Pemotongan poligon terhadap 1 bidang setengah (4 kasus inside/outside per segmen).
 /// Clips an open polygon ring against one half-plane. Pure.
 fn clip_half_plane(
     points: &[(f64, f64)],
@@ -140,6 +145,9 @@ fn clip_half_plane(
         .collect()
 }
 
+// Referensi: Sutherland & Hodgman (1974), CACM 17(1), 32-42 (clipping 4 batas persegi panjang);
+// Qatawneh et al. (2009), Am. J. Applied Sci. 6(2), 214-218;
+// Rumus luas poligon Shoelace (Gauss's area formula: twice_area = |sum(x1*y2 - x2*y1)|).
 /// Clips an AOI polygon ring to an axis-aligned cell rectangle
 /// `[min_lon, min_lat, max_lon, max_lat]`. Returns a closed GeoJSON ring, or
 /// `None` when the intersection has no area. Pure.
@@ -211,6 +219,7 @@ pub fn clip_ring_to_rect(ring: &[(f64, f64)], rect: [f64; 4]) -> Option<Vec<Vec<
     )
 }
 
+// Referensi: Butler et al. (2016), IETF RFC 7946: The GeoJSON Format (§3.1.6 Polygon, §5 BBox).
 /// Zone grid as a GeoJSON FeatureCollection with per-cell attributes.
 /// Cells with zero evaluated pixels (outside the AOI) are omitted, and when an
 /// AOI ring is provided each cell polygon is clipped to the AOI boundary. Pure.

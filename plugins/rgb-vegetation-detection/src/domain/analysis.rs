@@ -23,6 +23,8 @@ impl VegetationIndex {
         }
     }
 
+    // Referensi: Anders et al. (2019), Drones 3(3), 61 (hal. 5, Pers. 2: threshold ExG > 0.1);
+    // Ye et al. (2025), ISPRS J. Photogramm. Remote Sens. 229, 170-187 (segmentasi threshold ExG).
     fn threshold(self) -> f64 {
         match self {
             Self::ExG => 0.10,
@@ -31,6 +33,10 @@ impl VegetationIndex {
         }
     }
 
+    // Referensi: Stroner et al. (2023), Remote Sensing 15(13), 3254 (hal. 4, Tabel 1: ExG, ExR, VARI);
+    // Anzar et al. (2025), ISPRS Archives XLVIII-G-2025 (hal. 5, Pers. 3: VARI = (G - R)/(G + R - B));
+    // Peticila et al. (2025), AgriEngineering 7(12), 431; Dong et al. (2025), PLOS ONE 20(5), e0322180.
+    // Asal rumus klasik: ExG (Woebbecke 1995), ExR (Meyer 1999/2008), VARI (Gitelson 2002).
     fn evaluate(self, [r, g, b]: [f64; 3]) -> f64 {
         match self {
             Self::ExG | Self::ExR => {

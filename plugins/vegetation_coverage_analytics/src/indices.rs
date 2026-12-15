@@ -4,11 +4,18 @@
 
 use crate::types::{BinaryMask, PluginError, Result, RgbArray};
 
+// Referensi: Anders et al. (2019), Drones 3(3), 61 (hal. 5, Pers. 2: threshold ExG > 0.1);
+// Ye et al. (2025), ISPRS J. Photogramm. Remote Sens. 229, 170-187.
+// Mendelegasikan nilai threshold default indeks RGB ke Modul 4 (rgb_vegetation).
 /// Default detection threshold per index from Module 4. Pure.
 pub fn default_threshold(method: &str) -> f64 {
     rgb_vegetation::default_threshold(method).unwrap_or(0.10)
 }
 
+// Referensi: Stroner et al. (2023), Remote Sensing 15(13), 3254 (hal. 4, Tabel 1: ExG, ExR, VARI);
+// Anzar et al. (2025), ISPRS Archives XLVIII-G-2025 (hal. 5, Pers. 3: VARI);
+// Peticila et al. (2025), AgriEngineering 7(12), 431 (Woebbecke 1995; Meyer 1999; Gitelson 2002).
+// Mendelegasikan perhitungan indeks RGB per piksel ke Modul 4 (rgb_vegetation).
 /// Maps every pixel to its index value using Module 4. Pure.
 pub fn vegetation_index(rgb: &RgbArray, method: &str) -> Result<Vec<f64>> {
     rgb_vegetation::calculate_vegetation_index(rgb, method).map_err(PluginError::from_module4)

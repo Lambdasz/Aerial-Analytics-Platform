@@ -79,6 +79,9 @@ pub struct GsdEstimate {
     pub source: GsdSource,
 }
 
+// Referensi: Almasi et al. (2024), Drones 8(8), 386 (hal. 5-6, Pers. 1: GSD = (Sw * H) / (F * imW));
+// Santos et al. (2023), Int. J. Appl. Earth Obs. Geoinf. 125 (hal. 4, Pers. 1: fallback GSD via HFOV);
+// Atik & Arkali (2025), Drones 9(1), 15.
 /// Estimates the GSD of a nadir photo.
 ///
 /// `gsd = altitude × 36 mm / (focal_35mm × width_px)` when the focal length

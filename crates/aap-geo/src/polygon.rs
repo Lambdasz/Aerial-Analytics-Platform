@@ -4,6 +4,7 @@ use crate::bounds::Bounds;
 use crate::raster::lon_lat_to_pixel;
 use crate::{Polygon, Position, Ring};
 
+// Referensi: Galetzka & Glauner (2012/2017), arXiv:1207.3502 (hal. 1-2: algoritma Even-Odd / Ray-Casting).
 /// Ray casting: whether `point` lies inside `ring`. The ring may be open or
 /// closed; fewer than 3 positions contain nothing. Pure.
 ///

@@ -13,6 +13,9 @@ pub fn number_param(parameters: &Value, key: &str) -> Option<f64> {
     }
 }
 
+// Referensi: Almasi et al. (2024), Drones 8(8), 386 (hal. 5-6, Pers. 1: GSD focal length);
+// Santos et al. (2023), Int. J. Appl. Earth Obs. Geoinf. 125 (hal. 4, Pers. 1: GSD HFOV).
+// Membaca GSD dari parameter atau hasil estimasi Module 1 (module_01::gsd::estimate_gsd).
 /// GSD from `parameters["gsd_m"]` first, else Module 1's `metadata["gsd_m"]`. Pure.
 pub fn resolve_gsd(parameters: &Value, metadata: &Value) -> Option<f64> {
     number_param(parameters, "gsd_m")
@@ -20,6 +23,9 @@ pub fn resolve_gsd(parameters: &Value, metadata: &Value) -> Option<f64> {
         .or_else(|| metadata["gsd_m"].as_f64().filter(|g| *g > 0.0))
 }
 
+// Referensi: Snyder (1987), USGS Prof. Paper 1395 (hal. 90-91, Pers. 12-1 & 12-2: proyeksi lokal WGS84);
+// NIMA TR8350.2 (WGS 84); OGC GeoTIFF 1.1 (19-008r4, RasterPixelIsArea); IETF RFC 7946 (GeoJSON).
+// Mendelegasikan resolusi batas geospasial [min_lon, min_lat, max_lon, max_lat] ke crate bersama `aap-geo`.
 /// Bounds in the order shared by every plugin
 /// (`aap_geo::resolve_photo_bounds`): `image_bounds` override, AOI, the app's
 /// `metadata.bounds` (unless a `gsd_m` parameter changed the scale), then

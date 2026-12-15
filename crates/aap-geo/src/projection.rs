@@ -7,6 +7,8 @@
 
 use crate::Position;
 
+// Referensi: NIMA / NGA TR8350.2 (WGS 84: a = 6,378,137 m => 2*pi*a/360 ≈ 111,319.5 m/deg);
+// Snyder (1987), USGS Prof. Paper 1395 (hal. 90-91, Pers. 12-1 & 12-2: Equidistant Cylindrical).
 /// Metres in one degree of latitude (and of longitude at the equator).
 pub const METERS_PER_DEGREE_LAT: f64 = 111_320.0;
 
@@ -18,6 +20,8 @@ pub fn cos_lat(lat: f64) -> f64 {
     lat.to_radians().cos().abs().max(MIN_COS_LAT)
 }
 
+// Referensi: Snyder (1987), USGS Prof. Paper 1395 (hal. 91, Pers. 12-1: x = R*(lon - lon0)*cos(lat));
+// NIMA / NGA TR8350.2 (WGS 84).
 /// Metres in one degree of longitude at `lat`. Pure.
 ///
 /// ```
