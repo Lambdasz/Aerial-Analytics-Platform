@@ -118,6 +118,32 @@ export function resolveMultiPolygonArea(
   return coordinates.reduce((sum, polyCoords) => sum + estimatePolygonArea(polyCoords), 0);
 }
 
+function buildPointCircleMarker(
+  lat: number,
+  lng: number,
+  pointColor: string,
+  layerPane?: string,
+): L.CircleMarker {
+  const marker = L.circleMarker([lat, lng], {
+    pane: layerPane ?? "markerPane",
+    color: "#ffffff",
+    weight: 2,
+    fillColor: pointColor,
+    fillOpacity: 0.9,
+    radius: 9,
+  });
+
+  marker.on("mouseover", () => {
+    marker.bringToFront();
+    marker.setStyle({ radius: 12, weight: 3 });
+  });
+  marker.on("mouseout", () => {
+    marker.setStyle({ radius: 9, weight: 2 });
+  });
+
+  return marker;
+}
+
 /**
  * Builds a Leaflet Layer for a single GeoJSON spatial feature.
  *
@@ -149,39 +175,18 @@ function buildFeatureLayer(
   switch (result.geometry.type) {
     case "Point": {
       const [lng, lat] = result.geometry.coordinates;
-      if (display.type === "point") {
-        const pointColor = resolveFeaturePointColor(result.properties, display);
-        if (display.icon === "tree_marker") {
-          const icon = L.divIcon({
-            className: "aap-tree-marker",
-            html: `<svg width="24" height="24" viewBox="0 0 24 24" fill="${pointColor}" stroke="#ffffff" stroke-width="1.5"><path d="M12 2L4 12h5v8h6v-8h5z"/></svg>`,
-            iconSize: [24, 24],
-            iconAnchor: [12, 24],
-            popupAnchor: [0, -24],
-          });
-          return L.marker([lat, lng], { icon, pane: layerPane });
-        }
-
-        const marker = L.circleMarker([lat, lng], {
-          pane: layerPane ?? "markerPane",
-          color: "#ffffff",
-          weight: 2,
-          fillColor: pointColor,
-          fillOpacity: 0.9,
-          radius: 9,
+      const pointColor = resolveFeaturePointColor(result.properties, display);
+      if (display.type === "point" && display.icon === "tree_marker") {
+        const icon = L.divIcon({
+          className: "aap-tree-marker",
+          html: `<svg width="24" height="24" viewBox="0 0 24 24" fill="${pointColor}" stroke="#ffffff" stroke-width="1.5"><path d="M12 2L4 12h5v8h6v-8h5z"/></svg>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 24],
+          popupAnchor: [0, -24],
         });
-
-        marker.on("mouseover", () => {
-          marker.bringToFront();
-          marker.setStyle({ radius: 12, weight: 3 });
-        });
-        marker.on("mouseout", () => {
-          marker.setStyle({ radius: 9, weight: 2 });
-        });
-
-        return marker;
+        return L.marker([lat, lng], { icon, pane: layerPane });
       }
-      return L.marker([lat, lng], { pane: layerPane });
+      return buildPointCircleMarker(lat, lng, pointColor, layerPane);
     }
     case "LineString": {
       const latlngs = result.geometry.coordinates.map(
