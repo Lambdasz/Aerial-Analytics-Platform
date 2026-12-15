@@ -13,9 +13,12 @@
 //!
 //! ## Purity Boundary
 //!
-//! `read_dng_preview` is the only impure function here. Everything else
-//! is a pure walk over the TIFF/IFD structures of an in-memory file, so the
-//! candidate search can be exercised with fixtures and no file on disk.
+//! This module separates a thin imperative I/O shell from a pure core:
+//! - **Impure shell**: [`read_dng_preview`] and its private file-reading
+//!   helper `read_file_capped` (filesystem metadata and reads).
+//! - **Pure core**: `collect_candidates` and every TIFF/IFD traversal helper
+//!   below it operate solely on in-memory values with no I/O or mutation, so
+//!   the candidate search can be exercised with fixtures and no file on disk.
 //!
 //! ## Module Contracts
 //!
@@ -105,6 +108,10 @@ pub(crate) fn read_dng_preview(path: &Path) -> Result<Vec<u8>, MetadataError> {
 }
 
 /// Reads the whole file, refusing anything over [`MAX_FILE_BYTES`].
+///
+/// # Purity
+///
+/// Impure — queries filesystem metadata and reads the file.
 fn read_file_capped(path: &Path) -> Result<Vec<u8>, MetadataError> {
     let length = std::fs::metadata(path)?.len();
     if length > MAX_FILE_BYTES {
@@ -121,6 +128,10 @@ fn read_file_capped(path: &Path) -> Result<Vec<u8>, MetadataError> {
 }
 
 /// Collects every embedded-JPEG candidate in the container, in search order.
+///
+/// # Purity
+///
+/// Pure.
 fn collect_candidates(tiff: &[u8]) -> Vec<&[u8]> {
     let Some((endian, ifd0_offset)) = tiff_header(tiff) else {
         return Vec::new();
@@ -206,6 +217,10 @@ fn is_jpeg(bytes: &[u8]) -> bool {
 }
 
 /// The offset of the IFD that follows the one at `ifd_offset`.
+///
+/// # Purity
+///
+/// Pure.
 fn next_ifd(
     tiff: &[u8],
     endian: TiffEndian,
@@ -218,6 +233,10 @@ fn next_ifd(
 }
 
 /// The offsets of the SubIFDs listed by the `SubIFDs` tag of `entries`.
+///
+/// # Purity
+///
+/// Pure.
 fn sub_ifd_offsets(tiff: &[u8], entries: &[IfdEntry], endian: TiffEndian) -> Vec<usize> {
     let Some(entry) = find_entry(entries, SUB_IFD_TAG) else {
         return Vec::new();
