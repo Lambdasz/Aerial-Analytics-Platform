@@ -607,3 +607,80 @@ fn diesel_migrations_create_all_tables_and_upgrade_legacy_dbs() {
         1
     );
 }
+
+/// A project with one image in each of two sessions.
+fn two_sessions_with_images(store: &SessionStore) -> (Project, [Session; 2], [Image; 2]) {
+    let project = store.create_project("Survey".into(), None).unwrap();
+    let sessions = [(); 2].map(|()| store.create_session(project.id, None).unwrap());
+    let images = [0, 1].map(|index| {
+        let image = flight_session::image_from_metadata(
+            Uuid::new_v4(),
+            sessions[index].id,
+            format!("/library/{}-{index}.jpg", project.id),
+            &ImageMetadata::default(),
+        );
+        store.insert_image(&image).unwrap();
+        image
+    });
+    (project, sessions, images)
+}
+
+#[test]
+fn delete_session_removes_only_that_session_and_its_images() {
+    let (_raw, store) = memory_store();
+    let (_project, [gone, kept], [gone_image, kept_image]) = two_sessions_with_images(&store);
+
+    store.delete_session(gone.id).unwrap();
+
+    assert!(matches!(
+        store.get_session(gone.id),
+        Err(SessionError::NotFound { .. })
+    ));
+    assert!(matches!(
+        store.get_image(gone_image.id),
+        Err(SessionError::ImageNotFound { .. })
+    ));
+    assert_eq!(store.get_images_by_session(kept.id).unwrap(), [kept_image]);
+    assert!(
+        matches!(store.delete_session(gone.id), Err(SessionError::NotFound { session_id }) if session_id == gone.id)
+    );
+    assert_eq!(store.all_image_paths().unwrap().len(), 1);
+}
+
+#[test]
+fn delete_project_cascades_and_leaves_other_projects_alone() {
+    let (_raw, store) = memory_store();
+    let (gone, _, _) = two_sessions_with_images(&store);
+    let (kept, kept_sessions, _) = two_sessions_with_images(&store);
+
+    store.delete_project(gone.id).unwrap();
+
+    assert!(matches!(
+        store.get_project(gone.id),
+        Err(SessionError::ProjectNotFound { .. })
+    ));
+    assert_eq!(store.known_session_scopes().unwrap().len(), 2);
+    assert_eq!(store.count_images_by_project(kept.id).unwrap(), 2);
+    assert!(store.get_session(kept_sessions[0].id).is_ok());
+    assert_eq!(store.all_image_paths().unwrap().len(), 2);
+
+    let absent = Uuid::new_v4();
+    assert!(
+        matches!(store.delete_project(absent), Err(SessionError::ProjectNotFound { project_id }) if project_id == absent)
+    );
+}
+
+#[test]
+fn delete_session_that_fails_part_way_keeps_its_images() {
+    let (raw, store) = memory_store();
+    let (_project, [session, _], [image, _]) = two_sessions_with_images(&store);
+    raw.execute_batch(
+        "CREATE TRIGGER keep_session BEFORE DELETE ON session
+         BEGIN SELECT RAISE(ABORT, 'kept'); END;",
+    )
+    .unwrap();
+
+    assert!(store.delete_session(session.id).is_err());
+
+    assert_eq!(store.get_images_by_session(session.id).unwrap(), [image]);
+}

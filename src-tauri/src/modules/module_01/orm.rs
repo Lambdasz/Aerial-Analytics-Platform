@@ -392,6 +392,10 @@ fn sqlite_url(path: &Path) -> Result<Cow<'_, str>, SessionError> {
     {
         use std::os::unix::ffi::OsStrExt;
 
+        // Percent-encoding as in RFC 3986: unsafe bytes become %XX with uppercase hex
+        // digits (section 2.1); letters, digits and -._~ stay as they are (section 2.3).
+        // https://www.rfc-editor.org/rfc/rfc3986#section-2.1
+        // SQLite URI filenames and `mode=rwc`: https://www.sqlite.org/uri.html
         const HEX: &[u8; 16] = b"0123456789ABCDEF";
         let absolute = std::path::absolute(path)
             .map_err(|error| SessionError::OrmConnection(error.to_string()))?;
