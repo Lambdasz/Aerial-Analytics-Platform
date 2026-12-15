@@ -216,48 +216,65 @@ export function analysePlotsFromOrtho(
   return invoke<PlotAnalysisOutcome>("analyse_plots_from_ortho", { payload });
 }
 
-/** One scalar metric of a stored run (`MetricSummaryItem` in `existing_results.rs`). */
-export interface MetricSummaryItem {
-  key: string;
-  value: number | null;
-  textValue: string | null;
-  unit: string | null;
-}
+/** How a plot's flight photo was chosen (`MatchMethod` in `photo_matching.rs`). */
+export type PhotoMatchMethod = "overlap" | "nearest";
 
-/** What a stored run was measured on. */
-export type ResultSourceKind = "image" | "orthomosaic";
-
-/** A stored run with a vegetation mask that overlaps at least one selected plot. */
-export interface MatchingPluginResult {
-  id: string;
-  pluginId: string;
+/** The flight photo chosen for one plot. */
+export interface MatchedPhoto {
   imageId: string;
-  sourceName: string;
-  sourceKind: ResultSourceKind;
-  createdAt: string;
-  executionId: string | null;
-  /** Whole-run metrics, for display only (never stored per plot). */
-  metricsSummary: MetricSummaryItem[];
-  matchingPlotIds: string[];
+  fileName: string;
+  /** Share of the plot's area inside the photo footprint, 0–100. */
+  coveragePct: number;
+  /** Ground gap between the plot and the footprint, 0 when they overlap. */
+  distanceM: number;
+  method: PhotoMatchMethod;
 }
 
-/** Lists stored plugin runs with a vegetation mask that overlaps at least one plot. */
-export function listMatchingPluginResults(
-  plotIds: string[],
-  projectId: string | null,
-): Promise<MatchingPluginResult[]> {
+/** One plot and its photo; `photo` is null when the session has no photo with a footprint. */
+export interface PlotPhotoMatch {
+  plotId: string;
+  photo: MatchedPhoto | null;
+}
+
+/**
+ * Matches each plot to its own photo in a flight session: the photo whose
+ * footprint covers most of the plot, otherwise the nearest footprint.
+ */
+export function matchPlotPhotos(plotIds: string[], sessionId: string): Promise<PlotPhotoMatch[]> {
   return isTauri()
-    ? invoke<MatchingPluginResult[]>("list_matching_plugin_results", { plotIds, projectId })
-    : Promise.resolve([]);
+    ? invoke<PlotPhotoMatch[]>("match_plot_photos", { plotIds, sessionId })
+    : Promise.resolve(plotIds.map((plotId) => ({ plotId, photo: null })));
 }
 
-/** Measures the plots on a stored run's vegetation mask and saves their indicators. */
-export function analysePlotsFromExistingResult(
-  plotIds: string[],
-  resultId: string,
-): Promise<PlotAnalysisOutcome> {
-  return invoke<PlotAnalysisOutcome>("analyse_plots_from_existing_result", {
-    plotIds,
-    resultId,
-  });
+/** A producer run made during a plot run, as its job result reported it. */
+export interface ProducedRun {
+  pluginId: string;
+  artifacts: Record<string, unknown>;
+}
+
+/** One resolved mask input of a consumer plugin. */
+interface ChainInput {
+  producerId: string;
+  artifact: string;
+  filePath: string;
+  origin: "stored" | "fresh";
+}
+
+/** Next mask-chaining step for one photo (`MaskChainStep` in `mask_chain.rs`). */
+export type MaskChainStep =
+  | { kind: "ready"; parameters: Record<string, unknown>; inputs: ChainInput[] }
+  | { kind: "runProducer"; producerId: string; artifact: string }
+  | { kind: "blocked"; reason: string };
+
+/**
+ * Before running `pluginId` on a flight photo: the parameters that point it at
+ * a vegetation mask (stored, or made earlier in this run and listed in
+ * `produced`), or the producer plugin to run on the photo first.
+ */
+export function resolvePlotMaskChain(
+  pluginId: string,
+  imageId: string,
+  produced: readonly ProducedRun[],
+): Promise<MaskChainStep> {
+  return invoke<MaskChainStep>("resolve_plot_mask_chain", { pluginId, imageId, produced });
 }

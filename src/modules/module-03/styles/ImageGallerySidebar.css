@@ -75,6 +75,48 @@
   gap: 10px;
 }
 
+/* One flight session's photos, under the session's name. */
+.gallery-session-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gallery-session-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(241, 245, 249, 0.9);
+}
+
+.gallery-session-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.gallery-session-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.gallery-session-count {
+  font-size: 11px;
+  font-weight: 500;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
 .gallery-section-header {
   display: flex;
   align-items: center;

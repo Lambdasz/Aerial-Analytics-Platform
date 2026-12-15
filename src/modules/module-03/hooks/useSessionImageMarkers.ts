@@ -1,4 +1,4 @@
-import { useState, useEffect, useContext, useMemo, useCallback } from "react";
+import { useState, useEffect, useContext, useMemo } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import type { DroneImageMetadata } from "../types/marker";
 import type {
@@ -7,12 +7,7 @@ import type {
   SessionSelection,
 } from "../types/session";
 import { getProjectImageMarkers, getProjectPhotoSessions } from "../services/api";
-import {
-  buildSessionScopeKey,
-  readSavedSessionSelection,
-  resolveSessionSelection,
-  writeSavedSessionSelection,
-} from "../lib/sessionSelection";
+import { buildSessionScopeKey, resolveSessionSelection } from "../lib/sessionSelection";
 import { groupMarkersBySession } from "../lib/sessionLayers";
 import { CurrentProjectContext } from "../../../shell/currentProject";
 
@@ -42,6 +37,9 @@ export function readSavedProjectId(): string | null {
   }
 }
 
+/** Every active session's photos are shown; archived sessions stay hidden. */
+const ALL_ACTIVE_SESSIONS: SessionSelection = { type: "all" };
+
 const EMPTY_SUMMARY: ProjectPhotoSessionsSummary = {
   project_id: null,
   active_sessions: [],
@@ -54,8 +52,10 @@ const EMPTY_SUMMARY: ProjectPhotoSessionsSummary = {
  * (map + layers + gallery + AOI matching).
  *
  * - Automatically loads active sessions via `get_project_photo_sessions` (hiding `archived`).
- * - Defaults to the newest active populated session (or `none` when empty).
- * - Re-fetches photos whenever the active project or user's session selection changes.
+ * - Shows the photos of every active session (`all`), or `none` when no active
+ *   session has geotagged photos. There is no session picker: the Gallery
+ *   groups the photos by session instead.
+ * - Re-fetches photos whenever the active project changes.
  */
 export const useSessionImageMarkers = () => {
   const projectCtx = useContext(CurrentProjectContext);
@@ -96,8 +96,7 @@ export const useSessionImageMarkers = () => {
     getProjectPhotoSessions(activeProjectId)
       .then((loaded) => {
         if (cancelled) return;
-        const saved = readSavedSessionSelection(activeProjectId);
-        const resolved = resolveSessionSelection(loaded, saved);
+        const resolved = resolveSessionSelection(loaded, ALL_ACTIVE_SESSIONS);
         setSummary(loaded);
         setSelectionState(resolved);
         setIsSummaryReady(true);
@@ -168,14 +167,6 @@ export const useSessionImageMarkers = () => {
     };
   }, [activeProjectId, selection, isSummaryReady]);
 
-  const setSelection = useCallback(
-    (next: SessionSelection) => {
-      setSelectionState(next);
-      writeSavedSessionSelection(activeProjectId, next);
-    },
-    [activeProjectId],
-  );
-
   const sessions: ReadonlyArray<SessionPhotoSummary> = summary.active_sessions;
   const archivedSessionCount = summary.archived_session_count;
   const defaultSessionId = summary.default_session_id ?? null;
@@ -192,7 +183,6 @@ export const useSessionImageMarkers = () => {
     archivedSessionCount,
     defaultSessionId,
     selection,
-    setSelection,
     isLoading,
     activeProjectId,
     activeProjectName,
