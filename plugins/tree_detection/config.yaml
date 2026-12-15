@@ -10,5 +10,5 @@ overlay:
   label_bg_rgb: [20, 20, 20]
   label_fg_rgb: [255, 255, 255]
   line_thickness: 3
-  show_confidence: true
-  show_summary_bar: true
+  show_confidence: false
+  show_summary_bar: false
