@@ -325,30 +325,33 @@ impl SessionStore {
             // Keep the chunks in one read snapshot. Allow room for the project
             // bind under SQLite's historical 999-variable limit.
             db.transaction(|db| {
-                let mut matches = Vec::new();
-                for chunk in image_ids.chunks(900) {
-                    let rows = image::table
-                        .inner_join(session::table)
-                        .filter(session::project_id.eq(&project_id))
-                        .filter(image::id.eq_any(chunk))
-                        .select((image::id, image::file_path, session::id, session::name))
-                        .load::<(String, String, String, String)>(db)?;
-                    matches.extend(rows.into_iter().map(
-                        |(image_id, path, session_id, session_name)| {
-                            DuplicateMatch {
-                                image_id,
-                                file_name: Path::new(&path)
-                                    .file_name()
-                                    .and_then(|name| name.to_str())
-                                    .unwrap_or(&path)
-                                    .to_owned(),
-                                session_id,
-                                session_name,
-                            }
+                let rows_per_chunk = image_ids
+                    .chunks(900)
+                    .map(|chunk| {
+                        image::table
+                            .inner_join(session::table)
+                            .filter(session::project_id.eq(&project_id))
+                            .filter(image::id.eq_any(chunk))
+                            .select((image::id, image::file_path, session::id, session::name))
+                            .load::<(String, String, String, String)>(db)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(rows_per_chunk
+                    .into_iter()
+                    .flatten()
+                    .map(
+                        |(image_id, path, session_id, session_name)| DuplicateMatch {
+                            image_id,
+                            file_name: Path::new(&path)
+                                .file_name()
+                                .and_then(|name| name.to_str())
+                                .unwrap_or(&path)
+                                .to_owned(),
+                            session_id,
+                            session_name,
                         },
-                    ));
-                }
-                Ok(matches)
+                    )
+                    .collect())
             })
         })
     }
