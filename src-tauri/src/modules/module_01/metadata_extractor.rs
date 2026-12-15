@@ -695,9 +695,12 @@ pub(super) fn jpeg_dimensions(bytes: &[u8]) -> Result<PixelDimensions, MetadataE
     if bytes.len() < 4 || bytes[0..2] != [0xFF, 0xD8] {
         return Err(malformed("not a JPEG"));
     }
-    for segment in jpeg_segments(bytes) {
-        let (code, seg) = segment?;
-        if is_sof_marker(code) {
+    let segments: Vec<(u8, &[u8])> = jpeg_segments(bytes).collect::<Result<_, _>>()?;
+
+    segments
+        .into_iter()
+        .filter(|(code, _)| is_sof_marker(*code))
+        .map(|(_, seg)| {
             if seg.len() < 7 {
                 return Err(malformed("truncated SOF segment"));
             }
@@ -706,10 +709,10 @@ pub(super) fn jpeg_dimensions(bytes: &[u8]) -> Result<PixelDimensions, MetadataE
             if width == 0 || height == 0 {
                 return Err(malformed("invalid SOF dimensions"));
             }
-            return Ok(PixelDimensions { width, height });
-        }
-    }
-    Err(malformed("SOF marker not found"))
+            Ok(PixelDimensions { width, height })
+        })
+        .next()
+        .unwrap_or_else(|| Err(malformed("SOF marker not found")))
 }
 
 /// `(width, height)` of one IFD, `None` when either is absent or zero.
