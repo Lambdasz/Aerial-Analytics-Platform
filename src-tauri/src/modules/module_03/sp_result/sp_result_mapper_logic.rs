@@ -300,28 +300,20 @@ fn apply_single_feature_edit(
     remove: Vec<String>,
 ) {
     let prev_edited = feat.edited_fields.clone().unwrap_or_default();
-    let set_keys: Vec<String> = set
-        .into_iter()
-        .map(|(k, v)| {
-            if let SpatialProperties::Generic(ref mut map) = feat.properties {
-                map.insert(k.clone(), v);
-            }
-            k
-        })
-        .collect();
-    let remove_keys: Vec<String> = remove
-        .into_iter()
-        .inspect(|k| {
-            if let SpatialProperties::Generic(ref mut map) = feat.properties {
-                map.remove(k);
-            }
-        })
-        .collect();
+    let set_keys: Vec<String> = set.keys().cloned().collect();
+    if let SpatialProperties::Generic(ref mut map) = feat.properties {
+        set.into_iter().for_each(|(k, v)| {
+            map.insert(k, v);
+        });
+        remove.iter().for_each(|k| {
+            map.remove(k);
+        });
+    }
 
     let edited_list: Vec<String> = prev_edited
         .into_iter()
         .chain(set_keys)
-        .chain(remove_keys)
+        .chain(remove)
         // Technical reason for `mut acc`: order-preserving deduplication inside `Iterator::fold`.
         .fold(Vec::new(), |mut acc, key| {
             if !acc.contains(&key) {

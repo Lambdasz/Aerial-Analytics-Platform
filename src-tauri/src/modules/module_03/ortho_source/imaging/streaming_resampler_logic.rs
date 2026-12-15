@@ -22,7 +22,18 @@ pub use super::resampler_struct::{
 };
 use crate::modules::module_03::error::OrthoImportError;
 
-/// Computes the horizontal box-filter contribution table for each output column.
+/// Precomputes the horizontal 1D separable Box Filter (area-averaging) contribution table for
+/// every output column `x_out in 0..dst_width`.
+///
+/// Each output pixel spans the continuous source interval `[x_out * scale_x, (x_out + 1) * scale_x]`,
+/// where `scale_x = src_width / dst_width` is the source-to-destination pixel ratio. Every source
+/// pixel `in_x` covering `[in_x, in_x + 1]` contributes weight equal to the exact interval overlap
+/// `min(in_x + 1, right_in) - max(in_x, left_in)`. Precomputing this lookup table once avoids
+/// repeating `floor`/`ceil` math on every streamed raster row while keeping active RAM `O(1)`.
+///
+/// # Reference
+/// - Heckbert, P. S. (1989). *"Fundamentals of Texture Mapping and Image Warping"*,
+///   UC Berkeley Master's Thesis, Ch. 3 (separable area-averaging / box-filter resampling).
 pub(crate) fn precompute_horiz_mappings(src_width: u32, dst_width: u32) -> Vec<ColMapping> {
     let scale_x = src_width as f64 / dst_width as f64;
     (0..dst_width)

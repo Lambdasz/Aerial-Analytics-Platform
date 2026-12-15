@@ -10,10 +10,26 @@
 
 use crate::modules::module_03::aoi::aoi_entity_struct::Coordinate;
 
-/// Mean Earth radius (meters).
+/// Mean Earth radius under WGS84 in meters (`R_1 = (2a + b) / 3 = 6,371,008.7714 m`).
+///
+/// # Reference
+/// - Moritz, H. (2000). *"Geodetic Reference System 1980"*. *Journal of Geodesy*, 74(1), 128–133
+///   (IUGG arithmetic mean radius `R_1 = (2a + b) / 3`, applied to WGS84 ellipsoid `a = 6,378,137.0 m`,
+///   `b = 6,356,752.3142 m`).
 pub const EARTH_RADIUS_M: f64 = 6_371_008.8;
 
-/// Computes the great-circle distance between two geographic points (Haversine formula).
+/// Computes the great-circle distance between two geographic points using the Haversine formula.
+///
+/// Uses `c = 2 * atan2(sqrt(a), sqrt(1 - a))`, which is algebraically identical to
+/// `2 * arcsin(sqrt(a))` for `a in [0, 1]` and remains numerically stable for both very short
+/// and nearly antipodal distances.
+///
+/// # References
+/// - Sinnott, R. W. (1984). *"Virtues of the Haversine"*. *Sky & Telescope*, 68(2), p. 159.
+/// - Snyder, J. P. (1987). *Map Projections — A Working Manual*, USGS Professional Paper 1395,
+///   Ch. 5, Equation (5-3a), p. 30.
+/// - Chamberlain, R. G., & Duquette, W. H. (2007). *"Some Algorithms for Polygons on a Sphere"*,
+///   JPL Open Repository (`hdl:2014/41271`), p. 5.
 ///
 /// # Arguments
 ///
