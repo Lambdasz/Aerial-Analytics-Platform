@@ -4,6 +4,7 @@
 //! caller passes in (ONNX Runtime in production, a fake in tests).
 
 use image::RgbImage;
+use rayon::prelude::*;
 
 use crate::canopy::is_plausible_canopy;
 use crate::error::Result;
@@ -42,6 +43,7 @@ fn intersection(a: &BBox, b: &BBox) -> f64 {
 }
 
 /// Intersection over union (0 when the boxes do not overlap).
+// Ref: Zheng et al. (2023), arXiv:2310.13481 — IoU geometric overlap for tree-crown deduplication.
 pub fn iou(a: &BBox, b: &BBox) -> f64 {
     let inter = intersection(a, b);
     let union = a.area_px() + b.area_px() - inter;
@@ -53,6 +55,7 @@ pub fn iou(a: &BBox, b: &BBox) -> f64 {
 }
 
 /// Share of `inner`'s area covered by `outer`.
+// Ref: Zheng et al. (2023), arXiv:2310.13481 — containment ratio for merging sub-crown fragments.
 fn inside_fraction(inner: &BBox, outer: &BBox) -> f64 {
     if inner.area_px() > 0.0 {
         intersection(inner, outer) / inner.area_px()
@@ -68,6 +71,7 @@ fn sorted_by(mut boxes: Vec<ScoredBox>, key: fn(&ScoredBox) -> f64) -> Vec<Score
 
 /// `candidate` is a branch or sub-box of the whole crown `outer`, and `outer`
 /// is confident enough to stand for it.
+// Ref: Zheng et al. (2023), arXiv:2310.13481 — nested crown fragment suppression.
 fn absorbed_by(candidate: &ScoredBox, outer: &ScoredBox) -> bool {
     let area_ratio = if outer.bbox.area_px() > 0.0 {
         candidate.bbox.area_px() / outer.bbox.area_px()
@@ -83,35 +87,43 @@ fn absorbed_by(candidate: &ScoredBox, outer: &ScoredBox) -> bool {
 /// Fold step 1, largest boxes first: a fragment merges into its crown, which
 /// takes the fragment's confidence when that is higher.
 fn keep_outer_crown(mut kept: Vec<ScoredBox>, candidate: ScoredBox) -> Vec<ScoredBox> {
-    match kept.iter().position(|outer| absorbed_by(&candidate, outer)) {
-        Some(index) => kept[index].confidence = kept[index].confidence.max(candidate.confidence),
-        None => kept.push(candidate),
-    }
+    let Some(index) = kept.iter().position(|outer| absorbed_by(&candidate, outer)) else {
+        kept.push(candidate);
+        return kept;
+    };
+    kept[index].confidence = kept[index].confidence.max(candidate.confidence);
     kept
 }
 
+/// Replace an overlapping box when the candidate is a clearly larger whole crown
+/// of comparable confidence.
+// Ref: Zheng et al. (2023), arXiv:2310.13481 — multi-scale crown consolidation.
+fn prefer_whole_crown(other: ScoredBox, candidate: ScoredBox) -> ScoredBox {
+    let is_larger_crown = candidate.bbox.area_px() > other.bbox.area_px() * 1.25;
+    let is_comparable = candidate.confidence >= 0.80 * other.confidence;
+    if !is_larger_crown || !is_comparable {
+        return other;
+    }
+    ScoredBox {
+        bbox: candidate.bbox,
+        confidence: candidate.confidence.max(other.confidence),
+    }
+}
+
 /// Fold step 2, most confident first: an overlapping box is a duplicate,
-/// unless it is a clearly larger whole crown of similar confidence, which
-/// then replaces the kept one.
+/// unless it is a clearly larger whole crown of similar confidence.
+// Ref: Gan et al. (2023), Remote Sensing 15(3), 778 (https://doi.org/10.3390/rs15030778)
+//      Cross-tile / cross-view IoU Non-Maximum Suppression for UAV tree crowns.
 fn keep_by_iou(iou_threshold: f64) -> impl Fn(Vec<ScoredBox>, ScoredBox) -> Vec<ScoredBox> {
     move |mut kept, candidate| {
-        match kept
+        let overlap = kept
             .iter()
-            .position(|other| iou(&candidate.bbox, &other.bbox) > iou_threshold)
-        {
-            Some(index) => {
-                let other = kept[index];
-                if candidate.bbox.area_px() > other.bbox.area_px() * 1.25
-                    && candidate.confidence >= 0.80 * other.confidence
-                {
-                    kept[index] = ScoredBox {
-                        bbox: candidate.bbox,
-                        confidence: candidate.confidence.max(other.confidence),
-                    };
-                }
-            }
-            None => kept.push(candidate),
-        }
+            .position(|other| iou(&candidate.bbox, &other.bbox) > iou_threshold);
+        let Some(index) = overlap else {
+            kept.push(candidate);
+            return kept;
+        };
+        kept[index] = prefer_whole_crown(kept[index], candidate);
         kept
     }
 }
@@ -139,6 +151,8 @@ pub fn to_detections(boxes: Vec<ScoredBox>, image_id: &str, model_name: &str) ->
         .collect()
 }
 
+// Ref: Gan et al. (2023), Remote Sensing 15(3), 778 (https://doi.org/10.3390/rs15030778)
+//      Minimum crown diameter (1.6 m) scaled by GSD (cm/px) to reject sub-crown noise.
 pub fn min_crown_px(gsd_cm: f64) -> u32 {
     ((MIN_CROWN_DIAMETER_M * 100.0 / gsd_cm).round() as u32).max(MIN_CROWN_PX_FLOOR)
 }
@@ -154,7 +168,7 @@ fn deepforest_candidates(
     let views = plan_views(&pyramid_scales(gsd_cm));
     let rows = predict(&enhance_contrast(photo), &views)?;
     let min_crown = min_crown_px(gsd_cm);
-    Ok(views
+    let raw_candidates: Vec<ScoredBox> = views
         .iter()
         .zip(rows)
         .flat_map(|(view, rows)| {
@@ -162,6 +176,9 @@ fn deepforest_candidates(
             rows.into_iter()
                 .filter_map(move |row| to_photo(row, view, size))
         })
+        .collect();
+    Ok(raw_candidates
+        .into_par_iter()
         .filter(|candidate| is_plausible_canopy(photo, candidate, min_crown))
         .collect())
 }

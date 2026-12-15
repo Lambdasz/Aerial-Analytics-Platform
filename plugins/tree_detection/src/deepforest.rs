@@ -40,15 +40,15 @@ pub struct Window {
 fn offsets(length: u32, window: u32, overlap: f64) -> Vec<u32> {
     let step = (window - (f64::from(window) * overlap).floor() as u32).max(1);
     let last = length - window;
-    let mut starts: Vec<u32> = (0..=last).step_by(step as usize).collect();
-    if starts.last() != Some(&last) {
-        starts.push(last);
-    }
-    starts
+    let stepped = (0..=last).step_by(step as usize);
+    let needs_last = last % step != 0;
+    stepped.chain(needs_last.then_some(last)).collect()
 }
 
 /// `slidingwindow.generate` for a `width` x `height` view: square windows of
 /// `size` (clipped to the view), column by column.
+// Ref: Gan et al. (2023), Remote Sensing 15(3), 778 (https://doi.org/10.3390/rs15030778)
+//      400 px sliding-window tiling with 40% overlap for UAV RGB DeepForest inference.
 pub fn sliding_windows(width: u32, height: u32, size: u32, overlap: f64) -> Vec<Window> {
     let (window_w, window_h) = (size.min(width), size.min(height));
     let ys = offsets(height, window_h, overlap);
@@ -96,6 +96,7 @@ fn row_iou(a: &RawRow, b: &RawRow) -> f64 {
 
 /// `torchvision.ops.nms`: most confident first, a box overlapping a kept one
 /// by more than `iou_threshold` is dropped.
+// Ref: Zheng et al. (2023), arXiv:2310.13481 — greedy confidence-ordered IoU NMS.
 pub fn nms(mut rows: Vec<RawRow>, iou_threshold: f64) -> Vec<RawRow> {
     rows.sort_by(|a, b| b[4].total_cmp(&a[4]));
     rows.into_iter().fold(Vec::new(), |mut kept, row| {
@@ -108,6 +109,8 @@ pub fn nms(mut rows: Vec<RawRow>, iou_threshold: f64) -> Vec<RawRow> {
 
 /// `predict.mosiac`: window boxes moved to view pixels, truncated to whole
 /// pixels like DeepForest's `astype(int)`, then merged by NMS.
+// Ref: Gan et al. (2023), Remote Sensing 15(3), 778 (https://doi.org/10.3390/rs15030778)
+//      Cross-tile mosaic box projection and IoU 0.15 deduplication.
 pub fn mosaic(per_window: Vec<(Window, Vec<RawRow>)>, iou_threshold: f64) -> Vec<RawRow> {
     let rows: Vec<RawRow> = per_window
         .into_iter()

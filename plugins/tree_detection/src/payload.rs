@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use crate::error::{PluginError, Result};
 use crate::geometry::{parse_polygons, Polygon};
-use crate::model::{DensityUnit, Detector, GeoCoordinate, ImageGeoreference};
+use crate::model::{DensityUnit, Detector, DevicePreference, GeoCoordinate, ImageGeoreference};
 
 const DEFAULT_FOCAL_35MM: f64 = 24.0;
 const FULL_FRAME_WIDTH_MM: f64 = 36.0;
@@ -25,9 +25,12 @@ pub struct RunParameters {
     pub confidence_threshold: f64,
     pub density_unit: DensityUnit,
     pub detector: Detector,
+    pub device: DevicePreference,
     pub model_path: String,
     pub iou_threshold: f64,
     pub gsd_cm: f64,
+    pub review_remove_ids: String,
+    pub review_add_boxes: String,
 }
 
 impl Default for RunParameters {
@@ -36,9 +39,12 @@ impl Default for RunParameters {
             confidence_threshold: 0.20,
             density_unit: DensityUnit::PerHa,
             detector: Detector::DeepForest,
+            device: DevicePreference::Auto,
             model_path: String::new(),
             iou_threshold: 0.35,
             gsd_cm: 2.0,
+            review_remove_ids: String::new(),
+            review_add_boxes: String::new(),
         }
     }
 }
@@ -109,6 +115,8 @@ pub fn execution_id_of(payload: &Value) -> String {
 
 /// Ground sampling distance (m/px): explicit `gsd_m`, else drone altitude and
 /// camera optics, else the `gsd_cm` parameter.
+// Ref: Liu et al. (2022), Drones 6(2), 30 (https://doi.org/10.3390/drones6020030)
+//      Nadir optical GSD formula: GSD = (altitude_AGL * sensor_width) / (focal_length * image_width_px).
 pub fn resolve_gsd_m(metadata: &Map<String, Value>, width_px: u32, fallback_gsd_cm: f64) -> f64 {
     if let Some(gsd_m) = positive(metadata, "gsd_m") {
         return gsd_m;

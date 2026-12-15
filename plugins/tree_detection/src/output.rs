@@ -39,6 +39,8 @@ pub struct Statistics {
     pub threshold_used: f64,
     pub plot_id: Option<String>,
     pub trees_outside_area: usize,
+    pub reviewed_removed: usize,
+    pub reviewed_added: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -81,6 +83,7 @@ pub fn build_plugin_output(
     trees: Vec<LocatedTree>,
     filtered: &Filtered,
     area_count: Option<&AreaCount>,
+    (reviewed_removed, reviewed_added): (usize, usize),
     metadata: RunMetadata,
 ) -> PluginOutput {
     PluginOutput {
@@ -102,17 +105,25 @@ pub fn build_plugin_output(
             threshold_used: filtered.threshold_used,
             plot_id: area_count.map(|a| a.plot_id.clone()),
             trees_outside_area: area_count.map_or(0, |a| a.outside_count),
+            reviewed_removed,
+            reviewed_added,
         },
         metadata,
     }
 }
 
 fn artifact_entry(artifact: &Artifact) -> Value {
-    let mut entry = json!({"file_path": artifact.file_path, "format": artifact.format});
-    if let Some(bounds) = artifact.bounds {
-        entry["bounds"] = json!(bounds);
+    match artifact.bounds {
+        Some(bounds) => json!({
+            "file_path": artifact.file_path,
+            "format": artifact.format,
+            "bounds": bounds,
+        }),
+        None => json!({
+            "file_path": artifact.file_path,
+            "format": artifact.format,
+        }),
     }
-    entry
 }
 
 /// The `execution_result` document Module 2 reads.
@@ -143,7 +154,10 @@ pub fn execution_result(
             "tree_density_unit": stats.density_unit,
             "execution_status": status,
             "model_name": output.metadata.model_name,
+            "device": output.metadata.device,
             "confidence_threshold": stats.threshold_used,
+            "reviewed_removed": stats.reviewed_removed,
+            "reviewed_added": stats.reviewed_added,
         },
         "artifacts": artifacts,
         "error": (!warnings.is_empty()).then(|| warnings.join("; ")),
@@ -194,6 +208,7 @@ mod tests {
                 threshold_used: 0.2,
             },
             None,
+            (0, 0),
             metadata,
         )
     }
@@ -220,6 +235,7 @@ mod tests {
         assert_eq!(result["metrics"]["tree_density_unit"], "per_ha");
         assert_eq!(result["metrics"]["execution_status"], "success");
         assert_eq!(result["metrics"]["model_name"], "deepforest");
+        assert_eq!(result["metrics"]["device"], "cpu");
         assert_eq!(result["metrics"]["confidence_threshold"], 0.2);
         assert_eq!(
             result["artifacts"]["detection_overlay"]["bounds"],

@@ -41,10 +41,11 @@ assets:
     size_bytes: 129120707
     description: DeepForest tree-crown model (weecology/deepforest-tree, RetinaNet) as ONNX
 execution:
-  timeout_seconds: 300
+  timeout_seconds: 600
   concurrency: sequential
   gpu:
-    support: none
+    support: optional
+    driver: cuda
 parameters:
   - name: confidence_threshold
     label: Confidence Threshold
@@ -74,6 +75,18 @@ parameters:
       detector, run through ONNX Runtime (accepts an optional fine-tuned model
       via model_path).
       'stub' returns no detections for offline pipeline checks.
+  - name: device
+    label: Processing Device
+    type: select
+    options:
+      - auto
+      - gpu
+      - cpu
+    default: auto
+    description: >-
+      Execution device for ONNX inference. 'auto' uses GPU acceleration (CUDA/DirectML)
+      when available and falls back to CPU; 'gpu' prefers GPU with explicit warning on
+      fallback; 'cpu' forces CPU execution.
   - name: model_path
     label: Model Checkpoint
     type: string
@@ -100,6 +113,20 @@ parameters:
     description: >-
       Used only when image metadata has no gsd_m value. DeepForest rescales the
       photo by gsd_cm / 10 to match its 10 cm/px training resolution.
+  - name: review_remove_ids
+    label: Review - Remove False Positive IDs
+    type: string
+    default: ""
+    description: >-
+      Feature 7 (Detection Review): comma-separated detection_id values to remove
+      as false positives (e.g. "DJI_0042-deepforest-0003, DJI_0042-deepforest-0007").
+  - name: review_add_boxes
+    label: Review - Add Missed Tree Boxes
+    type: string
+    default: ""
+    description: >-
+      Feature 7 (Detection Review): semicolon-separated manual pixel boxes
+      "x_min,y_min,x_max,y_max" for missed trees (assigned manual- IDs).
 inputs:
   granularity: single_image
   supported_mime_types:
@@ -156,10 +183,24 @@ outputs:
       label: Detection Model Used
       type: string
       description: Detector backend that produced the result (deepforest or stub).
+    - key: device
+      label: Processing Device
+      type: string
+      description: Hardware device that ran model inference (cuda, directml, or cpu).
     - key: confidence_threshold
       label: Confidence Threshold Used
       type: float
       description: Confidence threshold applied to filter detections (0.0-1.0).
+    - key: reviewed_removed
+      label: Review Removed (False Positives)
+      type: integer
+      unit: items
+      description: Detections removed during Feature 7 Detection Review.
+    - key: reviewed_added
+      label: Review Added (Manual Trees)
+      type: integer
+      unit: items
+      description: Missed trees added manually during Feature 7 Detection Review.
   artifacts:
     - key: detection_overlay
       label: Detection Visualization Overlay
@@ -240,7 +281,10 @@ examples:
       tree_density_unit: per_ha
       execution_status: success
       model_name: deepforest
+      device: directml
       confidence_threshold: 0.20
+      reviewed_removed: 0
+      reviewed_added: 0
     artifacts:
       detection_overlay:
         file_path: /absolute/path/to/project/runs/exec_20260921_m7_001/exec_20260921_m7_001_detection_overlay.png
