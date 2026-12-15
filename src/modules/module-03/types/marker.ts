@@ -18,6 +18,8 @@ export interface DroneImageMetadata {
   height?: number | null;
   /** Ground sample distance (m/px) from Module 1; null when unknown. */
   gsd_m?: number | null;
+  /** How Module 1 estimated `gsd_m` ("focal_35mm" | "hfov_assumed" | "gps_altitude_msl" | "unavailable"). */
+  gsd_source?: string | null;
   /**
    * North-up footprint `[min_lon, min_lat, max_lon, max_lat]` computed by the
    * backend (`aap_geo::photo_bounds`); null when it has no position or scale.

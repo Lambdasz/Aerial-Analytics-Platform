@@ -139,6 +139,7 @@ fn test_sort_photos_deterministic_orders_by_created_at_then_id_desc() {
         width: None,
         height: None,
         gsd_m: None,
+        gsd_source: None,
         footprint_bounds: None,
         created_at: ts.to_string(),
     };

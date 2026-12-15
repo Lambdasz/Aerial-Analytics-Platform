@@ -95,3 +95,15 @@ The following table records the status and verification evidence for all 25 arch
    - _Projection Golden Tests_: UTM-to-WGS84 projection conversions lack automated golden dataset verification tests.
    - _CI Environment_: Ubuntu 24.04 compatibility in GitHub Actions workflow.
    - _Memory Usage Benchmarks_: Peak memory consumption tables during deep tiling are currently marked **Unverified** due to lack of raw runtime benchmark capture logs.
+
+---
+
+## 6. Photo Position & GSD Estimation Accuracy
+
+Raw flight-session photos rendered on the map are positioned strictly from EXIF/XMP metadata (consumer GNSS coordinates, camera heading, and nadir flat-ground approximation) without Structure-from-Motion (SfM) or orthorectification:
+
+- **Positioning tolerance**: Consumer drone GPS can be off by several metres relative to online basemaps or adjacent flight lines. For survey-grade alignment and seamless coverage, import a georeferenced **Orthomosaic** (Option A / Option B GeoTIFF).
+- **GSD fallback warnings (`gsd_source`)**:
+  - `focal_35mm`: Estimated from recorded 35 mm-equivalent focal length and height above take-off (most reliable for single frames).
+  - `hfov_assumed`: Focal length is absent; GSD uses an assumed 60° horizontal field of view.
+  - `gps_altitude_msl`: Relative height above take-off is missing; GSD fell back to sea-level altitude (MSL), which can significantly overestimate footprints and derived areas. Map Explorer flags these photos with an explicit warning in the Layers panel, photo popup, and AOI analysis menu.

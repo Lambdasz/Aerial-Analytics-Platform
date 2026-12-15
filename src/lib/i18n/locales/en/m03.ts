@@ -660,4 +660,19 @@ export const m03 = {
   "m03.scope.projectLevel": "Project-level",
   "m03.layer.showItem": "Show on map",
   "m03.layer.hideItem": "Hide from map",
+  "m03.popup.gsd": "Estimated GSD",
+  "m03.popup.estimateNote":
+    "Position and footprint are estimated from photo metadata and may be off by several metres.",
+  "m03.gsd.warnMsl":
+    "Height above take-off is missing; GSD fell back to sea-level altitude (MSL), which can greatly overestimate footprints and areas.",
+  "m03.gsd.warnHfov":
+    "Focal length is missing; GSD is estimated using an assumed 60° field of view.",
+  "m03.layer.photoEstimateNote":
+    "Flight photo positions and GSD are metadata estimates; use an orthomosaic for survey-grade alignment.",
+  "m03.layer.gsdWarnMslCount_one":
+    "{count} photo uses sea-level altitude (MSL) for GSD — footprints and areas may be overestimated.",
+  "m03.layer.gsdWarnMslCount_other":
+    "{count} photos use sea-level altitude (MSL) for GSD — footprints and areas may be overestimated.",
+  "m03.layer.gsdWarnHfovCount_one": "{count} photo uses an assumed 60° FOV for GSD.",
+  "m03.layer.gsdWarnHfovCount_other": "{count} photos use an assumed 60° FOV for GSD.",
 };

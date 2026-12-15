@@ -90,6 +90,7 @@ fn test_get_photos_reads_module_01_image_source() {
             image::file_size.eq(Some(2_048_000_i64)),
             image::width.eq(Some(4000_i64)),
             image::height.eq(Some(3000_i64)),
+            image::gsd_source.eq(Some("gps_altitude_msl")),
             image::analysis_ready.eq(Some(1)),
         ))
         .execute(&mut conn)
@@ -108,6 +109,7 @@ fn test_get_photos_reads_module_01_image_source() {
     assert_eq!(list[0].file_size, Some(2_048_000));
     assert_eq!(list[0].width, Some(4000));
     assert_eq!(list[0].height, Some(3000));
+    assert_eq!(list[0].gsd_source.as_deref(), Some("gps_altitude_msl"));
     assert!((list[0].latitude - (-1.250)).abs() < 1e-6);
     assert!((list[0].altitude_agl - 95.0).abs() < 1e-6);
     assert!((list[0].heading_deg - 45.0).abs() < 1e-6);

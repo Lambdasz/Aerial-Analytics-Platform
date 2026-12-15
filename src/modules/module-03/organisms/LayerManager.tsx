@@ -4,6 +4,7 @@ import "../leaflet-setup";
 import type { AoiFeature } from "../types/aoi";
 import type { LayerState, AnnotationFeature, SpatialGeometry } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
+import { summarizeSessionGsdWarnings } from "../lib/photoGsdNotice";
 import { useManagedLayers } from "../hooks/useManagedLayers";
 import { LayerCategoryFilter } from "../molecules/LayerCategoryFilter";
 import { AnnotationModal } from "./dialogs/AnnotationModal";
@@ -146,6 +147,11 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
     await onRemoveAnnotation(id);
   };
 
+  const hasSessionLayers = (sessionLayers?.length ?? 0) > 0;
+  const gsdSummary = summarizeSessionGsdWarnings(
+    markersBySession ? Array.from(markersBySession.values()).flat() : [],
+  );
+
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       {/* Header Info */}
@@ -173,6 +179,38 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
         selectedCategory={selectedCategory}
         onSelectCategory={setSelectedCategory}
       />
+
+      {hasSessionLayers && (
+        <div
+          style={{
+            marginBottom: "10px",
+            padding: "7px 10px",
+            borderRadius: "8px",
+            fontSize: "11px",
+            lineHeight: 1.4,
+            background: gsdSummary.totalFlagged > 0 ? "#fffbeb" : "#f8fafc",
+            border:
+              gsdSummary.mslCount > 0
+                ? "1px solid #f59e0b"
+                : gsdSummary.hfovCount > 0
+                  ? "1px solid #fde68a"
+                  : "1px solid #e2e8f0",
+            color: gsdSummary.totalFlagged > 0 ? "#92400e" : "#475569",
+          }}
+        >
+          <div>{t("m03.layer.photoEstimateNote")}</div>
+          {gsdSummary.mslCount > 0 && (
+            <div style={{ marginTop: "4px", fontWeight: 600 }}>
+              {t("m03.layer.gsdWarnMslCount", { count: gsdSummary.mslCount })}
+            </div>
+          )}
+          {gsdSummary.hfovCount > 0 && (
+            <div style={{ marginTop: "4px" }}>
+              {t("m03.layer.gsdWarnHfovCount", { count: gsdSummary.hfovCount })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Unified Layer List & Per-Session Sublists (Photos, AOIs, Annotations) */}
       <RasterLayerListSection
