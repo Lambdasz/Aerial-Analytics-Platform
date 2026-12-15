@@ -698,6 +698,11 @@
 //! - `modules::module_09::existing_results` — reuse a stored run's
 //!   `vegetation_mask` (`plugin_image_result`): clip it per plot (in the photo's
 //!   frame for a turned flight photo) and count coverage, without a new plugin run.
+//! - `modules::module_09::photo_matching` — Flight Session source: each plot
+//!   gets the session photo covering most of it (nearest footprint as fallback).
+//! - `modules::module_09::mask_chain` — for a plugin that consumes a vegetation
+//!   mask, reuse a stored whole-photo mask or have the producer run first, and
+//!   pass the mask path (`consumes` rules in `plugin.yaml`).
 //! - `modules::module_09::layer` — GeoJSON import tally and the plot map layer
 //!   (popup with area, perimeter and latest indicators).
 //! - `plot` — GeoJSON parser (`plot::parse_plots`) behind `import_plots_into_project`.
@@ -713,6 +718,8 @@
 //! | `sync_plots_layer` | Keep that layer in step with the plots: republished after an analysis, rename, delete or import, removed once no plot is left |
 //! | `analyse_plots_from_ortho` | Analyse plots directly from an orthomosaic with georeferenced raster clipping and slicing |
 //! | `list_matching_plugin_results` / `analyse_plots_from_existing_result` | List stored plugin runs with a vegetation mask overlapping the selected plots, then measure each plot on that mask and save its indicators |
+//! | `match_plot_photos` | Pick each plot's flight photo in a session: highest footprint coverage, else the nearest footprint |
+//! | `resolve_plot_mask_chain` | For a plugin that consumes a vegetation mask, return the mask parameters for one photo, or the producer to run first |
 //!
 //! **Status**: Implemented. The **Plots** tab in the Module 3 sidebar covers
 //! create-from-AOI, GeoJSON import, rename, delete, orthomosaic analysis,
@@ -721,7 +728,11 @@
 //! every analysis, rename, delete and import automatically. Plots can also be
 //! measured on the vegetation mask of a stored run (Existing Results); runs
 //! without that mask are not offered, since their whole-image metrics would
-//! give every plot the same value (ISU-9.4).
+//! give every plot the same value (ISU-9.4). The Flight Session source runs
+//! each plot on its own photo (highest footprint coverage, nearest footprint
+//! as fallback, a manual pick only when the session has no match), and a
+//! plugin that consumes a vegetation mask is given the producer's mask
+//! (stored, or made on the photo first) instead of the raw photo.
 //! The Plots tab is the only Module 9 UI: the former standalone "Area & Plot
 //! Analytics" page and its drawing map were removed (ISU-9.1), and so was the
 //! deprecated `plot_api` contract (ISU-9.2).
@@ -1302,6 +1313,8 @@ pub fn run() {
             commands::plots::analyse_plots_from_ortho,
             commands::plots::list_matching_plugin_results,
             commands::plots::analyse_plots_from_existing_result,
+            commands::plots::match_plot_photos,
+            commands::plots::resolve_plot_mask_chain,
             commands::dashboard::get_project_dashboard,
             commands::dashboard::list_dashboard_plugin_results,
             commands::dashboard::export_dashboard_plot_csv,

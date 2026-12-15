@@ -579,7 +579,7 @@ fn file_name(path: &str) -> String {
 
 /// The turn of a flight photo about its centre, when it has a position and a
 /// heading. Pure.
-fn photo_frame(image: &Image) -> Option<PhotoFrame> {
+pub(crate) fn photo_frame(image: &Image) -> Option<PhotoFrame> {
     image
         .location_lon
         .zip(image.location_lat)
