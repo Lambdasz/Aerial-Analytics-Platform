@@ -16,9 +16,7 @@ use uuid::Uuid;
 use super::camera_heading::camera_heading_deg;
 use super::drone_checks::{run_checks, worst_status, CheckSample};
 use super::drone_contribution::{build_contribution_yaml, contributor_credit, ContributionError};
-use super::drone_profile_store::{
-    get_profile, list_profiles, load_prepared_profiles, queue_contribution,
-};
+use super::drone_profile_store::{get_profile, list_profiles, load_prepared_profiles};
 use super::drone_prompt::build_prompt_yaml;
 use super::drone_recipe::{
     apply_recipe, identity_key, parse_recipe, recipe_to_yaml, select_profile, FIRMWARE_TAG,
@@ -29,8 +27,8 @@ use super::lock_db;
 use super::metadata_extractor::extract_with_raw_tags;
 use super::orm::SessionStore;
 use crate::models::drone_profile::{
-    ApplyProfilesReport, CheckStatus, ContributorKind, DroneContribution, DroneIdentity, NoteCount,
-    RawTags, RecipeError, RecipePreview, SessionDrone, ValidationStats,
+    ApplyProfilesReport, ContributorKind, DroneIdentity, NoteCount, RawTags, RecipeError,
+    RecipePreview, SessionDrone, ValidationStats,
 };
 use crate::models::{Image, ImageMetadata};
 
@@ -407,51 +405,6 @@ pub(crate) fn build_contribution(
         .collect();
     let yaml = build_contribution_yaml(&doc, &tag_names, stats, kind, credit.as_deref());
     Ok((yaml, credit))
-}
-
-/// Builds a contribution and stores it as `queued`.
-///
-/// Only a recipe whose dry run did not fail may be shared: the caller
-/// passes the dry run's `status`.
-///
-/// # Errors
-///
-/// As [`build_contribution`]; [`DroneIoError::Recipe`] with
-/// `INVALID_VALUE` when `status` is [`CheckStatus::Fail`].
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn queue_session_contribution(
-    db: &Mutex<Connection>,
-    store: &SessionStore,
-    session_id: Uuid,
-    profile_id: &str,
-    kind: ContributorKind,
-    name: Option<&str>,
-    stats: &ValidationStats,
-    status: CheckStatus,
-    now: &str,
-) -> Result<DroneContribution, DroneIoError> {
-    if status == CheckStatus::Fail {
-        return Err(RecipeError {
-            code: crate::models::drone_profile::RecipeErrorCode::InvalidValue,
-            message: "a recipe that fails the checks cannot be shared".into(),
-            step: None,
-        }
-        .into());
-    }
-    let (payload_yaml, credit) =
-        build_contribution(db, store, session_id, profile_id, kind, name, stats)?;
-    let contribution = DroneContribution {
-        id: Uuid::new_v4().to_string(),
-        profile_id: profile_id.to_string(),
-        payload_yaml,
-        contributor_kind: kind,
-        contributor_name: credit,
-        status: "queued".to_string(),
-        created_at: now.to_string(),
-    };
-    let conn = lock_db(db)?;
-    queue_contribution(&conn, &contribution)?;
-    Ok(contribution)
 }
 
 #[cfg(test)]

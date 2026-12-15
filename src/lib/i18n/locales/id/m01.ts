@@ -393,9 +393,9 @@ export const m01: Translation<typeof en> = {
   "m01.drone.share.cleaned": "Akan tampil sebagai: {name}",
   "m01.drone.share.preview": "Lihat yang akan dikirim",
   "m01.drone.share.payload": "Persis yang akan dikirim",
-  "m01.drone.share.queue": "Masukkan ke antrean kontribusi",
+  "m01.drone.share.queue": "Buka template issue GitHub",
   "m01.drone.share.queued":
-    "Tersimpan di antrean lokal. Akan dikirim begitu server komunitas tersedia.",
+    "Template issue GitHub terbuka. Tempel YAML kontribusi yang disalin ke kolom 'Contribution YAML'.",
   "m01.drone.share.copyPayload": "Salin YAML kontribusi",
   "m01.drone.share.queueCount_other": "{count} kontribusi menunggu dikirim",
   "m01.drone.share.blocked": "Resep yang gagal pemeriksaan tidak bisa dibagikan.",
