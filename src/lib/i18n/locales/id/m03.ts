@@ -651,4 +651,16 @@ export const m03: Translation<typeof en> = {
   "m03.scope.projectLevel": "Level Proyek",
   "m03.layer.showItem": "Tampilkan di peta",
   "m03.layer.hideItem": "Sembunyikan dari peta",
+  "m03.popup.gsd": "Estimasi GSD",
+  "m03.popup.estimateNote":
+    "Posisi dan footprint diestimasi dari metadata foto sehingga dapat meleset beberapa meter.",
+  "m03.gsd.warnMsl":
+    "Ketinggian relatif lepas landas tidak tersedia; GSD memakai ketinggian di atas permukaan laut (MSL), yang dapat melebih-lebihkan footprint dan luas secara signifikan.",
+  "m03.gsd.warnHfov":
+    "Panjang fokus tidak tercatat; GSD diestimasi dengan asumsi sudut pandang 60°.",
+  "m03.layer.photoEstimateNote":
+    "Posisi foto sesi dan GSD bersifat estimasi metadata; gunakan ortomosaik untuk keselarasan presisi.",
+  "m03.layer.gsdWarnMslCount_other":
+    "{count} foto memakai ketinggian MSL untuk GSD — footprint dan luas dapat terlalu besar.",
+  "m03.layer.gsdWarnHfovCount_other": "{count} foto memakai asumsi FOV 60° untuk GSD.",
 };

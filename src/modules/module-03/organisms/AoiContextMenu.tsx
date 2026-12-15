@@ -7,6 +7,7 @@ import {
 } from "../../../component_plugin_manager/pluginCommands";
 import type { PluginSummary } from "../../../types/plugin";
 import { toTargetDescriptor, type AoiMatchedImagery } from "../lib/aoiImageryMatcher";
+import { classifyGsdWarning } from "../lib/photoGsdNotice";
 import { formatArea } from "../lib/geoJson";
 import type { AoiFeature } from "../types/aoi";
 import type { AoiContextMenuRequest } from "./SavedAoiLayer";
@@ -236,6 +237,29 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
                 }))}
               />
             )}
+
+            {selectedImagery?.kind === "session_photo" &&
+              (() => {
+                const warning = classifyGsdWarning(selectedImagery.marker.gsd_source);
+                if (!warning) return null;
+                return (
+                  <div
+                    style={{
+                      marginTop: "6px",
+                      padding: "6px 8px",
+                      borderRadius: "8px",
+                      fontSize: "11px",
+                      lineHeight: 1.35,
+                      background: warning === "gps_altitude_msl" ? "#fef3c7" : "#fffbeb",
+                      border:
+                        warning === "gps_altitude_msl" ? "1px solid #f59e0b" : "1px solid #fde68a",
+                      color: "#92400e",
+                    }}
+                  >
+                    {t(warning === "gps_altitude_msl" ? "m03.gsd.warnMsl" : "m03.gsd.warnHfov")}
+                  </div>
+                );
+              })()}
           </div>
 
           {/* Analytics Plugin List */}

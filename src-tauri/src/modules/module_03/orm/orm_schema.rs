@@ -51,6 +51,7 @@ diesel::table! {
         heading_deg -> Nullable<Double>,
         relative_altitude_m -> Nullable<Double>,
         gsd_m -> Nullable<Double>,
+        gsd_source -> Nullable<Text>,
     }
 }
 

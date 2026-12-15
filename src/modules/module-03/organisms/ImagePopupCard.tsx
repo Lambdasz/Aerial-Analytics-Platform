@@ -3,6 +3,7 @@ import { Icon } from "@blueprintjs/core";
 import { useMap } from "react-leaflet";
 import { useImageSync } from "../store/ImageSyncContext";
 import type { DroneImageMetadata } from "../types/marker";
+import { classifyGsdWarning, formatGsdCmPerPx } from "../lib/photoGsdNotice";
 import { loadImageThumbnail } from "../../../lib/imagePreview";
 import "../styles/ImagePopupCard.css";
 import { useI18n } from "../../../lib/i18n";
@@ -45,6 +46,9 @@ export const ImagePopupCard: React.FC<ImagePopupCardProps> = ({ image }) => {
     window.dispatchEvent(new CustomEvent("open-gallery-tab"));
   };
 
+  const gsdText = formatGsdCmPerPx(image.gsd_m);
+  const gsdWarning = classifyGsdWarning(image.gsd_source);
+
   return (
     <div className="glass-popup-card">
       {thumbUrl ? (
@@ -86,6 +90,41 @@ export const ImagePopupCard: React.FC<ImagePopupCardProps> = ({ image }) => {
         <span className="telemetry-value">
           {image.heading_deg === null ? "—" : `${Math.round(image.heading_deg)}°`}
         </span>
+
+        {gsdText && (
+          <>
+            <span className="telemetry-label">{t("m03.popup.gsd")}</span>
+            <span className="telemetry-value">{gsdText}</span>
+          </>
+        )}
+      </div>
+
+      {gsdWarning && (
+        <div
+          style={{
+            marginTop: "8px",
+            padding: "6px 8px",
+            borderRadius: "8px",
+            fontSize: "11px",
+            lineHeight: 1.4,
+            background: gsdWarning === "gps_altitude_msl" ? "#fef3c7" : "#fffbeb",
+            border: gsdWarning === "gps_altitude_msl" ? "1px solid #f59e0b" : "1px solid #fde68a",
+            color: "#92400e",
+          }}
+        >
+          {t(gsdWarning === "gps_altitude_msl" ? "m03.gsd.warnMsl" : "m03.gsd.warnHfov")}
+        </div>
+      )}
+
+      <div
+        style={{
+          marginTop: "6px",
+          fontSize: "10.5px",
+          lineHeight: 1.35,
+          color: "#64748b",
+        }}
+      >
+        {t("m03.popup.estimateNote")}
       </div>
 
       <div style={{ margin: "12px 0", borderBottom: "1px solid var(--color-hairline-silver)" }} />

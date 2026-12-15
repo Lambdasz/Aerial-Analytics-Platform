@@ -95,3 +95,15 @@ Tabel berikut mencatat status dan bukti verifikasi untuk seluruh 25 temuan arsit
    - _Golden Test Proyeksi_: Konversi proyeksi UTM ke WGS84 belum memiliki pengujian verifikasi dataset golden otomatis.
    - _Lingkungan CI_: Kompatibilitas Ubuntu 24.04 dalam alur kerja GitHub Actions.
    - _Benchmark Penggunaan Memori_: Tabel konsumsi memori puncak selama pemotongan tile mendalam saat ini ditandai **Belum Terverifikasi** karena ketiadaan berkas log mentah hasil pengujian runtime.
+
+---
+
+## 6. Akurasi Estimasi Posisi Foto & GSD
+
+Foto sesi penerbangan mentah yang ditampilkan di peta ditempatkan sepenuhnya berdasarkan metadata EXIF/XMP (koordinat GNSS drone, arah kamera, dan aproksimasi nadir bidang datar) tanpa _Structure-from-Motion_ (SfM) maupun ortorektifikasi:
+
+- **Toleransi posisi**: GPS drone konsumer dapat meleset beberapa meter terhadap basemap daring maupun sambungan antar jalur terbang. Untuk keselarasan presisi geodetik, impor **Ortomosaik** tergeoreferensi (GeoTIFF Option B / Raster Option A).
+- **Peringatan fallback GSD (`gsd_source`)**:
+  - `focal_35mm`: Diestimasi dari panjang fokus ekuivalen 35 mm dan ketinggian relatif lepas landas (paling andal untuk foto tunggal).
+  - `hfov_assumed`: Panjang fokus tidak tercatat; GSD menggunakan asumsi sudut pandang horizontal 60°.
+  - `gps_altitude_msl`: Ketinggian relatif lepas landas tidak tersedia; GSD jatuh ke ketinggian di atas permukaan laut (MSL) yang dapat melebih-lebihkan ukuran footprint dan luas secara signifikan. Map Explorer menandai foto-foto ini dengan peringatan eksplisit pada panel Layer, popup foto, dan menu analisis AOI.

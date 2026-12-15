@@ -21,6 +21,7 @@ pub struct Module1ImageRow {
     pub gps_altitude_m: Option<f64>,
     pub relative_altitude_m: Option<f64>,
     pub gsd_m: Option<f64>,
+    pub gsd_source: Option<String>,
     pub heading_deg: Option<f64>,
     pub file_size: Option<i64>,
     pub width: Option<i64>,
@@ -61,6 +62,7 @@ impl Module1ImageRow {
                 width: self.width.and_then(|v| u32::try_from(v).ok()),
                 height: self.height.and_then(|v| u32::try_from(v).ok()),
                 gsd_m: self.gsd_m,
+                gsd_source: self.gsd_source,
                 footprint_bounds: None,
                 created_at: self.captured_at.unwrap_or_default(),
             }

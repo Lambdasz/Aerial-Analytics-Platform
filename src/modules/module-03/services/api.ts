@@ -288,6 +288,7 @@ interface RawPhotoMetadata {
   width?: number | null;
   height?: number | null;
   gsd_m?: number | null;
+  gsd_source?: string | null;
   footprint_bounds?: number[] | null;
 }
 
@@ -308,6 +309,8 @@ function normalizePhotoMetadata(row: RawPhotoMetadata): DroneImageMetadata {
     width: row.width ?? null,
     height: row.height ?? null,
     gsd_m: typeof row.gsd_m === "number" && row.gsd_m > 0 ? row.gsd_m : null,
+    gsd_source:
+      typeof row.gsd_source === "string" && row.gsd_source.trim() !== "" ? row.gsd_source : null,
     footprint_bounds: lonLatBounds(row.footprint_bounds),
   };
 }

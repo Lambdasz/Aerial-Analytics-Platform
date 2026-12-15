@@ -38,6 +38,10 @@ pub struct PhotoMetadata {
     /// map footprint uses it before its assumed field of view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gsd_m: Option<f64>,
+    /// How Module 1 estimated [`Self::gsd_m`] (`"focal_35mm"`, `"hfov_assumed"`,
+    /// `"gps_altitude_msl"`, or `"unavailable"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gsd_source: Option<String>,
     /// The photo's north-up footprint `[min_lon, min_lat, max_lon, max_lat]`
     /// from [`aap_geo::photo_bounds`], the box plugins receive as
     /// `image_bounds` / `metadata.bounds`. Derived on read, never stored.
