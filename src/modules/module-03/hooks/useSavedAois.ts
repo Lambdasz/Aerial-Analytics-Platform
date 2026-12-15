@@ -7,7 +7,7 @@ import type { SessionSelection } from "../types/session";
 interface UseSavedAoisOptions {
   /** Active project ID from Module 1 — isolates the AOI list per project. */
   activeProjectId?: string | null;
-  /** Active session selection from FlightSessionSelector. */
+  /** Active session selection from `useSessionImageMarkers` (all active sessions, or none). */
   selection?: SessionSelection;
 }
 

@@ -18,12 +18,19 @@ use crate::modules::module_09::layer::{
     import_candidates, import_outcome, plot_layer_id, plot_layer_name, plot_layer_payload,
     plot_layer_sync, LayerSync,
 };
+use crate::modules::module_09::mask_chain::{
+    resolve_plot_mask_chain as resolve_mask_chain_impl, MaskChainStep, ProducedRun,
+};
+use crate::modules::module_09::photo_matching::{
+    match_plot_photos as match_plot_photos_impl, PlotPhotoMatch,
+};
 use crate::modules::module_09::plots::{
     delete_plot as delete_plot_row, get_plot, insert_plot, list_plots as list_plot_rows,
     polygon_from_geometry, project_name, rename_plot as rename_plot_row, PlotError, PlotRecord,
 };
 use crate::plugin_manager::error::CommandError;
 use serde_json::Value;
+use std::collections::HashSet;
 use tauri::{Manager, State};
 
 fn lock_error() -> CommandError {
@@ -374,6 +381,72 @@ pub async fn analyse_plots_from_existing_result(
         let state = app.state::<crate::AppState>();
         let store = app.state::<SessionStore>();
         analyse_plots_from_existing_result_impl(&state.db, &store, &plot_ids, &result_id)
+    })
+    .await
+}
+
+/// Matches each selected plot to its own flight photo in `session_id`: the
+/// analysis-ready photo whose footprint covers most of the plot, otherwise the
+/// one with the nearest footprint (Flight Session source).
+#[tauri::command]
+pub async fn match_plot_photos(
+    app: tauri::AppHandle,
+    plot_ids: Vec<String>,
+    session_id: String,
+) -> Result<Vec<PlotPhotoMatch>, CommandError> {
+    run_blocking(move || {
+        let state = app.state::<crate::AppState>();
+        let store = app.state::<SessionStore>();
+        // Module 1 lists a session's images under this lock, so a photo move
+        // cannot interleave with the read.
+        let conn = state.db.lock().map_err(|_| lock_error())?;
+        Ok(match_plot_photos_impl(
+            &conn,
+            &store,
+            &plot_ids,
+            &session_id,
+        )?)
+    })
+    .await
+}
+
+/// The next mask-chaining step before running `plugin_id` on flight photo
+/// `image_id`: the parameters that point it at a vegetation mask (stored or
+/// made earlier in this run, listed in `produced`), or the producer plugin to
+/// run on the photo first. A plugin without `consumes` rules gets no extra
+/// parameters.
+#[tauri::command]
+pub async fn resolve_plot_mask_chain(
+    app: tauri::AppHandle,
+    state: State<'_, crate::AppState>,
+    plugin_id: String,
+    image_id: String,
+    produced: Vec<ProducedRun>,
+) -> Result<MaskChainStep, CommandError> {
+    let (rules, enabled) = {
+        let registry = state.plugins.read().await;
+        let rules = registry
+            .plugins
+            .get(&plugin_id)
+            .map(|bundle| bundle.manifest.consumes.clone())
+            .ok_or_else(|| CommandError {
+                code: "PLUGIN_NOT_FOUND".to_string(),
+                message: format!("Plugin '{plugin_id}' is not installed"),
+            })?;
+        let enabled: HashSet<String> = registry
+            .plugins
+            .values()
+            .filter(|bundle| bundle.enabled)
+            .map(|bundle| bundle.manifest.metadata.id.clone())
+            .collect();
+        (rules, enabled)
+    };
+    run_blocking(move || {
+        let state = app.state::<crate::AppState>();
+        let conn = state.db.lock().map_err(|_| lock_error())?;
+        Ok(resolve_mask_chain_impl(
+            &conn, &rules, enabled, &image_id, &produced,
+        )?)
     })
     .await
 }

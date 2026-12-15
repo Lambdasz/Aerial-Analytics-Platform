@@ -6,7 +6,10 @@
  * Style rules: NFR-9.1.4–9.1.7 in `REQUIREMENTS.md` (branching via lookup
  * tables, one-level ternaries and `??`; collections via array HOFs).
  */
+import type { ParameterDefinition, PluginDetailsDto } from "../../types/plugin";
+import type { Project } from "../module-01/projectCommands";
 import type { StoredImage } from "../module-01/sessionCommands";
+import type { StoredImageMetadata } from "../module-03/types/storage";
 import { isTurned, makePhotoFrame, polygonToPhotoFrame } from "../module-03/lib/photoFootprint";
 import type { PlotIndicator, PlotRecord } from "./plotCommands";
 import { lonLatBounds, type LonLatBounds } from "../../lib/geo";
@@ -67,6 +70,13 @@ const SET_UPDATERS: Record<"add" | "remove", <T>(items: ReadonlySet<T>, item: T)
 /** New set with `item` included (`on = true`) or removed (`on = false`). */
 export const withMember = <T>(items: ReadonlySet<T>, item: T, on: boolean): Set<T> =>
   SET_UPDATERS[on ? "add" : "remove"](items, item);
+
+/**
+ * Select all / Clear: an empty set when every id is already checked,
+ * otherwise every id. Pure.
+ */
+export const toggleAll = <T>(items: ReadonlySet<T>, ids: readonly T[]): Set<T> =>
+  new Set(ids.length > 0 && ids.every((id) => items.has(id)) ? [] : ids);
 
 /** New set with `item` flipped. */
 export const toggleMember = <T>(items: ReadonlySet<T>, item: T): Set<T> =>
@@ -270,6 +280,10 @@ type Segment = readonly [Point, Point];
 export const photoBounds = (image: StoredImage): LonLatBounds | null =>
   lonLatBounds(image.footprintBounds);
 
+// Pure function (Week 1): nama berkas foto dari path library (pemisah `/` atau `\`).
+export const photoFileName = (image: Pick<StoredImage, "filePath">): string =>
+  image.filePath.split(/[/\\]/).pop() ?? image.filePath;
+
 // Pure function (Week 1): plot dipindahkan ke frame foto (diputar balik sebesar heading kamera
 // di sekitar pusat foto). Di frame itu foto adalah kotak `photoBounds`, jadi uji sentuh dan
 // potongan plugin memakai posisi plot yang benar di atas foto. Plot tidak berubah bila foto
@@ -335,3 +349,74 @@ export const plotTouchesBounds = (plot: PlotRecord, bounds: LonLatBounds): boole
     )
   );
 };
+
+/**
+ * Project the Analyse dialog works in (Issue #276): the Map Explorer's
+ * active project when it is in the list, otherwise the first project.
+ */
+export const initialProjectId = (
+  activeProjectId: string | null | undefined,
+  projects: readonly Pick<Project, "id">[],
+): string =>
+  projects.find((project) => project.id === activeProjectId)?.id ?? projects[0]?.id ?? "";
+
+/** An orthomosaic the backend can clip per plot: stored, georeferenced and readable. */
+export const usableOrthos = <T extends Pick<StoredImageMetadata, "id" | "bounds" | "is_corrupted">>(
+  orthos: readonly T[] | null | undefined,
+): T[] =>
+  (orthos ?? []).filter((ortho) => Boolean(ortho.id && ortho.bounds && !ortho.is_corrupted));
+
+/**
+ * The orthomosaic kept selected after the list changes (e.g. another project
+ * was chosen): the previous one when still listed, otherwise the first.
+ */
+export const keptOrthoId = (
+  previous: string,
+  orthos: readonly Pick<StoredImageMetadata, "id">[],
+): string => (orthos.some((ortho) => ortho.id === previous) ? previous : (orthos[0]?.id ?? ""));
+
+/** The parameter list of a plugin's schema, bare or under `parameters`. */
+const parameterList = (raw: PluginDetailsDto["parameters"]): ParameterDefinition[] =>
+  ([raw, (raw as { parameters?: unknown } | null)?.parameters].find(Array.isArray) ??
+    []) as ParameterDefinition[];
+
+const isSet = (value: unknown): boolean => value !== undefined && value !== null;
+
+/**
+ * A numeric default held inside its own schema range: a default below `min`
+ * (e.g. `grid_size` with `default: 0`, `min: 1`) becomes `min`, one above
+ * `max` becomes `max`. Other defaults are returned unchanged. Pure.
+ */
+export const clampedDefault = (
+  definition: Pick<ParameterDefinition, "default" | "min" | "max">,
+): unknown =>
+  typeof definition.default === "number"
+    ? Math.min(
+        Math.max(definition.default, definition.min ?? -Infinity),
+        definition.max ?? Infinity,
+      )
+    : definition.default;
+
+/**
+ * A plugin's default parameters: each schema `default` (numbers clamped into
+ * their `min`/`max`, see `clampedDefault`), overridden by the values the user
+ * saved in the Plugin Manager. Empty values are left out so
+ * the plugin applies its own default.
+ */
+export const parameterDefaults = (
+  details: Pick<PluginDetailsDto, "parameters" | "custom_parameters">,
+): Record<string, unknown> =>
+  Object.fromEntries(
+    [
+      ...parameterList(details.parameters)
+        .filter((definition) => typeof definition?.name === "string")
+        .map((definition): [string, unknown] => [definition.name, clampedDefault(definition)]),
+      ...Object.entries(details.custom_parameters ?? {}),
+    ].filter(([, value]) => isSet(value)),
+  );
+
+/** A job's parameters: the plugin's defaults, with the values this run sets on top. */
+export const jobParameters = (
+  defaults: Readonly<Record<string, unknown>>,
+  explicit: Readonly<Record<string, unknown>>,
+): Record<string, unknown> => ({ ...defaults, ...explicit });

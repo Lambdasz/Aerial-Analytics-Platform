@@ -21,8 +21,8 @@ Lambdaz hosts model weights and datasets for the **Aerial Analytics Platform** o
 </p>
 
 [![GitHub Organization](https://img.shields.io/badge/GitHub-Lambdasz-8B0000?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Lambdasz)
-[![Aerial Analytics Platform](https://img.shields.io/badge/Aerial%20Analytics%20Platform-v2.12.1-D2691E?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Lambdasz/Aerial-Analytics-Platform)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-8B0000?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](https://github.com/Lambdasz/Aerial-Analytics-Platform/blob/main/LICENSE.md)
+[![Aerial Analytics Platform](https://img.shields.io/badge/Aerial%20Analytics%20Platform-v2.12.2-D2691E?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Lambdasz/Aerial-Analytics-Platform)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-8B0000?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](https://github.com/Lambdasz/Aerial-Analytics-Platform/blob/main/LICENSE)
 
 ## What we host
 

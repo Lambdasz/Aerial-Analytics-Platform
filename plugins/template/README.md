@@ -64,4 +64,4 @@ execution payload and writes its result to the path supplied by the app.
 
 ## License
 
-GNU General Public License v3.0 or later. See [LICENSE.md](LICENSE.md).
+GNU General Public License v3.0 or later. See [LICENSE](../../LICENSE).
