@@ -52,7 +52,14 @@ fn open_and_migrate(db_path: &Path) -> Result<SqliteConnection, MapControllerErr
 ///
 /// The connection is *lazy* (`Option<SqliteConnection>`): constructing [`MapStore::new`] does not
 /// touch disk, and the connection is opened and migrated once on the first operation.
-/// `#[derive(Clone)]` shares the same `Arc<Mutex<_>>` handle with background workers.
+///
+/// # Why `Arc<Mutex<...>>`?
+/// - `diesel::SqliteConnection` is `Send` but **`!Sync`** (a single `libsqlite3` handle cannot
+///   safely be accessed concurrently from multiple threads).
+/// - Tauri managed state (`tauri::State<MapStore>`) and background Tokio workers require a
+///   `Send + Sync` handle that can be shared across concurrent IPC commands.
+/// - Every Diesel query requires exclusive mutable access (`&mut SqliteConnection`), so `Mutex`
+///   enforces mutual exclusion (one thread at a time) while `Arc` allows cheap `Clone` sharing.
 #[derive(Clone)]
 pub struct MapStore {
     path: PathBuf,

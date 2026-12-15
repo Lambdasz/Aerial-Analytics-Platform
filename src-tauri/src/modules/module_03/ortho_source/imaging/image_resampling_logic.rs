@@ -19,6 +19,52 @@ use super::streaming_resampler_logic::{resample_buffer_parallel, ChannelCount};
 use crate::modules::module_03::error::OrthoImportError;
 use crate::modules::module_03::ortho_source::ortho_constants::MAX_PROGRESSIVE_JPEG_PIXELS;
 
+// ── JPEG Marker Constants (ITU-T Rec. T.81 | ISO/IEC 10918-1:1993, Annex B, Table B.1, p. 32) ─
+// Reference:
+// - CCITT / ITU-T Rec. T.81 | ISO/IEC 10918-1 (1992), Annex B, Table B.1 (p. 32) & Clause B.2.2 /
+//   Table B.2 (pp. 35–36).
+// - Wallace, G. K. (1991). "The JPEG Still Picture Compression Standard", CACM 34(4), 30–44.
+
+/// Leading prefix byte of every two-byte JPEG marker (`0xFF`).
+const JPEG_MARKER_PREFIX: u8 = 0xFF;
+/// Byte-stuffing escape (`0xFF 0x00`) inside entropy-coded data — not a marker.
+const JPEG_STUFFED_ZERO: u8 = 0x00;
+
+/// First standalone restart marker (`RST0*`, `X'FFD0'`).
+/// Markers `RST0..=RST7` (`0xD0..=0xD7`), `SOI*` (`0xD8`), and `EOI*` (`0xD9`) are stand-alone
+/// markers in ITU-T T.81 Table B.1: they carry no 2-byte segment length field, so the scanner
+/// advances by exactly 2 bytes (`i + 2`).
+const JPEG_MARKER_RST0: u8 = 0xD0;
+/// Start of Image (`SOI*`, `X'FFD8'`).
+const JPEG_MARKER_SOI: u8 = 0xD8;
+/// End of Image (`EOI*`, `X'FFD9'`).
+const JPEG_MARKER_EOI: u8 = 0xD9;
+
+/// Start of Frame, Baseline DCT, Huffman (`SOF0`, `X'FFC0'`).
+const JPEG_MARKER_SOF0_BASELINE: u8 = 0xC0;
+/// Start of Frame, Progressive DCT, Huffman (`SOF2`, `X'FFC2'`).
+const JPEG_MARKER_SOF2_PROGRESSIVE: u8 = 0xC2;
+/// Define Huffman Table (`DHT`, `X'FFC4'`) — lies inside `0xC0..=0xC7` but is NOT a frame header.
+const JPEG_MARKER_DHT: u8 = 0xC4;
+/// Upper bound of Huffman-coded Start of Frame markers (`SOF7`, `X'FFC7'`).
+const JPEG_MARKER_SOF7_HUFFMAN_END: u8 = 0xC7;
+/// Arithmetic-coded Start of Frame markers (`SOF9`–`SOF11`: `0xC9..=0xCB`; `SOF13`–`SOF15`: `0xCD..=0xCF`).
+/// (`0xCC` is `DAC`, Define Arithmetic Coding conditioning.)
+const JPEG_MARKER_SOF9_ARITH: u8 = 0xC9;
+const JPEG_MARKER_SOF11_ARITH: u8 = 0xCB;
+const JPEG_MARKER_SOF13_ARITH: u8 = 0xCD;
+const JPEG_MARKER_SOF15_ARITH: u8 = 0xCF;
+
+/// Frame header byte offsets relative to marker prefix `i` (ITU-T T.81 Clause B.2.2 & Table B.2, pp. 35–36):
+/// `i..i+2`: marker, `i+2..i+4`: `Lf` (16-bit length), `i+4`: `P` (8-bit precision),
+/// `i+5..i+7`: `Y` (16-bit height), `i+7..i+9`: `X` (16-bit width), `i+9`: `Nf` (8-bit components).
+const SOF_OFFSET_PRECISION: usize = 4;
+const SOF_OFFSET_HEIGHT_HI: usize = 5;
+const SOF_OFFSET_HEIGHT_LO: usize = 6;
+const SOF_OFFSET_WIDTH_HI: usize = 7;
+const SOF_OFFSET_WIDTH_LO: usize = 8;
+const SOF_OFFSET_COMPONENTS: usize = 9;
+
 /// Result of inspecting SOF markers from a JPEG header buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JpegHeaderProbe {
@@ -32,23 +78,31 @@ pub enum JpegHeaderProbe {
     NotFoundInPrefix,
 }
 
-/// Pure: Validates JPEG SOF coding, precision (8-bit), and channel count (non-CMYK).
+/// Pure: Validates JPEG SOF coding, sample precision (`P`, 8-bit only), and component count
+/// (`Nf`, rejecting 4-component CMYK/YCCK) per ITU-T Rec. T.81 Table B.1 & Table B.2 (pp. 32, 36).
 fn validate_jpeg_sof_marker(marker: u8, buf: &[u8], i: usize) -> Result<(), OrthoImportError> {
-    if matches!(marker, 0xC9..=0xCB | 0xCD..=0xCF) {
+    if matches!(
+        marker,
+        JPEG_MARKER_SOF9_ARITH..=JPEG_MARKER_SOF11_ARITH
+            | JPEG_MARKER_SOF13_ARITH..=JPEG_MARKER_SOF15_ARITH
+    ) {
         return Err(OrthoImportError::FormatTidakDidukung(
             "Arithmetic-coded JPEG (SOF9/SOF10) is not supported. Please save the image using standard Huffman coding."
                 .to_string(),
         ));
     }
-    if !(0xC0..=0xC7).contains(&marker) || marker == 0xC4 || i + 9 >= buf.len() {
+    let is_huffman_sof = (JPEG_MARKER_SOF0_BASELINE..=JPEG_MARKER_SOF7_HUFFMAN_END)
+        .contains(&marker)
+        && marker != JPEG_MARKER_DHT;
+    if !is_huffman_sof || i + SOF_OFFSET_COMPONENTS >= buf.len() {
         return Ok(());
     }
-    if buf[i + 4] == 12 {
+    if buf[i + SOF_OFFSET_PRECISION] == 12 {
         return Err(OrthoImportError::FormatTidakDidukung(
             "12-bit JPEG is not supported. Only 8-bit JPEG is supported.".to_string(),
         ));
     }
-    if buf[i + 9] == 4 {
+    if buf[i + SOF_OFFSET_COMPONENTS] == 4 {
         return Err(OrthoImportError::FormatTidakDidukung(
             "4-component JPEG (CMYK/YCCK) is not supported. Please convert the image to RGB color space."
                 .to_string(),
@@ -57,18 +111,24 @@ fn validate_jpeg_sof_marker(marker: u8, buf: &[u8], i: usize) -> Result<(), Orth
     Ok(())
 }
 
-/// Pure: Extracts `(is_progressive, width, height)` for SOF0/SOF1/SOF2 markers.
+/// Pure: Extracts `(is_progressive, width, height)` from `SOF0`/`SOF1`/`SOF2` frame headers
+/// (`Y` at `i+5..i+7`, `X` at `i+7..i+9` per ITU-T Rec. T.81 Table B.2, p. 36).
 fn probe_sof_dimensions(
     marker: u8,
     buf: &[u8],
     i: usize,
 ) -> Result<Option<JpegHeaderProbe>, OrthoImportError> {
-    if !matches!(marker, 0xC0..=0xC2) {
+    if !matches!(
+        marker,
+        JPEG_MARKER_SOF0_BASELINE..=JPEG_MARKER_SOF2_PROGRESSIVE
+    ) {
         return Ok(None);
     }
-    let height = ((buf[i + 5] as u32) << 8) | (buf[i + 6] as u32);
-    let width = ((buf[i + 7] as u32) << 8) | (buf[i + 8] as u32);
-    let is_progressive = marker == 0xC2;
+    let height =
+        ((buf[i + SOF_OFFSET_HEIGHT_HI] as u32) << 8) | (buf[i + SOF_OFFSET_HEIGHT_LO] as u32);
+    let width =
+        ((buf[i + SOF_OFFSET_WIDTH_HI] as u32) << 8) | (buf[i + SOF_OFFSET_WIDTH_LO] as u32);
+    let is_progressive = marker == JPEG_MARKER_SOF2_PROGRESSIVE;
 
     if is_progressive {
         let total_pixels = width as u64 * height as u64;
@@ -98,17 +158,18 @@ fn scan_jpeg_marker_step(
     buf: &[u8],
     i: usize,
 ) -> ControlFlow<Result<JpegHeaderProbe, OrthoImportError>, usize> {
-    if i + 8 >= buf.len() {
+    if i + SOF_OFFSET_WIDTH_LO >= buf.len() {
         return ControlFlow::Break(Ok(JpegHeaderProbe::NotFoundInPrefix));
     }
-    if buf[i] != 0xFF {
+    if buf[i] != JPEG_MARKER_PREFIX {
         return ControlFlow::Continue(i + 1);
     }
     let marker = buf[i + 1];
-    if marker == 0xFF || marker == 0x00 {
+    if marker == JPEG_MARKER_PREFIX || marker == JPEG_STUFFED_ZERO {
         return ControlFlow::Continue(i + 1);
     }
-    if (0xD0..=0xD9).contains(&marker) {
+    // Stand-alone markers (RST0..=RST7, SOI, EOI) have no 2-byte length field (ITU-T T.81 Table B.1).
+    if (JPEG_MARKER_RST0..=JPEG_MARKER_EOI).contains(&marker) {
         return ControlFlow::Continue(i + 2);
     }
     if let Err(err) = validate_jpeg_sof_marker(marker, buf, i) {
@@ -123,9 +184,10 @@ fn scan_jpeg_marker_step(
     ControlFlow::Continue(i + 2 + segment_len)
 }
 
-/// Purely parses JPEG SOF header markers from a byte slice (`&[u8]`) with no disk access.
+/// Purely parses JPEG SOF header markers from a byte slice (`&[u8]`) with no disk access,
+/// following ITU-T Rec. T.81 | ISO/IEC 10918-1 (1992), Annex B, Table B.1 & Clause B.2.2.
 pub fn parse_jpeg_sof_from_bytes(buf: &[u8]) -> Result<JpegHeaderProbe, OrthoImportError> {
-    if buf.len() < 4 || buf[0] != 0xFF || buf[1] != 0xD8 {
+    if buf.len() < 4 || buf[0] != JPEG_MARKER_PREFIX || buf[1] != JPEG_MARKER_SOI {
         return Err(OrthoImportError::FormatTidakDidukung(
             "File is not a valid JPEG file".to_string(),
         ));

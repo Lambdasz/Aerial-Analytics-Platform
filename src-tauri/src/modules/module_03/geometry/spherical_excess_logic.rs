@@ -12,9 +12,22 @@
 use super::haversine_distance_logic::{calculate_distance, EARTH_RADIUS_M};
 use crate::modules::module_03::aoi::aoi_entity_struct::Polygon;
 
-/// Computes the spherical polygon area (spherical excess).
+/// Computes the surface area of a geographic polygon on a sphere using the
+/// Chamberlain & Duquette (2007) trapezoidal spherical integration approximation.
 ///
+/// For each edge `(lon1, lat1) -> (lon2, lat2)` in radians, accumulates the signed polar
+/// spherical trapezoid contribution `A_{i,i+1} = (R^2 / 2) * (lon2 - lon1) * (2 + sin(lat1) + sin(lat2))`.
 /// First ring = outer boundary (added), subsequent rings = holes (subtracted).
+/// For aerial-survey scale polygons (short edges relative to Earth's radius), this matches
+/// exact spherical excess (`E * R^2`) while avoiding ill-conditioned l'Huilier tangent products.
+///
+/// # References
+/// - Chamberlain, R. G., & Duquette, W. H. (2007). *"Some Algorithms for Polygons on a Sphere"*,
+///   Jet Propulsion Laboratory / California Institute of Technology (AAG Annual Meeting, April 2007;
+///   JPL Open Repository `hdl:2014/41271`), Section *Area of a Polygon on a Sphere — The Spherical
+///   Case: Approximation*, p. 7.
+/// - Moritz, H. (2000). *"Geodetic Reference System 1980"*, *Journal of Geodesy*, 74(1), 128–133
+///   (mean sphere radius [`EARTH_RADIUS_M`]).
 ///
 /// # Returns
 ///
