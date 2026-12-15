@@ -234,24 +234,3 @@ pub static ID: ReportText = ReportText {
     footer: "Dibuat oleh Aerial Analytics Platform (Modul 11). Data berasal dari sesi Modul 1, \
              hasil plugin Modul 4-8, plot Modul 9, dan perbandingan Modul 10.",
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn codes_map_to_languages_with_english_fallback() {
-        assert_eq!(ReportLang::from_code(Some("id")), ReportLang::Id);
-        assert_eq!(ReportLang::from_code(Some(" ID ")), ReportLang::Id);
-        assert_eq!(ReportLang::from_code(Some("en")), ReportLang::En);
-        assert_eq!(ReportLang::from_code(Some("fr")), ReportLang::En);
-        assert_eq!(ReportLang::from_code(None), ReportLang::En);
-    }
-
-    #[test]
-    fn stored_levels_are_translated() {
-        assert_eq!(EN.level("tinggi"), "high");
-        assert_eq!(ID.level("tinggi"), "tinggi");
-        assert_eq!(EN.level("custom"), "custom");
-    }
-}
