@@ -970,3 +970,187 @@
     grid-column: 2;
   }
 }
+
+/* Plugin Integration Bar & Summary Card ----------------------------------- */
+
+.m10-plugin-bar {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: var(--m10-radius-tile);
+  border: 1px solid var(--m10-border);
+  background: var(--m10-surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.m10-plugin-bar__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.m10-plugin-bar__title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--m10-text);
+}
+
+.m10-plugin-bar__subtitle {
+  font-size: 12px;
+  color: var(--m10-text-muted);
+}
+
+.m10-plugin-bar__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.m10-plugin-chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--m10-border);
+  background: var(--m10-panel);
+  font-size: 12px;
+}
+
+.m10-plugin-chip__name {
+  font-weight: 600;
+  color: var(--m10-text);
+}
+
+.m10-plugin-chip__reason {
+  font-size: 11px;
+  color: var(--m10-text-muted);
+  max-width: 36ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.m10-summary-card {
+  padding: 16px 18px;
+  border-radius: var(--m10-radius-tile);
+  border: 1px solid var(--m10-border);
+  background: var(--m10-surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.m10-summary-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.m10-summary-card__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.m10-summary-card__line {
+  margin: 0;
+  font-size: 13px;
+  color: var(--m10-text-body);
+}
+
+.m10-summary-card__plugins {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--m10-border);
+}
+
+.m10-inline-switch {
+  margin: 0 !important;
+  font-size: 12.5px;
+}
+
+.m10-transition-matrix {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.m10-transition-matrix__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--m10-text-muted);
+}
+
+/* Scientific Threshold Reference & Multi-Period Side-by-Side -------------- */
+
+.m10-ref-card {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: var(--m10-radius-tile);
+  border: 1px solid var(--m10-border);
+  background: var(--m10-surface-muted);
+}
+
+.m10-ref-card__title {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--m10-text);
+  margin-bottom: 6px;
+}
+
+.m10-ref-card__list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--m10-text-body);
+}
+
+.m10-period-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: var(--m10-radius-tile);
+  border: 1px solid var(--m10-border);
+  background: var(--m10-surface-muted);
+}
+
+.m10-period-picker__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.m10-period-picker__item {
+  margin: 0 !important;
+  font-size: 12.5px;
+}
+
+.m10-multi-side-wrap {
+  margin-bottom: 16px;
+}
+
+.m10-multi-side-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-top: 10px;
+}

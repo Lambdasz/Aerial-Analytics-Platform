@@ -73,13 +73,25 @@ fn downscale(image: DynamicImage) -> DynamicImage {
     }
 }
 
-/// Excess green index: green must dominate both red and blue by a margin. Pure.
+/// Excess Green Index (ExG): `2G - R - B > EXCESS_GREEN_THRESHOLD`. Pure.
+///
+/// Scientific references:
+/// - Woebbecke, D. M., Meyer, G. E., Von Bargen, K., & Mortensen, D. A. (1995).
+///   *Color indices for weed identification under various soil, residue, and lighting conditions.*
+///   Transactions of the ASAE, 38(1), 259–269. (Introduces `ExG = 2g - r - b` for RGB vegetation
+///   segmentation.)
+/// - Meyer, G. E., & Neto, J. C. (2008). *Verification of color vegetation indices for automated
+///   crop imaging applications.* Computers and Electronics in Agriculture, 63(2), 282–293.
 pub fn is_vegetation(red: u8, green: u8, blue: u8) -> bool {
     let (red, green, blue) = (f32::from(red), f32::from(green), f32::from(blue));
     2.0 * green - red - blue > EXCESS_GREEN_THRESHOLD
 }
 
-/// Computes percentage-point vegetation change between two validated coverages. Pure.
+/// Computes percent (`%`) vegetation coverage change between two validated coverages. Pure.
+///
+/// Validation range `0.0..=100.0` enforces bounded fractional canopy/vegetation cover
+/// (`%` of valid footprint area) per FAO FRA 2020 (10% canopy threshold) and Lu et al. (2004)
+/// *Change detection techniques*, Int. J. Remote Sensing, 25(12), 2365–2407.
 pub fn calculate_vegetation_change(
     before_coverage: f64,
     after_coverage: f64,

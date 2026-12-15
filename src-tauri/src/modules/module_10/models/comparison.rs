@@ -94,6 +94,30 @@ pub struct TimelineStepSummary {
     pub after_source: String,
 }
 
+/// One period snapshot in a multi-period (2, 3, 5, 7+) comparison.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiPeriodSnapshot {
+    pub session_id: String,
+    pub session_name: String,
+    pub observation: ImageObservation,
+    pub date: String,
+    pub coverage_percent: f64,
+    pub coverage_source: String,
+}
+
+/// Chronological comparison across 2 or more user-selected periods/sessions.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiPeriodReport {
+    pub project_id: String,
+    pub periods: Vec<MultiPeriodSnapshot>,
+    pub steps: Vec<TimelineStepSummary>,
+    pub total_interval_days: i64,
+    pub net_change_percent: f64,
+    pub significance_threshold: f64,
+}
+
 /// One stored comparison row in `temporal_comparison`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -113,7 +137,9 @@ pub struct ComparisonRecord {
     pub after_value: f64,
     pub delta: f64,
     pub magnitude: f64,
-    /// `rendah` | `sedang` | `tinggi`.
+    /// Severity tier: `rendah` (`< 5%`) | `sedang` (`5%–<15%`, default significance `10%`)
+    /// | `tinggi` (`≥ 15%`). See `analysis::magnitude` for FAO FRA 2020 & Lu et al. (2004)
+    /// threshold citations.
     pub magnitude_level: String,
     pub created_at: String,
 }

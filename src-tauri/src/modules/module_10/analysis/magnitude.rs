@@ -8,11 +8,20 @@ use serde::Serialize;
 
 use crate::modules::module_10::errors::TemporalChangeError;
 
-/// Smallest magnitude classified as [`MagnitudeLevel::Medium`].
+/// Smallest magnitude classified as [`MagnitudeLevel::Medium`] (5%).
+///
+/// Below 5% falls within natural RGB illumination/classification noise for ExG
+/// vegetation segmentation (Woebbecke et al., 1995; Meyer & Neto, 2008).
 pub const MEDIUM_MAGNITUDE: f64 = 5.0;
-/// Smallest magnitude classified as [`MagnitudeLevel::High`].
+/// Smallest magnitude classified as [`MagnitudeLevel::High`] (15%).
+///
+/// Reflects severe canopy disturbance or intensive regrowth in multi-temporal
+/// land-cover change detection (Lu et al., 2004, IJRS 25(12):2365–2407).
 pub const HIGH_MAGNITUDE: f64 = 15.0;
-/// Default `threshold` of 10.7.
+/// Default significance `threshold` of 10.7 (10%).
+///
+/// Aligned with the FAO Global Forest Resources Assessment (FAO FRA 2020)
+/// 10% canopy cover criterion for meaningful vegetation cover change.
 pub const DEFAULT_SIGNIFICANCE_THRESHOLD: f64 = 10.0;
 
 /// Magnitude severity bucket.

@@ -1,19 +1,24 @@
 #![allow(dead_code)]
 
-//! Persisted before/after comparisons (`temporal_comparison` + `temporal_comparison_detail`).
+//! Persisted before/after comparisons (`temporal_comparison` + `temporal_comparison_detail`)
+//! implemented with Diesel ORM.
 //!
 //! Keeps `temporal_comparison` schema and `ComparisonRecord` identical so Module 11
 //! (`DashboardRepository::list_comparisons`) continues reading it without changes,
 //! while `temporal_comparison_detail` preserves unit-typed tree count and density
-//! summaries for structured export and future Module 11 integration.
+//! summaries for structured export and Module 11 integration.
 
 use chrono::{SecondsFormat, Utc};
-use rusqlite::{params, Connection, Params, Row};
+use diesel::prelude::*;
+use rusqlite::Connection;
 use uuid::Uuid;
 
 use crate::modules::module_10::analysis::MagnitudeLevel;
 use crate::modules::module_10::models::change_result::Module11TemporalPayload;
 pub use crate::modules::module_10::models::comparison::{ComparisonRecord, NewComparison};
+use crate::modules::module_10::repositories::orm_schema::{
+    open_orm_connection, temporal_comparison, temporal_comparison_detail,
+};
 
 const COMPARISON_TABLE_DDL: &str = "CREATE TABLE IF NOT EXISTS temporal_comparison (
     id                 TEXT PRIMARY KEY,
@@ -40,9 +45,65 @@ const DETAIL_TABLE_DDL: &str = "CREATE TABLE IF NOT EXISTS temporal_comparison_d
     created_at         TEXT NOT NULL
 )";
 
-const COMPARISON_COLUMNS: &str = "id, project_id, before_session_id, after_session_id, \
-    before_image_id, after_image_id, before_date, after_date, interval_days, metric, \
-    before_value, after_value, delta, magnitude, magnitude_level, created_at";
+/// Diesel ORM row model for `temporal_comparison`.
+#[derive(Debug, Clone, Queryable, Selectable, Insertable)]
+#[diesel(table_name = temporal_comparison)]
+#[diesel(check_for_backend(diesel::sqlite::Sqlite))]
+struct StoredComparisonRow {
+    id: String,
+    project_id: Option<String>,
+    before_session_id: String,
+    after_session_id: String,
+    before_image_id: String,
+    after_image_id: String,
+    before_date: String,
+    after_date: String,
+    interval_days: i64,
+    metric: String,
+    before_value: f64,
+    after_value: f64,
+    delta: f64,
+    magnitude: f64,
+    magnitude_level: String,
+    created_at: String,
+}
+
+impl From<StoredComparisonRow> for ComparisonRecord {
+    fn from(row: StoredComparisonRow) -> Self {
+        Self {
+            id: row.id,
+            project_id: row.project_id,
+            before_session_id: row.before_session_id,
+            after_session_id: row.after_session_id,
+            before_image_id: row.before_image_id,
+            after_image_id: row.after_image_id,
+            before_date: row.before_date,
+            after_date: row.after_date,
+            interval_days: row.interval_days,
+            metric: row.metric,
+            before_value: row.before_value,
+            after_value: row.after_value,
+            delta: row.delta,
+            magnitude: row.magnitude,
+            magnitude_level: row.magnitude_level,
+            created_at: row.created_at,
+        }
+    }
+}
+
+/// Diesel ORM row model for `temporal_comparison_detail`.
+#[derive(Debug, Clone, Queryable, Selectable, Insertable)]
+#[diesel(table_name = temporal_comparison_detail)]
+#[diesel(check_for_backend(diesel::sqlite::Sqlite))]
+struct StoredComparisonDetailRow {
+    comparison_id: String,
+    detail_json: String,
+    created_at: String,
+}
+
+fn orm_to_rusqlite_err(err: impl std::fmt::Display) -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(err.to_string())))
+}
 
 /// Creates comparison tables when missing. Additive migration.
 pub fn migrate_comparison_schema(conn: &Connection) -> Result<(), rusqlite::Error> {
@@ -64,45 +125,13 @@ pub fn magnitude_level_name(level: MagnitudeLevel) -> &'static str {
     }
 }
 
-fn row_to_comparison(row: &Row<'_>) -> rusqlite::Result<ComparisonRecord> {
-    Ok(ComparisonRecord {
-        id: row.get(0)?,
-        project_id: row.get(1)?,
-        before_session_id: row.get(2)?,
-        after_session_id: row.get(3)?,
-        before_image_id: row.get(4)?,
-        after_image_id: row.get(5)?,
-        before_date: row.get(6)?,
-        after_date: row.get(7)?,
-        interval_days: row.get(8)?,
-        metric: row.get(9)?,
-        before_value: row.get(10)?,
-        after_value: row.get(11)?,
-        delta: row.get(12)?,
-        magnitude: row.get(13)?,
-        magnitude_level: row.get(14)?,
-        created_at: row.get(15)?,
-    })
-}
-
-/// Reusable parameterized reader over `temporal_comparison`.
-fn query_comparisons<P: Params>(
-    conn: &Connection,
-    clause: &str,
-    parameters: P,
-) -> Result<Vec<ComparisonRecord>, rusqlite::Error> {
-    let sql = format!("SELECT {COMPARISON_COLUMNS} FROM temporal_comparison {clause}");
-    let mut statement = conn.prepare(&sql)?;
-    let rows = statement.query_map(parameters, row_to_comparison)?;
-    rows.collect()
-}
-
-/// Inserts one comparison row into `temporal_comparison`. Impure.
+/// Inserts one comparison row into `temporal_comparison` via Diesel ORM. Impure.
 pub fn insert_comparison(
     conn: &Connection,
     entry: &NewComparison,
 ) -> Result<ComparisonRecord, rusqlite::Error> {
-    let record = ComparisonRecord {
+    let mut db = open_orm_connection(conn).map_err(orm_to_rusqlite_err)?;
+    let row = StoredComparisonRow {
         id: Uuid::new_v4().to_string(),
         project_id: entry.project_id.clone(),
         before_session_id: entry.before_session_id.clone(),
@@ -120,108 +149,125 @@ pub fn insert_comparison(
         magnitude_level: entry.magnitude_level.clone(),
         created_at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
     };
-    conn.execute(
-        &format!(
-            "INSERT INTO temporal_comparison ({COMPARISON_COLUMNS}) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"
-        ),
-        params![
-            record.id,
-            record.project_id,
-            record.before_session_id,
-            record.after_session_id,
-            record.before_image_id,
-            record.after_image_id,
-            record.before_date,
-            record.after_date,
-            record.interval_days,
-            record.metric,
-            record.before_value,
-            record.after_value,
-            record.delta,
-            record.magnitude,
-            record.magnitude_level,
-            record.created_at,
-        ],
-    )?;
-    Ok(record)
+    diesel::insert_into(temporal_comparison::table)
+        .values(&row)
+        .execute(&mut db)
+        .map_err(orm_to_rusqlite_err)?;
+    Ok(row.into())
 }
 
-/// Persists typed Module 11 multi-metric detail alongside a stored comparison. Impure.
+/// Persists typed Module 11 multi-metric detail alongside a stored comparison via Diesel ORM. Impure.
 pub fn upsert_comparison_detail(
     conn: &Connection,
     comparison_id: &str,
     payload: &Module11TemporalPayload,
 ) -> Result<(), rusqlite::Error> {
+    let mut db = open_orm_connection(conn).map_err(orm_to_rusqlite_err)?;
     let json_text = serde_json::to_string(payload).unwrap_or_else(|_| "{}".to_string());
     let created_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-    conn.execute(
-        "INSERT INTO temporal_comparison_detail (comparison_id, detail_json, created_at)
-         VALUES (?1, ?2, ?3)
-         ON CONFLICT(comparison_id) DO UPDATE SET
-            detail_json = excluded.detail_json,
-            created_at = excluded.created_at",
-        params![comparison_id, json_text, created_at],
-    )?;
+    let row = StoredComparisonDetailRow {
+        comparison_id: comparison_id.to_string(),
+        detail_json: json_text.clone(),
+        created_at: created_at.clone(),
+    };
+    diesel::insert_into(temporal_comparison_detail::table)
+        .values(&row)
+        .on_conflict(temporal_comparison_detail::comparison_id)
+        .do_update()
+        .set((
+            temporal_comparison_detail::detail_json.eq(json_text),
+            temporal_comparison_detail::created_at.eq(created_at),
+        ))
+        .execute(&mut db)
+        .map_err(orm_to_rusqlite_err)?;
     Ok(())
 }
 
-/// Reads stored typed detail for a comparison ID when present. Impure.
+/// Reads stored typed detail for a comparison ID via Diesel ORM. Impure.
 pub fn get_comparison_detail(
     conn: &Connection,
     comparison_id: &str,
 ) -> Result<Option<Module11TemporalPayload>, rusqlite::Error> {
-    let mut stmt = conn.prepare(
-        "SELECT detail_json FROM temporal_comparison_detail WHERE comparison_id = ?1 LIMIT 1",
-    )?;
-    let mut rows = stmt.query_map(params![comparison_id], |row| row.get::<_, String>(0))?;
-    match rows.next() {
-        Some(Ok(text)) => Ok(serde_json::from_str::<Module11TemporalPayload>(&text).ok()),
-        Some(Err(err)) => Err(err),
-        None => Ok(None),
-    }
+    let mut db = open_orm_connection(conn).map_err(orm_to_rusqlite_err)?;
+    let stored: Option<String> = temporal_comparison_detail::table
+        .filter(temporal_comparison_detail::comparison_id.eq(comparison_id))
+        .select(temporal_comparison_detail::detail_json)
+        .first(&mut db)
+        .optional()
+        .map_err(orm_to_rusqlite_err)?;
+    Ok(stored.and_then(|text| serde_json::from_str::<Module11TemporalPayload>(&text).ok()))
 }
 
-/// Lists comparisons newest first, optionally filtered by project. Impure.
+/// Lists comparisons newest first, optionally filtered by project, via Diesel ORM. Impure.
 pub fn list_comparisons(
     conn: &Connection,
     project_id: Option<&str>,
     limit: usize,
 ) -> Result<Vec<ComparisonRecord>, rusqlite::Error> {
+    let mut db = open_orm_connection(conn).map_err(orm_to_rusqlite_err)?;
     let limit = limit.max(1) as i64;
-    match project_id {
-        Some(id) => query_comparisons(
-            conn,
-            "WHERE project_id = ?1 ORDER BY created_at DESC LIMIT ?2",
-            params![id, limit],
-        ),
-        None => query_comparisons(conn, "ORDER BY created_at DESC LIMIT ?1", params![limit]),
-    }
+    let rows: Vec<StoredComparisonRow> = match project_id {
+        Some(id) => temporal_comparison::table
+            .filter(temporal_comparison::project_id.eq(id))
+            .order(temporal_comparison::created_at.desc())
+            .limit(limit)
+            .select(StoredComparisonRow::as_select())
+            .load(&mut db)
+            .map_err(orm_to_rusqlite_err)?,
+        None => temporal_comparison::table
+            .order(temporal_comparison::created_at.desc())
+            .limit(limit)
+            .select(StoredComparisonRow::as_select())
+            .load(&mut db)
+            .map_err(orm_to_rusqlite_err)?,
+    };
+    Ok(rows.into_iter().map(ComparisonRecord::from).collect())
 }
 
-/// Fetches one comparison by id. Impure.
+/// Fetches one comparison by id via Diesel ORM. Impure.
 pub fn get_comparison(
     conn: &Connection,
     comparison_id: &str,
 ) -> Result<Option<ComparisonRecord>, rusqlite::Error> {
-    Ok(
-        query_comparisons(conn, "WHERE id = ?1 LIMIT 1", params![comparison_id])?
-            .into_iter()
-            .next(),
-    )
+    let mut db = open_orm_connection(conn).map_err(orm_to_rusqlite_err)?;
+    let row: Option<StoredComparisonRow> = temporal_comparison::table
+        .find(comparison_id)
+        .select(StoredComparisonRow::as_select())
+        .first(&mut db)
+        .optional()
+        .map_err(orm_to_rusqlite_err)?;
+    Ok(row.map(ComparisonRecord::from))
 }
 
-/// Deletes comparisons (and their details) that reference a session. Impure.
+/// Deletes comparisons (and their details) that reference a session via Diesel ORM. Impure.
 pub fn delete_for_session(conn: &Connection, session_id: &str) -> Result<usize, rusqlite::Error> {
-    conn.execute(
-        "DELETE FROM temporal_comparison_detail
-         WHERE comparison_id IN (
-            SELECT id FROM temporal_comparison WHERE before_session_id = ?1 OR after_session_id = ?1
-         )",
-        params![session_id],
-    )?;
-    conn.execute(
-        "DELETE FROM temporal_comparison WHERE before_session_id = ?1 OR after_session_id = ?1",
-        params![session_id],
+    let mut db = open_orm_connection(conn).map_err(orm_to_rusqlite_err)?;
+    let target_ids: Vec<String> = temporal_comparison::table
+        .filter(
+            temporal_comparison::before_session_id
+                .eq(session_id)
+                .or(temporal_comparison::after_session_id.eq(session_id)),
+        )
+        .select(temporal_comparison::id)
+        .load(&mut db)
+        .map_err(orm_to_rusqlite_err)?;
+
+    if !target_ids.is_empty() {
+        diesel::delete(
+            temporal_comparison_detail::table
+                .filter(temporal_comparison_detail::comparison_id.eq_any(&target_ids)),
+        )
+        .execute(&mut db)
+        .map_err(orm_to_rusqlite_err)?;
+    }
+
+    diesel::delete(
+        temporal_comparison::table.filter(
+            temporal_comparison::before_session_id
+                .eq(session_id)
+                .or(temporal_comparison::after_session_id.eq(session_id)),
+        ),
     )
+    .execute(&mut db)
+    .map_err(orm_to_rusqlite_err)
 }

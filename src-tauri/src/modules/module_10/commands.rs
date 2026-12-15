@@ -12,13 +12,20 @@ use crate::modules::module_10::analysis::{
     TreeCountChange, DEFAULT_SIGNIFICANCE_THRESHOLD,
 };
 pub use crate::modules::module_10::models::comparison::{
-    SessionComparison, SessionObservationPeriods, TimelineStepSummary, VegetationChangeReport,
+    MultiPeriodReport, MultiPeriodSnapshot, SessionComparison, SessionObservationPeriods,
+    TimelineStepSummary, VegetationChangeReport,
 };
 pub use crate::modules::module_10::services::comparison_service::{
     analyze_vegetation_change, build_spatial_contract_payload, compare_project_timeline_impl,
-    compare_sessions_impl, detect_change_areas_impl, export_comparison_json_impl,
+    compare_selected_periods_impl, compare_sessions_impl, detect_change_areas_impl,
+    export_comparison_csv_impl, export_comparison_json_impl, export_comparison_report_html_impl,
     get_change_summary_impl, get_observation_periods_impl, get_vegetation_change_impl,
     summarize_observations,
+};
+pub use crate::modules::module_10::services::plugin_orchestrator::{
+    ensure_plugins_for_intra_session, ensure_plugins_for_selected_sessions,
+    ensure_plugins_for_session_pair, get_temporal_plugin_status_impl, TemporalPluginItemStatus,
+    TemporalPluginStatusReport,
 };
 use crate::plugin_manager::error::CommandError;
 

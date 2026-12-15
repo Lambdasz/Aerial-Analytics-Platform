@@ -63,6 +63,26 @@ pub fn list_active_project_sessions(
         .collect()
 }
 
+/// Loads specific selected sessions belonging to `project_id` with their images via Module 1's ORM [`SessionStore`]. Impure.
+pub fn list_selected_project_sessions(
+    store: &SessionStore,
+    project_id: Uuid,
+    session_ids: &[Uuid],
+) -> Result<Vec<(Uuid, String, Vec<Image>)>, CommandError> {
+    if session_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    store
+        .get_sessions_by_project(project_id)?
+        .into_iter()
+        .filter(|session| session_ids.contains(&session.id))
+        .map(|session| {
+            let images = store.get_images_by_session(session.id)?;
+            Ok((session.id, session.name, images))
+        })
+        .collect()
+}
+
 /// Loads all stored plugin results for a single representative `image_id`. Impure.
 pub fn load_image_plugin_runs(
     conn: &Connection,

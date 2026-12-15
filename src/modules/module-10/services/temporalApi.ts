@@ -4,14 +4,26 @@ import type {
   ChangeMagnitudeEntry,
   ComparisonRecord,
   LandCoverChange,
+  MultiPeriodReport,
   SessionComparisonReport,
   SessionObservationPeriods,
   SignificantChangeArea,
   SpatialChangeReport,
+  TemporalPluginStatusReport,
   TimelineStepSummary,
   TreeCountChange,
   VegetationChangeReport,
 } from "../types/temporal";
+
+export function getTemporalPluginStatus(
+  beforeSessionId?: string,
+  afterSessionId?: string,
+): Promise<TemporalPluginStatusReport> {
+  return invoke<TemporalPluginStatusReport>("get_temporal_plugin_status", {
+    beforeSessionId: beforeSessionId || null,
+    afterSessionId: afterSessionId || null,
+  });
+}
 
 export function getObservationPeriods(sessionId: string) {
   return invoke<SessionObservationPeriods>("get_observation_periods", { sessionId });
@@ -76,12 +88,32 @@ export function compareProjectTimeline(
   });
 }
 
+export function compareSelectedPeriods(
+  projectId: string,
+  sessionIds: string[],
+  threshold?: number,
+): Promise<MultiPeriodReport> {
+  return invoke<MultiPeriodReport>("compare_selected_periods", {
+    projectId,
+    sessionIds,
+    threshold,
+  });
+}
+
 export function getChangeSummary(projectId: string): Promise<ComparisonRecord[]> {
   return invoke<ComparisonRecord[]>("get_change_summary", { projectId });
 }
 
 export function exportComparisonJson(comparisonId: string): Promise<string> {
   return invoke<string>("export_comparison_json", { comparisonId });
+}
+
+export function exportComparisonReportHtml(comparisonId: string): Promise<string> {
+  return invoke<string>("export_comparison_report_html", { comparisonId });
+}
+
+export function exportComparisonCsv(comparisonId: string): Promise<string> {
+  return invoke<string>("export_comparison_csv", { comparisonId });
 }
 
 export function detectChangeAreas(

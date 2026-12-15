@@ -214,6 +214,24 @@ export interface TimelineStepSummary {
   afterSource: string;
 }
 
+export interface MultiPeriodSnapshot {
+  sessionId: string;
+  sessionName: string;
+  observation: ImageObservation;
+  date: string;
+  coveragePercent: number;
+  coverageSource: string;
+}
+
+export interface MultiPeriodReport {
+  projectId: string;
+  periods: MultiPeriodSnapshot[];
+  steps: TimelineStepSummary[];
+  totalIntervalDays: number;
+  netChangePercent: number;
+  significanceThreshold: number;
+}
+
 export interface ComparisonRecord {
   id: string;
   projectId: string | null;
@@ -254,6 +272,27 @@ export interface GeoJsonFeatureCollection {
       area_m2: number;
     };
   }>;
+}
+
+export interface TemporalPluginItemStatus {
+  pluginId: string;
+  name: string;
+  role: string;
+  installed: boolean;
+  enabled: boolean;
+  binaryPresent: boolean;
+  healthStatus: string;
+  missingAssets: string[];
+  ready: boolean;
+  cachedBefore: boolean;
+  cachedAfter: boolean;
+  reason: string | null;
+}
+
+export interface TemporalPluginStatusReport {
+  plugins: TemporalPluginItemStatus[];
+  beforeImageId: string | null;
+  afterImageId: string | null;
 }
 
 export interface SpatialChangeReport {

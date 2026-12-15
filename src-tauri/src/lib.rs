@@ -1375,6 +1375,7 @@ pub fn run() {
             commands::project::get_project_image_stats,
             // Temporal change analysis (Module 10)
             commands::temporal::get_observation_periods,
+            commands::temporal::get_temporal_plugin_status,
             commands::temporal::get_vegetation_change,
             commands::temporal::get_land_cover_changes,
             commands::temporal::get_tree_count_changes,
@@ -1382,8 +1383,11 @@ pub fn run() {
             commands::temporal::get_significant_change_areas,
             commands::temporal::compare_sessions,
             commands::temporal::compare_project_timeline,
+            commands::temporal::compare_selected_periods,
             commands::temporal::get_change_summary,
             commands::temporal::export_comparison_json,
+            commands::temporal::export_comparison_report_html,
+            commands::temporal::export_comparison_csv,
             commands::temporal::detect_change_areas,
         ])
         .run(tauri::generate_context!())

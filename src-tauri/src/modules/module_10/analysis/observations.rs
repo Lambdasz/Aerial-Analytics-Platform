@@ -251,23 +251,30 @@ pub fn observation_from_image(image: &Image) -> Result<ImageObservation, Observa
 
 /// Converts stored images into an [`ObservationCollection`] deterministically. Pure.
 pub fn observations_from_images(images: &[Image]) -> ObservationCollection {
-    let (mut observations, mut skipped) = images.iter().fold(
-        (Vec::new(), Vec::new()),
-        |(mut observations, mut skipped), image| {
-            match observation_from_image(image) {
-                Ok(observation) => observations.push(observation),
-                Err(reason) => skipped.push(SkippedImage {
+    let observations: Vec<ImageObservation> = images
+        .iter()
+        .filter_map(|image| observation_from_image(image).ok())
+        .map(|obs| ((obs.captured_at, obs.image_id), obs))
+        .collect::<BTreeMap<_, _>>()
+        .into_values()
+        .collect();
+
+    let skipped: Vec<SkippedImage> = images
+        .iter()
+        .filter_map(|image| {
+            let reason = observation_from_image(image).err()?;
+            Some((
+                (image.file_path.clone(), image.id),
+                SkippedImage {
                     image_id: image.id,
                     file_path: image.file_path.clone(),
                     reason,
-                }),
-            }
-            (observations, skipped)
-        },
-    );
-
-    observations.sort_by_key(|obs| (obs.captured_at, obs.image_id));
-    skipped.sort_by(|left, right| left.file_path.cmp(&right.file_path));
+                },
+            ))
+        })
+        .collect::<BTreeMap<_, _>>()
+        .into_values()
+        .collect();
 
     ObservationCollection {
         observations,
@@ -285,23 +292,28 @@ pub struct ObservationPeriod {
 
 /// 10.1 Multi-Date Image Management: groups observations chronologically by calendar date. Pure.
 pub fn group_by_acquisition_date(observations: &[ImageObservation]) -> Vec<ObservationPeriod> {
-    let mut ordered = observations.to_vec();
-    ordered.sort_by_key(|obs| (obs.captured_at, obs.image_id));
+    let ordered: Vec<ImageObservation> = observations
+        .iter()
+        .map(|obs| ((obs.captured_at, obs.image_id), obs.clone()))
+        .collect::<BTreeMap<_, _>>()
+        .into_values()
+        .collect();
 
-    ordered
+    let dates: std::collections::BTreeSet<NaiveDate> = ordered
+        .iter()
+        .map(ImageObservation::acquisition_date)
+        .collect();
+
+    dates
         .into_iter()
-        .fold(
-            BTreeMap::<NaiveDate, Vec<ImageObservation>>::new(),
-            |mut grouped, observation| {
-                grouped
-                    .entry(observation.acquisition_date())
-                    .or_default()
-                    .push(observation);
-                grouped
-            },
-        )
-        .into_iter()
-        .map(|(date, observations)| ObservationPeriod { date, observations })
+        .map(|date| ObservationPeriod {
+            date,
+            observations: ordered
+                .iter()
+                .filter(|obs| obs.acquisition_date() == date)
+                .cloned()
+                .collect(),
+        })
         .collect()
 }
 
