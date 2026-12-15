@@ -60,12 +60,15 @@ impl Window {
     }
 }
 
-/// OpenCV `RGB2GRAY` fixed-point luma.
+/// OpenCV `RGB2GRAY` fixed-point luma (ITU-R BT.601: 0.299R + 0.587G + 0.114B).
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 (https://doi.org/10.3389/fpls.2024.1339864)
 fn gray([r, g, b]: [u8; 3]) -> u8 {
     ((u32::from(r) * 4899 + u32::from(g) * 9617 + u32::from(b) * 1868 + 8192) >> 14) as u8
 }
 
 /// OpenCV 8-bit HSV: H in 0..180, S and V in 0..255.
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 (https://doi.org/10.3389/fpls.2024.1339864)
+//      HSV color-space vegetation discrimination for UAV RGB imagery.
 pub fn hsv([r, g, b]: [u8; 3]) -> (i32, i32, i32) {
     let (r, g, b) = (i32::from(r), i32::from(g), i32::from(b));
     let v = r.max(g).max(b);
@@ -75,30 +78,25 @@ pub fn hsv([r, g, b]: [u8; 3]) -> (i32, i32, i32) {
     } else {
         (diff * (f64::from(255 << 12) / f64::from(v)).round() as i32 + (1 << 11)) >> 12
     };
-    let h = if diff == 0 {
-        0
+    if diff == 0 {
+        return (0, s, v);
+    }
+    let sector = if v == r {
+        g - b
+    } else if v == g {
+        b - r + 2 * diff
     } else {
-        let sector = if v == r {
-            g - b
-        } else if v == g {
-            b - r + 2 * diff
-        } else {
-            r - g + 4 * diff
-        };
-        let h = (sector * (180.0 * f64::from(1 << 12) / (6.0 * f64::from(diff))).round() as i32
-            + (1 << 11))
-            >> 12;
-        if h < 0 {
-            h + 180
-        } else {
-            h
-        }
+        r - g + 4 * diff
     };
-    (h, s, v)
+    let h = (sector * (180.0 * f64::from(1 << 12) / (6.0 * f64::from(diff))).round() as i32
+        + (1 << 11))
+        >> 12;
+    (if h < 0 { h + 180 } else { h }, s, v)
 }
 
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 (https://doi.org/10.3389/fpls.2024.1339864)
+//      Excess Green Index (ExG = 2G - R - B) combined with HSV green foliage bounds.
 fn is_green_foliage(pixel: [u8; 3]) -> bool {
-    // OpenCV hue: yellow/brown sits around 20-32, real green foliage starts near 33.
     let (h, s, v) = hsv(pixel);
     let hsv_green = (33..=95).contains(&h) && s >= 35 && v >= 25;
     let [r, g, b] = pixel.map(f64::from);
@@ -171,6 +169,8 @@ fn reflect_101(i: i64, n: i64) -> usize {
 }
 
 /// Variance of the 3x3 Laplacian `[0 1 0; 1 -4 1; 0 1 0]` (OpenCV `ksize=1`, reflect-101 border).
+// Ref: Gan et al. (2023), Remote Sensing 15(3), 778 (https://doi.org/10.3390/rs15030778)
+//      4-neighbor Laplacian texture variance separates structured tree crowns from flat turf/soil.
 fn laplacian_variance(plane: &[u8], width: usize, height: usize) -> f64 {
     let at = |x: i64, y: i64| {
         f64::from(plane[reflect_101(y, height as i64) * width + reflect_101(x, width as i64)])
@@ -208,6 +208,7 @@ pub fn texture_stats(image: &RgbImage, window: Window) -> TextureStats {
 }
 
 /// Box shape: big enough for a crown and not a thin sliver.
+// Ref: Zheng et al. (2023), arXiv:2310.13481 — crown aspect-ratio and minimum size plausibility.
 pub fn has_crown_shape(window: Window, min_crown_px: u32) -> bool {
     let (short, long) = (
         window.width().min(window.height()),
@@ -217,6 +218,8 @@ pub fn has_crown_shape(window: Window, min_crown_px: u32) -> bool {
 }
 
 /// Colour: not a bright roof, not blue, not a red/orange artificial surface.
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 (https://doi.org/10.3389/fpls.2024.1339864)
+//      BT.601 luminance (0.299R + 0.587G + 0.114B) and RGB channel dominance reject non-canopy roofs.
 pub fn has_canopy_colour(stats: ColourStats) -> bool {
     let [r, g, b] = stats.mean_rgb;
     let brightness = 0.114 * b + 0.587 * g + 0.299 * r;
@@ -227,6 +230,8 @@ pub fn has_canopy_colour(stats: ColourStats) -> bool {
 
 /// Texture: crowns have internal shadows and highlights; grass, dirt and
 /// cast shadows are flatter. Dry (non-green) crowns must pass stricter checks.
+// Ref: Gan et al. (2023), Remote Sensing 15(3), 778 (https://doi.org/10.3390/rs15030778)
+//      Canopy texture variance and quantile spread distinguish crowns from flat grass/shadows.
 pub fn has_canopy_texture(
     texture: TextureStats,
     core_green: f64,
@@ -256,16 +261,16 @@ pub fn is_plausible_canopy(
     candidate: &crate::model::ScoredBox,
     min_crown_px: u32,
 ) -> bool {
-    Window::of(&candidate.bbox, image.dimensions()).is_some_and(|window| {
-        has_crown_shape(window, min_crown_px)
-            && has_canopy_colour(colour_stats(image, window))
-            && has_canopy_texture(
-                texture_stats(image, window),
-                core_green_ratio(image, window),
-                window.width().min(window.height()),
-                candidate.confidence,
-            )
-    })
+    let Some(window) = Window::of(&candidate.bbox, image.dimensions()) else {
+        return false;
+    };
+    if !has_crown_shape(window, min_crown_px) || !has_canopy_colour(colour_stats(image, window)) {
+        return false;
+    }
+    let texture = texture_stats(image, window);
+    let green = core_green_ratio(image, window);
+    let short_side = window.width().min(window.height());
+    has_canopy_texture(texture, green, short_side, candidate.confidence)
 }
 
 #[cfg(test)]
@@ -343,24 +348,20 @@ mod tests {
     #[test]
     fn green_core_ratio_counts_only_the_center() {
         let image = RgbImage::from_fn(10, 10, |x, y| {
-            if (2..8).contains(&x) && (2..8).contains(&y) {
+            let in_center = (2..8).contains(&x) && (2..8).contains(&y);
+            if in_center {
                 Rgb([40, 160, 40])
             } else {
                 Rgb([120, 100, 80])
             }
         });
-        assert_eq!(
-            core_green_ratio(
-                &image,
-                Window {
-                    x1: 0,
-                    y1: 0,
-                    x2: 10,
-                    y2: 10
-                }
-            ),
-            1.0
-        );
+        let box_window = Window {
+            x1: 0,
+            y1: 0,
+            x2: 10,
+            y2: 10,
+        };
+        assert_eq!(core_green_ratio(&image, box_window), 1.0);
     }
 
     #[test]

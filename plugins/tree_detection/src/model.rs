@@ -104,3 +104,16 @@ impl Detector {
         }
     }
 }
+
+/// Requested execution hardware for ONNX inference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DevicePreference {
+    /// Use GPU acceleration (CUDA/DirectML) when available, else CPU.
+    #[default]
+    Auto,
+    /// Prefer GPU acceleration and emit an explicit warning if falling back to CPU.
+    Gpu,
+    /// Force CPU execution.
+    Cpu,
+}

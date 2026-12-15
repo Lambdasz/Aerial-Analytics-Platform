@@ -146,6 +146,8 @@ pub fn count_in_polygons(
 }
 
 /// Shoelace formula on a local equirectangular projection around `lat0`.
+// Ref: Liu et al. (2022), Drones 6(2), 30 (https://doi.org/10.3390/drones6020030)
+//      Local tangent-plane equirectangular projection (R * cos(lat0)) + Shoelace polygon area (m^2).
 fn ring_area_m2(ring: &[Position], lat0: f64) -> f64 {
     let k = std::f64::consts::PI / 180.0 * EARTH_RADIUS_M;
     let to_xy = |&(lon, lat): &Position| (lon * k * lat0.to_radians().cos(), lat * k);
@@ -158,6 +160,8 @@ fn ring_area_m2(ring: &[Position], lat0: f64) -> f64 {
 }
 
 /// Approximate area in m² of WGS84 polygons (exteriors minus holes).
+// Ref: Liu et al. (2022), Drones 6(2), 30 (https://doi.org/10.3390/drones6020030)
+//      Net plot/AOI area = exterior ring area minus interior hole ring areas.
 pub fn polygon_area_m2(polygons: &[Polygon]) -> f64 {
     let latitudes: Vec<f64> = polygons
         .iter()

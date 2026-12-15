@@ -17,6 +17,8 @@ fn center(georef: &ImageGeoreference) -> aap_geo::Position {
 
 /// Pixel (x right, y down) to latitude/longitude. The metre ↔ degree step is
 /// the shared local frame of `aap_geo`.
+// Ref: Liu et al. (2022), Drones 6(2), 30 (https://doi.org/10.3390/drones6020030)
+//      Direct nadir UAV georeferencing with heading rotation into local East/North offsets and WGS84.
 pub fn pixel_to_geo(x: f64, y: f64, georef: &ImageGeoreference) -> GeoCoordinate {
     let right_m = (x - f64::from(georef.width_px) / 2.0) * georef.gsd_m;
     let up_m = (f64::from(georef.height_px) / 2.0 - y) * georef.gsd_m;
@@ -31,6 +33,8 @@ pub fn pixel_to_geo(x: f64, y: f64, georef: &ImageGeoreference) -> GeoCoordinate
 }
 
 /// Inverse of [`pixel_to_geo`].
+// Ref: Liu et al. (2022), Drones 6(2), 30 (https://doi.org/10.3390/drones6020030)
+//      Inverse direct georeferencing from WGS84 to rotated UAV image pixel coordinates.
 pub fn geo_to_pixel(coord: GeoCoordinate, georef: &ImageGeoreference) -> (f64, f64) {
     let (east_m, north_m) =
         aap_geo::lon_lat_to_offset_m(center(georef), (coord.longitude, coord.latitude));
@@ -53,6 +57,8 @@ pub fn image_bounds(georef: &ImageGeoreference) -> [f64; 4] {
     aap_geo::bounds_of_positions(corners).unwrap_or([f64::NAN; 4])
 }
 
+// Ref: Liu et al. (2022), Drones 6(2), 30 (https://doi.org/10.3390/drones6020030)
+//      Crown ground area = bbox_area_px * GSD^2.
 pub fn locate(detection: Detection, georef: &ImageGeoreference) -> LocatedTree {
     let (x, y) = detection.bbox.center();
     LocatedTree {

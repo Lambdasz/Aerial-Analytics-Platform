@@ -21,6 +21,7 @@ use crate::onnx::{self, Model};
 use crate::output::{execution_result, failure_result, Artifact};
 use crate::overlay::{parse_overlay_style, render_overlay};
 use crate::payload::{execution_id_of, parse_payload, RunParameters};
+use crate::review::{apply_review, parse_review_parameters};
 
 const DEFAULT_PLUGIN_ID: &str = "tree-detection-counting";
 
@@ -46,11 +47,30 @@ fn read_text(path: &Path) -> Result<String> {
     fs::read_to_string(path).map_err(|e| io_error(path, e))
 }
 
+/// Atomic write: stream to a sibling `.tmp.<pid>` file then rename, cleaning up
+/// the temp file on failure so incomplete artifacts are never left behind.
 fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| io_error(parent, e))?;
     }
-    fs::write(path, bytes).map_err(|e| io_error(path, e))
+    let tmp = path.with_extension(format!(
+        "{}.tmp.{}",
+        path.extension().and_then(|e| e.to_str()).unwrap_or("out"),
+        std::process::id()
+    ));
+    if let Err(e) = fs::write(&tmp, bytes) {
+        let _ = fs::remove_file(&tmp);
+        return Err(io_error(path, e));
+    }
+    if let Err(e) = fs::rename(&tmp, path) {
+        // On Windows `rename` can fail if destination exists; remove and retry once.
+        let _ = fs::remove_file(path);
+        if let Err(e2) = fs::rename(&tmp, path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(io_error(path, format!("{e}; {e2}")));
+        }
+    }
+    Ok(())
 }
 
 /// JSON for `.json` paths, YAML otherwise.
@@ -114,12 +134,71 @@ fn elapsed_ms(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-/// Module 2 progress line on stdout.
-fn emit_progress(job_id: &str, percent: usize, stage: &str) {
-    let line = json!({"job_id": job_id, "percent": percent, "stage": stage});
+/// Formats a human-readable stage string so Module 2's UI displays stage,
+/// device, elapsed time, and real ETA without modifying Module 2.
+fn format_stage(
+    stage: &str,
+    elapsed_ms: u64,
+    eta_seconds: Option<u64>,
+    device: Option<&str>,
+    detail: Option<&str>,
+) -> String {
+    [
+        Some(stage.to_string()),
+        detail.map(String::from),
+        device.map(String::from),
+        Some(format!("elapsed {}s", elapsed_ms / 1000)),
+        eta_seconds.map(|eta| format!("ETA ~{eta}s")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" | ")
+}
+
+/// Module 2 progress line on stdout with measured timing and optional ETA/device.
+#[allow(clippy::too_many_arguments)]
+fn emit_progress_rich(
+    job_id: &str,
+    percent: usize,
+    stage: &str,
+    elapsed_ms: u64,
+    eta_seconds: Option<u64>,
+    device: Option<&str>,
+    model_name: Option<&str>,
+    detail: Option<&str>,
+) {
+    let stage_text = format_stage(stage, elapsed_ms, eta_seconds, device, detail);
+    let payload: serde_json::Map<String, Value> = [
+        Some(("job_id", json!(job_id))),
+        Some(("percent", json!(percent))),
+        Some(("stage", json!(stage_text))),
+        Some(("elapsed_ms", json!(elapsed_ms))),
+        eta_seconds.map(|eta| ("eta_seconds", json!(eta))),
+        device.map(|dev| ("device", json!(dev))),
+        model_name.map(|model| ("model_name", json!(model))),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|(k, v)| (k.to_string(), v))
+    .collect();
+    let line = Value::Object(payload);
     let mut stdout = std::io::stdout().lock();
     // Progress is advisory; a closed stdout must not fail the run.
     let _ = writeln!(stdout, "PROGRESS: {line}").and_then(|()| stdout.flush());
+}
+
+/// Estimate remaining seconds from measured elapsed seconds for `done` of `total` views,
+/// plus a small tail for post-processing/overlay. Pure.
+pub fn estimate_eta_seconds(done: usize, total: usize, stage_elapsed_s: f64) -> Option<u64> {
+    if done == 0 || total == 0 || done > total || stage_elapsed_s <= 0.0 {
+        return None;
+    }
+    let remaining_views = (total - done) as f64;
+    let per_view = stage_elapsed_s / done as f64;
+    // Add ~10% tail for post-processing and overlay rendering.
+    let eta = remaining_views * per_view + (stage_elapsed_s * 0.1).min(5.0);
+    Some(eta.ceil().max(0.0) as u64)
 }
 
 /// Decode the photo upright (EXIF orientation applied).
@@ -207,28 +286,116 @@ fn execute(root: &Path, payload: &Value, result_path: &Path, started: Instant) -
     let style = parse_overlay_style(&read_text(&root.join("config.yaml"))?)?;
     let (_, version) = manifest_metadata(&read_text(&root.join("plugin.yaml"))?);
 
-    emit_progress(id, 25, "detecting_trees");
+    let model_name = request.parameters.detector.name();
+    emit_progress_rich(
+        id,
+        20,
+        "initializing_model",
+        elapsed_ms(started),
+        None,
+        None,
+        Some(model_name),
+        Some("Loading model and preparing contrast-enhanced image"),
+    );
     let detect_started = Instant::now();
     let settings = DetectorSettings {
         detector: request.parameters.detector,
         iou_threshold: request.parameters.iou_threshold,
         gsd_cm: request.georef.gsd_m * 100.0,
     };
-    let detection = detect_trees(&photo, &request.image_id, settings, |enhanced, views| {
-        let mut model = Model::load(&model_file(root, &request.parameters)?)?;
+    let mut active_device: &'static str = "cpu";
+    let mut extra_warnings: Vec<String> = Vec::new();
+    let raw_detection = detect_trees(&photo, &request.image_id, settings, |enhanced, views| {
+        let mut model = Model::load(
+            &model_file(root, &request.parameters)?,
+            request.parameters.device,
+        )?;
+        active_device = model.device();
+        if let Some(reason) = model.fallback_reason() {
+            extra_warnings.push(reason.to_string());
+        }
+        let infer_started = Instant::now();
+        emit_progress_rich(
+            id,
+            25,
+            "detecting_trees",
+            elapsed_ms(started),
+            None,
+            Some(active_device),
+            Some(model_name),
+            Some(&format!("0/{} views", views.len())),
+        );
         predict_views(
             enhanced,
             views,
             |chw, width, height| model.detect(chw, width, height),
-            |done, total| emit_progress(id, 25 + 45 * done / total, "detecting_trees"),
+            |done, total| {
+                let eta = estimate_eta_seconds(done, total, infer_started.elapsed().as_secs_f64());
+                emit_progress_rich(
+                    id,
+                    25 + 45 * done / total,
+                    "detecting_trees",
+                    elapsed_ms(started),
+                    eta,
+                    Some(active_device),
+                    Some(model_name),
+                    Some(&format!("view {done}/{total}")),
+                );
+            },
         )
     })?;
     let processing_time_s = detect_started.elapsed().as_secs_f64();
 
-    emit_progress(id, 70, "analyzing_detections");
-    let output = analyze(&request, detection, &now_utc(), &version, processing_time_s)?;
+    // Feature 7 (Detection Review): apply user-supplied removals & manual additions.
+    let (detection, review_counts) = match parse_review_parameters(
+        &request.parameters.review_remove_ids,
+        &request.parameters.review_add_boxes,
+    )? {
+        Some(corrections) => {
+            let reviewed = apply_review(raw_detection.detections, corrections);
+            let counts = (reviewed.removed_ids.len(), reviewed.added_count);
+            (
+                crate::detection::DetectionOutput {
+                    detections: reviewed.final_detections,
+                    ..raw_detection
+                },
+                counts,
+            )
+        }
+        None => (raw_detection, (0, 0)),
+    };
 
-    emit_progress(id, 85, "rendering_overlay");
+    emit_progress_rich(
+        id,
+        75,
+        "analyzing_detections",
+        elapsed_ms(started),
+        Some(2),
+        Some(active_device),
+        Some(model_name),
+        Some("count, density & coordinates"),
+    );
+    let output = analyze(
+        &request,
+        detection,
+        &now_utc(),
+        &version,
+        processing_time_s,
+        active_device,
+        &extra_warnings,
+        review_counts,
+    )?;
+
+    emit_progress_rich(
+        id,
+        88,
+        "rendering_overlay",
+        elapsed_ms(started),
+        Some(1),
+        Some(active_device),
+        Some(model_name),
+        Some("Rendering annotated overlay and GeoJSON artifacts"),
+    );
     let output_dir = resolve_output_dir(&request.output_dir, result_path);
     let artifact_path = |suffix: &str| output_dir.join(format!("{id}_{suffix}"));
     let artifacts = [
@@ -295,7 +462,16 @@ pub fn run(root: &Path, input: &Path, output: &Path) -> ExitCode {
     let execution_id = payload
         .as_ref()
         .map_or_else(|_| "unknown".to_string(), execution_id_of);
-    emit_progress(&execution_id, 10, "loading_payload");
+    emit_progress_rich(
+        &execution_id,
+        10,
+        "loading_payload",
+        elapsed_ms(started),
+        None,
+        None,
+        None,
+        Some("Validating payload and image"),
+    );
 
     let (document, succeeded) = match payload.and_then(|p| execute(root, &p, output, started)) {
         Ok(result) => (result, true),
@@ -309,7 +485,16 @@ pub fn run(root: &Path, input: &Path, output: &Path) -> ExitCode {
     };
     match write_document(output, &document) {
         Ok(()) if succeeded => {
-            emit_progress(&execution_id, 100, "complete");
+            emit_progress_rich(
+                &execution_id,
+                100,
+                "complete",
+                elapsed_ms(started),
+                Some(0),
+                document["metrics"]["device"].as_str(),
+                document["metrics"]["model_name"].as_str(),
+                Some("Analysis complete"),
+            );
             ExitCode::SUCCESS
         }
         Ok(()) => ExitCode::FAILURE,
@@ -342,6 +527,7 @@ pub fn healthcheck(root: &Path) -> ExitCode {
         "version": version,
         "runtime": "rust",
         "onnx_runtime_enabled": onnx::COMPILED,
+        "gpu_provider_enabled": onnx::GPU_COMPILED,
         "model_path": model.path.display().to_string(),
         "model_found": model.found,
         "error": error,
@@ -367,13 +553,12 @@ pub fn health_verdict(
     onnx_compiled: bool,
     model: &ModelFile,
 ) -> (&'static str, Option<String>) {
-    let mut problems = file_problems.to_vec();
-    if !onnx_compiled {
-        problems.push(onnx::NOT_COMPILED.to_string());
-    }
-    if !model.found {
-        problems.push(model.missing_message());
-    }
+    let problems: Vec<String> = file_problems
+        .iter()
+        .cloned()
+        .chain((!onnx_compiled).then(|| onnx::NOT_COMPILED.to_string()))
+        .chain((!model.found).then(|| model.missing_message()))
+        .collect();
     if problems.is_empty() {
         ("healthy", None)
     } else {
@@ -588,5 +773,12 @@ mod tests {
             dir.path()
         );
         assert_eq!(resolve_output_dir("", &result), dir.path());
+    }
+
+    #[test]
+    fn eta_reflects_measured_view_rate() {
+        assert_eq!(estimate_eta_seconds(0, 10, 5.0), None);
+        assert_eq!(estimate_eta_seconds(5, 10, 10.0), Some(11));
+        assert_eq!(estimate_eta_seconds(10, 10, 20.0), Some(2));
     }
 }

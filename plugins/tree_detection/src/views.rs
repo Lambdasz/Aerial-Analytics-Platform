@@ -32,6 +32,8 @@ pub struct View {
 }
 
 /// Resize factor that brings a photo to DeepForest's training resolution.
+// Ref: Gan et al. (2023), Remote Sensing 15(3), 778 (https://doi.org/10.3390/rs15030778)
+//      Rescaling UAV RGB imagery toward DeepForest's 10 cm/px training resolution.
 pub fn deepforest_scale(gsd_cm: f64) -> f64 {
     let (low, high) = SCALE_LIMITS;
     (gsd_cm / DEEPFOREST_GSD_CM).clamp(low, high)
@@ -43,6 +45,7 @@ fn round_to(value: f64, decimals: i32) -> f64 {
 }
 
 /// Distinct pyramid scales around the training resolution, in pyramid order.
+// Ref: Zheng et al. (2023), arXiv:2310.13481 — multi-scale crown pyramid for heterogeneous canopies.
 pub fn pyramid_scales(gsd_cm: f64) -> Vec<f64> {
     let (low, high) = SCALE_LIMITS;
     let base = deepforest_scale(gsd_cm);

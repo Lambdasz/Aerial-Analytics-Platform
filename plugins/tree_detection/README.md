@@ -140,3 +140,39 @@ conform to `schemas/execution_payload.schema.yaml` and `schemas/execution_result
   reproducible in tests.
 - **Errors as values.** Every failure is a `PluginError` in a `Result`; the shell turns it into a
   `failure` result file instead of crashing the host.
+- **Functional concurrency (Rayon).** CIE L\*a\*b\* conversion, 8×8 CLAHE histogram/interpolation,
+  canopy plausibility filtering, and overlay blending run in parallel via `rayon::prelude::*`.
+
+## Academic & Model References
+
+Every mathematical formula, image transform, geospatial projection, detection post-processing step,
+and the pretrained model in `src/` is cited inline (`// Ref:`) and archived as open-access PDFs in
+`plugins/tree_detection/references/`:
+
+1. **Weinstein et al. (2020)** _(Model origin)_ — _DeepForest: A Python package for RGB deep
+   learning tree crown delineation_, Methods in Ecology and Evolution, 11(12), 1743–1751,
+   https://doi.org/10.1111/2041-210X.13472 (`onnx.rs` — `weecology/deepforest-tree` RetinaNet
+   ResNet-50 FPN, MIT License, https://huggingface.co/weecology/deepforest-tree).
+2. **Liu et al. (2022)** — _Accuracy Assessment of a UAV Direct Georeferencing Method and Impact of
+   the Configuration of Ground Control Points_, Drones, 6(2), 30,
+   https://doi.org/10.3390/drones6020030 (`payload.rs` optical GSD, `location.rs` WGS84
+   georeferencing & crown ground area, `geometry.rs` equirectangular Shoelace area, `analysis.rs`
+   image footprint).
+3. **Gan, Wang, & Iio (2023)** — _Tree Crown Detection and Delineation in a Temperate Deciduous
+   Forest from UAV RGB Imagery Using Deep Learning Approaches: Effects of Spatial Resolution and
+   Species Characteristics_, Remote Sensing, 15(3), 778, https://doi.org/10.3390/rs15030778
+   (`views.rs` 10 cm/px GSD rescaling, `deepforest.rs` 400 px sliding windows & mosaic NMS,
+   `canopy.rs` Laplacian texture, `detection.rs` minimum crown size & IoU NMS, `analysis.rs`
+   confidence thresholding, counting & stand tree density).
+4. **Zheng et al. (2023)** — _A Review of Individual Tree Crown Detection and Delineation from
+   Optical Remote Sensing Images_, arXiv:2310.13481, https://arxiv.org/abs/2310.13481
+   (`views.rs` multi-scale pyramid, `detection.rs` IoU & fragment containment suppression,
+   `canopy.rs` crown aspect-ratio plausibility, `review.rs` human-in-the-loop Detection Review).
+5. **Pugh et al. (2024)** — _Yield prediction in a peanut breeding program using remote sensing
+   data and machine learning algorithms_, Frontiers in Plant Science, 15, 1339864,
+   https://doi.org/10.3389/fpls.2024.1339864 (`imaging.rs` sRGB ↔ CIE L\*a\*b\* D65 & CLAHE
+   illumination normalization, `canopy.rs` ExG / HSV foliage & BT.601 luminance, `overlay.rs`
+   leafy vs dry crown classification).
+6. **arXiv:2503.14273 (2025)** — _Manual Labelling Artificially Inflates Deep Learning-Based
+   Segmentation Performance on RGB Images of Closed Canopy: Validation Using TLS_,
+   https://arxiv.org/abs/2503.14273 (RGB closed-canopy limitations & human-in-the-loop review).

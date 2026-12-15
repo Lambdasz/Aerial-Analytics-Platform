@@ -36,6 +36,8 @@ pub struct Density {
 }
 
 /// Feature 2. No trees gives zero, not an error.
+// Ref: Gan et al. (2023), Remote Sensing 15(3), 778 (https://doi.org/10.3390/rs15030778)
+//      Tree count N and mean detection confidence over retained crowns.
 pub fn count_trees(trees: &[LocatedTree]) -> TreeCount {
     let total_trees = trees.len();
     let confidence_sum: f64 = trees.iter().map(|t| t.detection.confidence).sum();
@@ -51,6 +53,8 @@ pub fn count_trees(trees: &[LocatedTree]) -> TreeCount {
 
 /// Feature 3. Keep detections with `confidence >= threshold`. The threshold
 /// range (0-1) is checked when the payload is parsed.
+// Ref: Gan et al. (2023), Remote Sensing 15(3), 778 (https://doi.org/10.3390/rs15030778)
+//      Confidence-score thresholding for UAV RGB DeepForest detections.
 pub fn filter_by_confidence(detections: Vec<Detection>, threshold: f64) -> Filtered {
     let total = detections.len();
     let kept: Vec<Detection> = detections
@@ -65,6 +69,8 @@ pub fn filter_by_confidence(detections: Vec<Detection>, threshold: f64) -> Filte
 }
 
 /// Feature 6. Trees per m² or per hectare.
+// Ref: Gan et al. (2023), Remote Sensing 15(3), 778 (https://doi.org/10.3390/rs15030778)
+//      Stand tree density: rho_m2 = N / area_m2; rho_ha = (N / area_m2) * 10,000.
 pub fn calculate_tree_density(
     tree_count: usize,
     area_m2: f64,
@@ -101,6 +107,8 @@ fn within_aoi(
             (inside, Some(area_count), polygon_area_m2(polygons))
         }
         None => {
+            // Ref: Liu et al. (2022), Drones 6(2), 30 (https://doi.org/10.3390/drones6020030)
+            //      Image ground footprint area = width_px * height_px * GSD^2.
             let g = &request.georef;
             let footprint_m2 = f64::from(g.width_px) * f64::from(g.height_px) * g.gsd_m.powi(2);
             (located, None, footprint_m2)
@@ -108,13 +116,17 @@ fn within_aoi(
     }
 }
 
-/// Run Features 2-6 and 8 on the detector's output.
+/// Run Features 2-8 on the detector's output.
+#[allow(clippy::too_many_arguments)]
 pub fn analyze(
     request: &RunRequest,
     detection: DetectionOutput,
     counted_at: &str,
     plugin_version: &str,
     processing_time_s: f64,
+    device: &str,
+    extra_warnings: &[String],
+    review_counts: (usize, usize),
 ) -> Result<PluginOutput> {
     let filtered = filter_by_confidence(
         detection.detections,
@@ -128,16 +140,17 @@ pub fn analyze(
         .collect();
     let (counted, area_count, area_m2) = within_aoi(request, located);
 
-    let warnings = (detection.model_name == Detector::Stub.name())
+    let warnings: Vec<String> = (detection.model_name == Detector::Stub.name())
         .then(|| "'stub' detector used: results are placeholders, not real detections".to_string())
         .into_iter()
+        .chain(extra_warnings.iter().cloned())
         .collect();
     let metadata = RunMetadata {
         plugin_version: plugin_version.to_string(),
         model_name: detection.model_name.to_string(),
         model_version: None,
         executed_at: counted_at.to_string(),
-        device: "cpu".to_string(),
+        device: device.to_string(),
         image_id: request.image_id.clone(),
         project_id: request.project_id.clone(),
         processing_time_s,
@@ -150,6 +163,7 @@ pub fn analyze(
         counted,
         &filtered,
         area_count.as_ref(),
+        review_counts,
         metadata,
     ))
 }
@@ -219,6 +233,9 @@ mod tests {
             NOW,
             "1.1.0",
             1.0,
+            "cpu",
+            &[],
+            (0, 0),
         )
         .unwrap();
         assert_eq!(output.status, PluginStatus::Success);
@@ -239,6 +256,9 @@ mod tests {
             NOW,
             "1.1.0",
             1.0,
+            "directml",
+            &[],
+            (0, 0),
         )
         .unwrap();
         assert_eq!(output.statistics.plot_id.as_deref(), Some("aoi"));
@@ -253,7 +273,7 @@ mod tests {
             detections: Vec::new(),
             model_name: "stub",
         };
-        let output = analyze(&request(None), empty, NOW, "1.1.0", 0.0).unwrap();
+        let output = analyze(&request(None), empty, NOW, "1.1.0", 0.0, "cpu", &[], (0, 0)).unwrap();
         assert_eq!(output.status, PluginStatus::Partial);
         assert_eq!(output.statistics.total_trees, 0);
         assert_eq!(output.metadata.warnings.len(), 1);

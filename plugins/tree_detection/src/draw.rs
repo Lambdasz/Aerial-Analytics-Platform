@@ -3,6 +3,7 @@
 
 use font8x8::{UnicodeFonts, BASIC_FONTS};
 use image::{Rgb, RgbImage};
+use rayon::prelude::*;
 
 const GLYPH_PX: i64 = 8;
 
@@ -141,11 +142,14 @@ pub fn draw_text(
 
 /// `alpha * overlay + (1 - alpha) * base`, per channel.
 pub fn blend(base: &RgbImage, overlay: &RgbImage, alpha: f64) -> RgbImage {
-    RgbImage::from_fn(base.width(), base.height(), |x, y| {
-        let (b, o) = (base.get_pixel(x, y).0, overlay.get_pixel(x, y).0);
-        Rgb([0, 1, 2]
-            .map(|c| (alpha * f64::from(o[c]) + (1.0 - alpha) * f64::from(b[c])).round() as u8))
-    })
+    let pixels: Vec<u8> = base
+        .as_raw()
+        .par_iter()
+        .zip(overlay.as_raw().par_iter())
+        .map(|(&b, &o)| (alpha * f64::from(o) + (1.0 - alpha) * f64::from(b)).round() as u8)
+        .collect();
+    RgbImage::from_raw(base.width(), base.height(), pixels)
+        .expect("blended buffer matches base dimensions")
 }
 
 #[cfg(test)]

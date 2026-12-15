@@ -3,7 +3,8 @@
 //! and a summary bar. Rendering is a pipeline of steps that each take the
 //! canvas and return it.
 
-use image::{Rgb, RgbImage};
+use image::{Rgb, RgbImage, RgbaImage};
+use rayon::prelude::*;
 use serde::Deserialize;
 
 use crate::canopy::{core_green_ratio, Window};
@@ -99,6 +100,8 @@ impl Mark<'_> {
     }
 }
 
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 (https://doi.org/10.3389/fpls.2024.1339864)
+//      Classifies crowns as dry vs leafy from core green-foliage pixel share (ExG/HSV).
 fn is_dry(photo: &RgbImage, tree: &LocatedTree, threshold: f64) -> bool {
     Window::of(&tree.detection.bbox, photo.dimensions())
         .is_some_and(|window| core_green_ratio(photo, window) < threshold)
@@ -267,7 +270,62 @@ fn with_summary(
     canvas
 }
 
+/// Boolean mask of pixels inside any AOI polygon, projected through `georef`.
+// Ref: Liu et al. (2022), Drones 6(2), 30 (https://doi.org/10.3390/drones6020030)
+//      Projects WGS84 AOI rings to rotated pixel coordinates and rasterizes membership.
+fn aoi_pixel_mask(
+    aoi: &[Polygon],
+    georef: &ImageGeoreference,
+    (width, height): (u32, u32),
+) -> Vec<bool> {
+    let (w, h) = (width as usize, height as usize);
+    let to_pixel = |&(longitude, latitude): &(f64, f64)| {
+        geo_to_pixel(
+            GeoCoordinate {
+                latitude,
+                longitude,
+            },
+            georef,
+        )
+    };
+    aoi.iter()
+        .map(|polygon| {
+            let rings_px: Vec<Vec<(f64, f64)>> = polygon
+                .iter()
+                .map(|ring| ring.iter().map(to_pixel).collect())
+                .collect();
+            aap_geo::pixel_polygon_mask(w, h, &rings_px)
+        })
+        .reduce(|acc, poly| acc.into_iter().zip(poly).map(|(a, b)| a || b).collect())
+        .unwrap_or_else(|| vec![false; w * h])
+}
+
+/// Convert the rendered RGB canvas to RGBA; when an AOI is set, pixels outside
+/// the AOI that were not drawn over (outline/boxes/labels) become transparent.
+fn to_rgba(canvas: &RgbImage, photo: &RgbImage, aoi_mask: Option<&[bool]>) -> RgbaImage {
+    let (width, height) = canvas.dimensions();
+    let pixels: Vec<u8> = match aoi_mask {
+        None => canvas
+            .as_raw()
+            .par_chunks_exact(3)
+            .flat_map_iter(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        Some(mask) => canvas
+            .as_raw()
+            .par_chunks_exact(3)
+            .zip(photo.as_raw().par_chunks_exact(3))
+            .zip(mask.par_iter())
+            .flat_map_iter(|((c, orig), &inside)| {
+                let alpha = if inside || c != orig { 255 } else { 0 };
+                [c[0], c[1], c[2], alpha]
+            })
+            .collect(),
+    };
+    RgbaImage::from_raw(width, height, pixels).expect("RGBA buffer matches dimensions")
+}
+
 /// Draw the detections over a copy of the original photo.
+/// When `aoi` is `Some`, pixels outside the AOI polygon are transparent (`alpha = 0`).
 pub fn render_overlay(
     photo: &RgbImage,
     trees: &[LocatedTree],
@@ -275,10 +333,13 @@ pub fn render_overlay(
     aoi: Option<&[Polygon]>,
     model_name: &str,
     style: &OverlayStyle,
-) -> RgbImage {
+) -> RgbaImage {
     let metrics = Metrics::of(photo, style);
     // Classify on the untouched photo, before anything is drawn over it.
-    let marks: Vec<Mark> = trees.iter().map(|tree| mark(photo, tree, style)).collect();
+    let marks: Vec<Mark> = trees
+        .par_iter()
+        .map(|tree| mark(photo, tree, style))
+        .collect();
 
     let canvas = match aoi {
         Some(polygons) => with_aoi(
@@ -291,17 +352,20 @@ pub fn render_overlay(
         None => photo.clone(),
     };
     let canvas = with_boxes(tinted(canvas, &marks, style), &marks, style, &metrics);
-    if style.show_summary_bar {
+    let canvas = if style.show_summary_bar {
         with_summary(canvas, &summary_line(&marks, model_name), style, &metrics)
     } else {
         canvas
-    }
+    };
+    let mask = aoi.map(|polygons| aoi_pixel_mask(polygons, georef, photo.dimensions()));
+    to_rgba(&canvas, photo, mask.as_deref())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::{BBox, Detection};
+    use image::Rgba;
 
     fn tree(x: f64, confidence: f64) -> LocatedTree {
         LocatedTree {
@@ -401,7 +465,36 @@ mod tests {
             &style,
         );
         assert_eq!(overlay.dimensions(), photo.dimensions());
-        assert_eq!(*overlay.get_pixel(20, 55), Rgb(style.box_color_rgb));
+        let [r, g, b] = style.box_color_rgb;
+        assert_eq!(*overlay.get_pixel(20, 55), Rgba([r, g, b, 255]));
         assert_eq!(*photo.get_pixel(20, 55), Rgb([40, 150, 40]));
+    }
+
+    #[test]
+    fn overlay_is_transparent_outside_aoi_and_opaque_inside() {
+        let photo = RgbImage::from_pixel(200, 120, Rgb([40, 150, 40]));
+        // Small centered AOI (~4x4 m around (0, 0) on a 20x12 m photo).
+        let aoi = vec![vec![vec![
+            (-0.00002, 0.00002),
+            (0.00002, 0.00002),
+            (0.00002, -0.00002),
+            (-0.00002, -0.00002),
+            (-0.00002, 0.00002),
+        ]]];
+        let style = OverlayStyle {
+            show_summary_bar: false,
+            ..OverlayStyle::default()
+        };
+        let overlay = render_overlay(&photo, &[], &georef(), Some(&aoi), "deepforest", &style);
+        assert_eq!(
+            overlay.get_pixel(5, 5).0[3],
+            0,
+            "outside AOI must be transparent"
+        );
+        assert_eq!(
+            overlay.get_pixel(100, 60).0[3],
+            255,
+            "inside AOI must remain opaque"
+        );
     }
 }

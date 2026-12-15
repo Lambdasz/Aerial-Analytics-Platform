@@ -3,18 +3,27 @@
 
 use image::imageops::{self, FilterType};
 use image::RgbImage;
+use rayon::prelude::*;
 
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 (https://doi.org/10.3389/fpls.2024.1339864)
+//      CLAHE 8-bit parameters: clip limit 2.0, 8x8 tile grid, 256 intensity bins (L* in 0..100 scaled by 2.55).
 const CLAHE_CLIP_LIMIT: f64 = 2.0;
 const CLAHE_GRID: usize = 8;
 const HISTOGRAM_BINS: usize = 256;
 
 /// Gentle CLAHE on the LAB lightness channel, to lift hazy or overcast
 /// imagery before inference. Colour (a, b) is kept as is.
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 (https://doi.org/10.3389/fpls.2024.1339864)
+//      CIE L*a*b* lightness CLAHE illumination normalization for UAV RGB canopy imagery.
 pub fn enhance_contrast(image: &RgbImage) -> RgbImage {
     let (width, height) = image.dimensions();
-    let lab: Vec<[f64; 3]> = image.pixels().map(|p| srgb_to_lab(p.0)).collect();
+    let lab: Vec<[f64; 3]> = image
+        .as_raw()
+        .par_chunks_exact(3)
+        .map(|p| srgb_to_lab([p[0], p[1], p[2]]))
+        .collect();
     let lightness: Vec<u8> = lab
-        .iter()
+        .par_iter()
         .map(|l| (l[0] * 2.55).round().clamp(0.0, 255.0) as u8)
         .collect();
     let equalized = clahe(
@@ -24,10 +33,10 @@ pub fn enhance_contrast(image: &RgbImage) -> RgbImage {
         CLAHE_CLIP_LIMIT,
         CLAHE_GRID,
     );
-    let pixels = lab
-        .iter()
-        .zip(equalized)
-        .flat_map(|(&[_, a, b], l)| lab_to_srgb([f64::from(l) / 2.55, a, b]))
+    let pixels: Vec<u8> = lab
+        .par_iter()
+        .zip(equalized.par_iter())
+        .flat_map_iter(|(&[_, a, b], &l)| lab_to_srgb([f64::from(l) / 2.55, a, b]))
         .collect();
     RgbImage::from_raw(width, height, pixels).expect("buffer matches image dimensions")
 }
@@ -47,6 +56,7 @@ pub fn scaled_size((width, height): (u32, u32), scale: f64) -> (u32, u32) {
 }
 
 /// Reject a JPEG that ends before its EOI marker; the decoder otherwise pads truncated scans with grey.
+// Ref: ITU-T T.81 / ISO/IEC 10918-1 (JPEG): SOI=0xFFD8, EOI=0xFFD9, SOS=0xFFDA, RST0..7=0xFFD0..0xFFD7, TEM=0xFF01.
 pub fn check_jpeg_integrity(bytes: &[u8]) -> Result<(), String> {
     if !bytes.starts_with(&[0xFF, 0xD8]) {
         return Ok(());
@@ -107,9 +117,13 @@ pub fn check_jpeg_integrity(bytes: &[u8]) -> Result<(), String> {
 }
 
 // --- CIE L*a*b* (D65), the float equivalent of OpenCV's 8-bit RGB<->LAB ---
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 (https://doi.org/10.3389/fpls.2024.1339864)
+//      IEC 61966-2-1 sRGB linearization and CIE XYZ (D65) <-> CIE L*a*b* transforms.
 
+// Ref: ISO/CIE 11664-4 (CIE 1976 L*a*b*) & IEC 61966-2-1 (sRGB D65 white point).
 const WHITE_D65: [f64; 3] = [0.950_456, 1.0, 1.088_754];
 
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 — inverse sRGB gamma curve.
 fn srgb_to_linear(c: u8) -> f64 {
     let c = f64::from(c) / 255.0;
     if c <= 0.040_45 {
@@ -119,6 +133,7 @@ fn srgb_to_linear(c: u8) -> f64 {
     }
 }
 
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 — forward sRGB gamma curve.
 fn linear_to_srgb(c: f64) -> u8 {
     let c = c.clamp(0.0, 1.0);
     let encoded = if c <= 0.003_130_8 {
@@ -129,6 +144,7 @@ fn linear_to_srgb(c: f64) -> u8 {
     (encoded * 255.0).round().clamp(0.0, 255.0) as u8
 }
 
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 — CIE L*a*b* transfer function f(t).
 fn lab_f(t: f64) -> f64 {
     if t > 0.008_856 {
         t.cbrt()
@@ -137,6 +153,7 @@ fn lab_f(t: f64) -> f64 {
     }
 }
 
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 — inverse CIE L*a*b* transfer function.
 fn lab_f_inv(f: f64) -> f64 {
     let cube = f.powi(3);
     if cube > 0.008_856 {
@@ -146,6 +163,7 @@ fn lab_f_inv(f: f64) -> f64 {
     }
 }
 
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 — D65 RGB-to-XYZ-to-L*a*b* matrix.
 fn srgb_to_lab([r, g, b]: [u8; 3]) -> [f64; 3] {
     let (r, g, b) = (srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b));
     let x = (0.412_453 * r + 0.357_580 * g + 0.180_423 * b) / WHITE_D65[0];
@@ -155,6 +173,7 @@ fn srgb_to_lab([r, g, b]: [u8; 3]) -> [f64; 3] {
     [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
 }
 
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 — D65 L*a*b*-to-XYZ-to-RGB matrix.
 fn lab_to_srgb([l, a, b]: [f64; 3]) -> [u8; 3] {
     let fy = (l + 16.0) / 116.0;
     let x = lab_f_inv(fy + a / 500.0) * WHITE_D65[0];
@@ -184,6 +203,8 @@ fn reflect_101(index: usize, n: usize) -> usize {
 }
 
 /// Clip a tile histogram, redistribute the excess, and turn it into a lookup table.
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 (https://doi.org/10.3389/fpls.2024.1339864)
+//      CLAHE histogram clipping, uniform excess redistribution, and CDF equalization LUT.
 fn tile_lut(
     mut histogram: [u32; HISTOGRAM_BINS],
     clip: u32,
@@ -222,6 +243,7 @@ fn tile_lut(
 }
 
 /// Neighbouring tiles and the weight of the second one, for one axis.
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 — CLAHE tile-center bilinear weights (offset -0.5).
 fn tile_weights(position: usize, tile_size: usize, tiles: usize) -> (usize, usize, f64) {
     let t = position as f64 / tile_size as f64 - 0.5;
     let first = t.floor();
@@ -231,12 +253,28 @@ fn tile_weights(position: usize, tile_size: usize, tiles: usize) -> (usize, usiz
     (lower, upper, weight)
 }
 
+/// Bilinearly interpolate a pixel intensity from its 4 surrounding CLAHE tile LUTs.
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 — CLAHE bilinear tile interpolation.
+fn interpolate_clahe_pixel(
+    value: usize,
+    luts: &[[u8; HISTOGRAM_BINS]],
+    grid: usize,
+    (tx1, tx2, xa): (usize, usize, f64),
+    (ty1, ty2, ya): (usize, usize, f64),
+) -> u8 {
+    let lut = |tx: usize, ty: usize| f64::from(luts[ty * grid + tx][value]);
+    let top = lut(tx1, ty1) * (1.0 - xa) + lut(tx2, ty1) * xa;
+    let bottom = lut(tx1, ty2) * (1.0 - xa) + lut(tx2, ty2) * xa;
+    (top * (1.0 - ya) + bottom * ya).round().clamp(0.0, 255.0) as u8
+}
+
 /// Contrast Limited Adaptive Histogram Equalization of an 8-bit plane.
+// Ref: Pugh et al. (2024), Frontiers in Plant Science 15, 1339864 (https://doi.org/10.3389/fpls.2024.1339864)
+//      8x8 tile-grid CLAHE with clip limit 2.0 and bilinear interpolation across tiles.
 pub fn clahe(plane: &[u8], width: usize, height: usize, clip_limit: f64, grid: usize) -> Vec<u8> {
     if width == 0 || height == 0 {
         return Vec::new();
     }
-    // Pad right/bottom by reflection so the tiles cover the plane exactly.
     let padded = |n: usize| n.div_ceil(grid) * grid;
     let (tile_w, tile_h) = (padded(width) / grid, padded(height) / grid);
     let tile_area = tile_w * tile_h;
@@ -244,12 +282,15 @@ pub fn clahe(plane: &[u8], width: usize, height: usize, clip_limit: f64, grid: u
     let sample = |x: usize, y: usize| plane[reflect_101(y, height) * width + reflect_101(x, width)];
 
     let luts: Vec<[u8; HISTOGRAM_BINS]> = (0..grid * grid)
+        .into_par_iter()
         .map(|tile| {
             let (tx, ty) = (tile % grid, tile / grid);
             let mut histogram = [0u32; HISTOGRAM_BINS];
-            (ty * tile_h..(ty + 1) * tile_h)
-                .flat_map(|y| (tx * tile_w..(tx + 1) * tile_w).map(move |x| (x, y)))
-                .for_each(|(x, y)| histogram[usize::from(sample(x, y))] += 1);
+            for y in ty * tile_h..(ty + 1) * tile_h {
+                for x in tx * tile_w..(tx + 1) * tile_w {
+                    histogram[usize::from(sample(x, y))] += 1;
+                }
+            }
             tile_lut(histogram, clip, tile_area)
         })
         .collect();
@@ -257,15 +298,13 @@ pub fn clahe(plane: &[u8], width: usize, height: usize, clip_limit: f64, grid: u
     let columns: Vec<(usize, usize, f64)> =
         (0..width).map(|x| tile_weights(x, tile_w, grid)).collect();
     (0..height)
-        .flat_map(|y| {
-            let (ty1, ty2, ya) = tile_weights(y, tile_h, grid);
+        .into_par_iter()
+        .flat_map_iter(|y| {
+            let y_weights = tile_weights(y, tile_h, grid);
             let luts = &luts;
-            columns.iter().enumerate().map(move |(x, &(tx1, tx2, xa))| {
-                let value = usize::from(plane[y * width + x]);
-                let lut = |tx: usize, ty: usize| f64::from(luts[ty * grid + tx][value]);
-                let top = lut(tx1, ty1) * (1.0 - xa) + lut(tx2, ty1) * xa;
-                let bottom = lut(tx1, ty2) * (1.0 - xa) + lut(tx2, ty2) * xa;
-                (top * (1.0 - ya) + bottom * ya).round().clamp(0.0, 255.0) as u8
+            let row = &plane[y * width..(y + 1) * width];
+            row.iter().zip(columns.iter()).map(move |(&px, &x_w)| {
+                interpolate_clahe_pixel(usize::from(px), luts, grid, x_w, y_weights)
             })
         })
         .collect()

@@ -160,10 +160,12 @@ mod tests {
         );
         assert!(!model.found);
         let message = model.missing_message();
-        assert!(
-            message.contains("/data/assets/models/deepforest-tree.onnx"),
-            "{message}"
-        );
+        let expected_path = Path::new(ASSETS)
+            .join("models")
+            .join("deepforest-tree.onnx")
+            .display()
+            .to_string();
+        assert!(message.contains(&expected_path), "{message}");
         assert!(message.contains("Plugin Manager"), "{message}");
     }
 
