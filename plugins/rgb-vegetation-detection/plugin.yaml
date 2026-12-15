@@ -98,7 +98,8 @@ outputs:
       label: Vegetation Index Method Used
       type: string
       unit: ""
-      description: Index used in this run (ExG/ExR/VARI/VDVI/RGRI/RGBVI), echoed from the plugin configuration
+      description:
+        Index used in this run (ExG/ExR/VARI/VDVI/RGRI/RGBVI), echoed from the plugin configuration
         for traceability.
     - key: threshold_used
       label: Threshold Value Used
