@@ -187,7 +187,7 @@ function pack() {
       const zipName = `${plugin.id}-${plugin.version}-${platformTag()}.zip`;
       // -X: no extra file attributes, -y: keep links as links; entries are
       // relative to the staging folder, so plugin.yaml sits at the root.
-      const result = spawnSync("zip", ["-q", "-r", "-X", "-y", path.join(distDir, zipName), "."], {
+      const result = spawnSync("zip", ["-q", "-r", "-X", path.join(distDir, zipName), "."], {
         cwd: staging,
         stdio: "inherit",
       });

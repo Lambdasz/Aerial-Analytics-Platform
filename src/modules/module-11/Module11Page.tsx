@@ -14,10 +14,12 @@ import { M11Select } from "./M11Select";
 import { PlotComparisonCard } from "./PlotComparisonCard";
 import {
   type ExportOptions,
+  type PluginExportFilter,
   type PluginResultRow,
   type ProjectDashboard,
   exportDashboardCsv,
   exportDashboardGeojson,
+  exportDashboardImagesCsv,
   exportDashboardJson,
   formatMetric,
   generateDashboardReport,
@@ -28,7 +30,47 @@ import {
 import "./Module11Page.css";
 import { getLocale, useI18n, type MessageKey } from "../../lib/i18n";
 
-type ExportKind = "csv" | "geojson" | "json" | "report";
+type ExportKind = "csv" | "images_csv" | "geojson" | "json" | "report";
+type CsvExportKind = "csv" | "images_csv";
+type ExportScope = "project" | "plugin";
+
+const CSV_COLUMNS: Record<CsvExportKind, readonly string[]> = {
+  csv: [
+    "execution_no",
+    "source",
+    "target",
+    "plugin",
+    "indicator",
+    "unit",
+    "value",
+    "text_value",
+    "created_at",
+  ],
+  images_csv: [
+    "project",
+    "session",
+    "filename",
+    "captured_at",
+    "latitude",
+    "longitude",
+    "gps_altitude_m",
+    "relative_altitude_m",
+    "heading_deg",
+    "gsd_m",
+    "gsd_source",
+    "width",
+    "height",
+    "format",
+    "make",
+    "camera_model",
+    "focal_length_mm",
+    "focal_length_35mm",
+    "blur_score",
+    "is_blurry",
+    "exposure_status",
+    "analysis_ready",
+  ],
+};
 
 interface ExportConfig {
   kind: ExportKind;
@@ -47,6 +89,14 @@ const EXPORT_CONFIGS: Record<ExportKind, ExportConfig> = {
     extension: "csv",
     filterName: "m11.export.csvFilter",
     action: exportDashboardCsv,
+  },
+  images_csv: {
+    kind: "images_csv",
+    title: "m11.export.imagesCsvTitle",
+    defaultStem: "image_metadata",
+    extension: "csv",
+    filterName: "m11.export.csvFilter",
+    action: exportDashboardImagesCsv,
   },
   geojson: {
     kind: "geojson",
@@ -107,6 +157,10 @@ function parseCsvLine(line: string): string[] {
   }
   cells.push(current);
   return cells;
+}
+
+function escapeCsvCell(value: string): string {
+  return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
 function defaultExportFileName(config: ExportConfig): string {
@@ -404,7 +458,7 @@ const PluginResultExplorer = memo(function PluginResultExplorer({
 }: {
   results: PluginResultRow[];
   onSelectRow: (row: PluginResultRow) => void;
-  onOpenExport: () => void;
+  onOpenExport: (filter?: PluginExportFilter) => void;
 }) {
   const { t, formatDateTime } = useI18n();
   const [query, setQuery] = useState("");
@@ -483,6 +537,25 @@ const PluginResultExplorer = memo(function PluginResultExplorer({
     return copy;
   }, [results, pluginFilter, targetFilter, dateFilter, filterNow, sortBy, query]);
 
+  const buildActiveExportFilter = (): PluginExportFilter | undefined => {
+    let sinceIso: string | undefined;
+    if (dateFilter === "today") {
+      const startOfToday = new Date(filterNow);
+      startOfToday.setHours(0, 0, 0, 0);
+      sinceIso = startOfToday.toISOString();
+    } else if (dateFilter === "7d") {
+      sinceIso = new Date(filterNow - 7 * 86_400_000).toISOString();
+    } else if (dateFilter === "30d") {
+      sinceIso = new Date(filterNow - 30 * 86_400_000).toISOString();
+    }
+    const filter: PluginExportFilter = {};
+    if (pluginFilter !== "all") filter.plugin = pluginFilter;
+    if (targetFilter !== "all") filter.source = targetFilter;
+    if (query.trim() !== "") filter.query = query.trim();
+    if (sinceIso) filter.sinceIso = sinceIso;
+    return Object.keys(filter).length > 0 ? filter : undefined;
+  };
+
   return (
     <section className="m11-card m11-card--popover">
       <div className="m11-card__head">
@@ -554,7 +627,11 @@ const PluginResultExplorer = memo(function PluginResultExplorer({
               )}
             </>
           )}
-          <button type="button" className="m11-btn m11-btn--primary" onClick={onOpenExport}>
+          <button
+            type="button"
+            className="m11-btn m11-btn--primary"
+            onClick={() => onOpenExport(buildActiveExportFilter())}
+          >
             <Icon icon="export" size={14} />
             <span>{t("m10.hist.col.export")}</span>
           </button>
@@ -729,7 +806,15 @@ export function Module11Page() {
   const [results, setResults] = useState<PluginResultRow[]>([]);
   const [selectedResult, setSelectedResult] = useState<PluginResultRow | null>(null);
   const [isExportOpen, setIsExportOpen] = useState(false);
-  const [exportKind, setExportKind] = useState<ExportKind>("csv");
+  const [exportScope, setExportScope] = useState<ExportScope>("project");
+  const [exportKind, setExportKind] = useState<ExportKind>("images_csv");
+  const [activePluginFilter, setActivePluginFilter] = useState<PluginExportFilter | undefined>(
+    undefined,
+  );
+  const [selectedColumns, setSelectedColumns] = useState<Record<CsvExportKind, string[]>>(() => ({
+    csv: [...CSV_COLUMNS.csv],
+    images_csv: [...CSV_COLUMNS.images_csv],
+  }));
   const [previewContent, setPreviewContent] = useState<string | null>(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [csvRawMode, setCsvRawMode] = useState(false);
@@ -781,7 +866,7 @@ export function Module11Page() {
   const activeExportConfig = EXPORT_CONFIGS[exportKind];
 
   const loadExportPreview = useCallback(
-    async (kind: ExportKind) => {
+    async (kind: ExportKind, filterOverride?: PluginExportFilter) => {
       if (!projectId) return;
       const config = EXPORT_CONFIGS[kind];
       setExportKind(kind);
@@ -790,7 +875,11 @@ export function Module11Page() {
       setCsvRawMode(false);
       setError(null);
       try {
-        const content = await config.action(projectId, { previewOnly: true, lang: getLocale() });
+        const content = await config.action(projectId, {
+          previewOnly: true,
+          lang: getLocale(),
+          filter: kind === "csv" ? filterOverride : undefined,
+        });
         setPreviewContent(content);
       } catch (err) {
         setError(commandErrorMessage(err));
@@ -801,10 +890,35 @@ export function Module11Page() {
     [projectId],
   );
 
-  const openExportModal = useCallback(() => {
+  const openProjectExportModal = useCallback(() => {
+    const nextKind: ExportKind = exportKind === "csv" ? "images_csv" : exportKind;
+    setExportScope("project");
+    setActivePluginFilter(undefined);
     setIsExportOpen(true);
-    void loadExportPreview(exportKind);
+    void loadExportPreview(nextKind);
   }, [exportKind, loadExportPreview]);
+
+  const openPluginExportModal = useCallback(
+    (filter?: PluginExportFilter) => {
+      setExportScope("plugin");
+      setActivePluginFilter(filter);
+      setIsExportOpen(true);
+      void loadExportPreview("csv", filter);
+    },
+    [loadExportPreview],
+  );
+
+  const toggleExportColumn = (column: string) => {
+    if (exportKind !== "csv" && exportKind !== "images_csv") return;
+    const current = selectedColumns[exportKind];
+    const isChecked = current.includes(column);
+    if (isChecked && current.length <= 1) return;
+    const all = CSV_COLUMNS[exportKind];
+    const next = isChecked
+      ? current.filter((item) => item !== column)
+      : all.filter((item) => item === column || current.includes(item));
+    setSelectedColumns((prev) => ({ ...prev, [exportKind]: next }));
+  };
 
   const handleSelectRow = useCallback((row: PluginResultRow) => {
     setSelectedResult(row);
@@ -813,6 +927,9 @@ export function Module11Page() {
   const saveExportAs = async () => {
     if (!projectId) return;
     const config = EXPORT_CONFIGS[exportKind];
+    const columns =
+      exportKind === "csv" || exportKind === "images_csv" ? selectedColumns[exportKind] : undefined;
+    const filter = exportKind === "csv" ? activePluginFilter : undefined;
     setIsSaving(true);
     setError(null);
     try {
@@ -822,7 +939,7 @@ export function Module11Page() {
         filters: [{ name: t(config.filterName), extensions: [config.extension] }],
       });
       if (!chosenPath) return;
-      await config.action(projectId, { outputPath: chosenPath, lang: locale });
+      await config.action(projectId, { outputPath: chosenPath, lang: locale, columns, filter });
       setIsExportOpen(false);
     } catch (err) {
       setError(commandErrorMessage(err));
@@ -834,10 +951,13 @@ export function Module11Page() {
   const quickDownloadExport = async () => {
     if (!projectId) return;
     const config = EXPORT_CONFIGS[exportKind];
+    const columns =
+      exportKind === "csv" || exportKind === "images_csv" ? selectedColumns[exportKind] : undefined;
+    const filter = exportKind === "csv" ? activePluginFilter : undefined;
     setIsSaving(true);
     setError(null);
     try {
-      await config.action(projectId, { lang: locale });
+      await config.action(projectId, { lang: locale, columns, filter });
       setIsExportOpen(false);
     } catch (err) {
       setError(commandErrorMessage(err));
@@ -846,15 +966,30 @@ export function Module11Page() {
     }
   };
 
+  const isCsvExport = exportKind === "csv" || exportKind === "images_csv";
+
   const previewCsvRows = useMemo(() => {
-    if (exportKind !== "csv" || !previewContent) return null;
+    if (!isCsvExport || !previewContent) return null;
     const lines = previewContent.split(/\r?\n/).filter((line) => line.length > 0);
     if (lines.length === 0) return { headers: [] as string[], rows: [] as string[][] };
     return {
       headers: parseCsvLine(lines[0]),
       rows: lines.slice(1).map(parseCsvLine),
     };
-  }, [exportKind, previewContent]);
+  }, [isCsvExport, previewContent]);
+
+  const filteredRawCsv = useMemo(() => {
+    if (!isCsvExport || !previewCsvRows) return previewContent;
+    const activeSet = new Set(selectedColumns[exportKind]);
+    const indices = previewCsvRows.headers
+      .map((header, idx) => (activeSet.has(header) ? idx : -1))
+      .filter((idx) => idx >= 0);
+    const headerLine = indices.map((idx) => escapeCsvCell(previewCsvRows.headers[idx])).join(",");
+    const bodyLines = previewCsvRows.rows.map((row) =>
+      indices.map((idx) => escapeCsvCell(row[idx] ?? "")).join(","),
+    );
+    return `${[headerLine, ...bodyLines].join("\n")}\n`;
+  }, [exportKind, isCsvExport, previewContent, previewCsvRows, selectedColumns]);
 
   return (
     <div className="m11-page">
@@ -864,10 +999,26 @@ export function Module11Page() {
           <h1 className="m11-header__title">{t("m11.page.title")}</h1>
           <div className="m11-header__sub">{t("m11.page.subtitle")}</div>
         </div>
-        <button type="button" className="m11-btn" onClick={load} disabled={!projectId || isLoading}>
-          <Icon icon="refresh" size={14} />
-          <span>{isLoading ? t("common.loading") : t("common.refresh")}</span>
-        </button>
+        <div className="m11-header__actions">
+          <button
+            type="button"
+            className="m11-btn m11-btn--primary"
+            onClick={openProjectExportModal}
+            disabled={!projectId || isLoading}
+          >
+            <Icon icon="export" size={14} />
+            <span>{t("m10.hist.col.export")}</span>
+          </button>
+          <button
+            type="button"
+            className="m11-btn"
+            onClick={load}
+            disabled={!projectId || isLoading}
+          >
+            <Icon icon="refresh" size={14} />
+            <span>{isLoading ? t("common.loading") : t("common.refresh")}</span>
+          </button>
+        </div>
       </header>
 
       {error && (
@@ -935,7 +1086,7 @@ export function Module11Page() {
             key={`explorer-${dashboard.projectId}`}
             results={results}
             onSelectRow={handleSelectRow}
-            onOpenExport={openExportModal}
+            onOpenExport={openPluginExportModal}
           />
         </>
       )}
@@ -963,10 +1114,12 @@ export function Module11Page() {
               <strong>{t(activeExportConfig.title)}</strong>
               {exportKind === "csv" && previewCsvRows
                 ? ` (${t("m11.export.csvRows", { count: previewCsvRows.rows.length })})`
-                : ""}
+                : exportKind === "images_csv" && previewCsvRows
+                  ? ` (${t("m11.export.imagesCsvRows", { count: previewCsvRows.rows.length })})`
+                  : ""}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {exportKind === "csv" && previewCsvRows && (
+              {isCsvExport && previewCsvRows && (
                 <button
                   type="button"
                   className="m11-btn m11-btn--ghost"
@@ -975,19 +1128,21 @@ export function Module11Page() {
                   {csvRawMode ? t("m11.export.tableView") : t("m11.export.rawCsv")}
                 </button>
               )}
-              <M11Select
-                ariaLabel={t("m11.export.format")}
-                icon="document"
-                value={exportKind}
-                disabled={isSaving}
-                onChange={(next) => void loadExportPreview(next as ExportKind)}
-                options={[
-                  { value: "csv", label: t("m11.export.optCsv") },
-                  { value: "geojson", label: t("m11.export.optGeojson") },
-                  { value: "json", label: t("m11.export.optJson") },
-                  { value: "report", label: t("m11.export.optReport") },
-                ]}
-              />
+              {exportScope === "project" && (
+                <M11Select
+                  ariaLabel={t("m11.export.format")}
+                  icon="document"
+                  value={exportKind}
+                  disabled={isSaving}
+                  onChange={(next) => void loadExportPreview(next as ExportKind)}
+                  options={[
+                    { value: "images_csv", label: t("m11.export.optImagesCsv") },
+                    { value: "geojson", label: t("m11.export.optGeojson") },
+                    { value: "json", label: t("m11.export.optJson") },
+                    { value: "report", label: t("m11.export.optReport") },
+                  ]}
+                />
+              )}
             </div>
           </div>
 
@@ -1009,7 +1164,7 @@ export function Module11Page() {
                   background: "#ffffff",
                 }}
               />
-            ) : exportKind === "csv" && previewCsvRows && previewContent !== null ? (
+            ) : isCsvExport && previewCsvRows && previewContent !== null ? (
               csvRawMode ? (
                 <pre
                   style={{
@@ -1022,34 +1177,62 @@ export function Module11Page() {
                     overflowX: "auto",
                   }}
                 >
-                  {previewContent}
+                  {filteredRawCsv}
                 </pre>
               ) : (
                 <HTMLTable compact bordered style={{ width: "100%", fontSize: 12 }}>
                   <thead>
                     <tr>
-                      {previewCsvRows.headers.map((header) => (
-                        <th key={header}>{header}</th>
-                      ))}
+                      {previewCsvRows.headers.map((header) => {
+                        const checked = selectedColumns[exportKind].includes(header);
+                        const isLastChecked = checked && selectedColumns[exportKind].length <= 1;
+                        return (
+                          <th
+                            key={header}
+                            className={checked ? undefined : "m11-csv-col--excluded"}
+                          >
+                            <label className="m11-csv-th-label">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={isSaving || isLastChecked}
+                                onChange={() => toggleExportColumn(header)}
+                              />
+                              <span>{header}</span>
+                            </label>
+                          </th>
+                        );
+                      })}
                     </tr>
                   </thead>
                   <tbody>
                     {previewCsvRows.rows.slice(0, 200).map((cells, rowIdx) => {
-                      const execNum = Number(cells[0]) || 0;
-                      const tinted = execNum % 2 === 0;
+                      const execColIdx =
+                        exportKind === "csv" ? previewCsvRows.headers.indexOf("execution_no") : -1;
+                      const tinted =
+                        execColIdx >= 0
+                          ? (Number(cells[execColIdx]) || 0) % 2 === 0
+                          : rowIdx % 2 === 1;
                       return (
                         <tr key={rowIdx} style={{ background: tinted ? "#f1f5f9" : "#ffffff" }}>
-                          {cells.map((cell, cellIdx) => (
-                            <td key={cellIdx}>
-                              {cellIdx === 0 ? (
-                                <Tag minimal intent={Intent.PRIMARY}>
-                                  #{cell}
-                                </Tag>
-                              ) : (
-                                cell
-                              )}
-                            </td>
-                          ))}
+                          {cells.map((cell, cellIdx) => {
+                            const header = previewCsvRows.headers[cellIdx];
+                            const included = selectedColumns[exportKind].includes(header);
+                            return (
+                              <td
+                                key={cellIdx}
+                                className={included ? undefined : "m11-csv-col--excluded"}
+                              >
+                                {exportKind === "csv" && header === "execution_no" ? (
+                                  <Tag minimal intent={Intent.PRIMARY}>
+                                    #{cell}
+                                  </Tag>
+                                ) : (
+                                  cell
+                                )}
+                              </td>
+                            );
+                          })}
                         </tr>
                       );
                     })}

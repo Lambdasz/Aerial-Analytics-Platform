@@ -3,14 +3,14 @@ import { FormGroup, NumericInput, HTMLSelect, Switch, InputGroup, Intent } from 
 import { useI18n } from "../lib/i18n";
 import type { ParameterDefinition } from "../types/plugin";
 
-export interface RenderDynamicInputProps {
+interface RenderDynamicInputProps {
   param: ParameterDefinition;
   value: unknown;
   error?: string;
   onChange: (value: unknown) => void;
 }
 
-export const RenderDynamicInput: React.FC<RenderDynamicInputProps> = ({
+const RenderDynamicInput: React.FC<RenderDynamicInputProps> = ({
   param,
   value,
   error,

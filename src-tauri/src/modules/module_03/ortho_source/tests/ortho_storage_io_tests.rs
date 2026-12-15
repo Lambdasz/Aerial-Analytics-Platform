@@ -6,12 +6,12 @@ use diesel::prelude::*;
 
 use crate::modules::module_03::layers::store as layer_store;
 use crate::modules::module_03::orm_schema::project;
-use crate::modules::module_03::ortho_source::job_lifecycle_io::load_job_record_with_conn;
 use crate::modules::module_03::ortho_source::ortho_metadata_struct::{
     BoundsMetadata, ImageCategory, JobRecord, StoredImageMetadata, TechnicalMetadata,
     UpdateOrthoImagePayload,
 };
-use crate::modules::module_03::ortho_source::ortho_storage_io::{
+use crate::modules::module_03::ortho_source::runtime::job_lifecycle_io::load_job_record_with_conn;
+use crate::modules::module_03::ortho_source::storage::ortho_storage_io::{
     commit_imported_ortho_with_conn, delete_ortho_db_records_with_conn, get_ortho_image_with_conn,
     list_ortho_images_with_conn, update_ortho_image_with_conn,
 };

@@ -11,9 +11,11 @@ use crate::modules::module_11::dashboard::{
     build_project_dashboard, list_plugin_results, PluginResultRow, ProjectDashboard,
 };
 use crate::modules::module_11::exports::{
-    render_dashboard_json, render_plot_indicators_csv, render_plots_geojson,
-    write_dashboard_json_to, write_plot_indicators_csv_to, write_plots_geojson_to,
+    render_dashboard_json, render_image_metadata_csv, render_plot_indicators_csv,
+    render_plots_geojson, write_dashboard_json_to, write_image_metadata_csv_to,
+    write_plot_indicators_csv_to, write_plots_geojson_to,
 };
+use crate::modules::module_11::models::PluginExportFilter;
 use crate::modules::module_11::report::{render_report_string, write_report_to, ReportLang};
 use crate::modules::module_11::repository::DashboardRepository;
 use crate::plugin_manager::error::CommandError;
@@ -128,6 +130,7 @@ fn run_tracked_export(
 
 /// Exports all plugin outputs as CSV (or returns the CSV text when `preview_only` is true).
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn export_dashboard_plot_csv(
     app: AppHandle,
     state: State<'_, crate::AppState>,
@@ -135,10 +138,13 @@ pub fn export_dashboard_plot_csv(
     project_id: String,
     output_path: Option<String>,
     preview_only: Option<bool>,
+    columns: Option<Vec<String>>,
+    filter: Option<PluginExportFilter>,
 ) -> Result<String, CommandError> {
     let conn = state.db.lock().map_err(|_| lock_error())?;
     if preview_only.unwrap_or(false) {
-        return render_plot_indicators_csv(&conn, &project_id).map_err(storage_error);
+        return render_plot_indicators_csv(&conn, &project_id, columns.as_deref(), filter.as_ref())
+            .map_err(storage_error);
     }
     let project_name = DashboardRepository::new(&conn).project_name(&project_id);
     let target_dir = default_download_dir(&app);
@@ -147,11 +153,48 @@ pub fn export_dashboard_plot_csv(
         &project_id,
         &target_dir,
         output_path.as_deref().map(Path::new),
+        columns.as_deref(),
+        filter.as_ref(),
     );
     run_tracked_export(
         &app,
         &tasks,
         "Ekspor CSV (Hasil plugin)",
+        &project_name,
+        result,
+    )
+}
+
+/// Exports per-image metadata and Module 1 quality-check results as CSV
+/// (or returns the CSV text when `preview_only` is true).
+#[tauri::command]
+pub fn export_dashboard_images_csv(
+    app: AppHandle,
+    state: State<'_, crate::AppState>,
+    tasks: State<'_, BackgroundTasks>,
+    project_id: String,
+    output_path: Option<String>,
+    preview_only: Option<bool>,
+    columns: Option<Vec<String>>,
+) -> Result<String, CommandError> {
+    let conn = state.db.lock().map_err(|_| lock_error())?;
+    if preview_only.unwrap_or(false) {
+        return render_image_metadata_csv(&conn, &project_id, columns.as_deref())
+            .map_err(storage_error);
+    }
+    let project_name = DashboardRepository::new(&conn).project_name(&project_id);
+    let target_dir = default_download_dir(&app);
+    let result = write_image_metadata_csv_to(
+        &conn,
+        &project_id,
+        &target_dir,
+        output_path.as_deref().map(Path::new),
+        columns.as_deref(),
+    );
+    run_tracked_export(
+        &app,
+        &tasks,
+        "Ekspor CSV (Metadata & kualitas citra)",
         &project_name,
         result,
     )

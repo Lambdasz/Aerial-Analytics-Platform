@@ -26,6 +26,7 @@ import {
   getPluginDetails,
   installPlugin,
   removePlugin,
+  getJobRetentionPolicy,
   formatErrorMessage,
 } from "./pluginCommands";
 import { fileNameOf } from "./batchRunUtils";
@@ -33,12 +34,14 @@ import { PluginBatchRunDialog } from "./PluginBatchRunDialog";
 import { PluginExecutionModal, type PluginExecutionTarget } from "./PluginExecutionModal";
 import { PluginContractModal } from "./PluginContractModal";
 import { PluginConfigModal } from "./PluginConfigModal";
+import { PluginRunRetentionDialog } from "./PluginRunRetentionDialog";
 import { PluginAssetsPanel } from "./PluginAssetsPanel";
 import { PluginResultCard } from "./PluginResultCard";
 import type {
   PluginSummary,
   HealthStatusDto,
   PluginDetailsDto,
+  RetentionSettingsDto,
   StandardJobResult,
 } from "../types/plugin";
 import { photoFrameArgs } from "../modules/module-03/lib/photoFootprint";
@@ -80,6 +83,10 @@ export function PluginManager() {
   // Configure defaults modal state
   const [configPluginId, setConfigPluginId] = useState<string | null>(null);
 
+  // Run retention & cleanup modal state
+  const [isRetentionDialogOpen, setIsRetentionDialogOpen] = useState<boolean>(false);
+  const [retentionSettings, setRetentionSettings] = useState<RetentionSettingsDto | null>(null);
+
   // 1. Fetch installed plugins (rescan = true rescans plugins directory from disk)
   const loadPlugins = useCallback(async (selectId?: string, rescan?: boolean) => {
     setIsLoading(true);
@@ -105,6 +112,9 @@ export function PluginManager() {
 
   useEffect(() => {
     void loadPlugins();
+    void getJobRetentionPolicy()
+      .then(setRetentionSettings)
+      .catch(() => undefined);
   }, [loadPlugins]);
 
   /**
@@ -446,6 +456,12 @@ export function PluginManager() {
               text={t("plugins.action.reload")}
               onClick={() => void loadPlugins(undefined, true)}
               loading={isLoading}
+            />
+            <Button
+              icon={retentionSettings?.config_status === "corrupt" ? "warning-sign" : "database"}
+              intent={retentionSettings?.config_status === "corrupt" ? Intent.WARNING : Intent.NONE}
+              text={t("plugins.retention.openButton")}
+              onClick={() => setIsRetentionDialogOpen(true)}
             />
           </div>
         </header>
@@ -911,6 +927,15 @@ export function PluginManager() {
             onSaved={() => {
               void loadPlugins();
             }}
+          />
+        )}
+
+        {/* Run Retention & Storage Modal */}
+        {isRetentionDialogOpen && (
+          <PluginRunRetentionDialog
+            settings={retentionSettings}
+            onSettingsChanged={setRetentionSettings}
+            onClose={() => setIsRetentionDialogOpen(false)}
           />
         )}
 

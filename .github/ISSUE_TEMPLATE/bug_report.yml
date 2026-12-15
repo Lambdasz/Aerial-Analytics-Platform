@@ -31,6 +31,8 @@ body:
         - Frontend (React/Blueprint)
         - Backend (Rust/Tauri)
         - Plugin system
+        - A specific plugin
+        - Installation / packaging
         - Build/tooling
         - Documentation
         - Other/unsure
@@ -75,9 +77,30 @@ body:
     id: version
     attributes:
       label: App version / commit SHA
-      placeholder: e.g. 0.1.0 or ac3a768
+      description: The version is shown in the app's sidebar.
+      placeholder: e.g. 2.12.1 or ac3a768
     validations:
       required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install the app?
+      options:
+        - Linux .deb
+        - Linux AppImage
+        - Flatpak (FlatPark)
+        - Windows installer (.exe)
+        - macOS disk image (.dmg)
+        - Built from source
+    validations:
+      required: true
+
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin and version (if a plugin is involved)
+      placeholder: e.g. rgb-vegetation-detection 1.2.2
 
   - type: dropdown
     id: os
@@ -93,8 +116,8 @@ body:
   - type: input
     id: versions
     attributes:
-      label: Node / Rust / npm versions
-      placeholder: e.g. Node 22, npm 10, rustc 1.82
+      label: Node / Rust / npm versions (only if built from source)
+      placeholder: e.g. Node 24, npm 11, rustc 1.92
 
   - type: textarea
     id: logs

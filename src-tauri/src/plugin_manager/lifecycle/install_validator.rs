@@ -97,6 +97,116 @@ pub(super) fn assemble_user_plugin_bundle(
     }
 }
 
+fn subcontract_err(message: impl Into<String>) -> PluginError {
+    PluginError::SubcontractInvalid {
+        path: "plugin.yaml".to_string(),
+        message: message.into(),
+    }
+}
+
+fn find_param_def<'a>(
+    defined_params: &'a [serde_json::Value],
+    key: &str,
+) -> Result<&'a serde_json::Value, PluginError> {
+    defined_params
+        .iter()
+        .find(|p| p.get("name").and_then(|n| n.as_str()) == Some(key))
+        .ok_or_else(|| subcontract_err(format!("Unknown parameter '{}'", key)))
+}
+
+fn validate_select_param(
+    key: &str,
+    val: &serde_json::Value,
+    param_def: &serde_json::Value,
+) -> Result<(), PluginError> {
+    let str_val = val.as_str().ok_or_else(|| {
+        subcontract_err(format!(
+            "Parameter '{}' must be a string matching one of the options",
+            key
+        ))
+    })?;
+    let options_arr = param_def
+        .get("options")
+        .and_then(|o| o.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+
+    if options_arr
+        .iter()
+        .any(|item| item.as_str() == Some(str_val))
+    {
+        return Ok(());
+    }
+
+    let allowed: Vec<&str> = options_arr
+        .iter()
+        .filter_map(|item| item.as_str())
+        .collect();
+    Err(subcontract_err(format!(
+        "Parameter '{}' value '{}' is not one of the allowed options: {:?}",
+        key, str_val, allowed
+    )))
+}
+
+fn validate_number_param(
+    key: &str,
+    val: &serde_json::Value,
+    param_def: &serde_json::Value,
+) -> Result<(), PluginError> {
+    let num = val
+        .as_f64()
+        .ok_or_else(|| subcontract_err(format!("Parameter '{}' must be a number", key)))?;
+
+    if let Some(min) = param_def
+        .get("min")
+        .and_then(|m| m.as_f64())
+        .filter(|&min| num < min)
+    {
+        return Err(subcontract_err(format!(
+            "Parameter '{}' value {} is below minimum {}",
+            key, num, min
+        )));
+    }
+
+    if let Some(max) = param_def
+        .get("max")
+        .and_then(|m| m.as_f64())
+        .filter(|&max| num > max)
+    {
+        return Err(subcontract_err(format!(
+            "Parameter '{}' value {} exceeds maximum {}",
+            key, num, max
+        )));
+    }
+
+    Ok(())
+}
+
+fn validate_param_entry(
+    key: &str,
+    val: &serde_json::Value,
+    param_def: &serde_json::Value,
+) -> Result<(), PluginError> {
+    let param_type = param_def.get("type").and_then(|t| t.as_str()).unwrap_or("");
+
+    match param_type {
+        "boolean" => val
+            .is_boolean()
+            .then_some(())
+            .ok_or_else(|| subcontract_err(format!("Parameter '{}' must be a boolean", key))),
+        "string" => val
+            .is_string()
+            .then_some(())
+            .ok_or_else(|| subcontract_err(format!("Parameter '{}' must be a string", key))),
+        "select" => validate_select_param(key, val, param_def),
+        "number" => validate_number_param(key, val, param_def),
+        other => Err(subcontract_err(format!(
+            "Unsupported parameter type '{}' for parameter '{}'",
+            other, key
+        ))),
+    }
+}
+
 /// Validates custom parameter overrides against constraints declared in `plugin.yaml`.
 ///
 /// Evaluates each `(key, value)` override lazily via iterator combinators
@@ -114,113 +224,11 @@ pub(super) fn validate_custom_parameters(
 ) -> Result<(), PluginError> {
     let custom_obj = custom_params
         .as_object()
-        .ok_or_else(|| PluginError::SubcontractInvalid {
-            path: "plugin.yaml".to_string(),
-            message: "Custom parameters must be an object".to_string(),
-        })?;
-
+        .ok_or_else(|| subcontract_err("Custom parameters must be an object"))?;
     let defined_params = extract_parameters_slice(parameters_raw).unwrap_or(&[]);
 
     custom_obj.iter().try_for_each(|(key, val)| {
-        let param_def = defined_params
-            .iter()
-            .find(|p| p.get("name").and_then(|n| n.as_str()) == Some(key))
-            .ok_or_else(|| PluginError::SubcontractInvalid {
-                path: "plugin.yaml".to_string(),
-                message: format!("Unknown parameter '{}'", key),
-            })?;
-
-        let param_type = param_def.get("type").and_then(|t| t.as_str()).unwrap_or("");
-
-        match param_type {
-            "boolean" => {
-                if !val.is_boolean() {
-                    return Err(PluginError::SubcontractInvalid {
-                        path: "plugin.yaml".to_string(),
-                        message: format!("Parameter '{}' must be a boolean", key),
-                    });
-                }
-            }
-            "string" => {
-                if !val.is_string() {
-                    return Err(PluginError::SubcontractInvalid {
-                        path: "plugin.yaml".to_string(),
-                        message: format!("Parameter '{}' must be a string", key),
-                    });
-                }
-            }
-            "select" => {
-                let str_val = val
-                    .as_str()
-                    .ok_or_else(|| PluginError::SubcontractInvalid {
-                        path: "plugin.yaml".to_string(),
-                        message: format!(
-                            "Parameter '{}' must be a string matching one of the options",
-                            key
-                        ),
-                    })?;
-                let options_arr = param_def
-                    .get("options")
-                    .and_then(|o| o.as_array())
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
-                if !options_arr
-                    .iter()
-                    .any(|item| item.as_str() == Some(str_val))
-                {
-                    let allowed: Vec<&str> = options_arr
-                        .iter()
-                        .filter_map(|item| item.as_str())
-                        .collect();
-                    return Err(PluginError::SubcontractInvalid {
-                        path: "plugin.yaml".to_string(),
-                        message: format!(
-                            "Parameter '{}' value '{}' is not one of the allowed options: {:?}",
-                            key, str_val, allowed
-                        ),
-                    });
-                }
-            }
-            "number" => {
-                let num = val
-                    .as_f64()
-                    .ok_or_else(|| PluginError::SubcontractInvalid {
-                        path: "plugin.yaml".to_string(),
-                        message: format!("Parameter '{}' must be a number", key),
-                    })?;
-                if let Some(min) = param_def.get("min").and_then(|m| m.as_f64()) {
-                    if num < min {
-                        return Err(PluginError::SubcontractInvalid {
-                            path: "plugin.yaml".to_string(),
-                            message: format!(
-                                "Parameter '{}' value {} is below minimum {}",
-                                key, num, min
-                            ),
-                        });
-                    }
-                }
-                if let Some(max) = param_def.get("max").and_then(|m| m.as_f64()) {
-                    if num > max {
-                        return Err(PluginError::SubcontractInvalid {
-                            path: "plugin.yaml".to_string(),
-                            message: format!(
-                                "Parameter '{}' value {} exceeds maximum {}",
-                                key, num, max
-                            ),
-                        });
-                    }
-                }
-            }
-            other => {
-                return Err(PluginError::SubcontractInvalid {
-                    path: "plugin.yaml".to_string(),
-                    message: format!(
-                        "Unsupported parameter type '{}' for parameter '{}'",
-                        other, key
-                    ),
-                });
-            }
-        }
-        Ok(())
+        let param_def = find_param_def(defined_params, key)?;
+        validate_param_entry(key, val, param_def)
     })
 }

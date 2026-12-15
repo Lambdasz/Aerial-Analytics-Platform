@@ -108,15 +108,4 @@ export const tasks = {
   "tasks.batch.work.warnSub": "Some analyses failed or timed out.",
   "tasks.batch.work.cancelledSub": "Batch analysis stopped by the user.",
   "tasks.batch.work.failedSub": "Batch analysis failed.",
-
-  "tasks.bar.ariaLabel": "Status bar",
-  "tasks.bar.scoring": "Scoring quality · {done}/{total}",
-  "tasks.bar.batch": "Running analysis · {done}/{total}",
-  "tasks.bar.allDone": "All tasks finished",
-  "tasks.bar.moreTasks_one": ", {count} other task",
-  "tasks.bar.moreTasks_other": ", {count} other tasks",
-  "tasks.bar.plusTasks_one": "+{count} task",
-  "tasks.bar.plusTasks_other": "+{count} tasks",
-  "tasks.bar.labelOpen": "Background tasks: {text}{more}. Click to hide details.",
-  "tasks.bar.labelClosed": "Background tasks: {text}{more}. Click to show details.",
 };

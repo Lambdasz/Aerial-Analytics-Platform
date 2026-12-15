@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use super::fixtures::{mock_plugin_bundle, test_app_state};
+use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::executor::{
     abort_plugin_job_internal, get_job_result_internal, get_job_status_internal,
     start_plugin_job_internal, JobRecord, JobStatusDto, StartJobRequestDto,
@@ -29,13 +30,15 @@ async fn test_abort_plugin_job_internal_missing_finished_and_running_cleanup() {
     ));
 
     let state = test_app_state(registry, rusqlite::Connection::open_in_memory().unwrap());
+    let store = SessionStore::new(temp_dir.path().join("unused.db"));
 
     let missing_err = abort_plugin_job_internal("nonexistent-job", &state)
         .await
         .unwrap_err();
     assert_eq!(missing_err.code, "JOB_NOT_FOUND");
 
-    // Pre-finished job should clean up directory and clear pid without killing arbitrary PIDs
+    // A finished job is left alone: its folder may hold artifacts that a stored
+    // result references, and its status must not be overwritten.
     let finished_dir = temp_dir.path().join("finished_out");
     std::fs::create_dir_all(&finished_dir).unwrap();
     state.jobs.write().await.jobs.insert(
@@ -56,12 +59,11 @@ async fn test_abort_plugin_job_internal_missing_finished_and_running_cleanup() {
     abort_plugin_job_internal("finished-job", &state)
         .await
         .unwrap();
-    assert!(!finished_dir.exists());
+    assert!(finished_dir.exists());
     {
         let guard = state.jobs.read().await;
         let rec = &guard.jobs["finished-job"];
-        assert!(matches!(rec.status, JobStatusDto::Aborted));
-        assert_eq!(rec.child_pid, None);
+        assert!(matches!(rec.status, JobStatusDto::Completed { .. }));
     }
 
     // Running live subprocess gets killed and its sandbox dir gets removed
@@ -77,6 +79,7 @@ async fn test_abort_plugin_job_internal_missing_finished_and_running_cleanup() {
         },
         None,
         &state,
+        &store,
     )
     .await
     .unwrap();
@@ -136,6 +139,7 @@ async fn test_start_plugin_job_missing_entrypoint_and_fast_exit_no_race() {
     ));
 
     let state = test_app_state(registry, rusqlite::Connection::open_in_memory().unwrap());
+    let store = SessionStore::new(temp_dir.path().join("unused.db"));
 
     let missing_err = start_plugin_job_internal(
         StartJobRequestDto {
@@ -149,6 +153,7 @@ async fn test_start_plugin_job_missing_entrypoint_and_fast_exit_no_race() {
         },
         None,
         &state,
+        &store,
     )
     .await
     .unwrap_err();
@@ -167,6 +172,7 @@ async fn test_start_plugin_job_missing_entrypoint_and_fast_exit_no_race() {
         },
         None,
         &state,
+        &store,
     )
     .await
     .unwrap();

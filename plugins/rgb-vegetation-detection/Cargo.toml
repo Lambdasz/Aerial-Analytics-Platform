@@ -1,6 +1,6 @@
 [package]
 name = "rgb-vegetation-detection"
-version = "1.2.1"
+version = "1.2.2"
 edition = "2021"
 description = "Module 4 - RGB Vegetation Detection Plugin"
 
@@ -11,10 +11,6 @@ path = "src/lib.rs"
 [[bin]]
 name = "main"
 path = "src/main.rs"
-
-[[bin]]
-name = "experiment"
-path = "src/bin/experiment.rs"
 
 [dependencies]
 aap-geo = { path = "../../crates/aap-geo" }

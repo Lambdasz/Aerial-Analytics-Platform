@@ -77,7 +77,7 @@ export const toggleMember = <T>(items: ReadonlySet<T>, item: T): Set<T> =>
 // ---------------------------------------------------------------------------
 
 /** One selectable indicator: the same name from two plugins is two options. */
-export interface IndicatorOption {
+interface IndicatorOption {
   key: string;
   pluginId: string;
   indicator: string;
@@ -175,7 +175,7 @@ export const rankEntries =
 // ---------------------------------------------------------------------------
 
 /** Summary statistics of one indicator across plots. */
-export interface IndicatorStats {
+interface IndicatorStats {
   count: number;
   mean: number;
   min: number;
@@ -209,7 +209,7 @@ export const indicatorStats = (values: readonly (number | null)[]): IndicatorSta
 // ---------------------------------------------------------------------------
 
 /** One plugin's latest indicators for a plot. */
-export interface PluginIndicatorGroup {
+interface PluginIndicatorGroup {
   pluginId: string;
   rows: PlotIndicator[];
 }
@@ -227,7 +227,7 @@ export const indicatorsByPlugin = (
 };
 
 // Immutability (Week 1): metrik plugin yang tidak bermakna di ringkasan satu plot.
-export const HIDDEN_SUMMARY_INDICATORS: ReadonlySet<string> = new Set(["plots_analyzed"]);
+const HIDDEN_SUMMARY_INDICATORS: ReadonlySet<string> = new Set(["plots_analyzed"]);
 
 // HOF filter (Week 3/5): buang metrik tersembunyi, array asli tidak diubah.
 export const visibleSummaryRows = (rows: readonly PlotIndicator[]): PlotIndicator[] =>
@@ -244,7 +244,7 @@ export const isCountIndicator = (row: Pick<PlotIndicator, "indicator" | "unit">)
 const COUNT_UNIT_LABELS: Readonly<Record<string, string>> = { px: " px" };
 
 // Pure function (Week 1): bilangan bulat untuk hitungan, mis. "16" bukan "16.00 items".
-export const formatCount = (value: number, unit: string | null): string =>
+const formatCount = (value: number, unit: string | null): string =>
   `${Math.round(value)}${COUNT_UNIT_LABELS[unit ?? ""] ?? ""}`;
 
 // HOF + partial application (Week 3/6): terima formatter cadangan, kembalikan formatter ringkasan.

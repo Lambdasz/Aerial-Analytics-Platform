@@ -219,7 +219,7 @@ Format: **ID** · kebutuhan · status · lokasi kode · cara verifikasi.
 | NFR-9.1.2  | Fungsi murni selalu menghasilkan output yang sama untuk input yang sama, sehingga bisa diuji tanpa database atau aplikasi berjalan.                                                                                                                                                                                                                                                                                                                                                          | ✅                                                                  | Unit test memakai input statis atau SQLite in-memory                                                                                                                         |
 | NFR-9.1.3  | Data input **tidak diubah di tempat** (immutability). Fungsi menerima referensi dan mengembalikan nilai baru, misalnya `aggregate_slice_metrics(&[Value]) -> Value`. Di frontend, state diperbarui dengan salinan baru (`new Set(...)`, spread), bukan mutasi.                                                                                                                                                                                                                               | ✅ (`withMember()` / `toggleMember()` untuk state `Set`)            | Code review                                                                                                                                                                  |
 | NFR-9.1.4  | Transformasi koleksi **wajib** memakai **higher-order function** (`map`, `filter`, `reduce`/`fold`, `collect`, `flat_map`, `zip`), bukan loop `for` yang mengubah variabel luar.                                                                                                                                                                                                                                                                                                             | ✅                                                                  | Code review + pemeriksaan NFR-9.1.8; target untuk FR-9.4.2, FR-9.6.2, FR-9.6.3                                                                                               |
-| NFR-9.1.5  | Kegagalan direpresentasikan sebagai nilai (`Result<T, E>` / `Option<T>` di Rust, `CommandError { code, message }` ke frontend), bukan `panic!`, `todo!()`, atau `unwrap()` pada data dari luar.                                                                                                                                                                                                                                                                                              | ✅                                                                  | `plot_api.rs` kini mengembalikan `Err` yang menyebut command pengganti (ISU-9.2)                                                                                             |
+| NFR-9.1.5  | Kegagalan direpresentasikan sebagai nilai (`Result<T, E>` / `Option<T>` di Rust, `CommandError { code, message }` ke frontend), bukan `panic!`, `todo!()`, atau `unwrap()` pada data dari luar.                                                                                                                                                                                                                                                                                              | ✅                                                                  | `plot_api.rs` (dulu `todo!()`) sudah dihapus (ISU-9.2)                                                                                                                       |
 | NFR-9.1.6  | **Percabangan sebagai ekspresi, bukan `if/else`.** Kode Modul 9 tidak memakai `if / else` maupun rantai `else if`. Penggantinya: **Rust** → `match` (termasuk _match guard_), kombinator `Option`/`Result` (`map`, `and_then`, `filter`, `ok_or`, `unwrap_or`, `unwrap_or_else`), operator `?`, dan `if let` tanpa `else` untuk satu pola; **TypeScript** → tabel pemetaan (`Record<K, V>` / objek fungsi), ternary sederhana satu tingkat untuk nilai, operator `??` / `?.`, dan HOF array. | ✅ (sisa `if` hanya _match guard_ Rust)                             | Pemeriksaan NFR-9.1.8 + code review                                                                                                                                          |
 | NFR-9.1.7  | **Tanpa mutasi.** Kode Modul 9 tidak memakai `let mut`, `push`/`insert` ke koleksi lokal, atau penugasan ulang variabel (`let` → `const` di TypeScript). Akumulasi dilakukan dengan `fold`/`reduce`, rekursi, atau `collect`. Pengecualian hanya untuk kebutuhan API pihak luar (misalnya builder `rusqlite`/Tauri) dan wajib diberi komentar alasannya.                                                                                                                                     | ✅ (pengecualian berkomentar: `useRef` di `AnalysePlotsDialog.tsx`) | Pemeriksaan NFR-9.1.8 + code review                                                                                                                                          |
 | NFR-9.1.8  | **Cakupan aturan NFR-9.1.6–9.1.7** adalah semua kode milik Modul 9: `src-tauri/src/modules/module_09/`, `src-tauri/src/commands/plots.rs`, `src-tauri/src/plot.rs`, dan `src/modules/module-09/`. Kode modul lain (M2, M3, dst.) **tidak** diubah. Kepatuhan diperiksa sebelum commit dengan pencarian pola terlarang (lihat 7.4).                                                                                                                                                           | ✅ (0 baris)                                                        | Bagian 7.4                                                                                                                                                                   |
@@ -287,14 +287,14 @@ let kind = match key {
 
 ### NFR-9.5 Kualitas Kode & Kesiapan Open Source
 
-| ID        | Kebutuhan                                                                                                                          | Status                                                                                             |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| NFR-9.5.1 | Kode lolos `npm run lint`, `npm run lint:rust`, `npm run format:check`, `npm run format:rust:check`.                               | ✅ wajib sebelum commit                                                                            |
-| NFR-9.5.2 | Semua unit test lolos: `cargo test --manifest-path src-tauri/Cargo.toml`.                                                          | ✅ wajib sebelum commit                                                                            |
-| NFR-9.5.3 | Command Tauri baru (bila ada) diletakkan di `src-tauri/src/commands/` dan didaftarkan di `lib.rs`; logika di `modules/module_09/`. | aturan `AGENTS.md`                                                                                 |
-| NFR-9.5.4 | Bagian `## Module 9` di rustdoc `src-tauri/src/lib.rs` diperbarui jika ada perubahan perilaku.                                     | aturan `AGENTS.md`                                                                                 |
-| NFR-9.5.5 | Tidak ada kode mati atau kontrak menyesatkan di repo (lihat ISU-9.2, ISU-9.3).                                                     | 🔶 (ISU-9.3 selesai; `plot_api.rs` sudah `#[deprecated]`, menunggu persetujuan Lead untuk dihapus) |
-| NFR-9.5.6 | Tersedia data contoh untuk mencoba fitur tanpa data pribadi: `test-data/contoh-plot.geojson`.                                      | ✅                                                                                                 |
+| ID        | Kebutuhan                                                                                                                          | Status                                                  |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| NFR-9.5.1 | Kode lolos `npm run lint`, `npm run lint:rust`, `npm run format:check`, `npm run format:rust:check`.                               | ✅ wajib sebelum commit                                 |
+| NFR-9.5.2 | Semua unit test lolos: `cargo test --manifest-path src-tauri/Cargo.toml`.                                                          | ✅ wajib sebelum commit                                 |
+| NFR-9.5.3 | Command Tauri baru (bila ada) diletakkan di `src-tauri/src/commands/` dan didaftarkan di `lib.rs`; logika di `modules/module_09/`. | aturan `AGENTS.md`                                      |
+| NFR-9.5.4 | Bagian `## Module 9` di rustdoc `src-tauri/src/lib.rs` diperbarui jika ada perubahan perilaku.                                     | aturan `AGENTS.md`                                      |
+| NFR-9.5.5 | Tidak ada kode mati atau kontrak menyesatkan di repo (lihat ISU-9.2, ISU-9.3).                                                     | ✅ (ISU-9.2 dan ISU-9.3 selesai; `plot_api.rs` dihapus) |
+| NFR-9.5.6 | Tersedia data contoh untuk mencoba fitur tanpa data pribadi: `test-data/contoh-plot.geojson`.                                      | ✅                                                      |
 
 ---
 
@@ -365,7 +365,6 @@ Jalankan: `cargo test --manifest-path src-tauri/Cargo.toml`
 | `src-tauri/src/plot.rs`                             | 8      | `reads_valid_polygon`, `each_plot_gets_distinct_uuid`, `plot_without_name_gets_default_name`, `rejects_unclosed_ring`, `rejects_swapped_coordinates`, `rejects_non_json_text`, `skips_non_polygon_geometry_without_error`, `errors_when_no_valid_plot_remains`                                                                                                                                                                                                                                                       | FR-9.1.2, FR-9.1.5                 |
 | `src-tauri/src/modules/module_09/ortho_analysis.rs` | 5      | `test_aggregate_slice_metrics_empty`, `_single_slice`, `_weighted_average`, `_tree_counts`, `multi_slice_plot_drops_slice_colour_and_class`                                                                                                                                                                                                                                                                                                                                                                          | FR-9.3.2, FR-9.8.7                 |
 | `src-tauri/src/modules/module_09/layer.rs`          | 11     | `properties_carry_plot_metrics_and_own_indicators`, `same_indicator_from_two_plugins_gets_two_fields`, `import_outcome_reports_why_nothing_was_stored`, `layer_id_depends_on_project`, `layer_name_names_the_project`, `layer_sync_follows_plots_and_only_creates_on_request`, `hex_colours_are_validated`, `fill_color_comes_first`, `module_5_class_colours_the_plot_until_it_emits_fill_color`, `plot_without_a_colour_keeps_the_neutral_default_style`, `colour_or_class_left_over_from_an_older_run_is_ignored` | FR-9.1.2, FR-9.6.3, FR-9.8.3–9.8.7 |
-| `src-tauri/src/plot_api.rs`                         | 1      | `legacy_functions_fail_without_panicking`                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | NFR-9.1.5, ISU-9.2                 |
 
 Frontend (Vitest) — jalankan: `npm run test:unit`
 
@@ -461,6 +460,8 @@ rg -n -g '*.ts' -g '*.tsx' '\belse\b|^\s*let\s|\bfor\s*\(|\.push\(' src/modules/
   | `analyze_plot`        | `analyse_plots_from_ortho`                                                 |
   | `get_plot_statistics` | `list_plot_indicators` / `modules::module_09::indicators::list_indicators` |
 
+- **Status:** ✅ (b) lalu (a) selesai: `plot_api.rs` dan `pub mod plot_api` di `lib.rs` dihapus (Issue #230).
+
 - **Yang memutuskan:** kelompok Modul 9 bersama Lead.
 - **Status:** 🔶 (b) selesai: ketiga fungsi bertanda `#[deprecated]` dan mengembalikan `Err` yang menyebut penggantinya (tidak lagi `todo!()`). (a) menunggu persetujuan Lead.
 
@@ -496,27 +497,27 @@ rg -n -g '*.ts' -g '*.tsx' '\belse\b|^\s*let\s|\bfor\s*\(|\.push\(' src/modules/
 
 ### Ringkasan Isu
 
-| ID      | Judul                         | Keputusan                        | Status         | Yang memutuskan    |
-| ------- | ----------------------------- | -------------------------------- | -------------- | ------------------ |
-| ISU-9.1 | `Module09Page` duplikat       | (a) halaman dan menu dihapus     | ✅             | Project Lead       |
-| ISU-9.2 | `plot_api.rs` masih `todo!()` | (b) lalu (a)                     | 🔶 (b) selesai | Kelompok M9 + Lead |
-| ISU-9.3 | `PlotBoundaryManager` lama    | (a), `parse_plots` dipertahankan | ✅             | Kelompok M9 + Lead |
-| ISU-9.4 | Session image belum dipotong  | (c) + (a), (b) diajukan          | 🔶             | Kelompok M9; M4–M6 |
+| ID      | Judul                         | Keputusan                        | Status                 | Yang memutuskan    |
+| ------- | ----------------------------- | -------------------------------- | ---------------------- | ------------------ |
+| ISU-9.1 | `Module09Page` duplikat       | (a) halaman dan menu dihapus     | ✅                     | Project Lead       |
+| ISU-9.2 | `plot_api.rs` masih `todo!()` | (b) lalu (a)                     | ✅ (b) dan (a) selesai | Kelompok M9 + Lead |
+| ISU-9.3 | `PlotBoundaryManager` lama    | (a), `parse_plots` dipertahankan | ✅                     | Kelompok M9 + Lead |
+| ISU-9.4 | Session image belum dipotong  | (c) + (a), (b) diajukan          | 🔶                     | Kelompok M9; M4–M6 |
 
 ---
 
 ## 9. Ringkasan Status
 
-| Fitur                        | Status | Pekerjaan tersisa                                                                     |
-| ---------------------------- | ------ | ------------------------------------------------------------------------------------- |
-| FR-9.1 Plot Definition       | ✅     | —                                                                                     |
-| FR-9.2 Area Calculation      | ✅     | —                                                                                     |
-| FR-9.3 Analysis by Plot      | ✅     | Aktifkan kembali session image setelah ada cek irisan footprint (ISU-9.4)             |
-| FR-9.4 Plot Statistics       | ✅     | —                                                                                     |
-| FR-9.5 Multi-Plot Comparison | ✅     | —                                                                                     |
-| FR-9.6 Plot Ranking          | ✅     | —                                                                                     |
-| FR-9.7 Plot Summary          | ✅     | —                                                                                     |
-| FR-9.8 Plot Layer di Peta    | ✅     | —                                                                                     |
-| NFR-9.1 Functional Thinking  | ✅     | —                                                                                     |
-| NFR-9.5 Kualitas Kode        | 🔶     | Hapus `plot_api.rs` setelah Lead setuju (ISU-9.2). UT-1–UT-3 ✅ (`npm run test:unit`) |
-| Verifikasi manual (7.3)      | 🔲     | Jalankan UM-1 s.d. UM-11 di aplikasi (`npm run tauri dev`)                            |
+| Fitur                        | Status | Pekerjaan tersisa                                                         |
+| ---------------------------- | ------ | ------------------------------------------------------------------------- |
+| FR-9.1 Plot Definition       | ✅     | —                                                                         |
+| FR-9.2 Area Calculation      | ✅     | —                                                                         |
+| FR-9.3 Analysis by Plot      | ✅     | Aktifkan kembali session image setelah ada cek irisan footprint (ISU-9.4) |
+| FR-9.4 Plot Statistics       | ✅     | —                                                                         |
+| FR-9.5 Multi-Plot Comparison | ✅     | —                                                                         |
+| FR-9.6 Plot Ranking          | ✅     | —                                                                         |
+| FR-9.7 Plot Summary          | ✅     | —                                                                         |
+| FR-9.8 Plot Layer di Peta    | ✅     | —                                                                         |
+| NFR-9.1 Functional Thinking  | ✅     | —                                                                         |
+| NFR-9.5 Kualitas Kode        | ✅     | `plot_api.rs` dihapus (ISU-9.2). UT-1–UT-3 ✅ (`npm run test:unit`)       |
+| Verifikasi manual (7.3)      | 🔲     | Jalankan UM-1 s.d. UM-11 di aplikasi (`npm run tauri dev`)                |

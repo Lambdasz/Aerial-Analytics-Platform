@@ -2,13 +2,14 @@
 
 ## Supported Versions
 
-This project is pre-1.0 and under active development. Only the latest commit on `main` is
-supported with security fixes; there are no maintained release branches.
+The project is under active development. Security fixes land on `main` and ship in the next
+release; there are no maintained release branches, so older releases are not patched.
 
-| Version         | Supported |
-| --------------- | --------- |
-| `main` (latest) | ✅        |
-| Anything else   | ❌        |
+| Version                                                                                 | Supported |
+| --------------------------------------------------------------------------------------- | --------- |
+| [Latest release](https://github.com/Lambdasz/Aerial-Analytics-Platform/releases/latest) | ✅        |
+| `main` (latest)                                                                         | ✅        |
+| Older releases                                                                          | ❌        |
 
 ## Reporting a Vulnerability
 
@@ -35,8 +36,9 @@ issue.
 
 - The Tauri core application and its Rust `#[tauri::command]` handlers.
 - The capability/ACL configuration (`src-tauri/capabilities/default.json`) and how it's applied.
-- The plugin boundary — including plugins that shell out to or embed Python — and whether a failing or
-  malicious plugin can affect the stability or security of the core app.
+- The plugin boundary (plugin `.zip` installation, subprocess execution, model weight downloads) and
+  whether a failing or malicious plugin can affect the stability or security of the core app.
+- The plugins in this repository's `plugins/` directory.
 - Handling of user-supplied imagery, project files, and any other untrusted input.
 
 **Out of scope:**

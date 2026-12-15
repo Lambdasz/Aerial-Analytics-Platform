@@ -21,9 +21,17 @@
 //!
 //! # Functional Core / Imperative Shell
 //!
-//! Overlap tests, mask sampling and metric building are pure. SQLite reads and
-//! writes and PNG decoding are the shell at the bottom; the mask is decoded
-//! once per run and without holding the database lock.
+//! Overlap tests, mask sampling and metric building are pure. Database reads
+//! and writes and PNG decoding are the shell at the bottom; the mask is
+//! decoded once per run and without holding the database lock.
+//!
+//! # Storage
+//!
+//! Stored runs (`plugin_image_result`), orthomosaics (`ortho_image`) and plots
+//! are read with Diesel through [`with_orm`] (tables in
+//! [`super::orm_schema`], rows in [`super::orm_struct`]). Flight photos and
+//! their sessions belong to Module 1 and are read through its
+//! [`SessionStore`].
 //!
 //! Follows NFR-9.1.6–9.1.7 (`src/modules/module-09/REQUIREMENTS.md`):
 //! branching uses `match` and combinators, collections are built with
@@ -32,19 +40,25 @@
 use std::path::Path;
 use std::sync::Mutex;
 
+use diesel::prelude::*;
+use diesel::sqlite::SqliteConnection;
 use image::{GrayAlphaImage, LumaA};
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::models::photo_frame::PhotoFrame;
+use crate::models::Image;
 use crate::modules::module_01::error::SessionError;
-use crate::modules::module_01::flight_session::get_image;
 use crate::modules::module_01::footprint::footprint_for;
+use crate::modules::module_01::orm::SessionStore;
+use crate::modules::module_09::db_io::with_orm;
 use crate::modules::module_09::indicators::{normalise_indicators, save_indicators};
+use crate::modules::module_09::orm_schema::{ortho_image, plugin_image_result};
+use crate::modules::module_09::orm_struct::{OrthoSourceRow, PluginResultRow};
 use crate::modules::module_09::ortho_analysis::PlotAnalysisOutcome;
-use crate::modules::module_09::plots::{get_plot, PlotError, PlotRecord};
+use crate::modules::module_09::plots::{load_plot, PlotError, PlotRecord};
 use crate::plugin_manager::error::CommandError;
 use crate::plugin_manager::result_store::ImagePluginResult;
 
@@ -68,9 +82,6 @@ const PASSTHROUGH_KEYS: [&str; 5] = [
 /// Other names plugins give the coverage percentage. Written as well when the
 /// run had them, so a plot keeps the indicator names of that plugin.
 const COVERAGE_ALIASES: [&str; 2] = ["vegetation_coverage_pct", "vegetation_pct"];
-
-const RESULT_COLUMNS: &str =
-    "id, image_id, session_id, plugin_id, execution_id, metrics, artifacts, created_at";
 
 // ============================================================================
 // DTOs
@@ -514,7 +525,7 @@ fn measure_plot(
 }
 
 // ============================================================================
-// 2. IMPERATIVE SHELL (SQLite, mask file)
+// 2. IMPERATIVE SHELL (SQLite through Diesel and SessionStore, mask file)
 // ============================================================================
 
 fn command_error(code: &str, message: impl Into<String>) -> CommandError {
@@ -528,53 +539,35 @@ fn db_error(error: PlotError) -> CommandError {
     command_error("DB_ERROR", error.to_string())
 }
 
-/// Runs `work` with the shared connection locked. Impure.
-fn with_conn<T>(
-    db: &Mutex<Connection>,
-    work: impl FnOnce(&Connection) -> Result<T, CommandError>,
-) -> Result<T, CommandError> {
-    let conn = db.lock().map_err(|_| {
-        command_error(
-            "STATE_ERROR",
-            "Database lock poisoned while reading plugin results",
-        )
-    })?;
-    work(&conn)
-}
-
-fn row_to_result(row: &Row) -> rusqlite::Result<ImagePluginResult> {
-    let metrics: String = row.get(5)?;
-    let artifacts: String = row.get(6)?;
-    Ok(ImagePluginResult {
-        id: row.get(0)?,
-        image_id: row.get(1)?,
-        session_id: row.get(2)?,
-        plugin_id: row.get(3)?,
-        execution_id: row.get(4)?,
-        metrics: serde_json::from_str(&metrics).unwrap_or(Value::Object(Map::new())),
-        artifacts: serde_json::from_str(&artifacts).unwrap_or(Value::Object(Map::new())),
-        created_at: row.get(7)?,
-    })
+fn lock_error() -> CommandError {
+    command_error(
+        "STATE_ERROR",
+        "Database lock poisoned while reading plugin results",
+    )
 }
 
 /// Every stored run, newest first. Impure.
-fn load_results(conn: &Connection) -> Result<Vec<ImagePluginResult>, PlotError> {
-    Ok(conn
-        .prepare(&format!(
-            "SELECT {RESULT_COLUMNS} FROM plugin_image_result ORDER BY created_at DESC"
-        ))?
-        .query_map([], row_to_result)?
-        .collect::<Result<Vec<_>, _>>()?)
+fn load_results(db: &mut SqliteConnection) -> Result<Vec<ImagePluginResult>, PlotError> {
+    Ok(plugin_image_result::table
+        .order(plugin_image_result::created_at.desc())
+        .select(PluginResultRow::as_select())
+        .load(db)?
+        .into_iter()
+        .map(PluginResultRow::into_result)
+        .collect())
 }
 
-fn load_result(conn: &Connection, id: &str) -> Result<Option<ImagePluginResult>, PlotError> {
-    Ok(conn
-        .query_row(
-            &format!("SELECT {RESULT_COLUMNS} FROM plugin_image_result WHERE id = ?1"),
-            params![id],
-            row_to_result,
-        )
-        .optional()?)
+/// One stored run by id. Impure.
+fn load_result(
+    db: &mut SqliteConnection,
+    id: &str,
+) -> Result<Option<ImagePluginResult>, PlotError> {
+    Ok(plugin_image_result::table
+        .find(id)
+        .select(PluginResultRow::as_select())
+        .first(db)
+        .optional()?
+        .map(PluginResultRow::into_result))
 }
 
 fn file_name(path: &str) -> String {
@@ -584,110 +577,102 @@ fn file_name(path: &str) -> String {
         .map_or_else(|| path.to_string(), str::to_string)
 }
 
-/// The flight photo `image_id` names, with its Module 1 footprint and frame. Impure.
-fn image_source(conn: &Connection, image_id: &str) -> Result<Option<ResultSource>, PlotError> {
-    match Uuid::parse_str(image_id).ok().map(|id| get_image(conn, id)) {
+/// The turn of a flight photo about its centre, when it has a position and a
+/// heading. Pure.
+fn photo_frame(image: &Image) -> Option<PhotoFrame> {
+    image
+        .location_lon
+        .zip(image.location_lat)
+        .zip(image.heading_deg)
+        .map(|((center_lon, center_lat), rotation_deg)| PhotoFrame {
+            center_lon,
+            center_lat,
+            rotation_deg,
+        })
+}
+
+/// Project of a Module 1 session; `None` once the session is gone. Impure.
+fn session_project_id(store: &SessionStore, session_id: Uuid) -> Result<Option<String>, PlotError> {
+    match store.get_session(session_id) {
+        Ok(session) => Ok(Some(session.project_id.to_string())),
+        Err(SessionError::NotFound { .. }) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The flight photo `image_id` names, with its Module 1 footprint and frame,
+/// read through Module 1's [`SessionStore`]. Impure.
+fn image_source(store: &SessionStore, image_id: &str) -> Result<Option<ResultSource>, PlotError> {
+    match Uuid::parse_str(image_id).ok().map(|id| store.get_image(id)) {
         None | Some(Err(SessionError::ImageNotFound { .. })) => Ok(None),
-        Some(Err(error)) => Err(PlotError(error.to_string())),
-        Some(Ok(image)) => {
-            let project_id: Option<String> = conn
-                .query_row(
-                    "SELECT project_id FROM session WHERE id = ?1",
-                    params![image.session_id.to_string()],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            let frame = image
-                .location_lon
-                .zip(image.location_lat)
-                .zip(image.heading_deg)
-                .map(|((center_lon, center_lat), rotation_deg)| PhotoFrame {
-                    center_lon,
-                    center_lat,
-                    rotation_deg,
-                });
-            Ok(Some(ResultSource {
+        Some(Err(error)) => Err(error.into()),
+        Some(Ok(image)) => session_project_id(store, image.session_id).map(|project_id| {
+            Some(ResultSource {
                 name: file_name(&image.file_path),
                 kind: SourceKind::Image,
                 project_id,
                 footprint: footprint_for(&image),
-                frame,
-            }))
-        }
+                frame: photo_frame(&image),
+            })
+        }),
     }
 }
 
 /// The orthomosaic `image_id` names, with its stored bounds. Impure.
-fn ortho_source(conn: &Connection, image_id: &str) -> Result<Option<ResultSource>, PlotError> {
-    type OrthoRow = (
-        String,
-        Option<String>,
-        Option<f64>,
-        Option<f64>,
-        Option<f64>,
-        Option<f64>,
-    );
-    let row: Option<OrthoRow> = conn
-        .query_row(
-            "SELECT filename, project_id, bounds_west, bounds_south, bounds_east, bounds_north \
-             FROM ortho_image WHERE id = ?1",
-            params![image_id],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                ))
-            },
-        )
-        .optional()?;
-    Ok(row.map(|(name, project_id, west, south, east, north)| {
-        let footprint = match (west, south, east, north) {
-            (Some(w), Some(s), Some(e), Some(n)) if aap_geo::bounds_valid([w, s, e, n]) => {
-                Some([w, s, e, n])
-            }
-            _ => None,
-        };
-        ResultSource {
-            name,
+fn ortho_source(
+    db: &mut SqliteConnection,
+    image_id: &str,
+) -> Result<Option<ResultSource>, PlotError> {
+    Ok(ortho_image::table
+        .find(image_id)
+        .select(OrthoSourceRow::as_select())
+        .first(db)
+        .optional()?
+        .map(|row| ResultSource {
+            footprint: row.bounds(),
+            name: row.filename,
             kind: SourceKind::Orthomosaic,
-            project_id,
-            footprint,
+            project_id: row.project_id,
             frame: None,
-        }
-    }))
+        }))
 }
 
-fn result_source(conn: &Connection, image_id: &str) -> Result<Option<ResultSource>, PlotError> {
-    match image_source(conn, image_id)? {
+/// The flight photo or, failing that, the orthomosaic a run belongs to. Impure.
+fn result_source(
+    conn: &Connection,
+    store: &SessionStore,
+    image_id: &str,
+) -> Result<Option<ResultSource>, PlotError> {
+    match image_source(store, image_id)? {
         Some(source) => Ok(Some(source)),
-        None => ortho_source(conn, image_id),
+        None => with_orm(conn, |db| ortho_source(db, image_id)),
     }
 }
 
 /// Stored runs with a vegetation mask whose footprint overlaps at least one of
 /// `plot_ids`, newest first. Runs of another project, and runs whose photo or
 /// orthomosaic no longer exists, are left out. Impure (SQLite).
-pub fn list_matching_results(
+pub(crate) fn list_matching_results(
     conn: &Connection,
+    store: &SessionStore,
     plot_ids: &[String],
     project_id: Option<&str>,
 ) -> Result<Vec<MatchingPluginResult>, PlotError> {
-    let plots: Vec<PlotRecord> = plot_ids
-        .iter()
-        .map(|id| get_plot(conn, id))
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .flatten()
-        .collect();
-    let candidates = load_results(conn)?
+    let (plots, results) = with_orm(conn, |db| {
+        let plots = plot_ids
+            .iter()
+            .map(|id| load_plot(db, id))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((
+            plots.into_iter().flatten().collect::<Vec<PlotRecord>>(),
+            load_results(db)?,
+        ))
+    })?;
+    let candidates = results
         .into_iter()
         .filter_map(|result| vegetation_mask_artifact(&result.artifacts).map(|mask| (result, mask)))
         .map(|(result, mask)| {
-            result_source(conn, &result.image_id)
+            result_source(conn, store, &result.image_id)
                 .map(|source| source.map(|source| (result, mask, source)))
         })
         .collect::<Result<Vec<_>, PlotError>>()?;
@@ -701,10 +686,11 @@ pub fn list_matching_results(
 
 fn load_analysis_inputs(
     conn: &Connection,
+    store: &SessionStore,
     plot_ids: &[String],
     result_id: &str,
 ) -> Result<AnalysisInputs, CommandError> {
-    let result = load_result(conn, result_id)
+    let result = with_orm(conn, |db| load_result(db, result_id))
         .map_err(db_error)?
         .ok_or_else(|| {
             command_error(
@@ -718,7 +704,7 @@ fn load_analysis_inputs(
             "This plugin result has no vegetation mask, so it cannot be measured per plot",
         )
     })?;
-    let source = result_source(conn, &result.image_id)
+    let source = result_source(conn, store, &result.image_id)
         .map_err(db_error)?
         .ok_or_else(|| {
             command_error(
@@ -732,14 +718,17 @@ fn load_analysis_inputs(
             "This plugin result has no georeferenced footprint",
         )
     })?;
-    let plots = plot_ids
-        .iter()
-        .map(|id| match get_plot(conn, id) {
-            Ok(Some(plot)) => Ok(plot),
-            Ok(None) => Err(format!("{id}: plot not found")),
-            Err(error) => Err(format!("{id}: {error}")),
-        })
-        .collect();
+    let plots = with_orm(conn, |db| {
+        Ok(plot_ids
+            .iter()
+            .map(|id| match load_plot(db, id) {
+                Ok(Some(plot)) => Ok(plot),
+                Ok(None) => Err(format!("{id}: plot not found")),
+                Err(error) => Err(format!("{id}: {error}")),
+            })
+            .collect())
+    })
+    .map_err(db_error)?;
     Ok(AnalysisInputs {
         result,
         mask_path: mask.file_path,
@@ -765,14 +754,19 @@ fn read_mask(path: &Path) -> Result<GrayAlphaImage, CommandError> {
 
 /// Measures every plot on the vegetation mask of stored run `result_id` and
 /// saves the indicators as the latest values of that run's plugin. Plots the
-/// mask does not reach are reported as skipped. The database lock is not held
-/// while the mask is decoded and sampled. Impure (SQLite + mask file).
-pub fn analyse_plots_from_existing_result_impl(
+/// mask does not reach are reported as skipped. The database lock is held
+/// only while reading and while saving, not while the mask is decoded and
+/// sampled. Impure (SQLite + mask file).
+pub(crate) fn analyse_plots_from_existing_result_impl(
     db: &Mutex<Connection>,
+    store: &SessionStore,
     plot_ids: &[String],
     result_id: &str,
 ) -> Result<PlotAnalysisOutcome, CommandError> {
-    let inputs = with_conn(db, |conn| load_analysis_inputs(conn, plot_ids, result_id))?;
+    let inputs = db
+        .lock()
+        .map_err(|_| lock_error())
+        .and_then(|conn| load_analysis_inputs(&conn, store, plot_ids, result_id))?;
     let mask = read_mask(Path::new(&inputs.mask_path))?;
     let measured: Vec<Result<(PlotRecord, Value), String>> = inputs
         .plots
@@ -785,13 +779,13 @@ pub fn analyse_plots_from_existing_result_impl(
         })
         .collect();
     let result = inputs.result;
-    let outcomes: Vec<Result<(), String>> = with_conn(db, |conn| {
-        Ok(measured
+    let outcomes: Vec<Result<(), String>> = db.lock().map_err(|_| lock_error()).map(|conn| {
+        measured
             .into_iter()
             .map(|entry| {
                 entry.and_then(|(plot, metrics)| {
                     save_indicators(
-                        conn,
+                        &conn,
                         &plot.id,
                         &result.plugin_id,
                         result.execution_id.as_deref(),
@@ -801,7 +795,7 @@ pub fn analyse_plots_from_existing_result_impl(
                     .map_err(|error| format!("{}: {error}", plot.name))
                 })
             })
-            .collect())
+            .collect()
     })?;
     let successful_plots = outcomes.iter().filter(|outcome| outcome.is_ok()).count();
     Ok(PlotAnalysisOutcome {
@@ -815,7 +809,6 @@ pub fn analyse_plots_from_existing_result_impl(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::Image;
     use crate::modules::module_01::flight_session::{init_schema, insert_image};
     use crate::modules::module_01::test_support::{seed_project, seed_session};
     use crate::modules::module_09::indicators::{list_indicators, migrate_indicator_schema};
@@ -860,6 +853,11 @@ mod tests {
         migrate_result_schema(&conn).unwrap();
         conn.execute(ORTHO_DDL, []).unwrap();
         conn
+    }
+
+    /// Module 1's store on the same database file as `conn`.
+    fn store_for(conn: &Connection) -> SessionStore {
+        SessionStore::new(conn.path().expect("test database file").into())
     }
 
     fn add_plot(conn: &Connection, project: &str, name: &str, geometry: Value) -> PlotRecord {
@@ -968,7 +966,7 @@ mod tests {
 
     #[test]
     fn ortho_result_is_listed_and_measured_per_plot() {
-        let conn = setup_db();
+        let (conn, _dir) = setup_db().into_parts();
         let inside = add_plot(&conn, "p1", "Plot A", square(100.0, 0.0, 100.005, 0.01));
         let outside = add_plot(&conn, "p1", "Plot B", square(102.0, 0.0, 102.01, 0.01));
         conn.execute(
@@ -1001,20 +999,21 @@ mod tests {
         )
         .unwrap();
         let plot_ids = [inside.id.clone(), outside.id.clone()];
+        let store = store_for(&conn);
 
-        let matches = list_matching_results(&conn, &plot_ids, Some("p1")).unwrap();
+        let matches = list_matching_results(&conn, &store, &plot_ids, Some("p1")).unwrap();
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].id, stored.id);
         assert_eq!(matches[0].source_name, "field.tif");
         assert_eq!(matches[0].source_kind, SourceKind::Orthomosaic);
         assert_eq!(matches[0].matching_plot_ids, vec![inside.id.clone()]);
-        assert!(list_matching_results(&conn, &plot_ids, Some("p2"))
+        assert!(list_matching_results(&conn, &store, &plot_ids, Some("p2"))
             .unwrap()
             .is_empty());
 
-        let (conn, _dir) = conn.into_parts();
         let db = Mutex::new(conn);
-        let outcome = analyse_plots_from_existing_result_impl(&db, &plot_ids, &stored.id).unwrap();
+        let outcome =
+            analyse_plots_from_existing_result_impl(&db, &store, &plot_ids, &stored.id).unwrap();
         assert_eq!(outcome.successful_plots, 1);
         assert_eq!(outcome.failed_plots.len(), 1);
         assert!(outcome.failed_plots[0].starts_with("Plot B"));
@@ -1031,7 +1030,7 @@ mod tests {
 
     #[test]
     fn turned_photo_mask_is_sampled_in_the_photo_frame() {
-        let conn = setup_db();
+        let (conn, _dir) = setup_db().into_parts();
         let project = seed_project(&conn, "P".into(), None).unwrap();
         let session = seed_session(&conn, project.id, None).unwrap();
         // The photo is turned 90° clockwise, so the mask's west half lies north on the map.
@@ -1091,15 +1090,16 @@ mod tests {
         )
         .unwrap();
         let plot_ids = [north.id.clone(), south.id.clone()];
+        let store = store_for(&conn);
 
-        let matches = list_matching_results(&conn, &plot_ids, Some(&project_id)).unwrap();
+        let matches = list_matching_results(&conn, &store, &plot_ids, Some(&project_id)).unwrap();
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].source_kind, SourceKind::Image);
         assert_eq!(matches[0].source_name, "DJI_0001.JPG");
 
-        let (conn, _dir) = conn.into_parts();
         let db = Mutex::new(conn);
-        let outcome = analyse_plots_from_existing_result_impl(&db, &plot_ids, &stored.id).unwrap();
+        let outcome =
+            analyse_plots_from_existing_result_impl(&db, &store, &plot_ids, &stored.id).unwrap();
         assert_eq!(outcome.successful_plots, 2);
         let conn = db.into_inner().unwrap();
         assert_eq!(coverage_of(&conn, &north), Some(100.0));
@@ -1108,7 +1108,7 @@ mod tests {
 
     #[test]
     fn a_result_without_vegetation_mask_is_refused() {
-        let conn = setup_db();
+        let (conn, _dir) = setup_db().into_parts();
         let plot = add_plot(&conn, "p1", "Plot A", square(100.0, 0.0, 100.005, 0.01));
         let stored = upsert_result(
             &conn,
@@ -1120,10 +1120,11 @@ mod tests {
             &json!({}),
         )
         .unwrap();
-        let (conn, _dir) = conn.into_parts();
+        let store = store_for(&conn);
         let db = Mutex::new(conn);
         let error = analyse_plots_from_existing_result_impl(
             &db,
+            &store,
             std::slice::from_ref(&plot.id),
             &stored.id,
         )

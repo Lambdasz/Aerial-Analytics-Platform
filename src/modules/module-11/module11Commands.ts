@@ -93,11 +93,22 @@ export function listDashboardPluginResults(
   return invoke<PluginResultRow[]>("list_dashboard_plugin_results", { projectId, limit });
 }
 
+export interface PluginExportFilter {
+  plugin?: string;
+  source?: string;
+  query?: string;
+  sinceIso?: string;
+}
+
 export interface ExportOptions {
   outputPath?: string | null;
   previewOnly?: boolean;
   /** UI language for generated text (only the HTML report has any). */
   lang?: "en" | "id";
+  /** Optional subset of CSV column keys to include. */
+  columns?: string[];
+  /** Optional active explorer filter for plugin-results CSV export. */
+  filter?: PluginExportFilter;
 }
 
 export function exportDashboardCsv(
@@ -108,6 +119,20 @@ export function exportDashboardCsv(
     projectId,
     outputPath: options.outputPath ?? null,
     previewOnly: options.previewOnly ?? false,
+    columns: options.columns ?? null,
+    filter: options.filter ?? null,
+  });
+}
+
+export function exportDashboardImagesCsv(
+  projectId: string,
+  options: ExportOptions = {},
+): Promise<string> {
+  return invoke<string>("export_dashboard_images_csv", {
+    projectId,
+    outputPath: options.outputPath ?? null,
+    previewOnly: options.previewOnly ?? false,
+    columns: options.columns ?? null,
   });
 }
 

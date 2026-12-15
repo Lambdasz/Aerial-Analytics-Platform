@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::io::Write;
 
-use crate::modules::module_03::ortho_source::jpeg_decoder_wrapper_io::decode_jpeg_with_idct_scale;
+use crate::modules::module_03::ortho_source::import_raster::jpeg_decoder_wrapper_io::decode_jpeg_with_idct_scale;
 
 #[test]
 fn test_progressive_jpeg_decodes_without_crash() {

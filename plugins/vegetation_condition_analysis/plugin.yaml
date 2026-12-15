@@ -3,7 +3,7 @@ manifest_version: 1
 metadata:
   id: vegetation-condition-analysis
   name: RGB Vegetation Condition Analysis
-  version: 1.2.1
+  version: 1.2.2
   author: Lambdasz
   license: GPL-3.0
   description: "Assesses visible vegetation condition from RGB aerial imagery: VARI green intensity,

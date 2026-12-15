@@ -186,43 +186,56 @@ fn test_resolve_executable_python_binary_missing_and_unsupported() {
 }
 
 #[test]
+fn autofill_image_metadata_returns_none_when_image_table_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::modules::module_01::orm::SessionStore::new(dir.path().join("absent.db"));
+    assert_eq!(autofill_image_metadata(&store, "/lib/any.jpg"), None);
+}
+
+#[test]
 fn test_autofill_image_metadata_from_sqlite_fixture() {
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    crate::modules::module_01::init_schema(&conn).unwrap();
+    use crate::modules::module_01::flight_session::{
+        image_from_metadata, init_schema, insert_image,
+    };
+    use crate::modules::module_01::orm::SessionStore;
 
-    let project_id = uuid::Uuid::new_v4().to_string();
-    let session_id = uuid::Uuid::new_v4().to_string();
-    let full_img_id = uuid::Uuid::new_v4().to_string();
-    let sparse_img_id = uuid::Uuid::new_v4().to_string();
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("library.db");
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    init_schema(&conn).unwrap();
 
-    conn.execute(
-        "INSERT INTO project (id, name, created_at, updated_at) VALUES (?1, 'Proj', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-        [&project_id],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO session (id, project_id, name, created_at, updated_at) VALUES (?1, ?2, 'Sess', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
-        [&session_id, &project_id],
-    )
-    .unwrap();
+    let store = SessionStore::new(db_path);
+    let project = store.create_project("Proj".into(), None).unwrap();
+    let flight = store
+        .create_session(project.id, Some("Sess".into()))
+        .unwrap();
 
-    conn.execute(
-        "INSERT INTO image (id, session_id, file_path, location_lat, location_lon, captured_at, gps_altitude_m, width, height)
-         VALUES (?1, ?2, '/lib/full.jpg', -1.25, 116.85, '2026-05-01T08:30:00', 82.5, 4000, 3000)",
-        [&full_img_id, &session_id],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO image (id, session_id, file_path)
-         VALUES (?1, ?2, '/lib/sparse.jpg')",
-        [&sparse_img_id, &session_id],
-    )
-    .unwrap();
+    let mut full_img = image_from_metadata(
+        uuid::Uuid::new_v4(),
+        flight.id,
+        "/lib/full.jpg".into(),
+        &Default::default(),
+    );
+    full_img.location_lat = Some(-1.25);
+    full_img.location_lon = Some(116.85);
+    full_img.captured_at = Some("2026-05-01T08:30:00".parse().unwrap());
+    full_img.gps_altitude_m = Some(82.5);
+    full_img.width = Some(4000);
+    full_img.height = Some(3000);
+    insert_image(&conn, &full_img).unwrap();
 
-    assert_eq!(autofill_image_metadata(&conn, "/lib/missing.jpg"), None);
-    assert_eq!(autofill_image_metadata(&conn, "/lib/sparse.jpg"), None);
+    let sparse_img = image_from_metadata(
+        uuid::Uuid::new_v4(),
+        flight.id,
+        "/lib/sparse.jpg".into(),
+        &Default::default(),
+    );
+    insert_image(&conn, &sparse_img).unwrap();
 
-    let full = autofill_image_metadata(&conn, "/lib/full.jpg").expect("metadata expected");
+    assert_eq!(autofill_image_metadata(&store, "/lib/missing.jpg"), None);
+    assert_eq!(autofill_image_metadata(&store, "/lib/sparse.jpg"), None);
+
+    let full = autofill_image_metadata(&store, "/lib/full.jpg").expect("metadata expected");
     assert_eq!(full["resolution"], serde_json::json!([4000, 3000]));
     assert_eq!(
         full["gps"],
@@ -235,12 +248,18 @@ fn test_autofill_image_metadata_from_sqlite_fixture() {
     assert_eq!(full["timestamp"], serde_json::json!("2026-05-01 08:30:00"));
 
     conn.execute(
-        "UPDATE image SET relative_altitude_m = 80.0, focal_length_35mm = 24, \
-            gsd_m = 0.03, gsd_source = 'focal_35mm' WHERE id = ?1",
-        [&full_img_id],
+        "UPDATE image SET relative_altitude_m = ?1, focal_length_35mm = ?2, \
+         gsd_m = ?3, gsd_source = ?4 WHERE id = ?5",
+        rusqlite::params![
+            80.0_f64,
+            24_i64,
+            0.03_f64,
+            "focal_35mm",
+            full_img.id.to_string()
+        ],
     )
     .unwrap();
-    let full = autofill_image_metadata(&conn, "/lib/full.jpg").expect("metadata expected");
+    let full = autofill_image_metadata(&store, "/lib/full.jpg").expect("metadata expected");
     assert_eq!(full["relative_altitude"], serde_json::json!(80.0));
     assert_eq!(full["focal_length_35mm"], serde_json::json!(24));
     assert_eq!(full["gsd_m"], serde_json::json!(0.03));

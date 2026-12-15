@@ -4,17 +4,23 @@
 //! immediately to the corresponding domain imperative shell in
 //! `crate::plugin_manager::{registry, lifecycle, executor}`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::models::background_task::{TaskSnapshot, BACKGROUND_TASK_EVENT};
+use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::assets::{self, AssetStatusDto};
 use crate::plugin_manager::error::{CommandError, PluginError};
-use crate::plugin_manager::executor::{self, JobHandleDto, JobStatusDto, StartJobRequestDto};
+use crate::plugin_manager::executor::{
+    self, JobHandleDto, JobStatusDto, RetentionPolicy, RetentionSettingsDto, RunCleanupPreviewDto,
+    RunCleanupReportDto, StartJobRequestDto,
+};
 use crate::plugin_manager::lifecycle;
 use crate::plugin_manager::models::{
     HealthStatusDto, PluginDetailsDto, PluginSummaryDto, StandardJobResultDto, TargetDescriptorDto,
 };
 use crate::plugin_manager::registry;
+use crate::plugin_manager::result_store::ResultStore;
 use crate::services::background_tasks::BackgroundTasks;
 use tauri::{Emitter, Manager};
 
@@ -124,7 +130,15 @@ pub async fn start_plugin_job(
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<JobHandleDto, CommandError> {
-    executor::start_plugin_job_internal(request, Some(app), &state).await
+    let session_store = app
+        .try_state::<SessionStore>()
+        .ok_or_else(|| CommandError {
+            code: "STATE_ERROR".to_string(),
+            message: "SessionStore state is unavailable".to_string(),
+        })?
+        .inner()
+        .clone();
+    executor::start_plugin_job_internal(request, Some(app), &state, &session_store).await
 }
 
 /// Forcibly terminates an in-flight plugin job.
@@ -224,4 +238,129 @@ pub async fn download_plugin_assets(
         code: "DOWNLOAD_RUNNING".to_string(),
         message: format!("the assets of '{plugin_id}' are already downloading"),
     })
+}
+
+/// Reads the persisted `run_retention.yaml` settings and any `AAP_JOB_RETENTION_DAYS` override.
+pub(crate) fn get_job_retention_policy_impl(
+    config_path: Option<&Path>,
+    env_raw: Option<&str>,
+) -> RetentionSettingsDto {
+    let loaded = executor::read_retention_config(config_path);
+    executor::resolve_retention_settings(&loaded, env_raw)
+}
+
+/// Persists `policy` to `run_retention.yaml` (always allowed even when an env override is active)
+/// and returns the resulting settings DTO.
+pub(crate) fn set_job_retention_policy_impl(
+    config_path: Option<&Path>,
+    env_raw: Option<&str>,
+    policy: RetentionPolicy,
+) -> Result<RetentionSettingsDto, CommandError> {
+    executor::write_retention_config(config_path, policy)?;
+    let loaded = executor::read_retention_config(config_path);
+    Ok(executor::resolve_retention_settings(&loaded, env_raw))
+}
+
+/// Computes a dry-run preview of unreferenced run folders eligible for manual cleanup.
+pub(crate) async fn preview_unreferenced_plugin_runs_impl(
+    state: &crate::AppState,
+    result_store: &ResultStore,
+    roots: &[PathBuf],
+    min_age: Duration,
+) -> Result<RunCleanupPreviewDto, CommandError> {
+    let tracker_dirs = executor::collect_tracker_output_dirs(state).await;
+    let store = result_store.clone();
+    let roots = roots.to_vec();
+    tokio::task::spawn_blocking(move || {
+        executor::preview_unreferenced_cleanup(&store, &roots, &tracker_dirs, min_age)
+    })
+    .await
+    .map_err(|err| CommandError {
+        code: "CLEANUP_PREVIEW_FAILED".to_string(),
+        message: format!("Run cleanup preview task failed: {err}"),
+    })?
+}
+
+/// Deletes unreferenced run folders older than `min_age` across `roots`.
+pub(crate) async fn cleanup_unreferenced_plugin_runs_impl(
+    state: &crate::AppState,
+    result_store: &ResultStore,
+    roots: &[PathBuf],
+    min_age: Duration,
+) -> Result<RunCleanupReportDto, CommandError> {
+    let tracker_dirs = executor::collect_tracker_output_dirs(state).await;
+    let store = result_store.clone();
+    let roots = roots.to_vec();
+    tokio::task::spawn_blocking(move || {
+        executor::execute_unreferenced_cleanup(&store, &roots, &tracker_dirs, min_age)
+    })
+    .await
+    .map_err(|err| CommandError {
+        code: "CLEANUP_FAILED".to_string(),
+        message: format!("Run cleanup task failed: {err}"),
+    })?
+}
+
+/// Returns the current plugin run-folder retention settings and `run_retention.yaml` status.
+#[tauri::command]
+pub async fn get_job_retention_policy() -> Result<RetentionSettingsDto, CommandError> {
+    let config_path = executor::retention_config_path();
+    let env_raw = std::env::var(executor::JOB_RETENTION_ENV).ok();
+    tokio::task::spawn_blocking(move || {
+        get_job_retention_policy_impl(config_path.as_deref(), env_raw.as_deref())
+    })
+    .await
+    .map_err(|err| CommandError {
+        code: "STATE_ERROR".to_string(),
+        message: format!("Failed to read retention settings: {err}"),
+    })
+}
+
+/// Persists the automatic plugin run-folder retention policy (`7_days`, `30_days`, `never`).
+#[tauri::command]
+pub async fn set_job_retention_policy(
+    policy: RetentionPolicy,
+) -> Result<RetentionSettingsDto, CommandError> {
+    let config_path = executor::retention_config_path();
+    let env_raw = std::env::var(executor::JOB_RETENTION_ENV).ok();
+    tokio::task::spawn_blocking(move || {
+        set_job_retention_policy_impl(config_path.as_deref(), env_raw.as_deref(), policy)
+    })
+    .await
+    .map_err(|err| CommandError {
+        code: "STATE_ERROR".to_string(),
+        message: format!("Failed to save retention settings: {err}"),
+    })?
+}
+
+/// Previews how many unreferenced run folders and bytes manual cleanup would delete.
+#[tauri::command]
+pub async fn preview_unreferenced_plugin_runs(
+    state: tauri::State<'_, crate::AppState>,
+    result_store: tauri::State<'_, ResultStore>,
+) -> Result<RunCleanupPreviewDto, CommandError> {
+    let roots = executor::default_cleanup_roots();
+    preview_unreferenced_plugin_runs_impl(
+        &state,
+        &result_store,
+        &roots,
+        executor::MANUAL_CLEANUP_MIN_AGE,
+    )
+    .await
+}
+
+/// Deletes unreferenced run folders (protecting DB references, in-session jobs, and recent folders).
+#[tauri::command]
+pub async fn cleanup_unreferenced_plugin_runs(
+    state: tauri::State<'_, crate::AppState>,
+    result_store: tauri::State<'_, ResultStore>,
+) -> Result<RunCleanupReportDto, CommandError> {
+    let roots = executor::default_cleanup_roots();
+    cleanup_unreferenced_plugin_runs_impl(
+        &state,
+        &result_store,
+        &roots,
+        executor::MANUAL_CLEANUP_MIN_AGE,
+    )
+    .await
 }
