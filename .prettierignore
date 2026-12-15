@@ -8,7 +8,7 @@ map_storage
 .venv*
 plugins/plugin_state.yaml
 # Verbatim GPL-3.0 text: never reflow legal text with Prettier
-LICENSE.md
+LICENSE
 
 site/robots.txt
 site/sitemap.xml
