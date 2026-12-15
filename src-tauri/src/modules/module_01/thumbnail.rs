@@ -201,12 +201,9 @@ fn has_letterbox_bands(luma: &image::GrayImage) -> bool {
         return false;
     }
     let mean = |x0: u32, y0: u32, x1: u32, y1: u32| -> f64 {
-        let mut sum = 0u64;
-        for y in y0..y1 {
-            for x in x0..x1 {
-                sum += u64::from(luma.get_pixel(x, y).0[0]);
-            }
-        }
+        let sum: u64 = (y0..y1)
+            .flat_map(|y| (x0..x1).map(move |x| u64::from(luma.get_pixel(x, y).0[0])))
+            .sum();
         sum as f64 / f64::from((x1 - x0) * (y1 - y0))
     };
     let band_h = (height / 16).max(1);
