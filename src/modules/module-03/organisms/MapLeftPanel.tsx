@@ -5,25 +5,20 @@ import { AoiToolbar } from "./AoiToolbar";
 import { SpResultListPanel } from "./SpResultListPanel";
 import { PlotAnalyticsPanel } from "../../module-09/PlotAnalyticsPanel";
 import { MapSearchBar } from "../molecules/MapSearchBar";
-import { FlightSessionSelector } from "../molecules/FlightSessionSelector";
 import L from "leaflet";
 
 import type { AoiFeature } from "../types/aoi";
 import type { LayerState, AnnotationFeature, SpatialGeometry } from "../types/layer";
 import type { DroneImageMetadata } from "../types/marker";
-import type { SessionPhotoSummary, SessionSelection } from "../types/session";
+import type { SessionPhotoSummary } from "../types/session";
 import type { EntityCreateScope } from "../lib/sessionOverlays";
 import { useI18n } from "../../../lib/i18n";
 
 interface MapLeftPanelProps {
   map: L.Map | null;
   activeProjectId: string | null;
+  /** Active flight sessions of the project; the Gallery groups their photos under these names. */
   sessions: ReadonlyArray<SessionPhotoSummary>;
-  archivedSessionCount: number;
-  defaultSessionId: string | null;
-  selection: SessionSelection;
-  onChangeSelection: (next: SessionSelection) => void;
-  isLoadingSessions?: boolean;
   sessionLayers: ReadonlyArray<LayerState>;
   aoiLayers: ReadonlyArray<LayerState>;
   annotationLayers: ReadonlyArray<LayerState>;
@@ -59,11 +54,6 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
   map,
   activeProjectId,
   sessions,
-  archivedSessionCount,
-  defaultSessionId,
-  selection,
-  onChangeSelection,
-  isLoadingSessions,
   sessionLayers,
   aoiLayers,
   annotationLayers,
@@ -220,16 +210,6 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
               </div>
             ))}
           </div>
-
-          <FlightSessionSelector
-            activeProjectId={activeProjectId}
-            sessions={sessions}
-            archivedSessionCount={archivedSessionCount}
-            defaultSessionId={defaultSessionId}
-            selection={selection}
-            onChangeSelection={onChangeSelection}
-            isLoading={isLoadingSessions}
-          />
         </div>
 
         <div
@@ -311,7 +291,7 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
               padding: "15px",
             }}
           >
-            <PlotAnalyticsPanel />
+            <PlotAnalyticsPanel activeProjectId={activeProjectId} />
           </div>
           <div
             className="no-scrollbar"
@@ -322,7 +302,7 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
               padding: "15px",
             }}
           >
-            <ImageGallerySidebar map={map} markers={markers} />
+            <ImageGallerySidebar map={map} markers={markers} sessions={sessions} />
           </div>
         </div>
       </div>

@@ -8,6 +8,7 @@ import {
   filterOrthosForProject,
   filterSessionPhotos,
   flightSessionLayerId,
+  groupGalleryPhotosBySession,
   groupMarkersBySession,
   parseFlightSessionLayerId,
 } from "./sessionLayers";
@@ -128,5 +129,63 @@ describe("sessionLayers pure helpers", () => {
     expect(filterOrthosForProject(orthos, "proj_a").map((o) => o.id)).toEqual(["ortho_1"]);
     expect(filterOrthosForProject(orthos, "proj_new")).toEqual([]);
     expect(filterOrthosForProject(orthos, null)).toEqual([]);
+  });
+});
+
+describe("groupGalleryPhotosBySession", () => {
+  const surveySessions: SessionPhotoSummary[] = [
+    {
+      session_id: "ses_b",
+      project_id: "proj_a",
+      name: "Survei Blok B",
+      created_at: "2026-12-12T10:00:00Z",
+      geotagged_photo_count: 1,
+      total_photo_count: 1,
+    },
+    {
+      session_id: "ses_a",
+      project_id: "proj_a",
+      name: "Survei Blok A",
+      created_at: "2026-12-10T10:00:00Z",
+      geotagged_photo_count: 2,
+      total_photo_count: 2,
+    },
+    {
+      session_id: "ses_empty",
+      project_id: "proj_a",
+      name: "Survei kosong",
+      created_at: "2026-12-01T10:00:00Z",
+      geotagged_photo_count: 0,
+      total_photo_count: 0,
+    },
+  ];
+
+  it("puts each photo under its session name, in session order, keeping photo order", () => {
+    const photos = [
+      makeMarker("a1", "ses_a", "A1.JPG"),
+      makeMarker("b1", "ses_b", "B1.JPG"),
+      makeMarker("a2", "ses_a", "A2.JPG"),
+    ];
+    const groups = groupGalleryPhotosBySession(photos, surveySessions);
+    expect(groups.map((group) => [group.name, group.markers.map((m) => m.image_id)])).toEqual([
+      ["Survei Blok B", ["b1"]],
+      ["Survei Blok A", ["a1", "a2"]],
+    ]);
+  });
+
+  it("leaves out sessions without photos and collects unknown sessions last", () => {
+    const orphan = { ...makeMarker("x1", "ses_gone", "X1.JPG") };
+    const noSession = { ...makeMarker("x2", "", "X2.JPG"), session_id: null };
+    const groups = groupGalleryPhotosBySession(
+      [orphan, makeMarker("a1", "ses_a", "A1.JPG"), noSession],
+      surveySessions,
+    );
+    expect(groups.map((group) => group.sessionId)).toEqual(["ses_a", null]);
+    expect(groups[1]).toMatchObject({ name: null });
+    expect(groups[1].markers.map((m) => m.image_id)).toEqual(["x1", "x2"]);
+  });
+
+  it("returns no groups without photos", () => {
+    expect(groupGalleryPhotosBySession([], surveySessions)).toEqual([]);
   });
 });

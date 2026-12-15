@@ -25,6 +25,7 @@ export const m09: Translation<typeof en> = {
   "m09.panel.emptyDescription":
     "Gambar dan simpan AOI di peta, lalu tambahkan di sini lewat Dari AOI — atau impor berkas GeoJSON.",
   "m09.panel.selectAll": "Pilih semua",
+  "m09.panel.clearAois": "Kosongkan",
   "m09.panel.showSummary": "Tampilkan ringkasan plot",
   "m09.panel.summary": "Ringkasan plot",
   "m09.panel.delete": "Hapus plot",
@@ -57,7 +58,7 @@ export const m09: Translation<typeof en> = {
   "m09.analyse.noteOrtho":
     "Orthomosaic dipotong mengikuti setiap plot terpilih dan plugin dijalankan per potongan.",
   "m09.analyse.noteSession":
-    "Foto ditempatkan pada jejak GPS-nya dan setiap plot dikirim sebagai AOI; plot di luar foto dilewati.",
+    "Setiap plot dijalankan pada fotonya sendiri, yaitu foto yang jejaknya paling banyak mencakup plot, dan dikirim sebagai AOI; plot di luar fotonya dilewati.",
   "m09.analyse.replaced": "Nilai indikator yang sudah ada untuk plugin yang sama akan diganti.",
   "m09.analyse.startingClip": "Memulai pemotongan georeferenced raster...",
   "m09.analyse.noFootprint":
@@ -75,7 +76,16 @@ export const m09: Translation<typeof en> = {
   "m09.analyse.clipNote":
     "Sub-citra plot akan dipotong (clipped) dan dibagi menjadi ubin (sliced, maks. 1024×1024 px) secara otomatis dari orthomosaic untuk mencegah lonjakan memori RAM (OOM).",
   "m09.analyse.noSessions": "Tidak ada sesi di proyek ini",
-  "m09.analyse.image": "Citra ({count} tersedia)",
+  "m09.analyse.photoPerPlot": "Foto per plot (dipilih otomatis)",
+  "m09.analyse.matching": "Mencocokkan plot dengan foto...",
+  "m09.analyse.matchOverlap": "{name} · {coverage}% plot tercakup",
+  "m09.analyse.matchNearest": "{name} · foto terdekat, berjarak {distance} m (plot tidak tercakup)",
+  "m09.analyse.choosePhoto": "Tidak ada foto bergeotag yang cocok: pilih satu",
+  "m09.analyse.noPhotoMatch": "belum ada foto yang dipilih",
+  "m09.analyse.maskChainNote":
+    "{plugin} mengukur masker vegetasi dari {producer}: masker tersimpan untuk seluruh foto dipakai ulang, jika tidak ada {producer} dijalankan pada foto terlebih dahulu. Yang dikirim ke {plugin} adalah masker tersebut, bukan foto mentah sebagai maskernya.",
+  "m09.analyse.makingMask": "Membuat masker vegetasi {photo} dengan {plugin}...",
+  "m09.analyse.maskFailed": "masker vegetasi dari {plugin} gagal: {error}",
   "m09.analyse.noImage": "Tidak ada citra yang siap dianalisis",
   "m09.analyse.progress": "{done}/{total} plot · {current}",
   "m09.analyse.starting": "memulai",
@@ -83,16 +93,4 @@ export const m09: Translation<typeof en> = {
   "m09.analyse.runAgain": "Jalankan lagi",
   "m09.analyse.run": "Jalankan analisis",
   "m09.analyse.orthoCount": "Orthomosaic ({count} tersedia)",
-  "m09.analyse.existingResults": "Hasil Tersimpan",
-  "m09.analyse.noteExisting":
-    "Memakai ulang masker vegetasi yang tersimpan tanpa menjalankan plugin lagi: masker dipotong mengikuti setiap plot dan tutupan dihitung di dalamnya.",
-  "m09.analyse.existingCount": "Hasil tersimpan ({count} cocok)",
-  "m09.analyse.noExisting":
-    "Tidak ada hasil tersimpan dengan masker vegetasi yang beririsan dengan plot terpilih. Jalankan plugin vegetasi pada foto atau orthomosaic dan tempatkan hasilnya di peta terlebih dahulu.",
-  "m09.analyse.existingSource": "Sumber: {name} ({kind})",
-  "m09.analyse.kindImage": "foto penerbangan",
-  "m09.analyse.kindOrthomosaic": "orthomosaic",
-  "m09.analyse.existingPlots_other": "{count} plot terpilih beririsan dengan hasil ini",
-  "m09.analyse.existingMetrics": "Metrik seluruh run (tidak disimpan per plot): {metrics}",
-  "m09.analyse.measuring": "Mengukur plot pada masker vegetasi tersimpan...",
 };

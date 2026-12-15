@@ -237,7 +237,7 @@ are built by the **Release** workflow when a `v*` tag is pushed (see
 ├── CONTRIBUTING.md               # Contribution guidelines
 ├── eslint.config.js              # JavaScript/TypeScript linting rules
 ├── index.html                    # HTML entry point for the web app
-├── LICENSE.md                    # GNU GPL v3.0 License
+├── LICENSE                       # GNU GPL v3.0 License
 ├── package.json                  # Node.js dependencies and scripts
 ├── package-lock.json             # Locked versions of npm dependencies
 ├── plugins/                      # Analytical plugins (Module 2: Extension System), one plugin.yaml each
@@ -352,5 +352,5 @@ are built by the **Release** workflow when a `v*` tag is pushed (see
 ├── AGENTS.md                     # AI agent instructions
 ├── CONTRIBUTING.md               # Contribution guidelines
 ├── SECURITY.md                   # Vulnerability reporting policy
-└── LICENSE.md                    # GNU GPL v3.0 License
+└── LICENSE                       # GNU GPL v3.0 License
 ```

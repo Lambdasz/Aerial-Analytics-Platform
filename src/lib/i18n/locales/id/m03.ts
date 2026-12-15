@@ -57,6 +57,7 @@ export const m03: Translation<typeof en> = {
   "m03.gallery.importOrtho": "Impor Citra Ortho (JPG/PNG)",
   "m03.gallery.orthoSection": "Foto Orthomosaic Drone",
   "m03.gallery.rasterSection": "Foto Raster (Hasil Analisis)",
+  "m03.gallery.otherSession": "Foto terbang lainnya",
   "m03.gallery.filterAll": "Semua ({count})",
   "m03.gallery.filterOrtho": "Orthomosaic ({count})",
   "m03.gallery.filterRaster": "Foto Raster ({count})",

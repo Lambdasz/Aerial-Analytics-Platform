@@ -17,7 +17,7 @@ import { localizeError } from "../../../lib/i18n/errors";
 interface UseAnnotationsOptions {
   /** Active project ID from Module 1 — isolates annotations per project. */
   activeProjectId?: string | null;
-  /** Active session selection from FlightSessionSelector. */
+  /** Active session selection from `useSessionImageMarkers` (all active sessions, or none). */
   selection?: SessionSelection;
   /** Target `(projectId, sessionId)` scope attached when creating a new annotation. */
   createScope?: EntityCreateScope;

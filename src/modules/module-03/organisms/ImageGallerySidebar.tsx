@@ -1,7 +1,9 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import type * as L from "leaflet";
 import { Button, NonIdealState, Spinner } from "@blueprintjs/core";
 import type { DroneImageMetadata } from "../types/marker";
+import type { SessionPhotoSummary } from "../types/session";
+import { groupGalleryPhotosBySession, sessionAccentColor } from "../lib/sessionLayers";
 import { isValidWgs84Bounds } from "../lib/leaflet/spatialLayerBuilder";
 import { ImportImageModal } from "./dialogs/ImportImageModal";
 import { OrthoCardItem } from "../molecules/OrthoCardItem";
@@ -17,11 +19,23 @@ interface ImageGallerySidebarProps {
   map?: L.Map | null;
   /** Session photo markers (shared with the map). */
   markers?: ReadonlyArray<DroneImageMetadata>;
+  /** Active flight sessions; the photos are grouped under their names. */
+  sessions?: ReadonlyArray<SessionPhotoSummary>;
 }
 
-export const ImageGallerySidebar: React.FC<ImageGallerySidebarProps> = ({ map, markers = [] }) => {
+const NO_SESSIONS: ReadonlyArray<SessionPhotoSummary> = [];
+
+export const ImageGallerySidebar: React.FC<ImageGallerySidebarProps> = ({
+  map,
+  markers = [],
+  sessions = NO_SESSIONS,
+}) => {
   const { t } = useI18n();
   const gallery = useGalleryImages({ map, markers });
+  const sessionGroups = useMemo(
+    () => groupGalleryPhotosBySession(markers, sessions),
+    [markers, sessions],
+  );
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -162,20 +176,41 @@ export const ImageGallerySidebar: React.FC<ImageGallerySidebarProps> = ({ map, m
                   );
                 })}
 
-                {/* Drone Flight Capture Markers */}
-                {markers.map((img) => {
-                  const isSelected =
-                    gallery.selectedId === img.image_id || gallery.activeImageId === img.image_id;
-                  return (
-                    <GalleryPhotoCard
-                      key={img.image_id}
-                      type="marker"
-                      marker={img}
-                      isSelected={isSelected}
-                      onFocus={gallery.handleFocusMarker}
-                    />
-                  );
-                })}
+                {/* Drone flight photos, grouped under their flight session */}
+                {sessionGroups.map((group) => (
+                  <div key={group.sessionId ?? "__no_session__"} className="gallery-session-group">
+                    <div className="gallery-session-header">
+                      <span
+                        className="gallery-session-dot"
+                        style={{
+                          background: group.sessionId
+                            ? sessionAccentColor(group.sessionId)
+                            : "#94a3b8",
+                        }}
+                      />
+                      <span className="gallery-session-name">
+                        {group.name ?? t("m03.gallery.otherSession")}
+                      </span>
+                      <span className="gallery-session-count">
+                        {t("m03.session.photoCount", { count: group.markers.length })}
+                      </span>
+                    </div>
+                    {group.markers.map((img) => {
+                      const isSelected =
+                        gallery.selectedId === img.image_id ||
+                        gallery.activeImageId === img.image_id;
+                      return (
+                        <GalleryPhotoCard
+                          key={img.image_id}
+                          type="marker"
+                          marker={img}
+                          isSelected={isSelected}
+                          onFocus={gallery.handleFocusMarker}
+                        />
+                      );
+                    })}
+                  </div>
+                ))}
               </div>
             )}
           </>

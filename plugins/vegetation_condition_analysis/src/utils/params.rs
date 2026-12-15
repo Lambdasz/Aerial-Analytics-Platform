@@ -46,15 +46,15 @@ pub fn number_param(parameters: &Value, key_and_fallback: (&str, f64)) -> f64 {
     }
 }
 
+/// Mengurai satu titik koordinat `[lon, lat]` dari elemen array GeoJSON.
+fn parse_lon_lat_point(pt: &Value) -> Option<(f64, f64)> {
+    let pair = pt.as_array()?;
+    Some((pair.first()?.as_f64()?, pair.get(1)?.as_f64()?))
+}
+
 /// Mengekstrak daftar titik simpul `(lon, lat)` dari irisan array koordinat GeoJSON tanpa duplikasi logika.
 fn extract_lon_lat_ring(coords: &[Value]) -> Option<Vec<(f64, f64)>> {
-    let points: Vec<(f64, f64)> = coords
-        .iter()
-        .filter_map(|pt| {
-            let pair = pt.as_array()?;
-            Some((pair.first()?.as_f64()?, pair.get(1)?.as_f64()?))
-        })
-        .collect();
+    let points: Vec<(f64, f64)> = coords.iter().filter_map(parse_lon_lat_point).collect();
     (points.len() >= 3).then_some(points)
 }
 
@@ -261,6 +261,21 @@ pub fn aoi_ring(payload: &Value) -> Option<Vec<(f64, f64)>> {
     aap_geo::aoi_ring(payload)
 }
 
+/// Mengurai serta memvalidasi satu entri objek plot pada larik JSON `plots`.
+fn parse_single_plot_request(entry: (usize, &Value)) -> std::result::Result<PlotRequest, String> {
+    let (index, item) = entry;
+    let plot_id = item["plot_id"]
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("plot_{}", index + 1));
+    let polygon = item["polygon"]
+        .as_array()
+        .ok_or_else(|| format!("plot '{plot_id}' is missing a polygon array"))?;
+    let ring = extract_lon_lat_ring(polygon)
+        .ok_or_else(|| format!("plot '{plot_id}' polygon needs at least 3 lon/lat pairs"))?;
+    Ok(PlotRequest { plot_id, ring })
+}
+
 /// Mem-parsing parameter `plots` (array YAML/JSON atau string JSON) menjadi daftar [`PlotRequest`].
 ///
 /// # Arguments
@@ -295,18 +310,6 @@ pub fn parse_plot_requests(parameters: &Value) -> std::result::Result<Vec<PlotRe
     items
         .iter()
         .enumerate()
-        .map(|(index, item)| {
-            let plot_id = item["plot_id"]
-                .as_str()
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("plot_{}", index + 1));
-            let polygon = item["polygon"]
-                .as_array()
-                .ok_or_else(|| format!("plot '{plot_id}' is missing a polygon array"))?;
-            let ring = extract_lon_lat_ring(polygon).ok_or_else(|| {
-                format!("plot '{plot_id}' polygon needs at least 3 lon/lat pairs")
-            })?;
-            Ok(PlotRequest { plot_id, ring })
-        })
+        .map(parse_single_plot_request)
         .collect()
 }

@@ -11,7 +11,10 @@
 //! The storage layer lives in [`plots`] and [`indicators`], whose queries use
 //! Diesel ([`orm_schema`], [`orm_struct`], connection in [`db_io`]); the orthomosaic
 //! analysis pipeline in [`ortho_analysis`]; reuse of stored plugin runs
-//! (vegetation masks clipped per plot) in [`existing_results`]; GeoJSON import
+//! (vegetation masks clipped per plot) in [`existing_results`]; the Flight
+//! Session source's per-plot photo choice in [`photo_matching`] and its mask
+//! chaining (a producer's vegetation mask fed to a consumer) in
+//! [`mask_chain`]; GeoJSON import
 //! tallying and the Map Explorer plot layer in [`layer`]. Tauri commands that expose them live
 //! in `crate::commands::plots`.
 //!
@@ -25,9 +28,11 @@ pub mod db_io;
 pub mod existing_results;
 pub mod indicators;
 pub mod layer;
+pub mod mask_chain;
 pub mod orm_schema;
 pub mod orm_struct;
 pub mod ortho_analysis;
+pub mod photo_matching;
 pub mod plots;
 
 pub use indicators::IndicatorRecord;

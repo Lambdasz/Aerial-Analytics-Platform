@@ -8,7 +8,13 @@ import { AnalysePlotsDialog } from "./AnalysePlotsDialog";
 import { PlotRankingCard } from "./PlotRankingCard";
 import { PlotSummaryDialog } from "./PlotSummaryDialog";
 import { RenamePlotDialog } from "./RenamePlotDialog";
-import { errorMessage, humanizeIndicator, toggleMember, withMember } from "./plotAnalytics";
+import {
+  errorMessage,
+  humanizeIndicator,
+  toggleAll,
+  toggleMember,
+  withMember,
+} from "./plotAnalytics";
 import {
   createPlotsFromAois,
   currentProjectId,
@@ -92,7 +98,12 @@ const secondaryButton = (enabled: boolean): CSSProperties => ({
  * list. It replaces the former standalone Module 9 page (ISU-9.1). Pure
  * helpers live in `plotAnalytics.ts`.
  */
-export function PlotAnalyticsPanel() {
+export function PlotAnalyticsPanel({
+  activeProjectId = null,
+}: {
+  /** The Map Explorer's active project, preselected in the Analyse dialog (Issue #276). */
+  activeProjectId?: string | null;
+}) {
   const { t } = useI18n();
   const [plots, setPlots] = useState<PlotRecord[]>([]);
   const [indicators, setIndicators] = useState<PlotIndicator[]>([]);
@@ -169,16 +180,17 @@ export function PlotAnalyticsPanel() {
         layer && setNotice(translate("m09.panel.layerUpdated", { name: layer.layer_name })),
     );
 
+  // The picker opens with nothing checked: the user chooses which AOIs become plots.
   const openAoiPicker = () => {
     setIsAoiOpen(true);
     setCheckedAois(new Set());
     getSavedAois()
-      .then((aois) => {
-        setSavedAois(aois);
-        setCheckedAois(new Set(aois.map((aoi) => aoi.properties.aoi_id)));
-      })
+      .then(setSavedAois)
       .catch((err) => setError(errorMessage(err)));
   };
+
+  const savedAoiIds = savedAois.map((aoi) => aoi.properties.aoi_id);
+  const allAoisChecked = savedAoiIds.length > 0 && savedAoiIds.every((id) => checkedAois.has(id));
 
   const createFromAois = (
     aois: AoiFeature[] = savedAois.filter((aoi) => checkedAois.has(aoi.properties.aoi_id)),
@@ -597,6 +609,17 @@ export function PlotAnalyticsPanel() {
               {t("m09.panel.noAois")}
             </div>
           )}
+          {savedAois.length > 0 && (
+            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
+              <Button
+                small
+                minimal
+                text={allAoisChecked ? t("m09.panel.clearAois") : t("m09.panel.selectAll")}
+                onClick={() => setCheckedAois((previous) => toggleAll(previous, savedAoiIds))}
+                style={{ borderRadius: 8, fontSize: 12, fontWeight: 600, color: "#475569" }}
+              />
+            </div>
+          )}
           {savedAois.map((aoi) => {
             const aoiId = aoi.properties.aoi_id;
             const isChecked = checkedAois.has(aoiId);
@@ -722,6 +745,7 @@ export function PlotAnalyticsPanel() {
       <AnalysePlotsDialog
         isOpen={isAnalyseOpen}
         plots={selectedPlots}
+        activeProjectId={activeProjectId}
         onClose={() => setIsAnalyseOpen(false)}
         onFinished={(successfulPlots) => void refreshAfterAnalysis(successfulPlots)}
       />
