@@ -20,6 +20,11 @@ use serde_json::{json, Value};
 use tauri::Emitter;
 
 use crate::modules::module_03::ortho_source::clipper::clip_orthomosaic_for_plot;
+use crate::modules::module_03::ortho_source::clipper::clipper_geometry_logic::{
+    calculate_slices, pixel_bbox_to_wgs84_bounds, polygon_to_pixel_bbox,
+};
+use crate::modules::module_03::ortho_source::clipper::clipper_struct::{PixelBBox, SliceWindow};
+use crate::modules::module_03::ortho_source::ortho_metadata_struct::StoredImageMetadata;
 use crate::modules::module_03::ortho_source::store::get_ortho_image;
 use crate::modules::module_03::MapStore;
 use crate::modules::module_09::appended;
@@ -216,6 +221,121 @@ pub fn aggregate_slice_metrics(slice_metrics: &[Value]) -> Value {
     }
 }
 
+/// Bantalan, ukuran potongan, dan tumpang tindih (piksel) yang dipakai
+/// `clip_orthomosaic_for_plot` (Modul 3) saat memotong plot menjadi slice.
+/// Bila Modul 3 mengubahnya, ukuran slice tidak lagi cocok dan
+/// [`slice_bounds`] jatuh ke titik berat plot, bukan ke posisi yang salah.
+const CLIP_PADDING_PX: u32 = 10;
+const SLICE_CHUNK_PX: u32 = 1024;
+const SLICE_OVERLAP_PX: u32 = 32;
+
+/// Pure: ukuran piksel raster orthomosaic yang bisa dipotong Modul 3, sesuai
+/// urutan sumbernya (`original.tif`, lalu `display.png` / `display.jpg`).
+fn raster_sizes(meta: &StoredImageMetadata) -> Vec<[u32; 2]> {
+    [meta.dimensions, meta.display_dimensions]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// Pure: kotak piksel satu jendela slice.
+fn window_bbox(window: &SliceWindow) -> PixelBBox {
+    PixelBBox {
+        min_col: window.col_offset,
+        min_row: window.row_offset,
+        max_col: window.col_offset + window.width,
+        max_row: window.row_offset + window.height,
+    }
+}
+
+/// Pure: batas WGS84 `[min_lon, min_lat, max_lon, max_lat]` setiap slice bila
+/// plot dipotong dari raster berukuran `[width, height]`; `None` bila jendela
+/// yang dihitung tidak cocok jumlah atau ukurannya dengan slice yang ada.
+fn slice_bounds_in_raster(
+    ring: &[[f64; 2]],
+    ortho_bounds: [[f64; 2]; 2],
+    [width, height]: [u32; 2],
+    slice_sizes: &[Option<(u32, u32)>],
+) -> Option<Vec<[f64; 4]>> {
+    let bbox = polygon_to_pixel_bbox(ring, ortho_bounds, width, height, CLIP_PADDING_PX).ok()?;
+    let windows = calculate_slices(&bbox, SLICE_CHUNK_PX, SLICE_OVERLAP_PX);
+    let sizes_match = windows.len() == slice_sizes.len()
+        && windows
+            .iter()
+            .zip(slice_sizes)
+            .all(|(window, size)| *size == Some((window.width, window.height)));
+    sizes_match.then(|| {
+        windows
+            .iter()
+            .map(|window| {
+                pixel_bbox_to_wgs84_bounds(&window_bbox(window), ortho_bounds, width, height)
+            })
+            .collect()
+    })
+}
+
+/// Pure: batas WGS84 setiap slice plot, dihitung ulang dari jendela potong
+/// Modul 3 pada raster pertama yang cocok dengan ukuran slice sebenarnya
+/// (`slice_sizes`, urutan sama dengan berkas slice). Tanpa raster yang cocok,
+/// semua `None`.
+pub fn slice_bounds(
+    ring: &[[f64; 2]],
+    ortho_bounds: [[f64; 2]; 2],
+    raster_sizes: &[[u32; 2]],
+    slice_sizes: &[Option<(u32, u32)>],
+) -> Vec<Option<[f64; 4]>> {
+    raster_sizes
+        .iter()
+        .find_map(|size| slice_bounds_in_raster(ring, ortho_bounds, *size, slice_sizes))
+        .map_or_else(
+            || vec![None; slice_sizes.len()],
+            |bounds| bounds.into_iter().map(Some).collect(),
+        )
+}
+
+/// Pure: titik berat `(lon, lat)` cincin luar plot (rumus shoelace, dihitung
+/// relatif ke titik pertama agar presisi terjaga); rata-rata titik sudut bila
+/// luasnya nol, `None` bila cincin kosong.
+pub fn ring_centroid(ring: &[[f64; 2]]) -> Option<(f64, f64)> {
+    let [origin_lon, origin_lat] = *ring.first()?;
+    let local: Vec<(f64, f64)> = ring
+        .iter()
+        .map(|[lon, lat]| (lon - origin_lon, lat - origin_lat))
+        .collect();
+    let (twice_area, sum_x, sum_y) = local.iter().zip(local.iter().cycle().skip(1)).fold(
+        (0.0, 0.0, 0.0),
+        |(area, x, y), (&(x0, y0), &(x1, y1))| {
+            let cross = x0 * y1 - x1 * y0;
+            (area + cross, x + (x0 + x1) * cross, y + (y0 + y1) * cross)
+        },
+    );
+    let count = local.len() as f64;
+    let (x, y) = match twice_area.abs() > f64::EPSILON {
+        true => (sum_x / (3.0 * twice_area), sum_y / (3.0 * twice_area)),
+        false => local.iter().fold((0.0, 0.0), |(x, y), (dx, dy)| {
+            (x + dx / count, y + dy / count)
+        }),
+    };
+    Some((origin_lon + x, origin_lat + y))
+}
+
+/// Pure: metadata citra satu slice untuk plugin (`StartJobRequestDto.metadata`).
+/// `gps` adalah pusat batas WGS84 slice, atau titik berat plot bila batas itu
+/// tidak diketahui; `resolution` adalah `[width, height]` berkas slice bila
+/// terbaca. Kunci yang tidak diketahui ditinggalkan.
+pub fn slice_metadata(
+    bounds: Option<[f64; 4]>,
+    ring: &[[f64; 2]],
+    size: Option<(u32, u32)>,
+) -> Value {
+    let gps = bounds
+        .map(aap_geo::bounds_center)
+        .or_else(|| ring_centroid(ring))
+        .map(|(lon, lat)| ("gps".to_string(), json!({ "lat": lat, "lon": lon })));
+    let resolution = size.map(|(width, height)| ("resolution".to_string(), json!([width, height])));
+    Value::Object([gps, resolution].into_iter().flatten().collect())
+}
+
 /// Pure: status job → hasil akhir, atau `None` bila job masih berjalan.
 fn job_verdict(
     job_id: &str,
@@ -378,6 +498,16 @@ struct ShellContext<'a> {
     payload: &'a AnalysePlotsOrthoPayload,
     staging: &'a Path,
     total_plots: usize,
+    /// Batas georeferensi orthomosaic `[[south, west], [north, east]]`.
+    ortho_bounds: [[f64; 2]; 2],
+    /// Ukuran raster yang mungkin dipotong ([`raster_sizes`]).
+    raster_sizes: &'a [[u32; 2]],
+}
+
+/// Satu berkas slice plot beserta metadata citranya untuk plugin.
+struct PlotSlice {
+    path: PathBuf,
+    metadata: Value,
 }
 
 /// Menjalankan plugin untuk satu slice dan mengembalikan metriknya.
@@ -387,7 +517,7 @@ async fn run_slice(
     plot_idx: usize,
     slice_idx: usize,
     total_slices: usize,
-    slice_path: &Path,
+    slice: &PlotSlice,
 ) -> Result<Value, String> {
     let _ = ctx.app.emit(
         "plot-analysis-progress",
@@ -403,11 +533,13 @@ async fn run_slice(
     let request = StartJobRequestDto {
         plugin_id: ctx.payload.plugin_id.clone(),
         session_id: None,
-        target_image_path: slice_path.to_string_lossy().to_string(),
+        target_image_path: slice.path.to_string_lossy().to_string(),
         mime_type: "image/png".to_string(),
         aoi: None, // Citra sudah dipotong pas dengan batas plot
         parameters: ctx.payload.parameters.clone(),
-        metadata: None,
+        // Slice orthomosaic tidak punya baris citra Modul 1, jadi GPS dan
+        // resolusinya diberikan di sini (plugin seperti Modul 7 mewajibkannya).
+        metadata: Some(slice.metadata.clone()),
     };
 
     let handle = start_plugin_job(request, ctx.app.clone(), ctx.state.clone())
@@ -424,7 +556,7 @@ async fn run_slice(
     .map_err(|e| format!("{}: Plugin error: {}", plot.name, e.message))?;
 
     // Hapus berkas slice yang selesai untuk membersihkan disk seketika
-    let _ = std::fs::remove_file(slice_path);
+    let _ = std::fs::remove_file(&slice.path);
     Ok(json!(job_result.metrics))
 }
 
@@ -440,7 +572,7 @@ fn run_slices<'a>(
     plot: &'a PlotRecord,
     plot_idx: usize,
     total_slices: usize,
-    remaining: &'a [PathBuf],
+    remaining: &'a [PlotSlice],
     done: Vec<Value>,
 ) -> BoxFuture<'a, SliceRun> {
     Box::pin(async move {
@@ -449,8 +581,8 @@ fn run_slices<'a>(
                 metrics: done,
                 failure: None,
             },
-            Some((slice_path, rest)) => {
-                match run_slice(ctx, plot, plot_idx, done.len(), total_slices, slice_path).await {
+            Some((slice, rest)) => {
+                match run_slice(ctx, plot, plot_idx, done.len(), total_slices, slice).await {
                     Ok(metrics) => {
                         run_slices(
                             ctx,
@@ -472,8 +604,27 @@ fn run_slices<'a>(
     })
 }
 
+/// Slice plot beserta metadatanya: ukuran tiap berkas dibaca dari headernya,
+/// lalu dipakai untuk mencari batas WGS84 slice. Impure (membaca berkas).
+fn plot_slices(ctx: &ShellContext<'_>, ring: &[[f64; 2]], paths: Vec<PathBuf>) -> Vec<PlotSlice> {
+    let sizes: Vec<Option<(u32, u32)>> = paths
+        .iter()
+        .map(|path| image::image_dimensions(path).ok())
+        .collect();
+    let bounds = slice_bounds(ring, ctx.ortho_bounds, ctx.raster_sizes, &sizes);
+    paths
+        .into_iter()
+        .zip(sizes)
+        .zip(bounds)
+        .map(|((path, size), bounds)| PlotSlice {
+            metadata: slice_metadata(bounds, ring, size),
+            path,
+        })
+        .collect()
+}
+
 /// Potong orthomosaic mengikuti batas plot.
-fn clip_plot(ctx: &ShellContext<'_>, plot: &PlotRecord) -> Result<Vec<PathBuf>, String> {
+fn clip_plot(ctx: &ShellContext<'_>, plot: &PlotRecord) -> Result<Vec<PlotSlice>, String> {
     let polygon =
         polygon_from_geometry(&plot.geometry).map_err(|e| format!("{}: {}", plot.name, e))?;
     let exterior_coords = polygon
@@ -486,6 +637,7 @@ fn clip_plot(ctx: &ShellContext<'_>, plot: &PlotRecord) -> Result<Vec<PathBuf>, 
         ctx.staging,
         &plot.id,
     )
+    .map(|paths| plot_slices(ctx, exterior_coords, paths))
     .map_err(|e| format!("{}: {}", plot.name, e))
 }
 
@@ -524,16 +676,8 @@ async fn analyse_plot(
             slices_processed: 0,
             status: PlotStatus::Failed(reason),
         }),
-        Ok(slice_paths) => {
-            let run = run_slices(
-                ctx,
-                plot,
-                plot_idx,
-                slice_paths.len(),
-                &slice_paths,
-                Vec::new(),
-            )
-            .await;
+        Ok(slices) => {
+            let run = run_slices(ctx, plot, plot_idx, slices.len(), &slices, Vec::new()).await;
             let status = match (run.failure, run.metrics.is_empty()) {
                 (Some(reason), _) => PlotStatus::Failed(reason),
                 (None, true) => PlotStatus::Skipped,
@@ -598,7 +742,7 @@ pub async fn analyse_plots_from_ortho_impl(
         ),
     })?;
 
-    ortho_meta.bounds.as_ref().ok_or_else(|| CommandError {
+    let ortho_bounds = ortho_meta.bounds.ok_or_else(|| CommandError {
         code: "MISSING_BOUNDS".to_string(),
         message: format!(
             "Citra orthomosaic '{}' tidak memiliki georeferensi bounds",
@@ -630,6 +774,8 @@ pub async fn analyse_plots_from_ortho_impl(
         payload: &payload,
         staging: staging_temp.path(),
         total_plots: plots.len(),
+        ortho_bounds,
+        raster_sizes: &raster_sizes(&ortho_meta),
     };
 
     // 4. Analisis setiap plot secara berurutan
@@ -743,5 +889,204 @@ mod tests {
         assert_eq!(res["model_name"], "deepforest");
         // A per-slice class is not the plot's class (`SLICE_ONLY_KEYS`).
         assert!(res.get("classification").is_none());
+    }
+
+    // ---- Metadata slice orthomosaic ----------------------------------------
+
+    /// Orthomosaic 0.01° × 0.01° di Balikpapan, `[[south, west], [north, east]]`.
+    const ORTHO: [[f64; 2]; 2] = [[-1.25, 116.85], [-1.24, 116.86]];
+
+    /// Plot persegi 0.002° di tengah orthomosaic (cincin tertutup, lon/lat).
+    fn centre_plot() -> Vec<[f64; 2]> {
+        vec![
+            [116.854, -1.246],
+            [116.856, -1.246],
+            [116.856, -1.244],
+            [116.854, -1.244],
+            [116.854, -1.246],
+        ]
+    }
+
+    /// Ukuran slice yang dihasilkan pemotong Modul 3 untuk `ring` pada raster `size`.
+    fn clipper_sizes(ring: &[[f64; 2]], [width, height]: [u32; 2]) -> Vec<Option<(u32, u32)>> {
+        let bbox = polygon_to_pixel_bbox(ring, ORTHO, width, height, CLIP_PADDING_PX).unwrap();
+        calculate_slices(&bbox, SLICE_CHUNK_PX, SLICE_OVERLAP_PX)
+            .iter()
+            .map(|window| Some((window.width, window.height)))
+            .collect()
+    }
+
+    fn close(a: f64, b: f64, tolerance: f64) -> bool {
+        (a - b).abs() <= tolerance
+    }
+
+    #[test]
+    fn ring_centroid_of_a_square_is_its_centre() {
+        let (lon, lat) = ring_centroid(&centre_plot()).unwrap();
+        assert!(close(lon, 116.855, 1e-9), "lon {lon}");
+        assert!(close(lat, -1.245, 1e-9), "lat {lat}");
+    }
+
+    #[test]
+    fn ring_centroid_weights_by_area_not_by_vertex() {
+        // Persegi panjang dengan satu titik tambahan di sisi bawah: rata-rata
+        // titik sudut bergeser ke titik itu, titik berat luasnya tidak.
+        let ring = [
+            [0.0, 0.0],
+            [3.0, 0.0],
+            [4.0, 0.0],
+            [4.0, 2.0],
+            [0.0, 2.0],
+            [0.0, 0.0],
+        ];
+        let (lon, lat) = ring_centroid(&ring).unwrap();
+        assert!(
+            close(lon, 2.0, 1e-12) && close(lat, 1.0, 1e-12),
+            "{lon}, {lat}"
+        );
+    }
+
+    #[test]
+    fn ring_centroid_of_a_flat_or_empty_ring() {
+        let flat = [[116.0, -1.0], [116.002, -1.0], [116.0, -1.0]];
+        let (lon, lat) = ring_centroid(&flat).unwrap();
+        assert!(close(lon, 116.0 + 0.002 / 3.0, 1e-12) && close(lat, -1.0, 1e-12));
+        assert_eq!(ring_centroid(&[]), None);
+    }
+
+    #[test]
+    fn single_slice_bounds_surround_the_plot() {
+        let raster = [1000, 1000];
+        let sizes = clipper_sizes(&centre_plot(), raster);
+        assert_eq!(sizes.len(), 1);
+
+        let bounds = slice_bounds(&centre_plot(), ORTHO, &[raster], &sizes);
+        let [min_lon, min_lat, max_lon, max_lat] = bounds[0].unwrap();
+        // Plot berada di dalam slice, dengan bantalan ±10 px (0.0001°) di tiap sisi.
+        assert!(min_lon <= 116.854 && max_lon >= 116.856);
+        assert!(min_lat <= -1.246 && max_lat >= -1.244);
+        assert!(close(min_lon, 116.854, 0.00011) && close(max_lat, -1.244, 0.00011));
+    }
+
+    #[test]
+    fn many_slices_get_their_own_bounds_inside_the_ortho() {
+        // Plot 0.006° pada raster 10 000 px: 6 000 px, jadi dipotong jadi beberapa slice.
+        let ring = [
+            [116.852, -1.248],
+            [116.858, -1.248],
+            [116.858, -1.242],
+            [116.852, -1.242],
+            [116.852, -1.248],
+        ];
+        let raster = [10_000, 10_000];
+        let sizes = clipper_sizes(&ring, raster);
+        assert!(sizes.len() > 1);
+
+        let bounds: Vec<[f64; 4]> = slice_bounds(&ring, ORTHO, &[raster], &sizes)
+            .into_iter()
+            .map(Option::unwrap)
+            .collect();
+        assert_eq!(bounds.len(), sizes.len());
+        assert!(bounds.iter().all(|[w, s, e, n]| {
+            *w >= 116.85 && *e <= 116.86 && *s >= -1.25 && *n <= -1.24 && w < e && s < n
+        }));
+        // Slice pertama di pojok barat laut, terakhir di pojok tenggara.
+        let first = bounds[0];
+        let last = bounds[bounds.len() - 1];
+        assert!(first[0] < last[0] && first[3] > last[3]);
+    }
+
+    #[test]
+    fn slice_bounds_use_the_raster_whose_slices_match() {
+        // original.tif tidak cocok dengan berkas slice; display.png cocok.
+        let display = [500, 500];
+        let sizes = clipper_sizes(&centre_plot(), display);
+        let bounds = slice_bounds(&centre_plot(), ORTHO, &[[1000, 1000], display], &sizes);
+        assert!(bounds[0].is_some());
+    }
+
+    #[test]
+    fn slice_bounds_are_unknown_when_no_raster_matches() {
+        let plot = centre_plot();
+        let unreadable = slice_bounds(&plot, ORTHO, &[[1000, 1000]], &[None]);
+        let wrong_size = slice_bounds(&plot, ORTHO, &[[1000, 1000]], &[Some((7, 7))]);
+        let wrong_count =
+            slice_bounds(&plot, ORTHO, &[[1000, 1000]], &[Some((1, 1)), Some((1, 1))]);
+        let no_raster = slice_bounds(&plot, ORTHO, &[], &[Some((7, 7))]);
+        assert_eq!(unreadable, vec![None]);
+        assert_eq!(wrong_size, vec![None]);
+        assert_eq!(wrong_count, vec![None, None]);
+        assert_eq!(no_raster, vec![None]);
+    }
+
+    #[test]
+    fn slice_metadata_takes_gps_from_the_slice_bounds() {
+        let metadata = slice_metadata(
+            Some([116.85, -1.25, 116.86, -1.24]),
+            &centre_plot(),
+            Some((640, 480)),
+        );
+        assert!(close(
+            metadata["gps"]["lon"].as_f64().unwrap(),
+            116.855,
+            1e-12
+        ));
+        assert!(close(
+            metadata["gps"]["lat"].as_f64().unwrap(),
+            -1.245,
+            1e-12
+        ));
+        assert_eq!(metadata["resolution"], json!([640, 480]));
+    }
+
+    #[test]
+    fn slice_metadata_falls_back_to_the_plot_centroid() {
+        let plot = [
+            [116.850, -1.250],
+            [116.852, -1.250],
+            [116.852, -1.248],
+            [116.850, -1.248],
+            [116.850, -1.250],
+        ];
+        let metadata = slice_metadata(None, &plot, Some((220, 220)));
+        assert!(close(
+            metadata["gps"]["lon"].as_f64().unwrap(),
+            116.851,
+            1e-9
+        ));
+        assert!(close(
+            metadata["gps"]["lat"].as_f64().unwrap(),
+            -1.249,
+            1e-9
+        ));
+        assert_eq!(metadata["resolution"], json!([220, 220]));
+    }
+
+    #[test]
+    fn slice_metadata_leaves_out_what_is_unknown() {
+        let no_size = slice_metadata(None, &centre_plot(), None);
+        assert!(no_size.get("gps").is_some());
+        assert!(no_size.get("resolution").is_none());
+        assert_eq!(slice_metadata(None, &[], None), json!({}));
+    }
+
+    #[test]
+    fn raster_sizes_follow_the_clipper_source_order() {
+        let meta: StoredImageMetadata = serde_json::from_value(json!({
+            "filename": "ortho.tif",
+            "category": "ortho",
+            "extension": "tif",
+            "file_path": "ortho.tif",
+            "size_bytes": 1,
+            "dimensions": [8000, 6000],
+            "display_dimensions": [2000, 1500]
+        }))
+        .unwrap();
+        assert_eq!(raster_sizes(&meta), vec![[8000, 6000], [2000, 1500]]);
+        let without_display = StoredImageMetadata {
+            display_dimensions: None,
+            ..meta
+        };
+        assert_eq!(raster_sizes(&without_display), vec![[8000, 6000]]);
     }
 }
