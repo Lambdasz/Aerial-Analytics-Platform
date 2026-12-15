@@ -171,8 +171,13 @@ struct ParseState {
 }
 
 impl ParseState {
+    /// Advances the parser by one marker segment or standalone marker.
+    /// Marker codes follow ITU-T T.81, Annex B, B.1.1.3 and Table B.1
+    /// ("Marker code assignments").
+    /// <https://www.w3.org/Graphics/JPEG/itu-t81>
     fn step(self, bytes: &[u8]) -> Result<Option<Self>, String> {
         let (code, payload, end) = match parse_marker(bytes, self.offset)? {
+            // 0xD9 = EOI (End of Image)
             Marker::EndOfImage => {
                 // A frame-less file is rejected by the decoder.
                 self.picture
@@ -194,6 +199,7 @@ impl ParseState {
             ..self
         };
         let next = match code {
+            // SOF0 (Baseline DCT), SOF1 (Extended sequential DCT), SOF2 (Progressive DCT)
             0xC0..=0xC2 => {
                 if next.picture.is_some() {
                     return Err("the JPEG has more than one frame header".into());
@@ -204,16 +210,19 @@ impl ParseState {
                     ..next
                 }
             }
+            // SOF3 (Lossless), SOF5..=7 (Differential), SOF9..=11 (Arithmetic), SOF13..=15
             0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
                 return Err(
                     "the JPEG uses lossless, hierarchical or arithmetic coding, which cannot be verified"
                         .into(),
                 );
             }
+            // DHT (Define Huffman Table)
             0xC4 => Self {
                 tables: parse_huffman(payload, next.tables)?,
                 ..next
             },
+            // DRI (Define Restart Interval)
             0xDD => {
                 let &[high, low, ..] = payload else {
                     return Err("short DRI segment".into());
@@ -223,6 +232,7 @@ impl ParseState {
                     ..next
                 }
             }
+            // SOS (Start of Scan)
             0xDA => {
                 let picture = next
                     .picture
@@ -573,6 +583,10 @@ fn parse_scan(p: &[u8], frame: &Frame, progressive: bool) -> Result<Scan, String
 
 /// Records which coefficients `scan` delivers, rejecting scans that repeat
 /// or skip a step, and says how its data is coded.
+/// Spectral selection (`ss..=se`) and successive approximation (`ah` -> `al`)
+/// follow ITU-T T.81, Annex B.2.3 ("Scan header syntax") and Annex G.1.1
+/// ("Progressive DCT-based mode of operation"):
+/// <https://www.w3.org/Graphics/JPEG/itu-t81>
 fn record_coverage(scan: &Scan, coverage: &mut [[Option<u8>; 64]]) -> Result<Pass, String> {
     // Sequential scans are always (0..=63, 0, 0); a progressive DC scan
     // always ends at 0, so a full 0..=63 range only ever means sequential.

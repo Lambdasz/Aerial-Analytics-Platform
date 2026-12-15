@@ -35,29 +35,6 @@ pub fn calculate_metrics(
         .map(|c| (c.name.as_str(), c.id))
         .collect();
 
-    let mut metrics = BTreeMap::new();
-
-    for std_cls in default_classes() {
-        let cid = id_by_name.get(std_cls.name.as_str()).copied();
-        let pct_val = match (total, cid) {
-            (t, Some(id)) if t > 0 => {
-                let cnt = counts_by_id.get(&id).copied().unwrap_or(0);
-                json!(round4((cnt as f64 / t as f64) * 100.0))
-            }
-            _ => Value::Null,
-        };
-        metrics.insert(format!("{}_pct", std_cls.name), pct_val);
-
-        let area_val = match (cid, gsd_val) {
-            (Some(id), Some(g)) => {
-                let cnt = counts_by_id.get(&id).copied().unwrap_or(0);
-                json!(round4(cnt as f64 * g * g))
-            }
-            _ => Value::Null,
-        };
-        metrics.insert(format!("{}_area_m2", std_cls.name), area_val);
-    }
-
     let unclassified = counts_by_id.get(&0).copied().unwrap_or(0);
     let uncl_pct = if total > 0 {
         round4((unclassified as f64 / total as f64) * 100.0)
@@ -65,14 +42,38 @@ pub fn calculate_metrics(
         0.0
     };
 
-    metrics.insert("unclassified_pct".into(), json!(uncl_pct));
-    metrics.insert("total_pixels_analyzed".into(), json!(total));
-    metrics.insert(
-        "gsd_m_per_px".into(),
-        gsd_val.map_or(Value::Null, |g| json!(g)),
-    );
-
-    metrics
+    default_classes()
+        .into_iter()
+        .flat_map(|std_cls| {
+            let cid = id_by_name.get(std_cls.name.as_str()).copied();
+            let pct_val = match (total, cid) {
+                (t, Some(id)) if t > 0 => {
+                    let cnt = counts_by_id.get(&id).copied().unwrap_or(0);
+                    json!(round4((cnt as f64 / t as f64) * 100.0))
+                }
+                _ => Value::Null,
+            };
+            let area_val = match (cid, gsd_val) {
+                (Some(id), Some(g)) => {
+                    let cnt = counts_by_id.get(&id).copied().unwrap_or(0);
+                    json!(round4(cnt as f64 * g * g))
+                }
+                _ => Value::Null,
+            };
+            [
+                (format!("{}_pct", std_cls.name), pct_val),
+                (format!("{}_area_m2", std_cls.name), area_val),
+            ]
+        })
+        .chain([
+            ("unclassified_pct".to_string(), json!(uncl_pct)),
+            ("total_pixels_analyzed".to_string(), json!(total)),
+            (
+                "gsd_m_per_px".to_string(),
+                gsd_val.map_or(Value::Null, |g| json!(g)),
+            ),
+        ])
+        .collect()
 }
 
 /// Pure per-class breakdown with pixel count, percentage, area_m2, and mean confidence.

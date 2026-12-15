@@ -70,25 +70,23 @@ pub fn run_tiled_onnx_inference(
             let tile_probs = softmax_chw(logits, num_classes, th * tw);
             let blend = make_blend_window(th, tw, tile_overlap);
 
-            for ty in 0..th {
-                for tx in 0..tw {
-                    let t_idx = ty * tw + tx;
-                    let g_idx = (y0 + ty) * width + (x0 + tx);
-                    let w = blend[t_idx];
-                    weights[g_idx] += w;
-                    for c in 0..num_classes {
-                        accum[c * hw + g_idx] += tile_probs[c * (th * tw) + t_idx] * w;
-                    }
+            for (ty, tx) in (0..th).flat_map(|ty| (0..tw).map(move |tx| (ty, tx))) {
+                let t_idx = ty * tw + tx;
+                let g_idx = (y0 + ty) * width + (x0 + tx);
+                let w = blend[t_idx];
+                weights[g_idx] += w;
+                for (c, tp) in tile_probs.chunks_exact(th * tw).enumerate() {
+                    accum[c * hw + g_idx] += tp[t_idx] * w;
                 }
             }
             tiles_processed += 1;
         }
     }
 
-    for px in 0..hw {
-        let w = weights[px].max(1e-12);
-        for c in 0..num_classes {
-            accum[c * hw + px] /= w;
+    // max(1) keeps `chunks_mut` valid when `hw == 0`, where the loop is a no-op anyway.
+    for row in accum.chunks_mut(hw.max(1)) {
+        for (a, &w) in row.iter_mut().zip(weights.iter()) {
+            *a /= w.max(1e-12);
         }
     }
 
@@ -96,6 +94,7 @@ pub fn run_tiled_onnx_inference(
 }
 
 #[cfg(not(feature = "onnx"))]
+#[allow(clippy::too_many_arguments)]
 pub fn run_tiled_onnx_inference(
     model_path: &Path,
     _rgb: &[u8],

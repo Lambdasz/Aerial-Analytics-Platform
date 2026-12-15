@@ -437,7 +437,7 @@ checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 
 [[package]]
 name = "vegetation-condition-analysis"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "aap-geo",
  "image",
