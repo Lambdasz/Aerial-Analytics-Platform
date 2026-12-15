@@ -9,7 +9,7 @@ tooling.
 
 1. Build and pack the plugins from the repository root: `npm run plugins:build && npm run plugins:pack`.
 2. Open the **Plugin Manager** in the app and install
-   `plugins/dist/rgb-landcover-classification-1.3.1-<os>-<arch>.zip`.
+   `plugins/dist/rgb-landcover-classification-1.3.2-<os>-<arch>.zip`.
 3. Confirm the model download when the Plugin Manager asks for it. The app stores
    `models/deeplabv3plus_resnet101.onnx` under `<app-data-dir>/plugin_assets/rgb-landcover-classification/`
    and passes that folder to every run as `AAP_PLUGIN_ASSETS_DIR`.
