@@ -76,6 +76,11 @@ pub fn calculate_metrics(
         .collect()
 }
 
+/// Reference: Esri, Tabulate Area (Spatial Analyst).
+/// Class area is estimated from pixel count and
+/// ground sampling distance: Area = N * GSD^2.
+/// Assumes square pixels with uniform ground area.
+/// https://doc.esri.com/en/arcgis-pro/latest/tool-reference/spatial-analyst/tabulate-area.html
 /// Pure per-class breakdown with pixel count, percentage, area_m2, and mean confidence.
 pub fn compute_class_statistics(
     labels: &[u8],

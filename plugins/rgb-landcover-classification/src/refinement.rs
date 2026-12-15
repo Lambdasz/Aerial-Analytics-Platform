@@ -15,6 +15,10 @@ pub fn apply_spectral_refinement(
         return probs.to_vec();
     }
 
+    // Reference: Woebbecke et al. (1995).
+    // Excess Green Index (ExG = 2G - R - B)
+    // for vegetation discrimination.
+    // DOI: 10.13031/2013.27838
     let mut out = probs.to_vec();
     for px in 0..hw {
         let r = rgb[px * 3] as f32 / 255.0;
@@ -63,6 +67,10 @@ pub fn apply_spectral_refinement(
     out
 }
 
+/// Reference: Geifman and El-Yaniv (2019).
+/// Confidence-based selective classification
+/// with a reject option for uncertain predictions.
+/// https://proceedings.mlr.press/v97/geifman19a.html
 /// Convert CHW probabilities into 1-based class IDs (0 = unclassified below `min_confidence`).
 pub fn apply_confidence_threshold(
     probs: &[f32],

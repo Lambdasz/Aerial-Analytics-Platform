@@ -202,6 +202,10 @@ pub fn analyze_plots(
 ) -> Result<PlotAnalysisReport, PluginError> {
     let gsd_val = gsd_m_per_px.filter(|&g| g > 0.0 && g.is_finite());
 
+    // Reference: Esri, How Zonal Statistics Tools Work.
+    // Plot-level raster statistics are computed by
+    // intersecting geometry masks with the analysis mask.
+    // https://doc.esri.com/en/arcgis-online/latest/analyze/how-zonal-statistics-works.html
     let plot_results: Vec<PlotResult> = plots
         .iter()
         .map(|plot| {

@@ -18,6 +18,11 @@ pub fn tile_starts(length: usize, tile_size: usize, overlap: usize) -> Vec<usize
     starts
 }
 
+// Reference: Pielawski and Wahlby (2020).
+/// Weighted overlapping windows for reducing
+/// edge effects in patch-based image segmentation.
+/// This implementation uses a custom linear ramp.
+/// DOI: 10.1371/journal.pone.0229839
 /// 2D raised-ramp blending weights (`tile_h * tile_w`) for seamless overlap averaging.
 pub fn make_blend_window(tile_h: usize, tile_w: usize, overlap: usize) -> Vec<f32> {
     let ramp = |len: usize| -> Vec<f32> {
