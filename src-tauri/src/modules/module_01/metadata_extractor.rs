@@ -1048,31 +1048,120 @@ fn parse_dji_f32(value: &str) -> Option<f32> {
     value.trim().parse().ok().filter(|v: &f32| v.is_finite())
 }
 
-/// Overwrites `slot` only when `new` parsed; an invalid repeat keeps the old value.
-fn keep<T: Copy>(slot: &mut Option<T>, new: Option<T>) {
-    *slot = new.or(*slot);
+/// Merges one parsed `drone-dji:Name="value"` attribute into `tags`.
+///
+/// Non-numeric values leave the field unchanged; a valid value already read
+/// from the same tag is kept when a later repeat fails to parse. Unknown
+/// attributes (e.g. new firmware tags) leave `tags` untouched, so newer
+/// packets keep parsing.
+fn apply_dji_tag(tags: RawXmpTags, (name, value): (&str, &str)) -> RawXmpTags {
+    match name {
+        "AbsoluteAltitude" => RawXmpTags {
+            absolute_altitude_m: parse_dji_f64(value).or(tags.absolute_altitude_m),
+            ..tags
+        },
+        "RelativeAltitude" => RawXmpTags {
+            relative_altitude_m: parse_dji_f64(value).or(tags.relative_altitude_m),
+            ..tags
+        },
+        "GimbalRollDegree" => RawXmpTags {
+            gimbal_roll_degree: parse_dji_f32(value).or(tags.gimbal_roll_degree),
+            ..tags
+        },
+        "GimbalYawDegree" => RawXmpTags {
+            gimbal_yaw_degree: parse_dji_f32(value).or(tags.gimbal_yaw_degree),
+            ..tags
+        },
+        "GimbalPitchDegree" => RawXmpTags {
+            gimbal_pitch_degree: parse_dji_f32(value).or(tags.gimbal_pitch_degree),
+            ..tags
+        },
+        "FlightRollDegree" => RawXmpTags {
+            flight_roll_degree: parse_dji_f32(value).or(tags.flight_roll_degree),
+            ..tags
+        },
+        "FlightYawDegree" => RawXmpTags {
+            flight_yaw_degree: parse_dji_f32(value).or(tags.flight_yaw_degree),
+            ..tags
+        },
+        "FlightPitchDegree" => RawXmpTags {
+            flight_pitch_degree: parse_dji_f32(value).or(tags.flight_pitch_degree),
+            ..tags
+        },
+        "FlightXSpeed" => RawXmpTags {
+            flight_x_speed: parse_dji_f32(value).or(tags.flight_x_speed),
+            ..tags
+        },
+        "FlightYSpeed" => RawXmpTags {
+            flight_y_speed: parse_dji_f32(value).or(tags.flight_y_speed),
+            ..tags
+        },
+        "FlightZSpeed" => RawXmpTags {
+            flight_z_speed: parse_dji_f32(value).or(tags.flight_z_speed),
+            ..tags
+        },
+        _ => tags,
+    }
 }
 
-/// Assigns one parsed `drone-dji:Name="value"` attribute to its field.
-///
-/// Non-numeric values leave the field unset; a valid value already read
-/// from the same tag is kept. Unknown attributes (e.g. new firmware tags)
-/// are ignored, so newer packets keep parsing.
-fn assign_dji_tag(tags: &mut RawXmpTags, name: &str, value: &str) {
-    match name {
-        "AbsoluteAltitude" => keep(&mut tags.absolute_altitude_m, parse_dji_f64(value)),
-        "RelativeAltitude" => keep(&mut tags.relative_altitude_m, parse_dji_f64(value)),
-        "GimbalRollDegree" => keep(&mut tags.gimbal_roll_degree, parse_dji_f32(value)),
-        "GimbalYawDegree" => keep(&mut tags.gimbal_yaw_degree, parse_dji_f32(value)),
-        "GimbalPitchDegree" => keep(&mut tags.gimbal_pitch_degree, parse_dji_f32(value)),
-        "FlightRollDegree" => keep(&mut tags.flight_roll_degree, parse_dji_f32(value)),
-        "FlightYawDegree" => keep(&mut tags.flight_yaw_degree, parse_dji_f32(value)),
-        "FlightPitchDegree" => keep(&mut tags.flight_pitch_degree, parse_dji_f32(value)),
-        "FlightXSpeed" => keep(&mut tags.flight_x_speed, parse_dji_f32(value)),
-        "FlightYSpeed" => keep(&mut tags.flight_y_speed, parse_dji_f32(value)),
-        "FlightZSpeed" => keep(&mut tags.flight_z_speed, parse_dji_f32(value)),
-        _ => {}
+/// Prefix for DJI XMP telemetry attributes and elements.
+const DJI_XMP_PREFIX: &str = "drone-dji:";
+
+fn trim_xml_ws(s: &str) -> &str {
+    s.trim_start_matches([' ', '\t', '\n', '\r'])
+}
+
+/// Scans the next `drone-dji:` occurrence in `input`, returning any parsed
+/// `(name, value)` pair together with the unread suffix, or `None` when no
+/// prefix remains.
+fn scan_dji_entry(input: &str) -> Option<(Option<(&str, &str)>, &str)> {
+    let found = input.find(DJI_XMP_PREFIX)?;
+    let after_prefix = &input[found + DJI_XMP_PREFIX.len()..];
+    // Every byte matching `is_ascii_alphanumeric` is single-byte ASCII, so
+    // `name_len` is always a valid UTF-8 char boundary.
+    let name_len = after_prefix
+        .bytes()
+        .take_while(u8::is_ascii_alphanumeric)
+        .count();
+    let (name, after_name) = after_prefix.split_at(name_len);
+    if name.is_empty() {
+        return Some((None, after_prefix));
     }
+    let after_ws = trim_xml_ws(after_name);
+    if let Some(rhs) = after_ws.strip_prefix('=') {
+        // Attribute form: name = "value" | 'value'.
+        let rhs = trim_xml_ws(rhs);
+        let Some((quote, after_quote)) = rhs
+            .strip_prefix('"')
+            .map(|rest| ('"', rest))
+            .or_else(|| rhs.strip_prefix('\'').map(|rest| ('\'', rest)))
+        else {
+            // Unquoted value: not an attribute, skip this occurrence.
+            return Some((None, after_name));
+        };
+        // A truncated value ends at the packet end; keep going.
+        let (value, rest) = after_quote.split_once(quote).unwrap_or((after_quote, ""));
+        Some((Some((name, value)), rest))
+    } else if let Some(after_gt) = after_ws.strip_prefix('>') {
+        // Element form: <drone-dji:Name>value</drone-dji:Name>.
+        let close = format!("</{DJI_XMP_PREFIX}{name}>");
+        let value_end = after_gt
+            .find(&close)
+            .or_else(|| after_gt.find('<'))
+            .unwrap_or(after_gt.len());
+        let (value, rest) = after_gt.split_at(value_end);
+        Some((Some((name, value)), rest))
+    } else {
+        // Stray text, namespace declarations, or an attribute this parser
+        // does not understand: skip it.
+        Some((None, after_name))
+    }
+}
+
+/// Yields every `(name, value)` telemetry entry found inside an XMP packet.
+fn dji_xmp_entries(packet: &str) -> impl Iterator<Item = (&str, &str)> {
+    std::iter::successors(scan_dji_entry(packet), |&(_, rest)| scan_dji_entry(rest))
+        .filter_map(|(entry, _)| entry)
 }
 
 /// Byte span of the XMP packet, or `None` when the file carries none.
@@ -1212,86 +1301,11 @@ fn parse_xmp_dji(bytes: &[u8]) -> RawXmpTags {
     // XMP packets are UTF-8 text embedded in the file; view the bytes
     // lossily so arbitrary binary cannot break the scan.
     let text = String::from_utf8_lossy(bytes);
-    let Some((start, end)) = xmp_packet_span(&text) else {
-        return RawXmpTags::default();
-    };
-    const PREFIX: &str = "drone-dji:";
-    let packet = &text[start..end];
-    let raw = packet.as_bytes();
-    let mut tags = RawXmpTags::default();
-    let mut cursor = 0;
-    while let Some(found) = packet[cursor..].find(PREFIX) {
-        // Every index below is a char boundary: `PREFIX`, the attribute
-        // name, whitespace, `=`, the quotes, and the tag markers are all
-        // ASCII.
-        let at = cursor + found;
-        let name_start = at + PREFIX.len();
-        let mut i = name_start;
-        while matches!(raw.get(i), Some(b) if b.is_ascii_alphanumeric()) {
-            i += 1;
-        }
-        let name = &packet[name_start..i];
-        if name.is_empty() {
-            cursor = name_start;
-            continue;
-        }
-        let mut j = i;
-        while matches!(raw.get(j), Some(b' ' | b'\t' | b'\n' | b'\r')) {
-            j += 1;
-        }
-        match raw.get(j) {
-            // Attribute form: name = "value" | 'value'.
-            Some(b'=') => {
-                let mut k = j + 1;
-                while matches!(raw.get(k), Some(b' ' | b'\t' | b'\n' | b'\r')) {
-                    k += 1;
-                }
-                let quote = match raw.get(k) {
-                    Some(b'"') => b'"',
-                    Some(b'\'') => b'\'',
-                    // Unquoted value: not an attribute, skip this occurrence.
-                    _ => {
-                        cursor = i;
-                        continue;
-                    }
-                };
-                let value_start = k + 1;
-                let mut k = value_start;
-                let value_end = loop {
-                    match raw.get(k) {
-                        None => break k,
-                        Some(b) if *b == quote => break k,
-                        _ => k += 1,
-                    }
-                };
-                assign_dji_tag(&mut tags, name, &packet[value_start..value_end]);
-                // A truncated value ends at the packet end; keep going.
-                cursor = if value_end < raw.len() {
-                    value_end + 1
-                } else {
-                    value_end
-                };
-            }
-            // Element form: <drone-dji:Name>value</drone-dji:Name>.
-            Some(b'>') => {
-                let text_start = j + 1;
-                let close = format!("</{PREFIX}{name}>");
-                let value_end = packet[text_start..]
-                    .find(&close)
-                    .or_else(|| packet[text_start..].find('<'))
-                    .unwrap_or(packet.len() - text_start);
-                assign_dji_tag(&mut tags, name, &packet[text_start..text_start + value_end]);
-                cursor = text_start + value_end;
-            }
-            // Stray text, namespace declarations, or an attribute this
-            // parser does not understand: skip it.
-            _ => {
-                cursor = i;
-                continue;
-            }
-        }
-    }
-    tags
+    xmp_packet_span(&text)
+        .map(|(start, end)| {
+            dji_xmp_entries(&text[start..end]).fold(RawXmpTags::default(), apply_dji_tag)
+        })
+        .unwrap_or_default()
 }
 
 /// Reads pixel dimensions from a JPEG SOF0 segment or DNG IFD0.
