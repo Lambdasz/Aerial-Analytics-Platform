@@ -5,7 +5,7 @@ use crate::statistics::compute_class_statistics;
 use crate::types::{ClassSpec, ClassStatistics, PluginError};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 fn round4(v: f64) -> f64 {
     (v * 10_000.0).round() / 10_000.0
@@ -83,8 +83,7 @@ pub fn parse_plots(raw: &str) -> Result<Vec<PlotSpec>, PluginError> {
         }
     };
 
-    let mut seen_ids = HashSet::new();
-    entries
+    let specs: Vec<PlotSpec> = entries
         .into_iter()
         .enumerate()
         .map(|(idx, item)| {
@@ -102,12 +101,6 @@ pub fn parse_plots(raw: &str) -> Result<Vec<PlotSpec>, PluginError> {
                     _ => None,
                 })
                 .unwrap_or_else(|| format!("plot_{}", idx + 1));
-
-            if !seen_ids.insert(plot_id.clone()) {
-                return Err(PluginError::InvalidParameter(format!(
-                    "duplicate plot id in plots_json: '{plot_id}'"
-                )));
-            }
 
             let name = obj
                 .get("name")
@@ -131,7 +124,20 @@ pub fn parse_plots(raw: &str) -> Result<Vec<PlotSpec>, PluginError> {
                 geometry,
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, PluginError>>()?;
+
+    if let Some(dup) = specs.iter().enumerate().find_map(|(i, spec)| {
+        specs[..i]
+            .iter()
+            .any(|prev| prev.plot_id == spec.plot_id)
+            .then_some(spec.plot_id.as_str())
+    }) {
+        return Err(PluginError::InvalidParameter(format!(
+            "duplicate plot id in plots_json: '{dup}'"
+        )));
+    }
+
+    Ok(specs)
 }
 
 /// Pure auto-grid generator dividing an image into `rows * cols` sub-areas.

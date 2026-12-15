@@ -40,19 +40,21 @@ pub struct HealthProbe {
 
 /// Builds the healthcheck report for `probe`.
 pub fn health_report(plugin_id: &str, version: &str, probe: &HealthProbe) -> Value {
-    let mut problems = Vec::new();
-    if !probe.onnx_compiled {
-        problems.push(
+    let problems: Vec<String> = [
+        (!probe.onnx_compiled).then(|| {
             "built without the 'onnx' feature; rebuild with `cargo build --release --features onnx`"
-                .to_string(),
-        );
-    }
-    if !probe.weights_found {
-        problems.push(format!(
-            "model weights not found at '{}'; download them from the Plugin Manager",
-            probe.weights_path
-        ));
-    }
+                .to_string()
+        }),
+        (!probe.weights_found).then(|| {
+            format!(
+                "model weights not found at '{}'; download them from the Plugin Manager",
+                probe.weights_path
+            )
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     json!({
         "status": if problems.is_empty() { "healthy" } else { "unhealthy" },
         "plugin_id": plugin_id,

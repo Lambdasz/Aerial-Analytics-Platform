@@ -33,13 +33,19 @@ pub fn resolve_wgs84_georeference(
         return Some(wgs84(bounds));
     }
 
-    if let Some(geo) = metadata.get("georeference").and_then(Value::as_object) {
-        let crs = geo.get("crs").and_then(Value::as_str).unwrap_or("");
-        if matches!(crs, "EPSG:4326" | "WGS84") {
-            if let Some(bounds) = geo.get("bounds").and_then(aap_geo::parse_bounds_value) {
-                return Some(wgs84(bounds));
-            }
-        }
+    let meta_wgs84_bounds = metadata
+        .get("georeference")
+        .and_then(Value::as_object)
+        .filter(|geo| {
+            matches!(
+                geo.get("crs").and_then(Value::as_str).unwrap_or(""),
+                "EPSG:4326" | "WGS84"
+            )
+        })
+        .and_then(|geo| geo.get("bounds"))
+        .and_then(aap_geo::parse_bounds_value);
+    if let Some(bounds) = meta_wgs84_bounds {
+        return Some(wgs84(bounds));
     }
 
     let sources = aap_geo::BoundsSources {
@@ -143,13 +149,13 @@ pub fn rasterize_geometry_mask(
             "AOI rings need at least 3 numeric [x, y] positions".into(),
         )
     })?;
-    Ok(polygons
+    let sub_masks: Vec<Vec<bool>> = polygons
         .iter()
-        .fold(vec![false; width * height], |mut acc, polygon| {
-            let sub = rasterize_polygon_rings(polygon, width, height, georef);
-            acc.iter_mut().zip(sub).for_each(|(a, s)| *a |= s);
-            acc
-        }))
+        .map(|polygon| rasterize_polygon_rings(polygon, width, height, georef))
+        .collect();
+    Ok((0..width * height)
+        .map(|idx| sub_masks.iter().any(|sub| sub[idx]))
+        .collect())
 }
 
 #[cfg(test)]

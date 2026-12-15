@@ -2,7 +2,7 @@ manifest_version: 1
 metadata:
   id: rgb-landcover-classification
   name: RGB Land-Cover Classification (DeepLabV3+)
-  version: 1.3.2
+  version: 1.4.0
   author: Aerial Analytics Platform
   description: Classify visible land-cover types from RGB aerial imagery.
   category: land_cover
@@ -115,6 +115,17 @@ parameters:
       image has no GPS/georeference metadata so layers appear on Map Explorer.
     type: string
     default: ""
+  - name: timezone
+    label: Timezone
+    description: Timezone used for execution timestamps in output reports (default
+      WITA / Balikpapan UTC+8).
+    type: select
+    options:
+      - Asia/Makassar
+      - Asia/Jakarta
+      - Asia/Jayapura
+      - UTC
+    default: Asia/Makassar
 inputs:
   granularity: single_image
   supported_mime_types:

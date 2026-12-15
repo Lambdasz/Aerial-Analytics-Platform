@@ -8,17 +8,17 @@ pub fn tile_starts(length: usize, tile_size: usize, overlap: usize) -> Vec<usize
         return vec![0];
     }
     let stride = tile_size.saturating_sub(overlap).max(1);
-    let mut starts: Vec<usize> = (0..length.saturating_sub(tile_size))
+    let base: Vec<usize> = (0..length.saturating_sub(tile_size))
         .step_by(stride)
         .collect();
     let last = length - tile_size;
-    if starts.last().copied() != Some(last) {
-        starts.push(last);
-    }
-    starts
+    base.iter()
+        .copied()
+        .chain((base.last().copied() != Some(last)).then_some(last))
+        .collect()
 }
 
-// Reference: Pielawski and Wahlby (2020).
+/// Reference: Pielawski and Wahlby (2020).
 /// Weighted overlapping windows for reducing
 /// edge effects in patch-based image segmentation.
 /// This implementation uses a custom linear ramp.
@@ -72,18 +72,25 @@ pub fn normalize_rgb_nchw(
 
 /// Pure channel-wise softmax over CHW logits (`num_classes * H * W`).
 pub fn softmax_chw(logits: &[f32], num_classes: usize, hw: usize) -> Vec<f32> {
-    let mut probs = vec![0.0_f32; num_classes * hw];
-    for px in 0..hw {
-        let max_val = (0..num_classes)
-            .map(|c| logits[c * hw + px])
-            .fold(f32::NEG_INFINITY, f32::max);
-        let exps: Vec<f32> = (0..num_classes)
-            .map(|c| (logits[c * hw + px] - max_val).exp())
-            .collect();
-        let sum: f32 = exps.iter().sum::<f32>().max(1e-12);
-        for (c, e) in exps.into_iter().enumerate() {
-            probs[c * hw + px] = e / sum;
-        }
-    }
-    probs
+    let pixel_norm: Vec<(f32, f32)> = (0..hw)
+        .map(|px| {
+            let max_val = (0..num_classes)
+                .map(|c| logits[c * hw + px])
+                .fold(f32::NEG_INFINITY, f32::max);
+            let sum = (0..num_classes)
+                .map(|c| (logits[c * hw + px] - max_val).exp())
+                .sum::<f32>()
+                .max(1e-12);
+            (max_val, sum)
+        })
+        .collect();
+
+    (0..num_classes)
+        .flat_map(|c| {
+            pixel_norm
+                .iter()
+                .enumerate()
+                .map(move |(px, &(max_val, sum))| (logits[c * hw + px] - max_val).exp() / sum)
+        })
+        .collect()
 }
