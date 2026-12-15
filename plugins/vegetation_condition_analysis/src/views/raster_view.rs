@@ -53,6 +53,15 @@ pub fn project_condition_rgba(output: &VegetationAnalysisOutput) -> Result<RgbaI
     .ok_or_else(|| PluginError::Value("class map size does not match image size".into()))
 }
 
+/// Mengonversi satu bendera piksel masker (`0`/`1`) menjadi warna RGBA bertint transparan.
+const fn tinted_mask_rgba(hit: u8, tint: [u8; 3]) -> [u8; 4] {
+    if hit == 0 {
+        [0, 0, 0, 0]
+    } else {
+        [tint[0], tint[1], tint[2], 220]
+    }
+}
+
 /// Memproyeksikan masker biner gejala (`0`/`1`) ke dalam [`RgbaImage`] berwarna transparan.
 ///
 /// # Arguments
@@ -68,13 +77,7 @@ pub fn project_tinted_mask_rgba(mask: &BinaryMask, tint: [u8; 3]) -> Result<Rgba
     let rgba: Vec<u8> = mask
         .data
         .iter()
-        .flat_map(|&hit| {
-            if hit == 0 {
-                [0, 0, 0, 0]
-            } else {
-                [tint[0], tint[1], tint[2], 220]
-            }
-        })
+        .flat_map(|&hit| tinted_mask_rgba(hit, tint))
         .collect();
     RgbaImage::from_raw(mask.width as u32, mask.height as u32, rgba)
         .ok_or_else(|| PluginError::Value("mask size does not match image size".into()))

@@ -129,6 +129,21 @@ fn format_summary_table_row(row: &ExperimentSummaryRow) -> String {
     )
 }
 
+/// Mencatat progres dan memproses satu aset citra terindeks `(idx, path, total)` dalam batch eksperimen.
+fn process_indexed_asset(
+    indexed: (usize, &Path, usize),
+    cfg: &BatchConfig,
+) -> Result<ProcessedAsset> {
+    let (idx, path, total) = indexed;
+    println!(
+        "\nProcessing [{}/{}]: {} ...",
+        idx + 1,
+        total,
+        path.display()
+    );
+    process_single_asset(path, cfg).inspect(|item| println!("{}", item.log_block))
+}
+
 /// Menjalankan eksperimen batch di atas direktori citra masukan serta menulis tabel CSV ringkasan.
 fn run_batch(cfg: &BatchConfig) -> Result<()> {
     println!("\n================================================================================");
@@ -150,18 +165,11 @@ fn run_batch(cfg: &BatchConfig) -> Result<()> {
         .enumerate()
         .for_each(|(idx, p)| println!("  [{}] {}", idx + 1, p.display()));
 
+    let total_assets = image_paths.len();
     let processed: Vec<ProcessedAsset> = image_paths
         .iter()
         .enumerate()
-        .map(|(idx, path)| {
-            println!(
-                "\nProcessing [{}/{}]: {} ...",
-                idx + 1,
-                image_paths.len(),
-                path.display()
-            );
-            process_single_asset(path, cfg).inspect(|item| println!("{}", item.log_block))
-        })
+        .map(|(idx, path)| process_indexed_asset((idx, path.as_path(), total_assets), cfg))
         .collect::<Result<Vec<_>>>()?;
 
     let rows: Vec<ExperimentSummaryRow> = processed.into_iter().map(|p| p.row).collect();

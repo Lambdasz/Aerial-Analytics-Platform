@@ -117,6 +117,18 @@ fn clip_half_plane(points: &[(f64, f64)], edge: ClipEdge) -> Vec<(f64, f64)> {
         .collect()
 }
 
+/// Menambahkan simpul poligon baru ke akumulator hanya bila berbeda dari simpul sebelumnya.
+fn append_distinct_point(acc: Vec<(f64, f64)>, pt: (f64, f64)) -> Vec<(f64, f64)> {
+    let same_as_prev = acc
+        .last()
+        .is_some_and(|&(px, py)| (px - pt.0).abs() < 1e-12 && (py - pt.1).abs() < 1e-12);
+    if same_as_prev {
+        acc
+    } else {
+        acc.into_iter().chain(std::iter::once(pt)).collect()
+    }
+}
+
 /// Memotong cincin poligon AOI terhadap kotak sel `[min_lon, min_lat, max_lon, max_lat]` (*Sutherland-Hodgman*).
 ///
 /// Mengembalikan cincin GeoJSON tertutup `Some(ring)`, atau `None` bila irisan kosong/berluas nol.
@@ -156,16 +168,7 @@ pub fn clip_ring_to_rect(ring: &[(f64, f64)], rect: [f64; 4]) -> Option<Vec<Vec<
     .into_iter()
     .fold(open.to_vec(), |pts, edge| clip_half_plane(&pts, edge));
 
-    let deduped: Vec<(f64, f64)> = clipped.into_iter().fold(Vec::new(), |acc, pt| {
-        let same_as_prev = acc
-            .last()
-            .is_some_and(|&(px, py)| (px - pt.0).abs() < 1e-12 && (py - pt.1).abs() < 1e-12);
-        if same_as_prev {
-            acc
-        } else {
-            acc.into_iter().chain(std::iter::once(pt)).collect()
-        }
-    });
+    let deduped: Vec<(f64, f64)> = clipped.into_iter().fold(Vec::new(), append_distinct_point);
     let cleaned = match deduped.first().zip(deduped.last()) {
         Some((&(fx, fy), &(lx, ly)))
             if deduped.len() > 1 && (fx - lx).abs() < 1e-12 && (fy - ly).abs() < 1e-12 =>
@@ -223,6 +226,41 @@ fn cell_ring(cell: &GridCell, extent: &RasterExtent) -> Vec<Vec<f64>> {
     .collect()
 }
 
+/// Membangun satu objek GeoJSON `Feature` untuk satu [`GridCell`] dengan pemotongan AOI opsional.
+fn build_zonation_feature(
+    cell: &GridCell,
+    extent_and_aoi: (&RasterExtent, Option<&[(f64, f64)]>),
+) -> Option<Value> {
+    let (extent, aoi_ring) = extent_and_aoi;
+    let geometry_ring = match aoi_ring {
+        Some(ring) => clip_ring_to_rect(ring, cell_bounds(cell, extent))?,
+        None => cell_ring(cell, extent),
+    };
+    let (dominant, share) = cell_dominant(cell);
+    let style = condition_style(dominant);
+    Some(json!({
+        "type": "Feature",
+        "geometry": { "type": "Polygon", "coordinates": [geometry_ring] },
+        "properties": {
+            "cell_id": format!("r{}c{}", cell.row + 1, cell.col + 1),
+            "row": cell.row,
+            "col": cell.col,
+            "total_pixels": cell.total_pixels,
+            "canopy_pixels": cell.canopy_pixels,
+            "canopy_pct": safe_pct_round6(cell.canopy_pixels, cell.total_pixels),
+            "vigorous_pct": safe_pct_round6(cell.vigorous, cell.canopy_pixels),
+            "moderate_stress_pct": safe_pct_round6(cell.moderate, cell.canopy_pixels),
+            "severe_stress_pct": safe_pct_round6(cell.severe, cell.canopy_pixels),
+            "condition_class": dominant,
+            "dominant_condition": dominant,
+            "dominant_pct": round6(share),
+            "fill": style.fill,
+            "fill-opacity": style.fill_opacity,
+            "stroke": style.stroke,
+        }
+    }))
+}
+
 /// Membangun GeoJSON `FeatureCollection` dari daftar sel zonasi dengan pemotongan poligon AOI opsional.
 ///
 /// Sel dengan `total_pixels == 0` dihilangkan; ketika `aoi_ring` tersedia, setiap kotak sel dipotong
@@ -254,39 +292,10 @@ pub fn zonation_geojson_with_aoi(
     cells: &[GridCell],
     extent_and_aoi: (&RasterExtent, Option<&[(f64, f64)]>),
 ) -> Value {
-    let (extent, aoi_ring) = extent_and_aoi;
     let features: Vec<Value> = cells
         .iter()
         .filter(|cell| cell.total_pixels > 0)
-        .filter_map(|cell| {
-            let geometry_ring = match aoi_ring {
-                Some(ring) => clip_ring_to_rect(ring, cell_bounds(cell, extent))?,
-                None => cell_ring(cell, extent),
-            };
-            let (dominant, share) = cell_dominant(cell);
-            let style = condition_style(dominant);
-            Some(json!({
-                "type": "Feature",
-                "geometry": { "type": "Polygon", "coordinates": [geometry_ring] },
-                "properties": {
-                    "cell_id": format!("r{}c{}", cell.row + 1, cell.col + 1),
-                    "row": cell.row,
-                    "col": cell.col,
-                    "total_pixels": cell.total_pixels,
-                    "canopy_pixels": cell.canopy_pixels,
-                    "canopy_pct": safe_pct_round6(cell.canopy_pixels, cell.total_pixels),
-                    "vigorous_pct": safe_pct_round6(cell.vigorous, cell.canopy_pixels),
-                    "moderate_stress_pct": safe_pct_round6(cell.moderate, cell.canopy_pixels),
-                    "severe_stress_pct": safe_pct_round6(cell.severe, cell.canopy_pixels),
-                    "condition_class": dominant,
-                    "dominant_condition": dominant,
-                    "dominant_pct": round6(share),
-                    "fill": style.fill,
-                    "fill-opacity": style.fill_opacity,
-                    "stroke": style.stroke,
-                }
-            }))
-        })
+        .filter_map(|cell| build_zonation_feature(cell, extent_and_aoi))
         .collect();
     json!({ "type": "FeatureCollection", "features": features })
 }
@@ -332,6 +341,34 @@ fn closed_geojson_ring(ring: &[(f64, f64)]) -> Vec<Vec<f64>> {
     }
 }
 
+/// Membangun satu objek GeoJSON `Feature` untuk satu [`PlotResult`] beserta poligon WGS84-nya.
+fn build_plot_feature(plot: &PlotResult, rings: &[PlotRingEntry]) -> Value {
+    let ring = rings
+        .iter()
+        .find(|(id, _)| id == &plot.plot_id)
+        .map(|(_, r)| r.as_slice())
+        .unwrap_or(&[]);
+    let style = condition_style(&plot.dominant_condition);
+    json!({
+        "type": "Feature",
+        "geometry": { "type": "Polygon", "coordinates": [closed_geojson_ring(ring)] },
+        "properties": {
+            "plot_id": plot.plot_id,
+            "total_pixels": plot.total_pixels,
+            "canopy_pixels": plot.canopy_pixels,
+            "mean_vari": round6(plot.mean_vari),
+            "vigorous_pct": round6(plot.vigorous_pct),
+            "moderate_stress_pct": round6(plot.moderate_pct),
+            "severe_stress_pct": round6(plot.severe_pct),
+            "condition_class": plot.dominant_condition,
+            "dominant_condition": plot.dominant_condition,
+            "fill": style.fill,
+            "fill-opacity": style.fill_opacity,
+            "stroke": style.stroke,
+        }
+    })
+}
+
 /// Membangun GeoJSON `FeatureCollection` hasil perbandingan kondisi antar-plot (Submodul M6.7).
 ///
 /// # Arguments
@@ -356,32 +393,7 @@ fn closed_geojson_ring(ring: &[(f64, f64)]) -> Vec<Vec<f64>> {
 pub fn plots_geojson(plots: &[PlotResult], rings: &[PlotRingEntry]) -> Value {
     let features: Vec<Value> = plots
         .iter()
-        .map(|plot| {
-            let ring = rings
-                .iter()
-                .find(|(id, _)| id == &plot.plot_id)
-                .map(|(_, r)| r.as_slice())
-                .unwrap_or(&[]);
-            let style = condition_style(&plot.dominant_condition);
-            json!({
-                "type": "Feature",
-                "geometry": { "type": "Polygon", "coordinates": [closed_geojson_ring(ring)] },
-                "properties": {
-                    "plot_id": plot.plot_id,
-                    "total_pixels": plot.total_pixels,
-                    "canopy_pixels": plot.canopy_pixels,
-                    "mean_vari": round6(plot.mean_vari),
-                    "vigorous_pct": round6(plot.vigorous_pct),
-                    "moderate_stress_pct": round6(plot.moderate_pct),
-                    "severe_stress_pct": round6(plot.severe_pct),
-                    "condition_class": plot.dominant_condition,
-                    "dominant_condition": plot.dominant_condition,
-                    "fill": style.fill,
-                    "fill-opacity": style.fill_opacity,
-                    "stroke": style.stroke,
-                }
-            })
-        })
+        .map(|plot| build_plot_feature(plot, rings))
         .collect();
     json!({ "type": "FeatureCollection", "features": features })
 }

@@ -71,6 +71,17 @@ fn is_supported_image_file(path: &Path) -> bool {
     path.is_file() && is_image_ext && !lower.contains("_vegetation_mask")
 }
 
+/// Mengembangkan satu path direktori/berkas menjadi daftar berkas citra valid secara rekursif.
+fn expand_asset_path(path: PathBuf) -> Vec<PathBuf> {
+    if path.is_dir() {
+        collect_images_recursive(&path)
+    } else if is_supported_image_file(&path) {
+        vec![path]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Menjelajahi direktori secara rekursif murni guna mengumpulkan path berkas citra.
 fn collect_images_recursive(dir: &Path) -> Vec<PathBuf> {
     fs::read_dir(dir)
@@ -79,15 +90,7 @@ fn collect_images_recursive(dir: &Path) -> Vec<PathBuf> {
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| !is_ignored_path(path))
-        .flat_map(|path| {
-            if path.is_dir() {
-                collect_images_recursive(&path)
-            } else if is_supported_image_file(&path) {
-                vec![path]
-            } else {
-                Vec::new()
-            }
-        })
+        .flat_map(expand_asset_path)
         .collect()
 }
 
@@ -208,6 +211,17 @@ pub fn resolve_canopy_from_source(
     }
 }
 
+/// Memastikan nilai YAML terurai berbentuk objek/mapping di tingkat teratas.
+fn ensure_yaml_mapping(val: Value) -> Result<Value> {
+    if val.is_object() {
+        Ok(val)
+    } else {
+        Err(PluginError::Value(
+            "Input YAML payload must be a mapping".into(),
+        ))
+    }
+}
+
 /// Membaca berkas payload YAML dari disk serta memvalidasi bentuk mapping teratas.
 ///
 /// # Arguments
@@ -228,15 +242,7 @@ pub fn read_yaml_payload(input_path: &Path) -> Result<Value> {
     let raw = fs::read_to_string(input_path).map_err(|e| PluginError::Io(e.to_string()))?;
     serde_yaml::from_str::<Value>(raw.trim_start_matches('\u{feff}'))
         .map_err(|e| PluginError::Value(e.to_string()))
-        .and_then(|val| {
-            if val.is_object() {
-                Ok(val)
-            } else {
-                Err(PluginError::Value(
-                    "Input YAML payload must be a mapping".into(),
-                ))
-            }
-        })
+        .and_then(ensure_yaml_mapping)
 }
 
 /// Menulis nilai [`Value`] ke disk dalam format YAML terstruktur sesuai kontrak Module 2.
