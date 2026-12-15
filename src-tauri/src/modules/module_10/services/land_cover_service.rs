@@ -26,15 +26,16 @@ const LAND_COVER_PLUGIN_IDS: [&str; 2] = [
 pub fn extract_dominant_land_cover(metrics: &Value) -> Option<String> {
     let obj = metrics.as_object()?;
 
-    for explicit_key in ["dominant_class", "land_cover_class", "land_cover"] {
-        if let Some(label) = obj
-            .get(explicit_key)
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            return Some(label.to_string());
-        }
+    if let Some(explicit) = ["dominant_class", "land_cover_class", "land_cover"]
+        .iter()
+        .find_map(|key| {
+            obj.get(*key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+    {
+        return Some(explicit.to_string());
     }
 
     LAND_COVER_CLASS_KEYS
@@ -51,6 +52,67 @@ pub fn extract_dominant_land_cover(metrics: &Value) -> Option<String> {
         .map(|(class_name, _)| class_name.to_string())
 }
 
+fn indicator_score_entry(ind: &IndicatorRecord) -> Option<(String, f64)> {
+    match ind.indicator.as_str() {
+        "vegetation_pct" | "bare_soil_pct" | "water_pct" | "built_up_pct" | "other_pct" => {
+            let val = ind.value.filter(|v| v.is_finite() && *v > 0.0)?;
+            Some((ind.indicator.clone(), val))
+        }
+        "land_cover_class" | "dominant_class" => {
+            let txt = ind
+                .text_value
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())?;
+            Some((format!("explicit:{txt}"), 101.0))
+        }
+        _ => None,
+    }
+}
+
+fn accumulate_plot_indicator(
+    mut acc: BTreeMap<String, BTreeMap<String, f64>>,
+    (label, ind): (String, &IndicatorRecord),
+) -> BTreeMap<String, BTreeMap<String, f64>> {
+    if let Some((key, score)) = indicator_score_entry(ind) {
+        acc.entry(label).or_default().insert(key, score);
+    }
+    acc
+}
+
+fn resolve_plot_dominant_class(
+    label: String,
+    scores: BTreeMap<String, f64>,
+) -> Option<(String, String)> {
+    if let Some((explicit_key, _)) = scores.iter().find(|(k, _)| k.starts_with("explicit:")) {
+        return Some((
+            label,
+            explicit_key.trim_start_matches("explicit:").to_string(),
+        ));
+    }
+    LAND_COVER_CLASS_KEYS
+        .iter()
+        .filter_map(|(k, cname)| scores.get(*k).map(|score| (*cname, *score)))
+        .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
+        .map(|(cname, _)| (label, cname.to_string()))
+}
+
+fn extract_plugin_location_classes(runs: &[ImagePluginResult]) -> BTreeMap<String, String> {
+    runs.iter()
+        .filter(|run| LAND_COVER_PLUGIN_IDS.contains(&run.plugin_id.as_str()))
+        .filter_map(|run| {
+            run.metrics
+                .get("land_cover_classes")
+                .and_then(Value::as_object)
+        })
+        .flat_map(|by_loc| by_loc.iter())
+        .filter_map(|(loc, val)| {
+            let cls = val.as_str().map(str::trim).filter(|s| !s.is_empty())?;
+            Some((loc.clone(), cls.to_string()))
+        })
+        .collect()
+}
+
 /// Extracts per-location dominant land-cover classes for a single image's runs and session plots. Pure.
 pub fn extract_session_land_cover_map(
     session_id: &str,
@@ -64,86 +126,30 @@ pub fn extract_session_land_cover_map(
         .map(|plot| (plot.id.clone(), plot.name.clone()))
         .collect();
 
-    let lc_parts = indicators
+    let plot_lc: BTreeMap<String, String> = indicators
         .iter()
         .filter_map(|ind| {
             session_plots
                 .get(&ind.plot_id)
                 .map(|label| (label.clone(), ind))
         })
-        .fold(
-            BTreeMap::<String, BTreeMap<String, f64>>::new(),
-            |mut acc, (label, ind)| {
-                match ind.indicator.as_str() {
-                    "vegetation_pct" | "bare_soil_pct" | "water_pct" | "built_up_pct"
-                    | "other_pct" => {
-                        if let Some(val) = ind.value.filter(|v| v.is_finite() && *v > 0.0) {
-                            acc.entry(label)
-                                .or_default()
-                                .insert(ind.indicator.clone(), val);
-                        }
-                    }
-                    "land_cover_class" | "dominant_class" => {
-                        if let Some(txt) =
-                            ind.text_value.as_deref().filter(|s| !s.trim().is_empty())
-                        {
-                            acc.entry(label)
-                                .or_default()
-                                .insert(format!("explicit:{}", txt.trim()), 101.0);
-                        }
-                    }
-                    _ => {}
-                }
-                acc
-            },
-        );
-
-    let mut lc_map: BTreeMap<String, String> = lc_parts
+        .fold(BTreeMap::new(), accumulate_plot_indicator)
         .into_iter()
-        .filter_map(|(label, scores)| {
-            if let Some((explicit_key, _)) = scores.iter().find(|(k, _)| k.starts_with("explicit:"))
-            {
-                return Some((
-                    label,
-                    explicit_key.trim_start_matches("explicit:").to_string(),
-                ));
-            }
-            LAND_COVER_CLASS_KEYS
-                .iter()
-                .filter_map(|(k, cname)| scores.get(*k).map(|score| (*cname, *score)))
-                .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|(cname, _)| (label, cname.to_string()))
-        })
+        .filter_map(|(label, scores)| resolve_plot_dominant_class(label, scores))
         .collect();
 
-    if lc_map.is_empty() {
-        for run in runs {
-            if !LAND_COVER_PLUGIN_IDS.contains(&run.plugin_id.as_str()) {
-                continue;
-            }
-            if let Some(by_loc) = run
-                .metrics
-                .get("land_cover_classes")
-                .and_then(Value::as_object)
-            {
-                for (loc, val) in by_loc {
-                    if let Some(cls) = val.as_str().map(str::trim).filter(|s| !s.is_empty()) {
-                        lc_map.entry(loc.clone()).or_insert_with(|| cls.to_string());
-                    }
-                }
-            }
-        }
+    if !plot_lc.is_empty() {
+        return plot_lc;
     }
 
-    if lc_map.is_empty() {
-        if let Some(dominant) = runs
-            .iter()
-            .filter(|run| LAND_COVER_PLUGIN_IDS.contains(&run.plugin_id.as_str()))
-            .find_map(|run| extract_dominant_land_cover(&run.metrics))
-        {
-            lc_map.insert("Session Area".to_string(), dominant);
-        }
+    let plugin_loc_lc = extract_plugin_location_classes(runs);
+    if !plugin_loc_lc.is_empty() {
+        return plugin_loc_lc;
     }
 
-    lc_map
+    runs.iter()
+        .filter(|run| LAND_COVER_PLUGIN_IDS.contains(&run.plugin_id.as_str()))
+        .find_map(|run| extract_dominant_land_cover(&run.metrics))
+        .map(|dominant| BTreeMap::from([("Session Area".to_string(), dominant)]))
+        .unwrap_or_default()
 }

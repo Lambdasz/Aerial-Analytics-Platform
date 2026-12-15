@@ -263,7 +263,6 @@ pub fn diff_masks(
     let before_data = resample_nearest(before, bounds, width, height);
     let after_data = resample_nearest(after, bounds, width, height);
 
-    let cells = width * height;
     let total = before_data
         .iter()
         .zip(&after_data)
@@ -272,31 +271,17 @@ pub fn diff_masks(
     if total == 0 {
         return Err(SpatialChangeError::NoOverlap);
     }
-    let (gain, loss, gain_pixels, loss_pixels) = before_data.iter().zip(&after_data).fold(
-        (
-            Vec::with_capacity(cells),
-            Vec::with_capacity(cells),
-            0usize,
-            0usize,
-        ),
-        |(mut g_vec, mut l_vec, g_cnt, l_cnt), (&b_px, &a_px)| match (b_px, a_px) {
-            (Some(0), Some(1)) => {
-                g_vec.push(1);
-                l_vec.push(0);
-                (g_vec, l_vec, g_cnt + 1, l_cnt)
-            }
-            (Some(1), Some(0)) => {
-                g_vec.push(0);
-                l_vec.push(1);
-                (g_vec, l_vec, g_cnt, l_cnt + 1)
-            }
-            _ => {
-                g_vec.push(0);
-                l_vec.push(0);
-                (g_vec, l_vec, g_cnt, l_cnt)
-            }
-        },
-    );
+    let (gain, loss): (Vec<u8>, Vec<u8>) = before_data
+        .iter()
+        .zip(&after_data)
+        .map(|(&b_px, &a_px)| match (b_px, a_px) {
+            (Some(0), Some(1)) => (1u8, 0u8),
+            (Some(1), Some(0)) => (0u8, 1u8),
+            _ => (0u8, 0u8),
+        })
+        .unzip();
+    let gain_pixels = gain.iter().filter(|&&px| px == 1).count();
+    let loss_pixels = loss.iter().filter(|&&px| px == 1).count();
 
     Ok(ChangeGrid {
         width,

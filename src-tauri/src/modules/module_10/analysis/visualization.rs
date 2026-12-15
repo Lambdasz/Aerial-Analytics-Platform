@@ -73,7 +73,6 @@ pub fn describe_analytical_results(
                 )
             })
             .collect(),
-        vegetation_change: vegetation
-            .map(|change| format!("Perubahan: {:?} percentage points", change.change)),
+        vegetation_change: vegetation.map(|change| format!("Perubahan: {:+.2}%", change.change)),
     }
 }

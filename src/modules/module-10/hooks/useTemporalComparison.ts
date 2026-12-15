@@ -3,15 +3,21 @@ import { useEffect, useMemo, useState } from "react";
 import { commandErrorMessage, type Session } from "../../module-01/sessionCommands";
 import {
   compareProjectTimeline,
+  compareSelectedPeriods,
   compareSessions,
   detectChangeAreas,
+  exportComparisonCsv,
   exportComparisonJson,
+  exportComparisonReportHtml,
   getChangeSummary,
+  getTemporalPluginStatus,
 } from "../services/temporalApi";
 import type {
   ComparisonRecord,
+  MultiPeriodReport,
   SessionComparisonReport,
   SpatialChangeReport,
+  TemporalPluginStatusReport,
   TimelineStepSummary,
 } from "../types/temporal";
 import { translate } from "../../../lib/i18n";
@@ -30,7 +36,8 @@ type TimelineBundle = {
 export function useTemporalComparison(projectId: string, sessions: Session[]) {
   const [beforeOverride, setBeforeOverride] = useState<string | null>(null);
   const [afterOverride, setAfterOverride] = useState<string | null>(null);
-  const [threshold, setThreshold] = useState<number>(15);
+  const [selectedPeriodOverride, setSelectedPeriodOverride] = useState<string[] | null>(null);
+  const [threshold, setThreshold] = useState<number>(10);
   const [minAreaM2, setMinAreaM2] = useState<number>(10);
   const [runNonce, setRunNonce] = useState(0);
 
@@ -43,12 +50,18 @@ export function useTemporalComparison(projectId: string, sessions: Session[]) {
     key: "",
     steps: [],
   });
+  const [multiPeriodBundle, setMultiPeriodBundle] = useState<{
+    key: string;
+    report: MultiPeriodReport | null;
+  }>({ key: "", report: null });
   const [history, setHistory] = useState<ComparisonRecord[]>([]);
+  const [pluginStatus, setPluginStatus] = useState<TemporalPluginStatusReport | null>(null);
   const [spatialState, setSpatialState] = useState<{
     pairKey: string;
     report: SpatialChangeReport | null;
     error: string | null;
   }>({ pairKey: "", report: null, error: null });
+  const [spatialRequestedForPair, setSpatialRequestedForPair] = useState<string>("");
   const [isDetecting, setIsDetecting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
@@ -90,9 +103,29 @@ export function useTemporalComparison(projectId: string, sessions: Session[]) {
   const report = bundle.pairKey === currentPairKey ? bundle.report : null;
   const compareError = bundle.pairKey === currentPairKey ? bundle.error : null;
 
+  const sessionPairKey = hasDistinctPair ? `${beforeId}:${afterId}` : "";
   const spatialPairKey = `${beforeId}:${afterId}:${minAreaM2}`;
   const spatial = spatialState.pairKey === spatialPairKey ? spatialState.report : null;
   const spatialError = spatialState.pairKey === spatialPairKey ? spatialState.error : null;
+  const isDetectingSpatial =
+    isDetecting ||
+    (hasDistinctPair &&
+      spatialRequestedForPair === sessionPairKey &&
+      spatialState.pairKey !== spatialPairKey);
+
+  useEffect(() => {
+    let cancelled = false;
+    getTemporalPluginStatus(beforeId || undefined, afterId || undefined)
+      .then((status) => {
+        if (!cancelled) setPluginStatus(status);
+      })
+      .catch(() => {
+        if (!cancelled) setPluginStatus(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [beforeId, afterId, bundle.pairKey, spatialState.pairKey, runNonce]);
 
   useEffect(() => {
     if (!hasDistinctPair || !currentPairKey) return;
@@ -125,6 +158,39 @@ export function useTemporalComparison(projectId: string, sessions: Session[]) {
   }, [hasDistinctPair, currentPairKey, beforeId, afterId, threshold, projectId]);
 
   useEffect(() => {
+    if (!hasDistinctPair || spatialRequestedForPair !== sessionPairKey) return;
+    if (spatialState.pairKey === spatialPairKey) return;
+    let cancelled = false;
+    detectChangeAreas(beforeId, afterId, minAreaM2)
+      .then((detected) => {
+        if (!cancelled) {
+          setSpatialState({ pairKey: spatialPairKey, report: detected, error: null });
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setSpatialState({
+            pairKey: spatialPairKey,
+            report: null,
+            error: commandErrorMessage(err),
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    hasDistinctPair,
+    spatialRequestedForPair,
+    sessionPairKey,
+    spatialPairKey,
+    spatialState.pairKey,
+    beforeId,
+    afterId,
+    minAreaM2,
+  ]);
+
+  useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
 
@@ -140,6 +206,27 @@ export function useTemporalComparison(projectId: string, sessions: Session[]) {
       cancelled = true;
     };
   }, [projectId]);
+
+  const selectedPeriodIds = useMemo(() => {
+    const validIds = new Set(selectableSessions.map((s) => s.id));
+    if (selectedPeriodOverride !== null) {
+      return selectedPeriodOverride.filter((id) => validIds.has(id));
+    }
+    return selectableSessions.map((s) => s.id);
+  }, [selectableSessions, selectedPeriodOverride]);
+
+  const togglePeriodSelection = (sessionId: string) => {
+    setSelectedPeriodOverride((prev) => {
+      const base = prev ?? selectableSessions.map((s) => s.id);
+      return base.includes(sessionId)
+        ? base.filter((id) => id !== sessionId)
+        : [...base, sessionId];
+    });
+  };
+
+  const selectAllPeriods = () => {
+    setSelectedPeriodOverride(selectableSessions.map((s) => s.id));
+  };
 
   const timelineKey = `${projectId}:${orderedSessions.length}:${threshold}:${runNonce}`;
   useEffect(() => {
@@ -161,8 +248,30 @@ export function useTemporalComparison(projectId: string, sessions: Session[]) {
 
   const timelineSteps = timelineBundle.key === timelineKey ? timelineBundle.steps : [];
 
+  const multiPeriodKey = `${projectId}:${selectedPeriodIds.join(",")}:${threshold}:${runNonce}`;
+  useEffect(() => {
+    if (!projectId || selectedPeriodIds.length < 2) return;
+    let cancelled = false;
+
+    compareSelectedPeriods(projectId, selectedPeriodIds, threshold)
+      .then((result) => {
+        if (!cancelled) setMultiPeriodBundle({ key: multiPeriodKey, report: result });
+      })
+      .catch(() => {
+        if (!cancelled) setMultiPeriodBundle({ key: multiPeriodKey, report: null });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, selectedPeriodIds, threshold, multiPeriodKey]);
+
+  const multiPeriodReport =
+    multiPeriodBundle.key === multiPeriodKey ? multiPeriodBundle.report : null;
+
   const handleDetectSpatial = async () => {
     if (!hasDistinctPair) return;
+    setSpatialRequestedForPair(sessionPairKey);
     setIsDetecting(true);
     try {
       const detected = await detectChangeAreas(beforeId, afterId, minAreaM2);
@@ -178,11 +287,46 @@ export function useTemporalComparison(projectId: string, sessions: Session[]) {
     }
   };
 
+  const swapSessions = () => {
+    if (!hasDistinctPair) return;
+    const prevBefore = beforeId;
+    const prevAfter = afterId;
+    setBeforeOverride(prevAfter);
+    setAfterOverride(prevBefore);
+    setExportNotice(null);
+  };
+
   const handleExportComparison = async (comparisonId: string) => {
     setIsExporting(true);
     setExportNotice(null);
     try {
       const savedPath = await exportComparisonJson(comparisonId);
+      setExportNotice(translate("m10.hist.exported", { path: savedPath }));
+    } catch (err: unknown) {
+      setExportNotice(translate("m10.hist.exportFailed", { error: commandErrorMessage(err) }));
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleExportReportHtml = async (comparisonId: string) => {
+    setIsExporting(true);
+    setExportNotice(null);
+    try {
+      const savedPath = await exportComparisonReportHtml(comparisonId);
+      setExportNotice(translate("m10.hist.exported", { path: savedPath }));
+    } catch (err: unknown) {
+      setExportNotice(translate("m10.hist.exportFailed", { error: commandErrorMessage(err) }));
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleExportCsv = async (comparisonId: string) => {
+    setIsExporting(true);
+    setExportNotice(null);
+    try {
+      const savedPath = await exportComparisonCsv(comparisonId);
       setExportNotice(translate("m10.hist.exported", { path: savedPath }));
     } catch (err: unknown) {
       setExportNotice(translate("m10.hist.exportFailed", { error: commandErrorMessage(err) }));
@@ -197,6 +341,11 @@ export function useTemporalComparison(projectId: string, sessions: Session[]) {
     afterId,
     setBeforeOverride,
     setAfterOverride,
+    swapSessions,
+    selectedPeriodIds,
+    togglePeriodSelection,
+    selectAllPeriods,
+    multiPeriodReport,
     threshold,
     setThreshold,
     minAreaM2,
@@ -206,15 +355,18 @@ export function useTemporalComparison(projectId: string, sessions: Session[]) {
     isRunning,
     report,
     compareError,
+    pluginStatus,
     history,
     timelineSteps,
     spatial,
     spatialError,
-    isDetecting,
+    isDetecting: isDetectingSpatial,
     handleDetectSpatial,
     isExporting,
     exportNotice,
     clearExportNotice: () => setExportNotice(null),
     handleExportComparison,
+    handleExportReportHtml,
+    handleExportCsv,
   };
 }

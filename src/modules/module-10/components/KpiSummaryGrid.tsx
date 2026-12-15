@@ -58,7 +58,7 @@ export function KpiSummaryGrid({ report }: { report: SessionComparisonReport }) 
             {t("m10.kpi.severity", { level: t(LEVEL_LABEL[report.magnitudeLevel]) })}
           </Tag>
         </div>
-        <div className="m10-kpi-card__value">{report.magnitude.toFixed(2)} pp</div>
+        <div className="m10-kpi-card__value">{report.magnitude.toFixed(2)}%</div>
         <div className="m10-kpi-card__sub">
           {t("m10.kpi.peakMean", {
             peak: report.magnitudeSummary.maxMagnitude.toFixed(1),

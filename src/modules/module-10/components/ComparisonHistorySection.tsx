@@ -1,4 +1,4 @@
-import { Button, Callout, HTMLTable, Intent, Tag } from "@blueprintjs/core";
+import { Button, ButtonGroup, Callout, HTMLTable, Intent, Tag } from "@blueprintjs/core";
 
 import type { ComparisonRecord, SessionComparisonReport } from "../types/temporal";
 import {
@@ -15,12 +15,16 @@ export function ComparisonHistorySection({
   history,
   isExporting,
   exportNotice,
+  onExportReportHtml,
+  onExportCsv,
   onExportComparison,
 }: {
   report: SessionComparisonReport | null;
   history: ComparisonRecord[];
   isExporting: boolean;
   exportNotice: string | null;
+  onExportReportHtml: (comparisonId: string) => void;
+  onExportCsv: (comparisonId: string) => void;
   onExportComparison: (comparisonId: string) => void;
 }) {
   const { t } = useI18n();
@@ -32,18 +36,42 @@ export function ComparisonHistorySection({
           <p className="m10-panel__subtitle">{t("m10.hist.subtitle")}</p>
         </div>
         <div className="m10-badge-cluster">
+          <Tag
+            minimal
+            round
+            icon="database"
+            intent={history.length > 0 ? Intent.SUCCESS : Intent.NONE}
+          >
+            {t("m10.hist.dbBadge", { count: history.length })}
+          </Tag>
           {report && (
-            <Button
-              small
-              icon="export"
-              text={t("m10.hist.exportCurrent")}
-              loading={isExporting}
-              onClick={() => onExportComparison(report.comparisonId)}
-            />
+            <ButtonGroup>
+              <Button
+                small
+                intent={Intent.PRIMARY}
+                icon="document"
+                text={t("m10.hist.exportReportHtml")}
+                loading={isExporting}
+                onClick={() => onExportReportHtml(report.comparisonId)}
+              />
+              <Button
+                small
+                icon="th"
+                text={t("m10.hist.exportCsv")}
+                loading={isExporting}
+                onClick={() => onExportCsv(report.comparisonId)}
+              />
+              <Button
+                small
+                icon="code"
+                text={t("m10.hist.exportJson")}
+                loading={isExporting}
+                onClick={() => onExportComparison(report.comparisonId)}
+              />
+            </ButtonGroup>
           )}
           <Button
             small
-            intent={Intent.PRIMARY}
             icon="dashboard"
             text={t("m10.hist.openDashboard")}
             onClick={() => openPlatformModule("module-11")}
@@ -64,6 +92,7 @@ export function ComparisonHistorySection({
           <HTMLTable bordered striped className="m10-table">
             <thead>
               <tr>
+                <th>{t("m10.hist.col.rowId")}</th>
                 <th>{t("m10.hist.col.baselineDate")}</th>
                 <th>{t("m10.hist.col.targetDate")}</th>
                 <th>{t("m10.hist.col.span")}</th>
@@ -74,8 +103,11 @@ export function ComparisonHistorySection({
               </tr>
             </thead>
             <tbody>
-              {history.slice(0, 8).map((row) => (
+              {history.slice(0, 10).map((row) => (
                 <tr key={row.id}>
+                  <td>
+                    <code title={`${row.id} (${row.createdAt})`}>{row.id.slice(0, 8)}</code>
+                  </td>
                   <td>{formatDateLabel(row.beforeDate)}</td>
                   <td>{formatDateLabel(row.afterDate)}</td>
                   <td>{t("m10.hist.days", { count: row.intervalDays })}</td>
@@ -91,13 +123,29 @@ export function ComparisonHistorySection({
                     </Tag>
                   </td>
                   <td>
-                    <Button
-                      minimal
-                      small
-                      icon="download"
-                      aria-label={t("m10.hist.exportRow")}
-                      onClick={() => onExportComparison(row.id)}
-                    />
+                    <ButtonGroup minimal>
+                      <Button
+                        small
+                        icon="document"
+                        title={t("m10.hist.exportReportHtml")}
+                        aria-label={t("m10.hist.exportReportHtml")}
+                        onClick={() => onExportReportHtml(row.id)}
+                      />
+                      <Button
+                        small
+                        icon="th"
+                        title={t("m10.hist.exportCsv")}
+                        aria-label={t("m10.hist.exportCsv")}
+                        onClick={() => onExportCsv(row.id)}
+                      />
+                      <Button
+                        small
+                        icon="download"
+                        title={t("m10.hist.exportJson")}
+                        aria-label={t("m10.hist.exportRow")}
+                        onClick={() => onExportComparison(row.id)}
+                      />
+                    </ButtonGroup>
                   </td>
                 </tr>
               ))}

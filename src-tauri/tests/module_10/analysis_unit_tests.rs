@@ -317,7 +317,8 @@ fn converts_density_units_and_persists_comparison_and_detail_records() {
     assert!((DensityUnit::convert(200.0, ha, m2) - 0.02).abs() < 1e-6);
     assert!((DensityUnit::convert(0.05, m2, ha) - 500.0).abs() < 1e-6);
 
-    let conn = Connection::open_in_memory().expect("mem sqlite");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let conn = Connection::open(dir.path().join("unit_comparisons.db")).expect("sqlite");
     migrate_comparison_schema(&conn).expect("schema");
     let inserted = insert_comparison(
         &conn,

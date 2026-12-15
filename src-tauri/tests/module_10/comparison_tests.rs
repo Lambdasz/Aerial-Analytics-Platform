@@ -262,7 +262,7 @@ fn lists_observation_periods_intra_session_report_and_project_timeline() {
     let periods = get_observation_periods_impl(&env.store, s_multi).expect("periods");
     assert_eq!(periods.periods.len(), 2);
 
-    let intra = get_vegetation_change_impl(&env.store, s_multi).expect("intra report");
+    let intra = get_vegetation_change_impl(&env.state, &env.store, s_multi).expect("intra report");
     assert_eq!(intra.interval_days, 14);
     assert!((intra.change.change - (-30.0)).abs() < 1e-6);
 

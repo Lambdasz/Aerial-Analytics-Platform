@@ -48,7 +48,7 @@ export const TREE_DIRECTION_LABEL: Record<TreeCountDirection, MessageKey> = {
 
 export function formatSignedPp(value: number, digits = 2): string {
   const prefix = value > 0 ? "+" : "";
-  return `${prefix}${value.toFixed(digits)} pp`;
+  return `${prefix}${value.toFixed(digits)}%`;
 }
 
 export function formatTreeDelta(delta: number): string {
@@ -97,10 +97,25 @@ export function formatCaptureMeta(obs: ImageObservation): string {
 
 export function formatSourceBadge(source: string): string {
   if (source.startsWith("plugin:")) {
-    return translate("m10.source.plugin");
+    const pluginId = source.slice("plugin:".length);
+    return pluginId
+      ? `${translate("m10.source.plugin")} (${pluginId})`
+      : translate("m10.source.plugin");
   }
   if (source.startsWith("indicator:")) {
     return translate("m10.source.indicator");
+  }
+  return translate("m10.source.exg");
+}
+
+export function formatMaskSource(source: string): string {
+  if (source.startsWith("plugin-mask:")) {
+    const rest = source.slice("plugin-mask:".length);
+    const sep = rest.indexOf(":");
+    const pluginId = sep > 0 ? rest.slice(0, sep) : "";
+    return pluginId
+      ? `${translate("m10.sp.maskPlugin")} (${pluginId})`
+      : translate("m10.sp.maskPlugin");
   }
   return translate("m10.source.exg");
 }

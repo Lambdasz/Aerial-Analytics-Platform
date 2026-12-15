@@ -10,10 +10,10 @@ import {
 import type { ImageObservation } from "../types/temporal";
 
 describe("module-10 formatters", () => {
-  it("formats signed percentage points cleanly", () => {
-    expect(formatSignedPp(12.345)).toBe("+12.35 pp");
-    expect(formatSignedPp(-4.5)).toBe("-4.50 pp");
-    expect(formatSignedPp(0)).toBe("0.00 pp");
+  it("formats signed percentage deltas cleanly", () => {
+    expect(formatSignedPp(12.345)).toBe("+12.35%");
+    expect(formatSignedPp(-4.5)).toBe("-4.50%");
+    expect(formatSignedPp(0)).toBe("0.00%");
   });
 
   it("formats tree count and density deltas without pp confusion", () => {

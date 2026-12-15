@@ -259,7 +259,7 @@ export function ObservationPeriodsGrid({
 
             <div className="m10-delta">
               <span className="m10-delta__value">
-                {`${report.change.change > 0 ? "+" : ""}${report.change.change.toFixed(1)} pp`}
+                {`${report.change.change > 0 ? "+" : ""}${report.change.change.toFixed(1)}%`}
               </span>
               <span className="m10-delta__label">{directionSummary(report.change.change)}</span>
               <span className="m10-delta__interval">

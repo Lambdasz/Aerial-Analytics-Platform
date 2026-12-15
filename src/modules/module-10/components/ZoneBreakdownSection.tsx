@@ -1,4 +1,5 @@
-import { HTMLTable, Intent, Tag } from "@blueprintjs/core";
+import { useState } from "react";
+import { HTMLTable, Intent, Switch, Tag } from "@blueprintjs/core";
 
 import type { SessionComparisonReport } from "../types/temporal";
 import {
@@ -21,7 +22,12 @@ export function ZoneBreakdownSection({
   maxLocationMagnitude: number;
 }) {
   const { t } = useI18n();
+  const [significantOnly, setSignificantOnly] = useState(false);
   const density = report.treeDensityComparison;
+  const visibleMagnitudes = significantOnly
+    ? report.locationMagnitudes.filter((entry) => entry.significant)
+    : report.locationMagnitudes;
+  const transitionEntries = Object.entries(report.landCoverSummary.transitions);
 
   return (
     <section className="m10-panel">
@@ -29,10 +35,21 @@ export function ZoneBreakdownSection({
         <div>
           <h2 className="m10-panel__title">{t("m10.zone.title")}</h2>
           <p className="m10-panel__subtitle">
-            {t("m10.zone.subtitle", { threshold: report.significanceThreshold.toFixed(0) })}
+            {t("m10.zone.subtitle", { threshold: report.significanceThreshold.toFixed(0) })} ·{" "}
+            {t("m10.zone.severityDist", {
+              high: report.magnitudeSummary.highCount,
+              medium: report.magnitudeSummary.mediumCount,
+              low: report.magnitudeSummary.lowCount,
+            })}
           </p>
         </div>
         <div className="m10-badge-cluster">
+          <Switch
+            checked={significantOnly}
+            label={t("m10.zone.significantOnly")}
+            onChange={(event) => setSignificantOnly(event.currentTarget.checked)}
+            className="m10-inline-switch"
+          />
           <Tag minimal round intent={Intent.DANGER}>
             {t("m10.zone.significantCount", {
               count: report.locationMagnitudes.filter((item) => item.significant).length,
@@ -44,9 +61,9 @@ export function ZoneBreakdownSection({
         </div>
       </div>
 
-      {report.locationMagnitudes.length > 0 && (
+      {visibleMagnitudes.length > 0 && (
         <div className="m10-bars">
-          {report.locationMagnitudes.map((entry) => {
+          {visibleMagnitudes.map((entry) => {
             const widthPct = Math.min(100, (entry.magnitude / maxLocationMagnitude) * 100);
             const thresholdPct = Math.min(
               100,
@@ -102,7 +119,7 @@ export function ZoneBreakdownSection({
             </tr>
           </thead>
           <tbody>
-            {report.locationMagnitudes.map((entry) => (
+            {visibleMagnitudes.map((entry) => (
               <tr key={entry.locationId}>
                 <td>
                   <strong>{entry.locationId}</strong>
@@ -156,6 +173,20 @@ export function ZoneBreakdownSection({
                   ))}
                 </tbody>
               </HTMLTable>
+              {transitionEntries.length > 0 && (
+                <div className="m10-transition-matrix">
+                  <span className="m10-transition-matrix__label">
+                    {t("m10.zone.transitionsTitle")}:
+                  </span>
+                  <div className="m10-badge-cluster">
+                    {transitionEntries.map(([transition, count]) => (
+                      <Tag key={transition} minimal round intent={Intent.WARNING}>
+                        {transition} ({count})
+                      </Tag>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -225,6 +256,15 @@ export function ZoneBreakdownSection({
           })}
         </p>
       )}
+
+      <div className="m10-ref-card">
+        <span className="m10-ref-card__title">{t("m10.ref.title")}</span>
+        <ul className="m10-ref-card__list">
+          <li>{t("m10.ref.low")}</li>
+          <li>{t("m10.ref.medium")}</li>
+          <li>{t("m10.ref.high")}</li>
+        </ul>
+      </div>
     </section>
   );
 }

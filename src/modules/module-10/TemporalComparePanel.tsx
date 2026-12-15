@@ -3,6 +3,7 @@ import {
   Button,
   Callout,
   HTMLSelect,
+  HTMLTable,
   Intent,
   NonIdealState,
   Spinner,
@@ -13,6 +14,7 @@ import type { Session } from "../module-01/sessionCommands";
 import { ComparisonHistorySection } from "./components/ComparisonHistorySection";
 import { KpiSummaryGrid } from "./components/KpiSummaryGrid";
 import { MultiDateTrajectorySection } from "./components/MultiDateTrajectorySection";
+import { PluginIntegrationBar } from "./components/PluginIntegrationBar";
 import { TemporalChangeMap } from "./components/TemporalChangeMap";
 import { VisualComparisonViewer } from "./components/VisualComparisonViewer";
 import { ZoneBreakdownSection } from "./components/ZoneBreakdownSection";
@@ -22,6 +24,7 @@ import {
   LEVEL_LABEL,
   comparabilityBadge,
   fileName,
+  formatMaskSource,
   openPlatformModule,
   skipReasonText,
 } from "./utils/formatters";
@@ -42,6 +45,11 @@ export function TemporalComparePanel({
     afterId,
     setBeforeOverride,
     setAfterOverride,
+    swapSessions,
+    selectedPeriodIds,
+    togglePeriodSelection,
+    selectAllPeriods,
+    multiPeriodReport,
     threshold,
     setThreshold,
     minAreaM2,
@@ -51,6 +59,7 @@ export function TemporalComparePanel({
     isRunning,
     report,
     compareError,
+    pluginStatus,
     history,
     timelineSteps,
     spatial,
@@ -61,6 +70,8 @@ export function TemporalComparePanel({
     exportNotice,
     clearExportNotice,
     handleExportComparison,
+    handleExportReportHtml,
+    handleExportCsv,
   } = useTemporalComparison(projectId, sessions);
 
   const maxLocationMagnitude = useMemo(() => {
@@ -124,6 +135,8 @@ export function TemporalComparePanel({
           )}
         </div>
 
+        <PluginIntegrationBar pluginStatus={pluginStatus} />
+
         <div className="m10-controls-bar">
           <div className="m10-field">
             <span className="m10-field__label">{t("m10.cmp.baseline")}</span>
@@ -139,6 +152,17 @@ export function TemporalComparePanel({
                 label: `${session.name} (${session.dateStart?.slice(0, 10) ?? t("m10.cmp.undated")})`,
                 value: session.id,
               }))}
+            />
+          </div>
+
+          <div className="m10-controls-bar__actions">
+            <Button
+              minimal
+              icon="swap-horizontal"
+              aria-label={t("m10.cmp.swapLabel")}
+              title={t("m10.cmp.swap")}
+              disabled={!hasDistinctPair}
+              onClick={swapSessions}
             />
           </div>
 
@@ -261,6 +285,46 @@ export function TemporalComparePanel({
               beforeCoveragePercent={report.beforeCoverage.coveragePercent}
               afterCoveragePercent={report.afterCoverage.coveragePercent}
             />
+
+            <div className="m10-summary-card">
+              <div className="m10-summary-card__head">
+                <span className="m10-section-title">{t("m10.summary.title")}</span>
+                <div className="m10-badge-cluster">
+                  <Tag minimal round>
+                    {t("m10.summary.module11")} {report.module11Payload.integrationStatus}
+                  </Tag>
+                </div>
+              </div>
+              <div className="m10-summary-card__lines">
+                {report.summary.vegetationChange && (
+                  <p className="m10-summary-card__line">{report.summary.vegetationChange}</p>
+                )}
+                {report.summary.landCoverChanges.map((line) => (
+                  <p key={line} className="m10-summary-card__line">
+                    {line}
+                  </p>
+                ))}
+                {report.summary.treeCountChanges.map((line) => (
+                  <p key={line} className="m10-summary-card__line">
+                    {line}
+                  </p>
+                ))}
+              </div>
+              <div className="m10-summary-card__plugins">
+                <span className="m10-field__label">{t("m10.summary.contributing")}</span>
+                {report.contributingPlugins.length > 0 ? (
+                  <div className="m10-badge-cluster">
+                    {report.contributingPlugins.map((pid) => (
+                      <Tag key={pid} minimal round intent={Intent.PRIMARY}>
+                        {pid}
+                      </Tag>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="m10-helper-note">{t("m10.summary.noPlugins")}</span>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </section>
@@ -295,6 +359,8 @@ export function TemporalComparePanel({
               value={String(minAreaM2)}
               onChange={(event) => setMinAreaM2(Number(event.currentTarget.value))}
               options={[
+                { label: t("m10.sp.a1"), value: "1" },
+                { label: t("m10.sp.a2"), value: "2" },
                 { label: t("m10.sp.a5"), value: "5" },
                 { label: t("m10.sp.a10"), value: "10" },
                 { label: t("m10.sp.a25"), value: "25" },
@@ -366,8 +432,58 @@ export function TemporalComparePanel({
                 <div className="m10-kpi-card__sub">
                   {t("m10.sp.published")} <strong>{spatial.layerName}</strong>
                 </div>
+                <div className="m10-kpi-card__foot">
+                  {t("m10.sp.maskSource")} {formatMaskSource(spatial.beforeMaskSource)} →{" "}
+                  {formatMaskSource(spatial.afterMaskSource)}
+                </div>
               </div>
             </div>
+
+            {spatial.features.length > 0 && (
+              <div className="m10-subtable-card">
+                <div className="m10-panel__head">
+                  <h3 className="m10-section-title">{t("m10.sp.featuresTitle")}</h3>
+                  <span className="m10-helper-note">
+                    {t("m10.sp.filteredArea", {
+                      area: spatial.features.reduce((acc, feat) => acc + feat.areaM2, 0).toFixed(1),
+                    })}
+                  </span>
+                </div>
+                <div className="m10-table-wrap">
+                  <HTMLTable bordered compact striped className="m10-table">
+                    <thead>
+                      <tr>
+                        <th>{t("m10.sp.col.type")}</th>
+                        <th>{t("m10.sp.col.area")}</th>
+                        <th>{t("m10.sp.col.pixels")}</th>
+                        <th>{t("m10.sp.col.bounds")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {spatial.features.slice(0, 20).map((feat, idx) => (
+                        <tr key={`${feat.changeType}-${idx}`}>
+                          <td>
+                            <Tag
+                              minimal
+                              round
+                              intent={feat.changeType === "gain" ? Intent.SUCCESS : Intent.DANGER}
+                            >
+                              {feat.changeType === "gain" ? t("m10.map.gain") : t("m10.map.loss")}
+                            </Tag>
+                          </td>
+                          <td>{feat.areaM2.toFixed(1)}</td>
+                          <td>{feat.pixels}</td>
+                          <td>
+                            {feat.bbox[1].toFixed(5)}, {feat.bbox[0].toFixed(5)} →{" "}
+                            {feat.bbox[3].toFixed(5)}, {feat.bbox[2].toFixed(5)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </HTMLTable>
+                </div>
+              </div>
+            )}
 
             {spatial.geojson.features.length === 0 && (
               <Callout
@@ -390,13 +506,22 @@ export function TemporalComparePanel({
         </div>
       </section>
 
-      <MultiDateTrajectorySection timelineSteps={timelineSteps} />
+      <MultiDateTrajectorySection
+        sessions={selectableSessions}
+        selectedPeriodIds={selectedPeriodIds}
+        onTogglePeriod={togglePeriodSelection}
+        onSelectAllPeriods={selectAllPeriods}
+        multiPeriodReport={multiPeriodReport}
+        timelineSteps={timelineSteps}
+      />
 
       <ComparisonHistorySection
         report={report}
         history={history}
         isExporting={isExporting}
         exportNotice={exportNotice}
+        onExportReportHtml={(id) => void handleExportReportHtml(id)}
+        onExportCsv={(id) => void handleExportCsv(id)}
         onExportComparison={(id) => void handleExportComparison(id)}
       />
     </div>

@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use chrono::{NaiveDate, NaiveDateTime};
+use diesel::prelude::*;
 use image::{Rgb, RgbImage};
-use rusqlite::{params, Connection};
+use rusqlite::Connection;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use tokio::sync::RwLock;
@@ -16,6 +17,9 @@ use aerial_analytics_platform_lib::modules::module_01::{flight_session, SessionS
 use aerial_analytics_platform_lib::modules::module_09::{indicators, plots};
 use aerial_analytics_platform_lib::modules::module_10::analysis::ImageObservation;
 use aerial_analytics_platform_lib::modules::module_10::comparisons;
+use aerial_analytics_platform_lib::modules::module_10::repositories::orm_schema::{
+    image as image_table, open_orm_connection, project as project_table, session as session_table,
+};
 use aerial_analytics_platform_lib::plugin_manager::executor::ActiveJobTracker;
 use aerial_analytics_platform_lib::plugin_manager::registry::PluginRegistry;
 use aerial_analytics_platform_lib::plugin_manager::result_store::{self, ImagePluginResult};
@@ -74,13 +78,19 @@ pub fn write_green_ratio_png(dir: &Path, name: &str, width: u32, green_cols: u32
 }
 
 pub fn insert_project(conn: &Connection, name: &str) -> Uuid {
+    let mut db = open_orm_connection(conn).expect("orm connection");
     let id = Uuid::new_v4();
     let now = "2026-01-01T00:00:00Z";
-    conn.execute(
-        "INSERT INTO project (id, name, description, created_at, updated_at) VALUES (?1, ?2, NULL, ?3, ?3)",
-        params![id.to_string(), name, now],
-    )
-    .expect("project inserted");
+    diesel::insert_into(project_table::table)
+        .values((
+            project_table::id.eq(id.to_string()),
+            project_table::name.eq(name),
+            project_table::description.eq(None::<&str>),
+            project_table::created_at.eq(now),
+            project_table::updated_at.eq(now),
+        ))
+        .execute(&mut db)
+        .expect("project inserted via Diesel ORM");
     id
 }
 
@@ -91,6 +101,7 @@ pub fn insert_session(
     date_start: &str,
     status: &str,
 ) -> Uuid {
+    let mut db = open_orm_connection(conn).expect("orm connection");
     let id = Uuid::new_v4();
     let now = "2026-01-01T00:00:00Z";
     let normalized_dt = if date_start.contains('T') {
@@ -98,12 +109,19 @@ pub fn insert_session(
     } else {
         format!("{date_start}T00:00:00")
     };
-    conn.execute(
-        "INSERT INTO session (id, project_id, name, date_start, date_end, status, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, ?6)",
-        params![id.to_string(), project_id.to_string(), name, normalized_dt, status, now],
-    )
-    .expect("session inserted");
+    diesel::insert_into(session_table::table)
+        .values((
+            session_table::id.eq(id.to_string()),
+            session_table::project_id.eq(project_id.to_string()),
+            session_table::name.eq(name),
+            session_table::date_start.eq(Some(&normalized_dt)),
+            session_table::date_end.eq(Some(&normalized_dt)),
+            session_table::status.eq(status),
+            session_table::created_at.eq(now),
+            session_table::updated_at.eq(now),
+        ))
+        .execute(&mut db)
+        .expect("session inserted via Diesel ORM");
     id
 }
 
@@ -117,22 +135,24 @@ pub fn insert_image(
     alt_m: Option<f64>,
     analysis_ready: Option<bool>,
 ) -> Uuid {
+    let mut db = open_orm_connection(conn).expect("orm connection");
     let id = Uuid::new_v4();
-    conn.execute(
-        "INSERT INTO image (id, session_id, file_path, location_lat, location_lon, captured_at, gps_altitude_m, width, height, format, analysis_ready)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 600, 400, 'jpeg', ?8)",
-        params![
-            id.to_string(),
-            session_id.to_string(),
-            file_path.to_string_lossy().to_string(),
-            lat,
-            lon,
-            captured_at,
-            alt_m,
-            analysis_ready.map(i32::from),
-        ],
-    )
-    .expect("image inserted");
+    diesel::insert_into(image_table::table)
+        .values((
+            image_table::id.eq(id.to_string()),
+            image_table::session_id.eq(session_id.to_string()),
+            image_table::file_path.eq(file_path.to_string_lossy().to_string()),
+            image_table::location_lat.eq(lat),
+            image_table::location_lon.eq(lon),
+            image_table::captured_at.eq(captured_at),
+            image_table::gps_altitude_m.eq(alt_m),
+            image_table::width.eq(Some(600_i64)),
+            image_table::height.eq(Some(400_i64)),
+            image_table::format.eq(Some("jpeg")),
+            image_table::analysis_ready.eq(analysis_ready.map(i64::from)),
+        ))
+        .execute(&mut db)
+        .expect("image inserted via Diesel ORM");
     id
 }
 

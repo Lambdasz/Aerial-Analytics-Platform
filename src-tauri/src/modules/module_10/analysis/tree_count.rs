@@ -46,6 +46,26 @@ pub struct TreeCountChange {
     pub unit: String,
 }
 
+fn classify_tree_direction(change: i64) -> TreeCountDirection {
+    match change {
+        delta if delta > 0 => TreeCountDirection::Increased,
+        delta if delta < 0 => TreeCountDirection::Decreased,
+        _ => TreeCountDirection::Unchanged,
+    }
+}
+
+fn build_tree_count_change(location_id: &str, before: u32, after: u32) -> TreeCountChange {
+    let change = i64::from(after) - i64::from(before);
+    TreeCountChange {
+        location_id: location_id.to_string(),
+        before,
+        after,
+        change,
+        direction: classify_tree_direction(change),
+        unit: TREE_COUNT_UNIT.to_string(),
+    }
+}
+
 /// 10.5 Tree Count Change across matching locations. Zero (`0`) counts are valid. Pure.
 pub fn calculate_tree_count_changes(
     before_counts: &BTreeMap<String, u32>,
@@ -55,22 +75,10 @@ pub fn calculate_tree_count_changes(
 
     Ok(before_counts
         .iter()
-        .filter_map(|(location_id, before)| {
-            after_counts.get(location_id).map(|after| {
-                let change = i64::from(*after) - i64::from(*before);
-                TreeCountChange {
-                    location_id: location_id.clone(),
-                    before: *before,
-                    after: *after,
-                    change,
-                    direction: match change {
-                        change if change > 0 => TreeCountDirection::Increased,
-                        change if change < 0 => TreeCountDirection::Decreased,
-                        _ => TreeCountDirection::Unchanged,
-                    },
-                    unit: TREE_COUNT_UNIT.to_string(),
-                }
-            })
+        .filter_map(|(location_id, &before)| {
+            after_counts
+                .get(location_id)
+                .map(|&after| build_tree_count_change(location_id, before, after))
         })
         .collect())
 }
