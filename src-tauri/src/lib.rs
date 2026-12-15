@@ -309,8 +309,7 @@
 //!   matches an image's make/model (firmware-pinned first) before the row
 //!   and its GSD are built; an image without one is untouched.
 //! - `modules::module_01::drone_profile_store` — the `drone_profile` table
-//!   (one recipe per make/model/firmware, canonical YAML) and the
-//!   `drone_contribution` queue.
+//!   (one recipe per make/model/firmware, canonical YAML).
 //! - `modules::module_01::drone_prompt`, `drone_checks`,
 //!   `drone_contribution` (pure) and `drone_profile_io` (shell) — the
 //!   no-API-key LLM workflow: a YAML request the user copies into any LLM
@@ -319,7 +318,8 @@
 //!   footprint overlap with a survey flight, follow-up YAML for a refused
 //!   recipe, re-applying profiles to a stored session, and the contribution
 //!   payload (recipe, tag names, check numbers, a cleaned name, pseudonym
-//!   or `anonymous`; never photos, positions or ids).
+//!   or `anonymous`; never photos, positions or ids). Contributions are
+//!   shared through the GitHub issue template, not a local queue.
 //! - `modules::module_01::camera_heading` — `camera_heading_deg`, the camera
 //!   direction stored as `image.heading_deg`: EXIF `GPSImgDirection`, else the
 //!   XMP gimbal yaw, else the flight yaw. Module 3 and 9 rotate photo
@@ -376,9 +376,6 @@
 //! | `preview_drone_recipe` | Dry-run recipe YAML on a session's images: heading vs GPS track, GSD range, footprint overlap, required fields, step notes |
 //! | `apply_drone_profiles_to_session` | Re-apply stored profiles to a session's images and update heading, altitudes, focal lengths and GSD |
 //! | `build_drone_contribution` | Show exactly what sharing a profile would send (recipe, tag names, check numbers, credit) |
-//! | `queue_drone_contribution` | Queue that payload locally until the community server exists (refused for a failing recipe) |
-//! | `list_drone_contributions` | List queued contributions |
-//! | `delete_drone_contribution` | Delete one queued contribution |
 //! | `list_background_tasks` | List background tasks (blur scoring), live ones first |
 //! | `cancel_background_task` | Ask a running task to stop; unfinished images stay queued for the next launch |
 //! | `retry_blur_task` | Retry queued scoring or durable blur finalization for a session |
@@ -386,9 +383,9 @@
 //!
 //! **Status**: Drone metadata profiles are implemented and unit tested:
 //! recipe language, raw tags, storage, import-time and per-session
-//! application, the copy/paste LLM workflow with dry-run checks, and a
-//! local contribution queue (the session view's Drone profiles dialog).
-//! Sending queued contributions to a community server is not built yet.
+//! application, the copy/paste LLM workflow with dry-run checks, and sharing
+//! a profile through the GitHub issue template (the session view's Drone
+//! profiles dialog).
 //! Flight session commands, metadata extraction (JPEG and DNG),
 //! import planning, copy-on-import I/O and the schema migration are
 //! implemented and unit tested. `import_images` copies picked images into the
@@ -1363,9 +1360,6 @@ pub fn run() {
             commands::drone_profiles::preview_drone_recipe,
             commands::drone_profiles::apply_drone_profiles_to_session,
             commands::drone_profiles::build_drone_contribution,
-            commands::drone_profiles::queue_drone_contribution,
-            commands::drone_profiles::list_drone_contributions,
-            commands::drone_profiles::delete_drone_contribution,
             commands::session::assign_image_to_session,
             commands::session::recalculate_session_date_range,
             commands::session::delete_session,

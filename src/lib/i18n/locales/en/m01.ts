@@ -394,9 +394,9 @@ export const m01 = {
   "m01.drone.share.cleaned": "Will appear as: {name}",
   "m01.drone.share.preview": "Show what will be sent",
   "m01.drone.share.payload": "Exactly what will be sent",
-  "m01.drone.share.queue": "Add to contribution queue",
+  "m01.drone.share.queue": "Open the GitHub issue template",
   "m01.drone.share.queued":
-    "Saved in the local queue. It will be sent once the community server is available.",
+    "Opened the GitHub issue template. Paste the copied contribution YAML into the 'Contribution YAML' field.",
   "m01.drone.share.copyPayload": "Copy contribution YAML",
   "m01.drone.share.queueCount_one": "{count} contribution waiting to be sent",
   "m01.drone.share.queueCount_other": "{count} contributions waiting to be sent",

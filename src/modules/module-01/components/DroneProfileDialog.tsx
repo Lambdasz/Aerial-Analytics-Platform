@@ -13,6 +13,7 @@ import {
   TextArea,
   type IconName,
 } from "@blueprintjs/core";
+import { invoke } from "@tauri-apps/api/core";
 import { useI18n, type MessageKey, type TFunction } from "../../../lib/i18n";
 import { commandErrorMessage, isCommandError, type Session } from "../sessionCommands";
 import {
@@ -21,10 +22,8 @@ import {
   buildDroneFeedback,
   buildDronePrompt,
   deleteDroneProfile,
-  listDroneContributions,
   listSessionDrones,
   previewDroneRecipe,
-  queueDroneContribution,
   saveDroneProfile,
   type CheckStatus,
   type ContributorKind,
@@ -48,7 +47,7 @@ interface DroneProfileDialogProps {
 const KIND_KEY = "aap_contributor_kind";
 const NAME_KEY = "aap_contributor_name";
 
-type ShareStep = "ask" | "form" | "queued" | "declined" | "later";
+type ShareStep = "ask" | "form" | "opened" | "declined" | "later";
 
 const STATUS_INTENT: Record<CheckStatus, Intent> = {
   pass: Intent.SUCCESS,
@@ -199,7 +198,6 @@ export const DroneProfileDialog: FC<DroneProfileDialogProps> = ({
   const [kind, setKind] = useState<ContributorKind>(storedKind);
   const [name, setName] = useState(() => window.localStorage.getItem(NAME_KEY) ?? "");
   const [payload, setPayload] = useState<{ yaml: string; credit: string | null } | null>(null);
-  const [queuedCount, setQueuedCount] = useState(0);
 
   const selected = useMemo(
     () => drones?.find((drone) => droneKey(drone) === selectedKey) ?? null,
@@ -229,7 +227,6 @@ export const DroneProfileDialog: FC<DroneProfileDialogProps> = ({
         if (!(keep !== null && list.some((d) => droneKey(d) === keep))) {
           selectDrone(list[0] ?? null);
         }
-        setQueuedCount((await listDroneContributions()).length);
       } catch (err) {
         setLoadError(commandErrorMessage(err));
       }
@@ -355,14 +352,14 @@ export const DroneProfileDialog: FC<DroneProfileDialogProps> = ({
       }
     });
 
-  const handleQueue = () =>
+  const DRONE_PROFILE_ISSUE_URL =
+    "https://github.com/Lambdasz/Aerial-Analytics-Platform/issues/new?template=drone_profile.yml";
+
+  const handleOpenIssue = () =>
     run(async () => {
-      const request = contributionRequest();
-      if (!request || !preview) return;
       try {
-        await queueDroneContribution(request, preview.status);
-        setShareStep("queued");
-        setQueuedCount((await listDroneContributions()).length);
+        await invoke("plugin:opener|open_url", { url: DRONE_PROFILE_ISSUE_URL });
+        setShareStep("opened");
       } catch (err) {
         setNotice(commandErrorMessage(err));
       }
@@ -617,9 +614,9 @@ export const DroneProfileDialog: FC<DroneProfileDialogProps> = ({
                         <div className="m1-drone__row">
                           <Button
                             intent={Intent.PRIMARY}
-                            icon="send-message"
+                            icon="share"
                             text={t("m01.drone.share.queue")}
-                            onClick={handleQueue}
+                            onClick={handleOpenIssue}
                             disabled={busy}
                           />
                         </div>
@@ -627,7 +624,7 @@ export const DroneProfileDialog: FC<DroneProfileDialogProps> = ({
                     )}
                   </>
                 )}
-                {shareStep === "queued" && (
+                {shareStep === "opened" && (
                   <>
                     <Callout intent={Intent.SUCCESS}>{t("m01.drone.share.queued")}</Callout>
                     {payload && (
@@ -642,12 +639,6 @@ export const DroneProfileDialog: FC<DroneProfileDialogProps> = ({
                   </>
                 )}
               </section>
-            )}
-
-            {queuedCount > 0 && (
-              <p className="m1-drone__help">
-                {t("m01.drone.share.queueCount", { count: queuedCount })}
-              </p>
             )}
           </>
         )}

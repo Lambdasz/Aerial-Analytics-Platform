@@ -12,8 +12,8 @@ use uuid::Uuid;
 use serde::{Deserialize, Serialize};
 
 use crate::models::drone_profile::{
-    ApplyProfilesReport, CheckStatus, ContributorKind, DroneContribution, DroneProfile,
-    DroneProfileSource, RawTags, RecipeError, RecipePreview, SessionDrone, ValidationStats,
+    ApplyProfilesReport, ContributorKind, DroneProfile, DroneProfileSource, RawTags, RecipeError,
+    RecipePreview, SessionDrone, ValidationStats,
 };
 use crate::modules::module_01::drone_profile_io::{self as profile_io, DroneIoError};
 use crate::modules::module_01::drone_profile_store::{self as store, DroneProfileError};
@@ -294,51 +294,4 @@ pub async fn build_drone_contribution(
     })
     .await
     .map_err(join_err)?
-}
-
-/// Queues a contribution to be sent to the community profile list later.
-/// Refused when the dry run `status` is `fail`.
-#[tauri::command]
-pub async fn queue_drone_contribution(
-    handle: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    request: ContributionRequest,
-    status: CheckStatus,
-) -> Result<DroneContribution, CommandError> {
-    let app = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        profile_io::queue_session_contribution(
-            &app.db,
-            &handle.state::<SessionStore>(),
-            request.session_id,
-            &request.profile_id,
-            request.contributor_kind,
-            request.contributor_name.as_deref(),
-            &request.stats,
-            status,
-            &chrono::Utc::now().to_rfc3339(),
-        )
-        .map_err(io_err)
-    })
-    .await
-    .map_err(join_err)?
-}
-
-/// Lists queued contributions, newest first.
-#[tauri::command]
-pub fn list_drone_contributions(
-    state: tauri::State<'_, AppState>,
-) -> Result<Vec<DroneContribution>, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    store::list_contributions(&conn).map_err(db_err)
-}
-
-/// Deletes one queued contribution; `false` when it did not exist.
-#[tauri::command]
-pub fn delete_drone_contribution(
-    state: tauri::State<'_, AppState>,
-    id: String,
-) -> Result<bool, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    store::delete_contribution(&conn, &id).map_err(db_err)
 }

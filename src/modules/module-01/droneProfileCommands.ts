@@ -174,15 +174,3 @@ export function applyDroneProfilesToSession(sessionId: string) {
 export function buildDroneContribution(request: ContributionRequest) {
   return invoke<ContributionPreview>("build_drone_contribution", { request });
 }
-
-export function queueDroneContribution(request: ContributionRequest, status: CheckStatus) {
-  return invoke<DroneContribution>("queue_drone_contribution", { request, status });
-}
-
-export function listDroneContributions() {
-  return invoke<DroneContribution[]>("list_drone_contributions");
-}
-
-export function deleteDroneContribution(id: string) {
-  return invoke<boolean>("delete_drone_contribution", { id });
-}

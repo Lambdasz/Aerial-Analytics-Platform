@@ -11,13 +11,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::drone_recipe::{
     identity_key, parse_recipe, prepare_profile, recipe_to_yaml, PreparedProfile,
 };
-use crate::models::drone_profile::{
-    ContributorKind, DroneContribution, DroneProfile, DroneProfileSource, RecipeDocument,
-    RecipeError,
-};
+use crate::models::drone_profile::{DroneProfile, DroneProfileSource, RecipeDocument, RecipeError};
 
-/// Creates the `drone_profile` and `drone_contribution` tables if they do
-/// not exist.
+/// Creates the `drone_profile` table if it does not exist.
 ///
 /// Additive, called from `run()` like the other module migrations.
 ///
@@ -39,15 +35,6 @@ pub fn migrate_drone_profile_schema(conn: &Connection) -> rusqlite::Result<()> {
             created_at   TEXT NOT NULL,
             updated_at   TEXT NOT NULL,
             UNIQUE (make_key, model_key, firmware_key)
-        );
-        CREATE TABLE IF NOT EXISTS drone_contribution (
-            id               TEXT PRIMARY KEY,
-            profile_id       TEXT NOT NULL,
-            payload_yaml     TEXT NOT NULL,
-            contributor_kind TEXT NOT NULL DEFAULT 'anonymous',
-            contributor_name TEXT,
-            status           TEXT NOT NULL DEFAULT 'queued',
-            created_at       TEXT NOT NULL
         );",
     )
 }
@@ -211,70 +198,6 @@ pub fn load_prepared_profiles(conn: &Connection) -> Vec<PreparedProfile> {
         .collect()
 }
 
-const CONTRIBUTION_COLUMNS: &str =
-    "id, profile_id, payload_yaml, contributor_kind, contributor_name, status, created_at";
-
-fn row_to_contribution(row: &rusqlite::Row<'_>) -> rusqlite::Result<DroneContribution> {
-    Ok(DroneContribution {
-        id: row.get(0)?,
-        profile_id: row.get(1)?,
-        payload_yaml: row.get(2)?,
-        contributor_kind: ContributorKind::parse(&row.get::<_, String>(3)?),
-        contributor_name: row.get(4)?,
-        status: row.get(5)?,
-        created_at: row.get(6)?,
-    })
-}
-
-/// Stores a contribution as `queued`, ready to be sent once the community
-/// server exists.
-///
-/// # Errors
-///
-/// The SQLite error, if the statement fails.
-pub fn queue_contribution(
-    conn: &Connection,
-    contribution: &DroneContribution,
-) -> rusqlite::Result<()> {
-    conn.execute(
-        "INSERT INTO drone_contribution
-            (id, profile_id, payload_yaml, contributor_kind, contributor_name, status, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![
-            contribution.id,
-            contribution.profile_id,
-            contribution.payload_yaml,
-            contribution.contributor_kind.as_str(),
-            contribution.contributor_name,
-            contribution.status,
-            contribution.created_at,
-        ],
-    )?;
-    Ok(())
-}
-
-/// Every contribution, newest first.
-///
-/// # Errors
-///
-/// The SQLite error, if the query fails.
-pub fn list_contributions(conn: &Connection) -> rusqlite::Result<Vec<DroneContribution>> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT {CONTRIBUTION_COLUMNS} FROM drone_contribution ORDER BY created_at DESC, id"
-    ))?;
-    let rows = stmt.query_map([], row_to_contribution)?;
-    rows.collect()
-}
-
-/// Deletes one contribution; `true` when a row was removed.
-///
-/// # Errors
-///
-/// The SQLite error, if the statement fails.
-pub fn delete_contribution(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
-    Ok(conn.execute("DELETE FROM drone_contribution WHERE id = ?1", params![id])? > 0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,37 +241,6 @@ recipe:
         assert!(delete_profile(&conn, "id-1").unwrap());
         assert!(!delete_profile(&conn, "id-1").unwrap());
         assert_eq!(list_profiles(&conn).unwrap().len(), 1);
-    }
-
-    #[test]
-    fn contributions_queue_list_and_delete() {
-        let conn = db();
-        let profile = save_profile(&conn, RECIPE, DroneProfileSource::User, "p", "t").unwrap();
-        assert_eq!(get_profile(&conn, "p").unwrap(), Some(profile));
-        assert_eq!(get_profile(&conn, "nope").unwrap(), None);
-        for (id, at) in [("c1", "2026-01-01"), ("c2", "2026-02-01")] {
-            queue_contribution(
-                &conn,
-                &DroneContribution {
-                    id: id.into(),
-                    profile_id: "p".into(),
-                    payload_yaml: "contribution: x".into(),
-                    contributor_kind: ContributorKind::Pseudonym,
-                    contributor_name: Some("drone fan".into()),
-                    status: "queued".into(),
-                    created_at: at.into(),
-                },
-            )
-            .unwrap();
-        }
-        let listed = list_contributions(&conn).unwrap();
-        assert_eq!(
-            listed.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
-            ["c2", "c1"]
-        );
-        assert_eq!(listed[0].contributor_kind, ContributorKind::Pseudonym);
-        assert!(delete_contribution(&conn, "c1").unwrap());
-        assert_eq!(list_contributions(&conn).unwrap().len(), 1);
     }
 
     #[test]
