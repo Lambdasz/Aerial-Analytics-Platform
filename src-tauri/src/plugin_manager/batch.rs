@@ -1379,8 +1379,9 @@ mod tests {
     fn load_scope_sessions_orders_project_sessions_and_maps_missing_scopes() {
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("batch_scope.db");
+        let store = SessionStore::new(db_path.clone());
+        store.run_migrations().unwrap();
         let conn = rusqlite::Connection::open(&db_path).unwrap();
-        crate::modules::module_01::flight_session::init_schema(&conn).unwrap();
 
         let project_id = Uuid::new_v4();
         let undated_s = Uuid::new_v4();
@@ -1411,7 +1412,7 @@ mod tests {
         ))
         .unwrap();
 
-        let store = SessionStore::new(db_path);
+        let _unused = &store;
 
         let (proj_key, proj_label, proj_sessions) =
             load_scope_sessions(&store, &BatchTargetScope::Project { project_id }).unwrap();

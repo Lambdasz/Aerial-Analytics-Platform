@@ -2,7 +2,7 @@
 //!
 //! The recipe language and its checks live in
 //! [`crate::modules::module_01::drone_recipe`]; storage in
-//! [`crate::modules::module_01::drone_profile_store`].
+//! [`crate::modules::module_01::orm::SessionStore`].
 
 use std::path::Path;
 
@@ -15,20 +15,11 @@ use crate::models::drone_profile::{
     DroneProfileSource, RawTags, RecipeError, RecipePreview, SessionDrone, ValidationStats,
 };
 use crate::modules::module_01::drone_profile_io::{self as profile_io, DroneIoError};
-use crate::modules::module_01::drone_profile_store::{self as store, DroneProfileError};
+use crate::modules::module_01::drone_profile_store::DroneProfileError;
 use crate::modules::module_01::drone_prompt::{build_feedback_yaml, FeedbackProblem};
-use crate::modules::module_01::error::SessionError;
-use crate::modules::module_01::{flight_session, metadata_extractor};
+use crate::modules::module_01::metadata_extractor;
+use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::error::CommandError;
-use crate::AppState;
-
-fn lock_err(e: impl std::fmt::Display) -> CommandError {
-    SessionError::LockPoisoned(e.to_string()).into()
-}
-
-fn db_err(e: rusqlite::Error) -> CommandError {
-    SessionError::Db(e).into()
-}
 
 fn join_err(e: impl std::fmt::Display) -> CommandError {
     CommandError {
@@ -65,17 +56,16 @@ fn recipe_err(err: RecipeError) -> CommandError {
 /// Lists every stored drone profile.
 #[tauri::command]
 pub fn list_drone_profiles(
-    state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
 ) -> Result<Vec<DroneProfile>, CommandError> {
-    list_drone_profiles_impl(&state)
+    list_drone_profiles_impl(&store)
 }
 
 /// Testable core of [`list_drone_profiles`].
 pub(crate) fn list_drone_profiles_impl(
-    state: &AppState,
+    store: &SessionStore,
 ) -> Result<Vec<DroneProfile>, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    store::list_profiles(&conn).map_err(db_err)
+    Ok(store.list_drone_profiles()?)
 }
 
 /// Validates recipe YAML and stores it as this user's profile, replacing
@@ -87,40 +77,38 @@ pub(crate) fn list_drone_profiles_impl(
 /// refused; nothing is stored then.
 #[tauri::command]
 pub fn save_drone_profile(
-    state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
     recipe_yaml: String,
 ) -> Result<DroneProfile, CommandError> {
-    save_drone_profile_impl(&state, &recipe_yaml)
+    save_drone_profile_impl(&store, &recipe_yaml)
 }
 
 /// Testable core of [`save_drone_profile`].
 pub(crate) fn save_drone_profile_impl(
-    state: &AppState,
+    store: &SessionStore,
     recipe_yaml: &str,
 ) -> Result<DroneProfile, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
     let now = chrono::Utc::now().to_rfc3339();
-    store::save_profile(
-        &conn,
-        recipe_yaml,
-        DroneProfileSource::User,
-        &Uuid::new_v4().to_string(),
-        &now,
-    )
-    .map_err(|err| match err {
-        DroneProfileError::Recipe(err) => recipe_err(err),
-        DroneProfileError::Db(err) => db_err(err),
-    })
+    store
+        .save_drone_profile(
+            recipe_yaml,
+            DroneProfileSource::User,
+            &Uuid::new_v4().to_string(),
+            &now,
+        )
+        .map_err(|err| match err {
+            DroneProfileError::Recipe(err) => recipe_err(err),
+            DroneProfileError::Db(err) => err.into(),
+        })
 }
 
 /// Deletes one drone profile; `false` when it did not exist.
 #[tauri::command]
 pub fn delete_drone_profile(
-    state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
     id: String,
 ) -> Result<bool, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    store::delete_profile(&conn, &id).map_err(db_err)
+    Ok(store.delete_drone_profile(&id)?)
 }
 
 /// Reads every EXIF and XMP tag of a stored image as text, including GPS.
@@ -131,24 +119,21 @@ pub fn delete_drone_profile(
 /// file cannot be read.
 #[tauri::command]
 pub async fn get_image_raw_tags(
-    state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
     image_id: Uuid,
 ) -> Result<RawTags, CommandError> {
-    let app = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || get_image_raw_tags_impl(&app, image_id))
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || get_image_raw_tags_impl(&store, image_id))
         .await
         .map_err(join_err)?
 }
 
 /// Testable core of [`get_image_raw_tags`].
 pub(crate) fn get_image_raw_tags_impl(
-    state: &AppState,
+    store: &SessionStore,
     image_id: Uuid,
 ) -> Result<RawTags, CommandError> {
-    let path = {
-        let conn = state.db.lock().map_err(lock_err)?;
-        flight_session::get_image(&conn, image_id)?.file_path
-    };
+    let path = store.get_image(image_id)?.file_path;
     Ok(metadata_extractor::read_raw_tags(Path::new(&path))?)
 }
 
@@ -156,11 +141,10 @@ pub(crate) fn get_image_raw_tags_impl(
 /// images lack telemetry and the stored profile of each.
 #[tauri::command]
 pub fn list_session_drones(
-    state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
     session_id: Uuid,
 ) -> Result<Vec<SessionDrone>, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    profile_io::list_session_drones(&conn, session_id).map_err(io_err)
+    profile_io::list_session_drones(&store, session_id).map_err(io_err)
 }
 
 /// Builds the YAML request a user pastes into an external LLM, from up to
@@ -168,14 +152,14 @@ pub fn list_session_drones(
 /// redacted.
 #[tauri::command]
 pub async fn build_drone_prompt(
-    state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
     session_id: Uuid,
     make: String,
     model: String,
 ) -> Result<String, CommandError> {
-    let app = state.inner().clone();
+    let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        profile_io::build_session_prompt(&app.db, session_id, &make, &model).map_err(io_err)
+        profile_io::build_session_prompt(&store, session_id, &make, &model).map_err(io_err)
     })
     .await
     .map_err(join_err)?
@@ -191,13 +175,13 @@ pub fn build_drone_feedback(problems: Vec<FeedbackProblem>, previous_recipe: Str
 /// runs the plausibility checks. Nothing is stored.
 #[tauri::command]
 pub async fn preview_drone_recipe(
-    state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
     session_id: Uuid,
     recipe_yaml: String,
 ) -> Result<RecipePreview, CommandError> {
-    let app = state.inner().clone();
+    let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        profile_io::preview_recipe(&app.db, session_id, &recipe_yaml).map_err(io_err)
+        profile_io::preview_recipe(&store, session_id, &recipe_yaml).map_err(io_err)
     })
     .await
     .map_err(join_err)?
@@ -207,12 +191,12 @@ pub async fn preview_drone_recipe(
 /// heading, altitudes, focal lengths and GSD.
 #[tauri::command]
 pub async fn apply_drone_profiles_to_session(
-    state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
     session_id: Uuid,
 ) -> Result<ApplyProfilesReport, CommandError> {
-    let app = state.inner().clone();
+    let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        profile_io::apply_profiles_to_session(&app.db, session_id).map_err(io_err)
+        profile_io::apply_profiles_to_session(&store, session_id).map_err(io_err)
     })
     .await
     .map_err(join_err)?
@@ -247,13 +231,13 @@ pub struct ContributionPreview {
 /// Shows exactly what a contribution would send, without storing it.
 #[tauri::command]
 pub async fn build_drone_contribution(
-    state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
     request: ContributionRequest,
 ) -> Result<ContributionPreview, CommandError> {
-    let app = state.inner().clone();
+    let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         profile_io::build_contribution(
-            &app.db,
+            &store,
             request.session_id,
             &request.profile_id,
             request.contributor_kind,
@@ -274,14 +258,14 @@ pub async fn build_drone_contribution(
 /// Refused when the dry run `status` is `fail`.
 #[tauri::command]
 pub async fn queue_drone_contribution(
-    state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
     request: ContributionRequest,
     status: CheckStatus,
 ) -> Result<DroneContribution, CommandError> {
-    let app = state.inner().clone();
+    let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         profile_io::queue_session_contribution(
-            &app.db,
+            &store,
             request.session_id,
             &request.profile_id,
             request.contributor_kind,
@@ -299,18 +283,16 @@ pub async fn queue_drone_contribution(
 /// Lists queued contributions, newest first.
 #[tauri::command]
 pub fn list_drone_contributions(
-    state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
 ) -> Result<Vec<DroneContribution>, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    store::list_contributions(&conn).map_err(db_err)
+    Ok(store.list_drone_contributions()?)
 }
 
 /// Deletes one queued contribution; `false` when it did not exist.
 #[tauri::command]
 pub fn delete_drone_contribution(
-    state: tauri::State<'_, AppState>,
+    store: tauri::State<'_, SessionStore>,
     id: String,
 ) -> Result<bool, CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    store::delete_contribution(&conn, &id).map_err(db_err)
+    Ok(store.delete_drone_contribution(&id)?)
 }

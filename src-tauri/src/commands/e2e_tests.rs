@@ -50,20 +50,15 @@ struct TestEnv {
 }
 
 /// Fresh app state with the current schema, over real dirs and a real file.
-fn test_env() -> TestEnv {
-    test_env_with_db(flight_session::init_schema)
-}
-
+///
 /// Each e2e test starts from a real file, not an in-memory connection: the
 /// command path opens schema-bearing databases in production too.
-fn test_env_with_db<F>(init: F) -> TestEnv
-where
-    F: FnOnce(&rusqlite::Connection) -> Result<(), SessionError>,
-{
+fn test_env() -> TestEnv {
     let root = tempfile::tempdir().expect("test root");
     let db_path = root.path().join("aerial.db");
+    let store = SessionStore::new(db_path.clone());
+    store.run_migrations().expect("scratch schema");
     let conn = rusqlite::Connection::open(&db_path).expect("scratch db");
-    init(&conn).expect("scratch schema");
     let state = AppState {
         plugins: Arc::new(RwLock::new(
             crate::plugin_manager::registry::PluginRegistry::new(),
@@ -76,7 +71,7 @@ where
     let source_dir = tempfile::tempdir().expect("source dir");
     TestEnv {
         state,
-        store: SessionStore::new(db_path.clone()),
+        store,
         result_store: crate::plugin_manager::result_store::ResultStore::new(db_path),
         _root: root,
         source_dir,
@@ -164,6 +159,7 @@ fn e2e_import_folder_copies_records_and_emits_progress() {
     let mut events: Vec<(usize, usize, String)> = Vec::new();
     let report = import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources,
         true,
@@ -179,9 +175,7 @@ fn e2e_import_folder_copies_records_and_emits_progress() {
     assert!(report.not_analysis_ready.is_empty());
 
     // Copy-on-import: the library holds the bytes after the source dies.
-    let conn = env.state.db.lock().expect("db lock");
-    let mut images = flight_session::get_images_by_session(&conn, session_id).expect("rows");
-    drop(conn);
+    let mut images = env.store.get_images_by_session(session_id).expect("rows");
     images.sort_by(|a, b| a.file_path.cmp(&b.file_path));
     assert_eq!(images.len(), 2);
     let mut stored_files: Vec<String> = images.iter().map(|i| i.file_path.clone()).collect();
@@ -206,12 +200,26 @@ fn e2e_reimport_reports_duplicates_and_copies_nothing() {
     let _ = jpeg;
     let sources = sources(&[env.source_dir.path().to_path_buf()]);
 
-    let first = import_images_impl(&env.state, session_id, &sources, true, |_, _, _| {})
-        .expect("first import");
+    let first = import_images_impl(
+        &env.state,
+        &env.store,
+        session_id,
+        &sources,
+        true,
+        |_, _, _| {},
+    )
+    .expect("first import");
     assert_eq!(first.imported_image_ids.len(), 1);
 
-    let second = import_images_impl(&env.state, session_id, &sources, true, |_, _, _| {})
-        .expect("second import");
+    let second = import_images_impl(
+        &env.state,
+        &env.store,
+        session_id,
+        &sources,
+        true,
+        |_, _, _| {},
+    )
+    .expect("second import");
     assert!(second.imported_image_ids.is_empty(), "nothing re-copied");
     assert_eq!(second.duplicates.len(), 1, "reported as duplicate");
     assert!(second.rejected.is_empty());
@@ -243,8 +251,15 @@ fn e2e_same_batch_duplicates_resolve_to_the_retained_image_in_that_project() {
     std::fs::copy(&original, &renamed).unwrap();
     let same_bytes = sources(&[original, renamed]);
 
-    let report = import_images_impl(&env.state, session_id, &same_bytes, false, |_, _, _| {})
-        .expect("same batch import");
+    let report = import_images_impl(
+        &env.state,
+        &env.store,
+        session_id,
+        &same_bytes,
+        false,
+        |_, _, _| {},
+    )
+    .expect("same batch import");
     assert_eq!(report.imported_image_ids.len(), 1);
     assert!(report.rejected.is_empty());
     assert_eq!(report.duplicates.len(), 1);
@@ -269,6 +284,7 @@ fn e2e_same_batch_duplicates_resolve_to_the_retained_image_in_that_project() {
 
     let other = import_images_impl(
         &env.state,
+        &env.store,
         other_session_id,
         &same_bytes[..1],
         false,
@@ -285,8 +301,8 @@ fn e2e_same_batch_duplicates_resolve_to_the_retained_image_in_that_project() {
 }
 
 fn env_session_project(env: &TestEnv, session_id: Uuid) -> String {
-    let conn = env.state.db.lock().expect("db lock");
-    flight_session::get_session(&conn, session_id)
+    env.store
+        .get_session(session_id)
         .expect("session")
         .project_id
         .to_string()
@@ -299,11 +315,17 @@ fn e2e_get_analysis_input_uses_jpeg_for_paired_dng() {
     let _jpeg = write_jpeg(env.source_dir.path(), "DJI_0003.JPG", 3);
     let _dng = write_dng(env.source_dir.path(), "DJI_0003.DNG", 5, 4);
     let sources = sources(&[env.source_dir.path().to_path_buf()]);
-    import_images_impl(&env.state, session_id, &sources, true, |_, _, _| {}).expect("pair import");
+    import_images_impl(
+        &env.state,
+        &env.store,
+        session_id,
+        &sources,
+        true,
+        |_, _, _| {},
+    )
+    .expect("pair import");
 
-    let conn = env.state.db.lock().expect("db lock");
-    let images = flight_session::get_images_by_session(&conn, session_id).expect("rows");
-    drop(conn);
+    let images = env.store.get_images_by_session(session_id).expect("rows");
     let dng_row = images
         .iter()
         .find(|row| row.file_path.ends_with("DJI_0003.DNG"))
@@ -320,7 +342,7 @@ fn e2e_get_analysis_input_uses_jpeg_for_paired_dng() {
     );
 
     let metadata =
-        get_analysis_input_impl(&env.state, dng_row.id).expect("analysis input for the paired dng");
+        get_analysis_input_impl(&env.store, dng_row.id).expect("analysis input for the paired dng");
     assert_eq!(
         std::path::Path::new(&metadata.path),
         std::path::Path::new(&jpeg_row.file_path),
@@ -336,31 +358,39 @@ fn e2e_delete_session_requires_confirm_then_removes_rows_and_files() {
     let jpeg = write_jpeg(env.source_dir.path(), "DJI_0001.JPG", 1);
     let _ = jpeg;
     let sources = sources(&[env.source_dir.path().to_path_buf()]);
-    import_images_impl(&env.state, session_id, &sources, true, |_, _, _| {}).expect("import");
+    import_images_impl(
+        &env.state,
+        &env.store,
+        session_id,
+        &sources,
+        true,
+        |_, _, _| {},
+    )
+    .expect("import");
 
     // Without `confirm` the command must not move anything.
-    let refusal = delete_session_impl(&env.state, session_id, false)
+    let refusal = delete_session_impl(&env.state, &env.store, session_id, false)
         .expect_err("deletion without confirmation is refused");
     assert_eq!(refusal.code, "CONFIRMATION_REQUIRED");
-    {
-        let conn = env.state.db.lock().expect("db lock");
-        flight_session::get_session(&conn, session_id)
-            .expect("session still present before confirmation");
-    }
+    env.store
+        .get_session(session_id)
+        .expect("session still present before confirmation");
     assert!(
         !files_under(&env.state.library_root.join("projects")).is_empty(),
         "copies untouched before confirmation"
     );
 
-    let outcome = delete_session_impl(&env.state, session_id, true).expect("delete");
+    let outcome = delete_session_impl(&env.state, &env.store, session_id, true).expect("delete");
     assert!(!outcome.files_left, "nothing left behind");
     {
-        let conn = env.state.db.lock().expect("db lock");
-        let err = flight_session::get_session(&conn, session_id)
+        let err = env
+            .store
+            .get_session(session_id)
             .expect_err("session deleted from database");
         assert!(matches!(err, SessionError::NotFound { .. }), "{err:?}",);
         assert!(
-            flight_session::get_images_by_session(&conn, session_id)
+            env.store
+                .get_images_by_session(session_id)
                 .expect("query after delete")
                 .is_empty(),
             "image rows deleted too"
@@ -385,7 +415,15 @@ fn e2e_sweep_trashes_orphan_in_known_session_only() {
     let jpeg = write_jpeg(env.source_dir.path(), "DJI_0001.JPG", 1);
     let _ = jpeg;
     let sources = sources(&[env.source_dir.path().to_path_buf()]);
-    import_images_impl(&env.state, session_id, &sources, true, |_, _, _| {}).expect("import");
+    import_images_impl(
+        &env.state,
+        &env.store,
+        session_id,
+        &sources,
+        true,
+        |_, _, _| {},
+    )
+    .expect("import");
 
     // A session the sweep does not know must never be touched.
     let unknown_dir = env
@@ -401,12 +439,7 @@ fn e2e_sweep_trashes_orphan_in_known_session_only() {
     std::fs::write(&other_library_file, b"not ours").expect("stray");
 
     // First run: nothing unreferenced within known scopes yet.
-    let trashed = crate::run_library_sweep(
-        &env.state.db,
-        &env.store,
-        &env.state.library_root,
-        Duration::ZERO,
-    );
+    let trashed = crate::run_library_sweep(&env.store, &env.state.library_root, Duration::ZERO);
     assert_eq!(trashed, 0, "nothing unreferenced in known scopes");
 
     // Now stage a real orphan in the known session and re-run.
@@ -418,20 +451,12 @@ fn e2e_sweep_trashes_orphan_in_known_session_only() {
     );
     let orphan = known_images.join("orphan.JPG");
     std::fs::write(&orphan, b"orphaned").expect("orphan file");
-    let trashed = crate::run_library_sweep(
-        &env.state.db,
-        &env.store,
-        &env.state.library_root,
-        Duration::ZERO,
-    );
+    let trashed = crate::run_library_sweep(&env.store, &env.state.library_root, Duration::ZERO);
     assert_eq!(trashed, 1, "the real orphan moved to .trash");
 
-    let referenced = {
-        let conn = env.state.db.lock().expect("db lock");
-        flight_session::get_images_by_session(&conn, session_id).expect("rows")[0]
-            .file_path
-            .clone()
-    };
+    let referenced = env.store.get_images_by_session(session_id).expect("rows")[0]
+        .file_path
+        .clone();
     assert!(
         std::path::Path::new(&referenced).is_file(),
         "the referenced copy survives the sweep"
@@ -474,7 +499,8 @@ fn e2e_delete_session_does_not_follow_symlinked_images_directory() {
     std::fs::write(&sentinel, b"outside library").expect("sentinel");
     symlink(&outside, &images).expect("symlink images outside library");
 
-    let outcome = delete_session_impl(&env.state, session_id, true).expect("delete session rows");
+    let outcome =
+        delete_session_impl(&env.state, &env.store, session_id, true).expect("delete session rows");
     assert!(
         outcome.files_left,
         "unsafe external link is reported as remaining"
@@ -511,12 +537,7 @@ fn e2e_sweep_skips_symlinked_known_scope_directories() {
     std::fs::write(&sentinel, b"outside library").expect("sentinel");
     symlink(&outside, &session_dir).expect("symlink session outside library");
 
-    let moved = crate::run_library_sweep(
-        &env.state.db,
-        &env.store,
-        &env.state.library_root,
-        Duration::ZERO,
-    );
+    let moved = crate::run_library_sweep(&env.store, &env.state.library_root, Duration::ZERO);
     assert_eq!(moved, 0);
     assert_eq!(
         std::fs::read(&sentinel).expect("outside data survives"),
@@ -569,6 +590,7 @@ fn e2e_delete_session_rescues_images_when_direct_removal_fails() {
     let jpeg = write_jpeg(env.source_dir.path(), "rescue.JPG", 10);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[jpeg]),
         false,
@@ -578,8 +600,10 @@ fn e2e_delete_session_rescues_images_when_direct_removal_fails() {
     let image = only_image(&env, session_id);
     let original_bytes = std::fs::read(&image.file_path).expect("image bytes");
     let outcome =
-        super::session::delete_session_with(&env.state, session_id, true, |_, _, _| false)
-            .expect("delete and rescue");
+        super::session::delete_session_with(&env.state, &env.store, session_id, true, |_, _, _| {
+            false
+        })
+        .expect("delete and rescue");
     assert!(
         !outcome.files_left,
         "whole images folder should move to trash"
@@ -600,6 +624,7 @@ fn e2e_delete_session_reports_partial_rescue_when_trash_is_read_only() {
     let jpeg = write_jpeg(env.source_dir.path(), "partial.JPG", 11);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[jpeg]),
         false,
@@ -622,7 +647,8 @@ fn e2e_delete_session_reports_partial_rescue_when_trash_is_read_only() {
         return;
     }
 
-    let outcome = delete_session_impl(&env.state, session_id, true).expect("delete rows");
+    let outcome =
+        delete_session_impl(&env.state, &env.store, session_id, true).expect("delete rows");
     assert!(outcome.files_left, "failed rescue must be surfaced");
     assert!(
         std::path::Path::new(&image.file_path).is_file(),
@@ -638,7 +664,7 @@ fn e2e_delete_session_reports_partial_rescue_when_trash_is_read_only() {
 fn e2e_get_analysis_input_rejects_unknown_image() {
     let env = test_env();
     let error =
-        get_analysis_input_impl(&env.state, Uuid::new_v4()).expect_err("unknown id is rejected");
+        get_analysis_input_impl(&env.store, Uuid::new_v4()).expect_err("unknown id is rejected");
     assert_eq!(error.code, "IMAGE_NOT_FOUND");
 }
 
@@ -648,6 +674,7 @@ fn e2e_import_rejects_unknown_session() {
     let jpeg = write_jpeg(env.source_dir.path(), "DJI_0001.JPG", 1);
     let error = import_images_impl(
         &env.state,
+        &env.store,
         Uuid::new_v4(),
         &sources(&[jpeg]),
         false,
@@ -668,6 +695,7 @@ fn e2e_import_rejects_truncated_jpeg_and_copies_nothing() {
 
     let report = import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[good, cut.clone()]),
         false,
@@ -721,8 +749,7 @@ fn env_other_project_session(env: &TestEnv) -> Uuid {
 
 /// The only image row of a session.
 fn only_image(env: &TestEnv, session_id: Uuid) -> crate::models::Image {
-    let conn = env.state.db.lock().expect("db lock");
-    let mut rows = flight_session::get_images_by_session(&conn, session_id).expect("rows");
+    let mut rows = env.store.get_images_by_session(session_id).expect("rows");
     assert_eq!(rows.len(), 1, "one image expected");
     rows.remove(0)
 }
@@ -734,6 +761,7 @@ fn e2e_delete_image_requires_confirm_then_removes_row_and_copy() {
     let jpeg = write_jpeg(env.source_dir.path(), "DJI_0010.JPG", 10);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[jpeg]),
         false,
@@ -745,26 +773,25 @@ fn e2e_delete_image_requires_confirm_then_removes_row_and_copy() {
     let session_dir =
         session_images_dir(&env.state.library_root, &project, &session_id.to_string());
 
-    let refusal = delete_image_impl(&env.state, image.id, false).expect_err("confirm is required");
+    let refusal = delete_image_impl(&env.state, &env.store, image.id, false)
+        .expect_err("confirm is required");
     assert_eq!(refusal.code, "CONFIRMATION_REQUIRED");
-    {
-        let conn = env.state.db.lock().expect("db lock");
-        flight_session::get_image(&conn, image.id).expect("row untouched before confirmation");
-    }
+    env.store
+        .get_image(image.id)
+        .expect("row untouched before confirmation");
     assert_eq!(files_under(&session_dir).len(), 1, "copy untouched too");
 
-    let (outcome, _) = delete_image_impl(&env.state, image.id, true).expect("delete");
+    let (outcome, _) = delete_image_impl(&env.state, &env.store, image.id, true).expect("delete");
     assert!(!outcome.files_left, "nothing left behind");
-    {
-        let conn = env.state.db.lock().expect("db lock");
-        assert!(matches!(
-            flight_session::get_image(&conn, image.id),
-            Err(SessionError::ImageNotFound { .. })
-        ));
-        assert!(flight_session::get_images_by_session(&conn, session_id)
-            .expect("rows")
-            .is_empty());
-    }
+    assert!(matches!(
+        env.store.get_image(image.id),
+        Err(SessionError::ImageNotFound { .. })
+    ));
+    assert!(env
+        .store
+        .get_images_by_session(session_id)
+        .expect("rows")
+        .is_empty());
     assert!(
         files_under(&session_dir).is_empty(),
         "copy removed from disk"
@@ -778,11 +805,18 @@ fn e2e_delete_image_demotes_the_dng_left_behind() {
     write_jpeg(env.source_dir.path(), "DJI_0011.JPG", 11);
     write_dng(env.source_dir.path(), "DJI_0011.DNG", 8, 6);
     let sources = sources(&[env.source_dir.path().to_path_buf()]);
-    import_images_impl(&env.state, session_id, &sources, true, |_, _, _| {}).expect("pair import");
+    import_images_impl(
+        &env.state,
+        &env.store,
+        session_id,
+        &sources,
+        true,
+        |_, _, _| {},
+    )
+    .expect("pair import");
 
     let (jpeg, dng_id) = {
-        let conn = env.state.db.lock().expect("db lock");
-        let rows = flight_session::get_images_by_session(&conn, session_id).expect("rows");
+        let rows = env.store.get_images_by_session(session_id).expect("rows");
         let jpeg = rows
             .iter()
             .find(|row| row.file_path.ends_with(".JPG"))
@@ -796,10 +830,9 @@ fn e2e_delete_image_demotes_the_dng_left_behind() {
         (jpeg, dng_id)
     };
 
-    delete_image_impl(&env.state, jpeg.id, true).expect("delete jpeg");
+    delete_image_impl(&env.state, &env.store, jpeg.id, true).expect("delete jpeg");
 
-    let conn = env.state.db.lock().expect("db lock");
-    let dng = flight_session::get_image(&conn, dng_id).expect("dng survives");
+    let dng = env.store.get_image(dng_id).expect("dng survives");
     assert_eq!(dng.raw_sibling_id, None, "the pair link is cleared");
     assert_eq!(
         dng.analysis_ready,
@@ -816,6 +849,7 @@ fn e2e_move_image_between_sessions_relocates_row_and_file() {
     let jpeg = write_jpeg(env.source_dir.path(), "DJI_0012.JPG", 12);
     import_images_impl(
         &env.state,
+        &env.store,
         source_id,
         &sources(&[jpeg]),
         false,
@@ -827,11 +861,13 @@ fn e2e_move_image_between_sessions_relocates_row_and_file() {
     let source_dir = session_images_dir(&env.state.library_root, &project, &source_id.to_string());
     let target_dir = session_images_dir(&env.state.library_root, &project, &target_id.to_string());
 
-    move_image_impl(&env.state, image.id, target_id).expect("move");
+    move_image_impl(&env.state, &env.store, image.id, target_id).expect("move");
 
     {
-        let conn = env.state.db.lock().expect("db lock");
-        let moved = flight_session::get_image(&conn, image.id).expect("row survives the move");
+        let moved = env
+            .store
+            .get_image(image.id)
+            .expect("row survives the move");
         assert_eq!(moved.session_id, target_id);
         assert!(
             resolved(std::path::Path::new(&moved.file_path)).starts_with(resolved(&target_dir)),
@@ -839,7 +875,8 @@ fn e2e_move_image_between_sessions_relocates_row_and_file() {
             moved.file_path
         );
         assert!(
-            flight_session::get_images_by_session(&conn, source_id)
+            env.store
+                .get_images_by_session(source_id)
                 .expect("rows")
                 .is_empty(),
             "the image left the source session"
@@ -857,6 +894,7 @@ fn e2e_copy_image_between_sessions_duplicates_row_and_file() {
     let jpeg = write_jpeg(env.source_dir.path(), "DJI_0013.JPG", 13);
     import_images_impl(
         &env.state,
+        &env.store,
         source_id,
         &sources(&[jpeg]),
         false,
@@ -868,13 +906,12 @@ fn e2e_copy_image_between_sessions_duplicates_row_and_file() {
     let source_dir = session_images_dir(&env.state.library_root, &project, &source_id.to_string());
     let target_dir = session_images_dir(&env.state.library_root, &project, &target_id.to_string());
 
-    copy_image_impl(&env.state, image.id, target_id).expect("copy");
+    copy_image_impl(&env.state, &env.store, image.id, target_id).expect("copy");
 
     {
-        let conn = env.state.db.lock().expect("db lock");
-        let original = flight_session::get_image(&conn, image.id).expect("original survives");
+        let original = env.store.get_image(image.id).expect("original survives");
         assert_eq!(original.session_id, source_id);
-        let copied = flight_session::get_images_by_session(&conn, target_id).expect("rows");
+        let copied = env.store.get_images_by_session(target_id).expect("rows");
         assert_eq!(copied.len(), 1, "one copied row in the target session");
         let copy = &copied[0];
         assert_ne!(copy.id, original.id, "the copy is its own image");
@@ -905,6 +942,7 @@ fn e2e_image_actions_refuse_other_projects() {
     let jpeg = write_jpeg(env.source_dir.path(), "DJI_0014.JPG", 14);
     import_images_impl(
         &env.state,
+        &env.store,
         source_id,
         &sources(&[jpeg]),
         false,
@@ -913,11 +951,14 @@ fn e2e_image_actions_refuse_other_projects() {
     .expect("import");
     let image = only_image(&env, source_id);
 
-    let moved = move_image_impl(&env.state, image.id, other_id).expect_err("cross-project move");
+    let moved = move_image_impl(&env.state, &env.store, image.id, other_id)
+        .expect_err("cross-project move");
     assert_eq!(moved.code, "CROSS_PROJECT_IMAGE");
-    let copied = copy_image_impl(&env.state, image.id, other_id).expect_err("cross-project copy");
+    let copied = copy_image_impl(&env.state, &env.store, image.id, other_id)
+        .expect_err("cross-project copy");
     assert_eq!(copied.code, "CROSS_PROJECT_IMAGE");
-    let same = move_image_impl(&env.state, image.id, source_id).expect_err("same session");
+    let same =
+        move_image_impl(&env.state, &env.store, image.id, source_id).expect_err("same session");
     assert_eq!(same.code, "SAME_SESSION");
 }
 
@@ -929,8 +970,9 @@ fn e2e_image_actions_refuse_other_projects() {
 fn e2e_delete_image_works_when_the_library_root_is_a_symlink() {
     let root = tempfile::tempdir().expect("test root");
     let db_path = root.path().join("aerial.db");
+    let store = SessionStore::new(db_path.clone());
+    store.run_migrations().expect("scratch schema");
     let conn = rusqlite::Connection::open(&db_path).expect("scratch db");
-    flight_session::init_schema(&conn).expect("scratch schema");
     let real_library = root.path().join("library-real");
     std::fs::create_dir_all(&real_library).expect("real library");
     let link_library = root.path().join("library");
@@ -945,7 +987,7 @@ fn e2e_delete_image_works_when_the_library_root_is_a_symlink() {
             db: Arc::new(Mutex::new(conn)),
             library_root: Arc::new(link_library),
         },
-        store: SessionStore::new(db_path.clone()),
+        store,
         result_store: crate::plugin_manager::result_store::ResultStore::new(db_path),
         _root: root,
         source_dir: tempfile::tempdir().expect("source dir"),
@@ -955,6 +997,7 @@ fn e2e_delete_image_works_when_the_library_root_is_a_symlink() {
     let jpeg = write_jpeg(env.source_dir.path(), "DJI_0015.JPG", 15);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[jpeg]),
         false,
@@ -969,7 +1012,7 @@ fn e2e_delete_image_works_when_the_library_root_is_a_symlink() {
         "the import stored the resolved path"
     );
 
-    let (outcome, _) = delete_image_impl(&env.state, image.id, true).expect("delete");
+    let (outcome, _) = delete_image_impl(&env.state, &env.store, image.id, true).expect("delete");
     assert!(
         !outcome.files_left,
         "the copy must be recognized and removed"
@@ -992,7 +1035,6 @@ fn e2e_move_refuses_a_row_pointing_at_the_users_original() {
 
     let image_id = Uuid::new_v4();
     {
-        let conn = env.state.db.lock().expect("db lock");
         let metadata = crate::modules::module_01::metadata_extractor::extract_metadata(&original)
             .expect("metadata");
         let image = flight_session::image_from_metadata(
@@ -1001,14 +1043,14 @@ fn e2e_move_refuses_a_row_pointing_at_the_users_original() {
             original.display().to_string(),
             &metadata,
         );
-        flight_session::insert_image(&conn, &image).expect("row");
+        env.store.insert_image(&image).expect("row");
     }
 
-    let refusal = move_image_impl(&env.state, image_id, target_id).expect_err("refused");
+    let refusal =
+        move_image_impl(&env.state, &env.store, image_id, target_id).expect_err("refused");
     assert_eq!(refusal.code, "NOT_A_LIBRARY_COPY");
     assert!(original.exists(), "the user's file stays where it is");
-    let conn = env.state.db.lock().expect("db lock");
-    let row = flight_session::get_image(&conn, image_id).expect("row stays");
+    let row = env.store.get_image(image_id).expect("row stays");
     assert_eq!(row.session_id, source_id, "the row did not move");
 }
 
@@ -1019,6 +1061,7 @@ fn e2e_get_image_metadata_reads_the_file_not_just_the_row() {
     let jpeg = write_jpeg(env.source_dir.path(), "DJI_0017.JPG", 17);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[jpeg]),
         false,
@@ -1027,7 +1070,7 @@ fn e2e_get_image_metadata_reads_the_file_not_just_the_row() {
     .expect("import");
     let image = only_image(&env, session_id);
 
-    let metadata = get_image_metadata_impl(&env.state, image.id).expect("metadata");
+    let metadata = get_image_metadata_impl(&env.store, image.id).expect("metadata");
     assert_eq!(metadata.width, Some(8), "the extractor read the file");
     assert_eq!(metadata.height, Some(8));
 
@@ -1045,7 +1088,6 @@ fn e2e_copy_refuses_a_row_pointing_at_the_users_original() {
 
     let image_id = Uuid::new_v4();
     {
-        let conn = env.state.db.lock().expect("db lock");
         let metadata = crate::modules::module_01::metadata_extractor::extract_metadata(&original)
             .expect("metadata");
         let image = flight_session::image_from_metadata(
@@ -1054,10 +1096,11 @@ fn e2e_copy_refuses_a_row_pointing_at_the_users_original() {
             original.display().to_string(),
             &metadata,
         );
-        flight_session::insert_image(&conn, &image).expect("row");
+        env.store.insert_image(&image).expect("row");
     }
 
-    let refusal = copy_image_impl(&env.state, image_id, target_id).expect_err("refused");
+    let refusal =
+        copy_image_impl(&env.state, &env.store, image_id, target_id).expect_err("refused");
     assert_eq!(refusal.code, "NOT_A_LIBRARY_COPY");
 }
 
@@ -1070,7 +1113,6 @@ fn e2e_delete_image_reclassifies_session_blur() {
     std::fs::create_dir_all(&real_library).expect("projects dir");
 
     {
-        let conn = env.state.db.lock().expect("db lock");
         // 1 mild outlier (score 50.0, above hard floor 20.0)
         let outlier_id = Uuid::new_v4();
         let outlier_path = real_library.join("outlier.jpg");
@@ -1082,7 +1124,7 @@ fn e2e_delete_image_reclassifies_session_blur() {
             &crate::models::ImageMetadata::default(),
         );
         outlier.blur_score = Some(50.0);
-        flight_session::insert_image(&conn, &outlier).expect("row");
+        env.store.insert_image(&outlier).expect("row");
         image_ids.push(outlier_id);
 
         // 5 sharp images with natural variance so stddev > 0
@@ -1098,17 +1140,17 @@ fn e2e_delete_image_reclassifies_session_blur() {
                 &crate::models::ImageMetadata::default(),
             );
             sharp.blur_score = Some(score);
-            flight_session::insert_image(&conn, &sharp).expect("row");
+            env.store.insert_image(&sharp).expect("row");
             image_ids.push(id);
         }
-        flight_session::reclassify_session_blur(
-            &conn,
-            session_id,
-            crate::modules::module_01::blur_detection::classify_with_stats,
-        )
-        .expect("initial blur classification");
+        env.store
+            .reclassify_session_blur(
+                session_id,
+                crate::modules::module_01::blur_detection::classify_with_stats,
+            )
+            .expect("initial blur classification");
 
-        let row = flight_session::get_image(&conn, outlier_id).expect("row");
+        let row = env.store.get_image(outlier_id).expect("row");
         assert_eq!(
             row.is_blurry,
             Some(true),
@@ -1118,12 +1160,11 @@ fn e2e_delete_image_reclassifies_session_blur() {
 
     // Delete the 5 sharp images
     for &id in &image_ids[1..] {
-        delete_image_impl(&env.state, id, true).expect("delete");
+        delete_image_impl(&env.state, &env.store, id, true).expect("delete");
     }
 
     // The outlier is now the only image left; without the 5 sharp images, it is not an outlier
-    let conn = env.state.db.lock().expect("db lock");
-    let row = flight_session::get_image(&conn, image_ids[0]).expect("row");
+    let row = env.store.get_image(image_ids[0]).expect("row");
     assert_eq!(
         row.is_blurry,
         Some(false),
@@ -1139,15 +1180,24 @@ fn e2e_image_listing_waits_for_a_move_to_commit() {
     let source = env_session(&env);
     let target = env_sibling_session(&env, source);
     let jpeg = write_jpeg(env.source_dir.path(), "moving.JPG", 24);
-    import_images_impl(&env.state, source, &sources(&[jpeg]), false, |_, _, _| {}).unwrap();
+    import_images_impl(
+        &env.state,
+        &env.store,
+        source,
+        &sources(&[jpeg]),
+        false,
+        |_, _, _| {},
+    )
+    .unwrap();
     let image = only_image(&env, source);
 
     std::thread::scope(|scope| {
         let (relocated, relocation_done) = mpsc::channel();
         let (resume, resume_move) = mpsc::channel();
         let state = &env.state;
+        let store = &env.store;
         let mover = scope.spawn(move || {
-            move_image_with(state, image.id, target, |from, to| {
+            move_image_with(state, store, image.id, target, |from, to| {
                 let path = crate::modules::module_01::import_io::relocate_image_file(from, to)?;
                 relocated.send(()).unwrap();
                 resume_move.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -1162,11 +1212,10 @@ fn e2e_image_listing_waits_for_a_move_to_commit() {
 
         let (listing_started, listing_ready) = mpsc::channel();
         let (listed, listing_done) = mpsc::channel();
-        let store = &env.store;
         let reader = scope.spawn(move || {
             listing_started.send(()).unwrap();
             listed
-                .send(get_images_by_session_impl(state, store, source))
+                .send(get_images_by_session_impl(store, source))
                 .unwrap();
         });
         listing_ready.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -1183,7 +1232,7 @@ fn e2e_image_listing_waits_for_a_move_to_commit() {
         reader.join().unwrap();
     });
 
-    let images = get_images_by_session_impl(&env.state, &env.store, target).unwrap();
+    let images = get_images_by_session_impl(&env.store, target).unwrap();
     assert_eq!(images.len(), 1);
     assert_eq!(images[0].id, image.id);
     assert!(std::path::Path::new(&images[0].file_path).is_file());
@@ -1197,6 +1246,7 @@ fn e2e_move_image_discards_cached_thumbnail() {
     let jpeg = write_jpeg(env.source_dir.path(), "DJI_0019.JPG", 19);
     import_images_impl(
         &env.state,
+        &env.store,
         source_id,
         &sources(&[jpeg]),
         false,
@@ -1219,7 +1269,7 @@ fn e2e_move_image_discards_cached_thumbnail() {
     assert!(cache_file.exists(), "thumbnail was created in cache");
 
     // Move image
-    move_image_impl(&env.state, image.id, target_id).expect("move");
+    move_image_impl(&env.state, &env.store, image.id, target_id).expect("move");
 
     assert!(
         !cache_file.exists(),
@@ -1291,13 +1341,13 @@ fn queued(env: &TestEnv) -> i64 {
 
 #[test]
 fn e2e_failed_blur_finalization_is_durable_and_retryable_without_scoring() {
-    use crate::modules::module_01::blur_queue;
-
     let env = test_env();
     let session_id = env_session(&env);
+    env.store
+        .queue_blur_finalization(session_id)
+        .expect("queue finalization");
     {
         let conn = env.state.db.lock().expect("db lock");
-        blur_queue::queue_finalization(&conn, session_id).expect("queue finalization");
         conn.execute_batch(
             "CREATE TRIGGER fail_blur_finalize BEFORE DELETE ON blur_finalize_queue
              BEGIN SELECT RAISE(ABORT, 'injected finalize failure'); END;",
@@ -1306,23 +1356,19 @@ fn e2e_failed_blur_finalization_is_durable_and_retryable_without_scoring() {
     }
 
     let tasks = BackgroundTasks::default();
-    let failed = run_blur_task_impl(&env.state.db, &tasks, session_id, |_| {})
+    let failed = run_blur_task_impl(&env.store, &tasks, session_id, |_| {})
         .expect("task registration")
         .expect("durable work exists");
     assert_eq!(failed.state, TaskState::Failed);
-    assert!(
-        blur_queue::finalization_pending(&env.state.db.lock().expect("db lock"), session_id)
-            .expect("marker remains")
-    );
+    assert!(env
+        .store
+        .blur_finalization_pending(session_id)
+        .expect("marker remains"));
 
-    let failed_again = run_blur_task_impl(
-        &env.state.db,
-        &BackgroundTasks::default(),
-        session_id,
-        |_| {},
-    )
-    .expect("second task registration")
-    .expect("failed finalization remains queued");
+    let failed_again =
+        run_blur_task_impl(&env.store, &BackgroundTasks::default(), session_id, |_| {})
+            .expect("second task registration")
+            .expect("failed finalization remains queued");
     assert_eq!(failed_again.state, TaskState::Failed);
 
     env.state
@@ -1331,48 +1377,36 @@ fn e2e_failed_blur_finalization_is_durable_and_retryable_without_scoring() {
         .expect("db lock")
         .execute_batch("DROP TRIGGER fail_blur_finalize")
         .expect("remove failure trigger");
-    let retried = run_blur_task_impl(
-        &env.state.db,
-        &BackgroundTasks::default(),
-        session_id,
-        |_| {},
-    )
-    .expect("retry")
-    .expect("pending finalization retried");
+    let retried = run_blur_task_impl(&env.store, &BackgroundTasks::default(), session_id, |_| {})
+        .expect("retry")
+        .expect("pending finalization retried");
     assert_eq!(retried.state, TaskState::Done);
+    assert!(!env
+        .store
+        .blur_finalization_pending(session_id)
+        .expect("marker cleared"));
     assert!(
-        !blur_queue::finalization_pending(&env.state.db.lock().expect("db lock"), session_id)
-            .expect("marker cleared")
+        run_blur_task_impl(&env.store, &BackgroundTasks::default(), session_id, |_| {})
+            .expect("empty queue after retry")
+            .is_none()
     );
-    assert!(run_blur_task_impl(
-        &env.state.db,
-        &BackgroundTasks::default(),
-        session_id,
-        |_| {}
-    )
-    .expect("empty queue after retry")
-    .is_none());
 }
 
 #[test]
 fn e2e_finalization_only_pass_picks_up_work_queued_during_finalization() {
-    use crate::modules::module_01::blur_queue;
-
     let env = test_env();
     let session_id = env_session(&env);
     write_scorable_jpeg(env.source_dir.path(), "DJI_0042.JPG", 42);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
         |_, _, _| {},
     )
     .expect("import JPEG");
-    let image_id = {
-        let conn = env.state.db.lock().expect("db lock");
-        flight_session::get_images_by_session(&conn, session_id).expect("images")[0].id
-    };
+    let image_id = env.store.get_images_by_session(session_id).expect("images")[0].id;
     {
         let conn = env.state.db.lock().expect("db lock");
         conn.execute(
@@ -1380,7 +1414,6 @@ fn e2e_finalization_only_pass_picks_up_work_queued_during_finalization() {
             [image_id.to_string()],
         )
         .expect("make this finalization-only initially");
-        blur_queue::queue_finalization(&conn, session_id).expect("queue finalization");
         conn.execute_batch(&format!(
             "CREATE TABLE test_blur_queue_gate (armed INTEGER NOT NULL);
              INSERT INTO test_blur_queue_gate VALUES (1);
@@ -1394,15 +1427,13 @@ fn e2e_finalization_only_pass_picks_up_work_queued_during_finalization() {
         ))
         .expect("install one-shot work trigger");
     }
+    env.store
+        .queue_blur_finalization(session_id)
+        .expect("queue finalization");
 
-    let finished = run_blur_task_impl(
-        &env.state.db,
-        &BackgroundTasks::default(),
-        session_id,
-        |_| {},
-    )
-    .expect("task runs")
-    .expect("task had finalization work");
+    let finished = run_blur_task_impl(&env.store, &BackgroundTasks::default(), session_id, |_| {})
+        .expect("task runs")
+        .expect("task had finalization work");
     assert_eq!(finished.state, TaskState::Done);
     assert_eq!((finished.done, finished.total), (1, 1));
     assert_eq!(
@@ -1421,6 +1452,7 @@ fn e2e_import_then_blur_task_scores_every_image_and_reports_progress() {
     }
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
@@ -1431,7 +1463,7 @@ fn e2e_import_then_blur_task_scores_every_image_and_reports_progress() {
 
     let tasks = BackgroundTasks::default();
     let events: Mutex<Vec<TaskSnapshot>> = Mutex::new(Vec::new());
-    let finished = run_blur_task_impl(&env.state.db, &tasks, session_id, |snapshot| {
+    let finished = run_blur_task_impl(&env.store, &tasks, session_id, |snapshot| {
         events.lock().expect("events").push(snapshot.clone());
     })
     .expect("task runs")
@@ -1460,18 +1492,14 @@ fn e2e_import_then_blur_task_scores_every_image_and_reports_progress() {
     assert_eq!(tasks.list().len(), 1);
 
     assert_eq!(queued(&env), 0);
-    let conn = env.state.db.lock().expect("db lock");
-    let rows = flight_session::get_images_by_session(&conn, session_id).expect("rows");
+    let rows = env.store.get_images_by_session(session_id).expect("rows");
     assert!(rows.iter().all(|row| row.blur_score.is_some()));
     assert!(rows.iter().all(|row| row.is_blurry.is_some()));
-    drop(conn);
 
     // Nothing left: a second run is a no-op and registers no task.
-    assert!(
-        run_blur_task_impl(&env.state.db, &tasks, session_id, |_| {})
-            .expect("second run")
-            .is_none()
-    );
+    assert!(run_blur_task_impl(&env.store, &tasks, session_id, |_| {})
+        .expect("second run")
+        .is_none());
     assert_eq!(tasks.list().len(), 1);
 }
 
@@ -1486,6 +1514,7 @@ fn e2e_upgrading_an_already_imported_jpeg_fills_exposure_for_the_ui() {
     let missing_jpeg = write_jpeg(env.source_dir.path(), "missing.jpg", 17);
     let report = import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[small_jpeg, missing_jpeg]),
         false,
@@ -1511,27 +1540,22 @@ fn e2e_upgrading_an_already_imported_jpeg_fills_exposure_for_the_ui() {
              DELETE FROM schema_migration WHERE name = 'image_exposure_backfill_v1';",
         )
         .expect("simulate JPEG already processed before exposure scoring");
-        flight_session::init_schema(&conn).expect("upgrade");
-        flight_session::init_schema(&conn).expect("repeat upgrade");
     }
+    env.store.run_migrations().expect("upgrade");
+    env.store.run_migrations().expect("repeat upgrade");
     assert_eq!(queued(&env), 2);
-    run_blur_task_impl(
-        &env.state.db,
-        &BackgroundTasks::default(),
-        session_id,
-        |_| {},
-    )
-    .expect("run backfill")
-    .expect("backfill work");
+    run_blur_task_impl(&env.store, &BackgroundTasks::default(), session_id, |_| {})
+        .expect("run backfill")
+        .expect("backfill work");
 
-    let rows = get_images_by_session_impl(&env.state, &env.store, session_id)
+    let rows = get_images_by_session_impl(&env.store, session_id)
         .expect("read images through the command");
     let rows = serde_json::to_value(rows).expect("serializable image rows");
     assert!(rows[0]["exposureStatus"].is_null());
     assert_eq!(rows[0]["blurScore"], 42.0);
     assert_eq!(rows[1]["exposureStatus"], "over");
     assert!(rows[1]["blurScore"].is_null());
-    flight_session::init_schema(&env.state.db.lock().expect("db lock")).expect("repeat upgrade");
+    env.store.run_migrations().expect("repeat upgrade");
     assert_eq!(queued(&env), 0);
 }
 
@@ -1544,6 +1568,7 @@ fn e2e_cancelling_a_blur_task_keeps_the_rest_queued_for_the_next_launch() {
     }
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
@@ -1553,7 +1578,7 @@ fn e2e_cancelling_a_blur_task_keeps_the_rest_queued_for_the_next_launch() {
 
     let tasks = BackgroundTasks::default();
     // The UI's Batalkan button: cancel as soon as the first image finishes.
-    let finished = run_blur_task_impl(&env.state.db, &tasks, session_id, |snapshot| {
+    let finished = run_blur_task_impl(&env.store, &tasks, session_id, |snapshot| {
         if snapshot.done >= 1 {
             tasks.cancel(&snapshot.id).expect("task is registered");
         }
@@ -1570,7 +1595,7 @@ fn e2e_cancelling_a_blur_task_keeps_the_rest_queued_for_the_next_launch() {
     );
 
     // "Next launch": the resume path runs the same function and finishes it.
-    let resumed = run_blur_task_impl(&env.state.db, &tasks, session_id, |_| {})
+    let resumed = run_blur_task_impl(&env.store, &tasks, session_id, |_| {})
         .expect("resumed run")
         .expect("work remained");
     assert_eq!(resumed.state, TaskState::Done);
@@ -1586,6 +1611,7 @@ fn e2e_images_imported_while_a_task_runs_are_scored_by_the_same_loop() {
     }
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
@@ -1602,10 +1628,11 @@ fn e2e_images_imported_while_a_task_runs_are_scored_by_the_same_loop() {
     // A second import lands while the first task is still running: its
     // `spawn_blur_tasks` would be refused (one live task per session), so the
     // running loop must pick the new rows up itself.
-    run_blur_task_impl(&env.state.db, &tasks, session_id, |snapshot| {
+    run_blur_task_impl(&env.store, &tasks, session_id, |snapshot| {
         if snapshot.done >= 1 && !injected.swap(true, std::sync::atomic::Ordering::SeqCst) {
             import_images_impl(
                 &env.state,
+                &env.store,
                 session_id,
                 &sources(&[later_dir.path().to_path_buf()]),
                 true,
@@ -1619,16 +1646,13 @@ fn e2e_images_imported_while_a_task_runs_are_scored_by_the_same_loop() {
 
     assert!(injected.load(std::sync::atomic::Ordering::SeqCst));
     assert_eq!(queued(&env), 0, "the late rows were scored too");
-    let conn = env.state.db.lock().expect("db lock");
-    let rows = flight_session::get_images_by_session(&conn, session_id).expect("rows");
+    let rows = env.store.get_images_by_session(session_id).expect("rows");
     assert_eq!(rows.len(), 6);
     assert!(rows.iter().all(|row| row.blur_score.is_some()));
 }
 
 #[test]
 fn e2e_moving_or_copying_an_unscored_image_keeps_it_pending() {
-    use crate::modules::module_01::blur_queue;
-
     let env = test_env();
     let source_id = env_session(&env);
     let target_id = env_sibling_session(&env, source_id);
@@ -1636,25 +1660,28 @@ fn e2e_moving_or_copying_an_unscored_image_keeps_it_pending() {
     write_scorable_jpeg(env.source_dir.path(), "DJI_0002.JPG", 2);
     import_images_impl(
         &env.state,
+        &env.store,
         source_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
         |_, _, _| {},
     )
     .expect("import");
-    let mut rows = {
-        let conn = env.state.db.lock().expect("db lock");
-        flight_session::get_images_by_session(&conn, source_id).expect("rows")
-    };
+    let mut rows = env.store.get_images_by_session(source_id).expect("rows");
     rows.sort_by(|a, b| a.file_path.cmp(&b.file_path));
 
     // Move one image, copy the other, before any score exists.
-    move_image_impl(&env.state, rows[0].id, target_id).expect("move");
-    copy_image_impl(&env.state, rows[1].id, target_id).expect("copy");
+    move_image_impl(&env.state, &env.store, rows[0].id, target_id).expect("move");
+    copy_image_impl(&env.state, &env.store, rows[1].id, target_id).expect("copy");
 
-    let conn = env.state.db.lock().expect("db lock");
-    let in_source = blur_queue::pending_for_session(&conn, source_id).expect("source queue");
-    let in_target = blur_queue::pending_for_session(&conn, target_id).expect("target queue");
+    let in_source = env
+        .store
+        .pending_blur_for_session(source_id)
+        .expect("source queue");
+    let in_target = env
+        .store
+        .pending_blur_for_session(target_id)
+        .expect("target queue");
     assert_eq!(
         in_source.len(),
         1,
@@ -1665,16 +1692,15 @@ fn e2e_moving_or_copying_an_unscored_image_keeps_it_pending() {
         2,
         "the moved image and the copy are pending in the target"
     );
-    let mut pending = blur_queue::pending_sessions(&conn).expect("pending sessions");
+    let mut pending = env.store.pending_blur_sessions().expect("pending sessions");
     pending.sort();
     let mut expected = vec![source_id, target_id];
     expected.sort();
     assert_eq!(pending, expected);
-    drop(conn);
 
     // Scoring the target session scores the moved image and the copy.
     let tasks = BackgroundTasks::default();
-    let done = run_blur_task_impl(&env.state.db, &tasks, target_id, |_| {})
+    let done = run_blur_task_impl(&env.store, &tasks, target_id, |_| {})
         .expect("target task")
         .expect("work");
     assert_eq!((done.state, done.done), (TaskState::Done, 2));
@@ -1687,6 +1713,7 @@ fn e2e_a_dng_only_session_reports_the_skip_as_a_single_finished_pass() {
     write_dng(env.source_dir.path(), "DJI_0001.DNG", 4000, 3000);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
@@ -1696,7 +1723,7 @@ fn e2e_a_dng_only_session_reports_the_skip_as_a_single_finished_pass() {
     assert_eq!(queued(&env), 0, "a standalone dng is never queued");
 
     let tasks = BackgroundTasks::default();
-    let finished = run_blur_task_impl(&env.state.db, &tasks, session_id, |_| {})
+    let finished = run_blur_task_impl(&env.store, &tasks, session_id, |_| {})
         .expect("task runs")
         .expect("a skip-only pass still registers a task");
 
@@ -1720,6 +1747,7 @@ fn e2e_a_mixed_session_reports_jpegs_scored_and_dngs_skipped_separately() {
     write_dng(env.source_dir.path(), "DJI_0099.DNG", 4000, 3000);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
@@ -1729,7 +1757,7 @@ fn e2e_a_mixed_session_reports_jpegs_scored_and_dngs_skipped_separately() {
     assert_eq!(queued(&env), 2, "only the jpegs are queued");
 
     let tasks = BackgroundTasks::default();
-    let finished = run_blur_task_impl(&env.state.db, &tasks, session_id, |_| {})
+    let finished = run_blur_task_impl(&env.store, &tasks, session_id, |_| {})
         .expect("task runs")
         .expect("there was work");
 
@@ -1746,8 +1774,6 @@ fn e2e_a_mixed_session_reports_jpegs_scored_and_dngs_skipped_separately() {
 
 #[test]
 fn e2e_dngs_imported_after_their_jpegs_are_scored_link_retroactively_and_are_not_skipped() {
-    use crate::modules::module_01::blur_queue;
-
     // Reproduces the reported bug: JPEGs imported and scored first, their
     // matching-stem DNGs imported later in a separate batch. Before
     // retroactive linking, every one of those DNGs looked standalone and the
@@ -1761,6 +1787,7 @@ fn e2e_dngs_imported_after_their_jpegs_are_scored_link_retroactively_and_are_not
     }
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
@@ -1769,7 +1796,7 @@ fn e2e_dngs_imported_after_their_jpegs_are_scored_link_retroactively_and_are_not
     .expect("jpeg import");
 
     let tasks = BackgroundTasks::default();
-    let jpeg_pass = run_blur_task_impl(&env.state.db, &tasks, session_id, |_| {})
+    let jpeg_pass = run_blur_task_impl(&env.store, &tasks, session_id, |_| {})
         .expect("jpeg scoring task runs")
         .expect("there was work");
     assert_eq!(
@@ -1790,6 +1817,7 @@ fn e2e_dngs_imported_after_their_jpegs_are_scored_link_retroactively_and_are_not
     }
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[dng_dir.path().to_path_buf()]),
         true,
@@ -1797,8 +1825,7 @@ fn e2e_dngs_imported_after_their_jpegs_are_scored_link_retroactively_and_are_not
     )
     .expect("dng import");
 
-    let conn = env.state.db.lock().expect("db lock");
-    let rows = flight_session::get_images_by_session(&conn, session_id).expect("rows");
+    let rows = env.store.get_images_by_session(session_id).expect("rows");
     assert_eq!(rows.len(), 8);
     let dng_rows: Vec<_> = rows
         .iter()
@@ -1822,17 +1849,15 @@ fn e2e_dngs_imported_after_their_jpegs_are_scored_link_retroactively_and_are_not
             "the jpeg was already scored, so the mirrored score should be immediate: {dng:?}"
         );
     }
-    drop(conn);
 
     // No images were newly queued (dngs are never queued) and nothing is
     // standalone, so there is nothing left to report.
     assert_eq!(
-        blur_queue::standalone_dng_count(&env.state.db.lock().expect("db lock"), session_id)
-            .expect("count"),
+        env.store.standalone_dng_count(session_id).expect("count"),
         0
     );
     assert!(
-        run_blur_task_impl(&env.state.db, &tasks, session_id, |_| {})
+        run_blur_task_impl(&env.store, &tasks, session_id, |_| {})
             .expect("second task run")
             .is_none(),
         "nothing left to score or report once every dng is linked"
@@ -2011,6 +2036,7 @@ async fn e2e_plugin_batch_project_scope_stores_metrics_publishes_idempotent_laye
     write_dng(src_s1.path(), "DJI_0099.DNG", 4001, 3000);
     import_images_impl(
         &env.state,
+        &env.store,
         s1.id,
         &sources(&[src_s1.path().to_path_buf()]),
         true,
@@ -2024,6 +2050,7 @@ async fn e2e_plugin_batch_project_scope_stores_metrics_publishes_idempotent_laye
     write_jpeg(src_s2.path(), "DJI_0003.JPG", 30);
     import_images_impl(
         &env.state,
+        &env.store,
         s2.id,
         &sources(&[src_s2.path().to_path_buf()]),
         true,
@@ -2183,7 +2210,7 @@ out_path.write_text(
         assert_eq!(dashboard.plugin_results, 6);
         assert_eq!(dashboard.plugins.len(), 2);
 
-        let s1_images = flight_session::get_images_by_session(&conn, s1.id).expect("s1 imgs");
+        let s1_images = env.store.get_images_by_session(s1.id).expect("s1 imgs");
         let jpg_s1 = s1_images
             .iter()
             .find(|img| img.format.as_deref() == Some("jpeg"))
@@ -2243,8 +2270,7 @@ out_path.write_text(
 
     // Single-image scope: standalone DNG is rejected; paired DNG resolves to its JPEG sibling
     let (standalone_dng_id, paired_dng_id) = {
-        let conn = env.state.db.lock().expect("db lock");
-        let s1_images = flight_session::get_images_by_session(&conn, s1.id).expect("s1 imgs");
+        let s1_images = env.store.get_images_by_session(s1.id).expect("s1 imgs");
         let standalone = s1_images
             .iter()
             .find(|img| img.format.as_deref() == Some("dng") && img.raw_sibling_id.is_none())
@@ -2322,6 +2348,7 @@ async fn e2e_plugin_batch_isolates_failing_plugin_and_reports_warn() {
     write_jpeg(env.source_dir.path(), "IMG_1.JPG", 5);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
@@ -2399,8 +2426,7 @@ out_path.write_text(
     assert!(snapshot.error.is_some());
 
     // Confirm the succeeding plugin still stored its metrics
-    let conn = env.state.db.lock().expect("db lock");
-    let imgs = flight_session::get_images_by_session(&conn, session_id).expect("imgs");
+    let imgs = env.store.get_images_by_session(session_id).expect("imgs");
     let stored = env
         .result_store
         .latest_for_image(&imgs[0].id.to_string())
@@ -2425,6 +2451,7 @@ async fn e2e_plugin_batch_cancellation_aborts_running_job_and_reports_cancelled(
     write_jpeg(env.source_dir.path(), "SLOW_2.JPG", 2);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
@@ -2824,6 +2851,7 @@ async fn e2e_plugin_batch_all_failing_reports_failed_and_rejects_duplicate_paire
     write_dng(env.source_dir.path(), "PAIR_01.DNG", 4000, 3000);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
@@ -2832,8 +2860,7 @@ async fn e2e_plugin_batch_all_failing_reports_failed_and_rejects_duplicate_paire
     .expect("import");
 
     let (jpg_id, dng_id) = {
-        let conn = env.state.db.lock().expect("db lock");
-        let imgs = flight_session::get_images_by_session(&conn, session_id).expect("imgs");
+        let imgs = env.store.get_images_by_session(session_id).expect("imgs");
         let jpg = imgs
             .iter()
             .find(|img| img.format.as_deref() == Some("jpeg"))
@@ -3008,6 +3035,7 @@ async fn e2e_batch_chains_upstream_artifact_overriding_saved_auto_config() {
     write_jpeg(env.source_dir.path(), "CHAIN_01.JPG", 15);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
@@ -3015,10 +3043,7 @@ async fn e2e_batch_chains_upstream_artifact_overriding_saved_auto_config() {
     )
     .expect("import");
 
-    let image_id = {
-        let conn = env.state.db.lock().expect("db lock");
-        flight_session::get_images_by_session(&conn, session_id).expect("imgs")[0].id
-    };
+    let image_id = env.store.get_images_by_session(session_id).expect("imgs")[0].id;
 
     let plugins_root = tempfile::tempdir().expect("plugins root");
     let m4_script = r#"
@@ -3147,6 +3172,7 @@ async fn e2e_batch_chains_artifact_on_non_geotagged_image_no_map_output() {
     write_jpeg(env.source_dir.path(), "NOGPS_01.JPG", 22);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
@@ -3265,6 +3291,7 @@ async fn e2e_batch_consumer_alone_uses_stored_artifact_and_rejects_deleted_mask(
     write_jpeg(env.source_dir.path(), "STORED_01.JPG", 31);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
@@ -3272,10 +3299,7 @@ async fn e2e_batch_consumer_alone_uses_stored_artifact_and_rejects_deleted_mask(
     )
     .expect("import");
 
-    let image_id = {
-        let conn = env.state.db.lock().expect("db lock");
-        flight_session::get_images_by_session(&conn, session_id).expect("imgs")[0].id
-    };
+    let image_id = env.store.get_images_by_session(session_id).expect("imgs")[0].id;
 
     let plugins_root = tempfile::tempdir().expect("plugins root");
     let m4_script = r#"
@@ -3448,6 +3472,7 @@ async fn e2e_batch_rejects_wrong_order_and_blocks_downstream_on_upstream_failure
     write_jpeg(env.source_dir.path(), "PASS_IMG2.JPG", 42);
     import_images_impl(
         &env.state,
+        &env.store,
         session_id,
         &sources(&[env.source_dir.path().to_path_buf()]),
         true,
@@ -3456,8 +3481,7 @@ async fn e2e_batch_rejects_wrong_order_and_blocks_downstream_on_upstream_failure
     .expect("import");
 
     let (img1_id, _img2_id) = {
-        let conn = env.state.db.lock().expect("db lock");
-        let imgs = flight_session::get_images_by_session(&conn, session_id).expect("imgs");
+        let imgs = env.store.get_images_by_session(session_id).expect("imgs");
         let i1 = imgs
             .iter()
             .find(|img| img.file_path.contains("FAIL_IMG1"))

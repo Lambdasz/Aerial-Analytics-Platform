@@ -2,28 +2,24 @@
 //!
 //! Imports no longer score blur inline. Instead the images are queued
 //! ([`crate::modules::module_01::blur_queue`]) and [`spawn_blur_tasks`] runs
-//! [`crate::modules::module_01::blur_task::score_pending`] as a watchable task
-//! in the [`BackgroundTasks`] registry, emitting
-//! [`BACKGROUND_TASK_EVENT`] after every change. The frontend lists the
-//! current tasks with [`list_background_tasks`] and then follows the events.
+//! [`crate::modules::module_01::blur_task::score_pending`] against
+//! [`SessionStore`] (Diesel ORM) as a watchable task in the [`BackgroundTasks`]
+//! registry, emitting [`BACKGROUND_TASK_EVENT`] after every change. The
+//! frontend lists the current tasks with [`list_background_tasks`] and then
+//! follows the events.
 //!
 //! [`run_blur_task_impl`] holds the logic against plain handles so the e2e
 //! tests can drive it without a Tauri runtime.
 
-use std::sync::{Arc, Mutex};
-
-use rusqlite::Connection;
 use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 
 use crate::models::background_task::{TaskKind, TaskSnapshot, TaskState, BACKGROUND_TASK_EVENT};
-use crate::modules::module_01::blur_queue;
 use crate::modules::module_01::blur_task::score_pending;
 use crate::modules::module_01::error::SessionError;
-use crate::modules::module_01::flight_session::get_session;
+use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::error::CommandError;
 use crate::services::background_tasks::BackgroundTasks;
-use crate::AppState;
 
 /// Title shown for blur-scoring tasks.
 const BLUR_TASK_TITLE: &str = "Menilai kualitas citra";
@@ -40,34 +36,25 @@ const BLUR_TASK_TITLE: &str = "Menilai kualitas citra";
 /// register a second, redundant skip-only task that would overwrite the real
 /// result as the loop's `last` snapshot.
 fn run_blur_pass(
-    db: &Mutex<Connection>,
+    store: &SessionStore,
     tasks: &BackgroundTasks,
     session_id: Uuid,
     emit: &(impl Fn(&TaskSnapshot) + Sync),
     skip_already_reported: bool,
 ) -> Result<Option<TaskSnapshot>, CommandError> {
-    let (total, skipped, finalization_pending, session_name) = {
-        let conn = db
-            .lock()
-            .map_err(|err| SessionError::LockPoisoned(err.to_string()))?;
-        blur_queue::prune_unscorable_for_session(&conn, session_id)?;
-        let total = blur_queue::pending_for_session(&conn, session_id)?.len();
-        let skipped = if skip_already_reported {
-            0
-        } else {
-            blur_queue::standalone_dng_count(&conn, session_id)?
-        };
-        let finalization_pending = blur_queue::finalization_pending(&conn, session_id)?;
-        if total == 0 && skipped == 0 && !finalization_pending {
-            return Ok(None);
-        }
-        (
-            total,
-            skipped,
-            finalization_pending,
-            get_session(&conn, session_id)?.name,
-        )
+    store.prune_unscorable_blur_for_session(session_id)?;
+    let total = store.pending_blur_for_session(session_id)?.len();
+    let skipped = if skip_already_reported {
+        0
+    } else {
+        store.standalone_dng_count(session_id)?
     };
+    let finalization_pending = store.blur_finalization_pending(session_id)?;
+    if total == 0 && skipped == 0 && !finalization_pending {
+        return Ok(None);
+    }
+    let session_name = store.get_session(session_id)?.name;
+
     let Some(started) = tasks.try_start(
         TaskKind::BlurScoring,
         BLUR_TASK_TITLE,
@@ -92,7 +79,7 @@ fn run_blur_pass(
         return Ok(finished);
     }
 
-    let outcome = score_pending(db, session_id, &started.cancel, |progress| {
+    let outcome = score_pending(store, session_id, &started.cancel, |progress| {
         // Workers finish out of order; progress only ever moves forward.
         let snapshot = tasks.update(&task_id, |task| {
             task.done = task.done.max(progress.done);
@@ -141,62 +128,65 @@ fn run_blur_pass(
 /// task is still running cannot start a second task (see
 /// [`BackgroundTasks::try_start`]); its rows are queued before this task is
 /// finished, so the check after each pass finds them. A cancelled or failed
-/// pass stops the loop.
+/// pass stops the drain.
 ///
 /// A failed pass is reported in the returned (and emitted) snapshot with
 /// state `failed`; only a failure before a task could be registered is an
 /// `Err`.
 pub(crate) fn run_blur_task_impl(
-    db: &Mutex<Connection>,
+    store: &SessionStore,
     tasks: &BackgroundTasks,
     session_id: Uuid,
     emit: impl Fn(&TaskSnapshot) + Sync,
 ) -> Result<Option<TaskSnapshot>, CommandError> {
-    let mut last = None;
-    let mut skip_already_reported = false;
-    while let Some(snapshot) = run_blur_pass(db, tasks, session_id, &emit, skip_already_reported)? {
-        skip_already_reported = true;
-        let more = !matches!(snapshot.state, TaskState::Cancelled | TaskState::Failed)
-            && session_has_pending_work(db, session_id)?;
-        last = Some(snapshot);
-        if !more {
-            break;
+    fn drain_passes(
+        store: &SessionStore,
+        tasks: &BackgroundTasks,
+        session_id: Uuid,
+        emit: &(impl Fn(&TaskSnapshot) + Sync),
+        skip_already_reported: bool,
+        last: Option<TaskSnapshot>,
+    ) -> Result<Option<TaskSnapshot>, CommandError> {
+        match run_blur_pass(store, tasks, session_id, emit, skip_already_reported)? {
+            None => Ok(last),
+            Some(snapshot) => {
+                let more = !matches!(snapshot.state, TaskState::Cancelled | TaskState::Failed)
+                    && session_has_pending_work(store, session_id)?;
+                if more {
+                    drain_passes(store, tasks, session_id, emit, true, Some(snapshot))
+                } else {
+                    Ok(Some(snapshot))
+                }
+            }
         }
     }
-    Ok(last)
+
+    drain_passes(store, tasks, session_id, &emit, false, None)
 }
 
-fn session_has_pending_work(
-    db: &Mutex<Connection>,
-    session_id: Uuid,
-) -> Result<bool, SessionError> {
-    let conn = db
-        .lock()
-        .map_err(|err| SessionError::LockPoisoned(err.to_string()))?;
-    blur_queue::prune_unscorable_for_session(&conn, session_id)?;
-    Ok(
-        !blur_queue::pending_for_session(&conn, session_id)?.is_empty()
-            || blur_queue::finalization_pending(&conn, session_id)?,
-    )
+fn session_has_pending_work(store: &SessionStore, session_id: Uuid) -> Result<bool, SessionError> {
+    store.prune_unscorable_blur_for_session(session_id)?;
+    Ok(!store.pending_blur_for_session(session_id)?.is_empty()
+        || store.blur_finalization_pending(session_id)?)
 }
 
 /// Runs blur-scoring tasks for `session_ids` in order, on the calling thread.
 fn run_sessions(
     app: &AppHandle,
-    db: &Mutex<Connection>,
+    store: &SessionStore,
     tasks: &BackgroundTasks,
     session_ids: Vec<Uuid>,
 ) {
     let emit = |snapshot: &TaskSnapshot| {
         let _ = app.emit(BACKGROUND_TASK_EVENT, snapshot);
     };
-    for session_id in session_ids {
-        if let Err(err) = run_blur_task_impl(db, tasks, session_id, emit) {
+    session_ids.into_iter().for_each(|session_id| {
+        if let Err(err) = run_blur_task_impl(store, tasks, session_id, emit) {
             // The code only: the message for a missing session carries the
             // session id, which must not reach the logs.
             eprintln!("warning: blur scoring failed to start ({})", err.code);
         }
-    }
+    });
 }
 
 /// Runs blur-scoring tasks for `session_ids`, one session after another, on a
@@ -209,40 +199,30 @@ pub fn spawn_blur_tasks(app: &AppHandle, session_ids: Vec<Uuid>) {
     if session_ids.is_empty() {
         return;
     }
-    let db = Arc::clone(&app.state::<AppState>().db);
+    let store = app.state::<SessionStore>().inner().clone();
     let tasks = app.state::<BackgroundTasks>().inner().clone();
     let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || run_sessions(&app, &db, &tasks, session_ids));
+    tauri::async_runtime::spawn_blocking(move || run_sessions(&app, &store, &tasks, session_ids));
 }
 
 /// Resumes blur scoring for every session that still has queued images, for
 /// example after the app was closed mid-run.
 ///
-/// Returns immediately: the queue lookup takes the shared database lock, so
-/// it runs on the blocking thread rather than delaying startup.
+/// Returns immediately: the queue lookup runs on the blocking thread rather
+/// than delaying startup.
 pub fn resume_pending_blur_tasks(app: &AppHandle) {
-    let db = Arc::clone(&app.state::<AppState>().db);
+    let store = app.state::<SessionStore>().inner().clone();
     let tasks = app.state::<BackgroundTasks>().inner().clone();
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let sessions = match db.lock() {
-            Ok(conn) => match (|| {
-                blur_queue::prune_orphaned(&conn)?;
-                blur_queue::prune_unscorable(&conn)?;
-                blur_queue::pending_sessions(&conn)
-            })() {
-                Ok(sessions) => sessions,
-                Err(err) => {
-                    eprintln!("warning: could not resume blur scoring: {err}");
-                    return;
-                }
-            },
-            Err(_) => {
-                eprintln!("warning: could not resume blur scoring: db lock");
-                return;
-            }
-        };
-        run_sessions(&app, &db, &tasks, sessions);
+        let pending = store
+            .prune_orphaned_blur()
+            .and_then(|()| store.prune_unscorable_blur())
+            .and_then(|()| store.pending_blur_sessions());
+        match pending {
+            Ok(sessions) => run_sessions(&app, &store, &tasks, sessions),
+            Err(err) => eprintln!("warning: could not resume blur scoring: {err}"),
+        }
     });
 }
 

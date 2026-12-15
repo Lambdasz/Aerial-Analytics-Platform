@@ -1,4 +1,7 @@
-//! Routine Module 1 operations on the application's existing SQLite database.
+//! Module 1 persistence backed by Diesel ORM (`SessionStore`).
+//!
+//! Every SQLite read, write, transaction, and schema migration for Module 1
+//! runs through [`SessionStore`].
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
@@ -19,9 +22,24 @@ use super::db_rows::{Checked, StoredImage, StoredProject, StoredSession};
 use super::error::SessionError;
 use super::flight_session::{new_project, new_session};
 
+pub(super) mod backfills;
+pub(super) mod blur_queue;
+pub(super) mod drone_profiles;
+pub(super) mod flight_session;
+pub(super) mod migrations;
+pub(super) mod models;
 pub(super) mod schema;
 
+use models::{
+    NewProject, NewSession, ProjectChangeset, SessionNameChangeset, SessionStatusChangeset,
+};
 use schema::{image, project, session};
+
+/// Atomic library-sweep inputs read under a single store lock.
+pub(crate) struct LibrarySweepSnapshot {
+    pub paths: Vec<String>,
+    pub scopes: HashSet<(String, String)>,
+}
 
 /// An independently configured connection for routine queries. Compound
 /// writes stay on the connection that owns their transaction.
@@ -61,15 +79,18 @@ impl SessionStore {
         description: Option<String>,
     ) -> Result<Project, SessionError> {
         let value = new_project(name, description);
+        let id_str = value.id.to_string();
+        let created_at = value.created_at.to_rfc3339();
+        let updated_at = value.updated_at.to_rfc3339();
         self.with_db(|db| {
             diesel::insert_into(project::table)
-                .values((
-                    project::id.eq(value.id.to_string()),
-                    project::name.eq(&value.name),
-                    project::description.eq(&value.description),
-                    project::created_at.eq(value.created_at.to_rfc3339()),
-                    project::updated_at.eq(value.updated_at.to_rfc3339()),
-                ))
+                .values(NewProject {
+                    id: &id_str,
+                    name: &value.name,
+                    description: value.description.as_deref(),
+                    created_at: &created_at,
+                    updated_at: &updated_at,
+                })
                 .execute(db)?;
             Ok(value)
         })
@@ -86,7 +107,7 @@ impl SessionStore {
                 .select(StoredProject::as_select())
                 .load(db)?
                 .into_iter()
-                .map(|row| row.into_model().map_err(SessionError::from))
+                .map(StoredProject::into_model)
                 .collect()
         })
     }
@@ -99,12 +120,13 @@ impl SessionStore {
     ) -> Result<Project, SessionError> {
         self.with_db(|db| {
             db.immediate_transaction(|db| {
+                let updated_at = Utc::now().to_rfc3339();
                 let rows = diesel::update(project::table.find(id.to_string()))
-                    .set((
-                        project::name.eq(name),
-                        project::description.eq(description),
-                        project::updated_at.eq(Utc::now().to_rfc3339()),
-                    ))
+                    .set(ProjectChangeset {
+                        name: &name,
+                        description: description.as_deref(),
+                        updated_at: &updated_at,
+                    })
                     .execute(db)?;
                 if rows == 0 {
                     return Err(SessionError::ProjectNotFound { project_id: id });
@@ -120,20 +142,24 @@ impl SessionStore {
         name: Option<String>,
     ) -> Result<Session, SessionError> {
         let value = new_session(project_id, name);
+        let id_str = value.id.to_string();
+        let project_str = project_id.to_string();
+        let created_at = value.created_at.to_rfc3339();
+        let updated_at = value.updated_at.to_rfc3339();
         self.with_db(|db| {
             db.immediate_transaction(|db| {
                 get_project(db, project_id)?;
                 diesel::insert_into(session::table)
-                    .values((
-                        session::id.eq(value.id.to_string()),
-                        session::project_id.eq(project_id.to_string()),
-                        session::name.eq(&value.name),
-                        session::date_start.eq(None::<&str>),
-                        session::date_end.eq(None::<&str>),
-                        session::status.eq(value.status.as_str()),
-                        session::created_at.eq(value.created_at.to_rfc3339()),
-                        session::updated_at.eq(value.updated_at.to_rfc3339()),
-                    ))
+                    .values(NewSession {
+                        id: &id_str,
+                        project_id: &project_str,
+                        name: &value.name,
+                        date_start: None,
+                        date_end: None,
+                        status: value.status.as_str(),
+                        created_at: &created_at,
+                        updated_at: &updated_at,
+                    })
                     .execute(db)?;
                 Ok(value)
             })
@@ -159,7 +185,7 @@ impl SessionStore {
                 .select(StoredSession::as_select())
                 .load(db)?
                 .into_iter()
-                .map(|row| row.into_model().map_err(SessionError::from))
+                .map(StoredSession::into_model)
                 .collect()
         })
     }
@@ -171,11 +197,12 @@ impl SessionStore {
     ) -> Result<Session, SessionError> {
         self.with_db(|db| {
             db.immediate_transaction(|db| {
+                let updated_at = Utc::now().to_rfc3339();
                 diesel::update(session::table.find(id.to_string()))
-                    .set((
-                        session::name.eq(name),
-                        session::updated_at.eq(Utc::now().to_rfc3339()),
-                    ))
+                    .set(SessionNameChangeset {
+                        name: &name,
+                        updated_at: &updated_at,
+                    })
                     .execute(db)?;
                 get_session(db, id)
             })
@@ -189,11 +216,12 @@ impl SessionStore {
     ) -> Result<Session, SessionError> {
         self.with_db(|db| {
             db.immediate_transaction(|db| {
+                let updated_at = Utc::now().to_rfc3339();
                 diesel::update(session::table.find(id.to_string()))
-                    .set((
-                        session::status.eq(status.as_str()),
-                        session::updated_at.eq(Utc::now().to_rfc3339()),
-                    ))
+                    .set(SessionStatusChangeset {
+                        status: status.as_str(),
+                        updated_at: &updated_at,
+                    })
                     .execute(db)?;
                 get_session(db, id)
             })
@@ -208,7 +236,7 @@ impl SessionStore {
                 .select(StoredImage::as_select())
                 .load(db)?
                 .into_iter()
-                .map(|row| row.into_model().map_err(SessionError::from))
+                .map(StoredImage::into_model)
                 .collect()
         })
     }
@@ -222,7 +250,6 @@ impl SessionStore {
                 .optional()?
                 .ok_or(SessionError::ImageNotFound { image_id: id })?
                 .into_model()
-                .map_err(SessionError::from)
         })
     }
 
@@ -238,36 +265,33 @@ impl SessionStore {
                 .select(StoredImage::as_select())
                 .first(db)
                 .optional()?
-                .map(|row| row.into_model().map_err(SessionError::from))
+                .map(StoredImage::into_model)
                 .transpose()
         })
     }
 
     /// Every stored copy path. A file under the library root that is not in
     /// this list has no row pointing at it.
+    #[cfg(test)]
     pub(crate) fn all_image_paths(&self) -> Result<Vec<String>, SessionError> {
-        self.with_db(|db| {
-            // A row that cannot be read is not "no path": skipping it would make
-            // the orphan sweep delete that file, so one bad row fails the read.
-            Ok(image::table
-                .select(image::file_path)
-                .load::<Checked<String>>(db)?
-                .into_iter()
-                .map(String::from)
-                .collect())
-        })
+        self.with_db(all_image_paths_in_db)
     }
 
     /// `(project_id, session_id)` of every session. The orphan sweep only
     /// touches sessions this database knows about.
+    #[cfg(test)]
     pub(crate) fn known_session_scopes(&self) -> Result<HashSet<(String, String)>, SessionError> {
+        self.with_db(known_session_scopes_in_db)
+    }
+
+    /// Reads both the image paths and known session scopes under one exclusive
+    /// store lock so a concurrent move/import cannot split the snapshot.
+    pub(crate) fn library_sweep_snapshot(&self) -> Result<LibrarySweepSnapshot, SessionError> {
         self.with_db(|db| {
-            Ok(session::table
-                .select((session::project_id, session::id))
-                .load::<(Checked<String>, Checked<String>)>(db)?
-                .into_iter()
-                .map(|(project, id)| (project.into(), id.into()))
-                .collect())
+            Ok(LibrarySweepSnapshot {
+                paths: all_image_paths_in_db(db)?,
+                scopes: known_session_scopes_in_db(db)?,
+            })
         })
     }
 
@@ -290,30 +314,32 @@ impl SessionStore {
             // Keep the chunks in one read snapshot. Allow room for the project
             // bind under SQLite's historical 999-variable limit.
             db.transaction(|db| {
-                let mut matches = Vec::new();
-                for chunk in image_ids.chunks(900) {
-                    let rows = image::table
-                        .inner_join(session::table)
-                        .filter(session::project_id.eq(&project_id))
-                        .filter(image::id.eq_any(chunk))
-                        .select((image::id, image::file_path, session::id, session::name))
-                        .load::<(String, String, String, String)>(db)?;
-                    matches.extend(rows.into_iter().map(
-                        |(image_id, path, session_id, session_name)| {
-                            DuplicateMatch {
-                                image_id,
-                                file_name: Path::new(&path)
-                                    .file_name()
-                                    .and_then(|name| name.to_str())
-                                    .unwrap_or(&path)
-                                    .to_owned(),
-                                session_id,
-                                session_name,
-                            }
-                        },
-                    ));
-                }
-                Ok(matches)
+                image_ids.chunks(900).try_fold(
+                    Vec::new(),
+                    |acc, chunk| -> Result<_, SessionError> {
+                        let rows = image::table
+                            .inner_join(session::table)
+                            .filter(session::project_id.eq(&project_id))
+                            .filter(image::id.eq_any(chunk))
+                            .select((image::id, image::file_path, session::id, session::name))
+                            .load::<(String, String, String, String)>(db)?;
+                        let chunk_matches =
+                            rows.into_iter()
+                                .map(
+                                    |(image_id, path, session_id, session_name)| DuplicateMatch {
+                                        image_id,
+                                        file_name: Path::new(&path)
+                                            .file_name()
+                                            .and_then(|name| name.to_str())
+                                            .unwrap_or(&path)
+                                            .to_owned(),
+                                        session_id,
+                                        session_name,
+                                    },
+                                );
+                        Ok(acc.into_iter().chain(chunk_matches).collect())
+                    },
+                )
             })
         })
     }
@@ -369,24 +395,51 @@ fn sqlite_url(path: &Path) -> Result<Cow<'_, str>, SessionError> {
         const HEX: &[u8; 16] = b"0123456789ABCDEF";
         let absolute = std::path::absolute(path)
             .map_err(|error| SessionError::OrmConnection(error.to_string()))?;
-        let mut uri = String::from("file:");
-        for &byte in absolute.as_os_str().as_bytes() {
-            if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-                uri.push(char::from(byte));
-            } else {
-                uri.push('%');
-                uri.push(char::from(HEX[usize::from(byte >> 4)]));
-                uri.push(char::from(HEX[usize::from(byte & 0x0f)]));
-            }
-        }
-        uri.push_str("?mode=rw");
-        Ok(Cow::Owned(uri))
+        let encoded: String = absolute
+            .as_os_str()
+            .as_bytes()
+            .iter()
+            .flat_map(|&byte| {
+                if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                    vec![char::from(byte)]
+                } else {
+                    vec![
+                        '%',
+                        char::from(HEX[usize::from(byte >> 4)]),
+                        char::from(HEX[usize::from(byte & 0x0f)]),
+                    ]
+                }
+            })
+            .collect();
+        Ok(Cow::Owned(format!("file:{encoded}?mode=rwc")))
     }
 
     #[cfg(not(unix))]
     Err(SessionError::OrmConnection(
         "database path is not UTF-8".into(),
     ))
+}
+
+fn all_image_paths_in_db(db: &mut SqliteConnection) -> Result<Vec<String>, SessionError> {
+    // A row that cannot be read is not "no path": skipping it would make
+    // the orphan sweep delete that file, so one bad row fails the read.
+    Ok(image::table
+        .select(image::file_path)
+        .load::<Checked<String>>(db)?
+        .into_iter()
+        .map(String::from)
+        .collect())
+}
+
+fn known_session_scopes_in_db(
+    db: &mut SqliteConnection,
+) -> Result<HashSet<(String, String)>, SessionError> {
+    Ok(session::table
+        .select((session::project_id, session::id))
+        .load::<(Checked<String>, Checked<String>)>(db)?
+        .into_iter()
+        .map(|(project, id)| (project.into(), id.into()))
+        .collect())
 }
 
 fn get_project(db: &mut SqliteConnection, id: Uuid) -> Result<Project, SessionError> {
@@ -397,7 +450,6 @@ fn get_project(db: &mut SqliteConnection, id: Uuid) -> Result<Project, SessionEr
         .optional()?
         .ok_or(SessionError::ProjectNotFound { project_id: id })?
         .into_model()
-        .map_err(SessionError::from)
 }
 
 fn get_session(db: &mut SqliteConnection, id: Uuid) -> Result<Session, SessionError> {
@@ -408,7 +460,6 @@ fn get_session(db: &mut SqliteConnection, id: Uuid) -> Result<Session, SessionEr
         .optional()?
         .ok_or(SessionError::NotFound { session_id: id })?
         .into_model()
-        .map_err(SessionError::from)
 }
 
 #[cfg(test)]

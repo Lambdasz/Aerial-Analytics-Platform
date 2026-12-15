@@ -60,15 +60,17 @@ fn compute_blur_score_matches_brute_force_across_shapes() {
     // exercise every interior/border path in both implementations:
     // too-small-for-an-interior (1x1, 2x2, 1x5, 5x1), a shape with an
     // interior, and one right at a kernel-sized edge.
-    for (w, h) in [(1, 1), (2, 2), (1, 5), (5, 1), (3, 3), (7, 5), (12, 9)] {
-        let image = GrayImage::from_fn(w, h, |x, y| image::Luma([(x * 17 + y * 31) as u8]));
-        let expected = brute_force_blur_score(&image);
-        let actual = compute_blur_score(&image);
-        assert!(
-            (actual - expected).abs() < 1e-9,
-            "{w}x{h}: actual={actual} expected={expected}"
-        );
-    }
+    [(1, 1), (2, 2), (1, 5), (5, 1), (3, 3), (7, 5), (12, 9)]
+        .into_iter()
+        .for_each(|(w, h)| {
+            let image = GrayImage::from_fn(w, h, |x, y| image::Luma([(x * 17 + y * 31) as u8]));
+            let expected = brute_force_blur_score(&image);
+            let actual = compute_blur_score(&image);
+            assert!(
+                (actual - expected).abs() < 1e-9,
+                "{w}x{h}: actual={actual} expected={expected}"
+            );
+        });
 }
 
 #[test]
@@ -156,11 +158,11 @@ fn leave_one_out_stats_matches_brute_force() {
         &[100.0, 120.0, 80.0, 110.0, 90.0, 76.0],
         &[5.0, 5.0, 5.0, 5.0, 5.0],
     ];
-    for scores in cases {
+    cases.iter().for_each(|scores| {
         let expected = brute_force_leave_one_out_stats(scores);
         let actual = leave_one_out_stats(scores);
         assert_eq!(actual.len(), expected.len(), "{scores:?}");
-        for (a, e) in actual.iter().zip(expected.iter()) {
+        actual.iter().zip(expected.iter()).for_each(|(a, e)| {
             assert!(
                 (a.mean - e.mean).abs() < 1e-9,
                 "{scores:?}: mean actual={a:?} expected={e:?}"
@@ -170,8 +172,8 @@ fn leave_one_out_stats_matches_brute_force() {
                 "{scores:?}: stddev actual={a:?} expected={e:?}"
             );
             assert_eq!(a.sample_count, e.sample_count, "{scores:?}");
-        }
-    }
+        });
+    });
 }
 
 #[test]
@@ -286,8 +288,7 @@ fn meets_scoring_size_accepts_a_source_at_or_above_the_cap() {
 #[test]
 fn leave_one_out_stats_is_stable_for_large_similar_scores() {
     let scores = [50_000.0, 50_000.1, 49_999.9, 50_000.2, 49_999.8, 50_000.0];
-    let stats = leave_one_out_stats(&scores);
-    for s in stats {
+    leave_one_out_stats(&scores).into_iter().for_each(|s| {
         assert!(
             s.stddev > 0.0 && s.stddev < 1.0,
             "stddev should be non-zero and small (~0.14), got {}",
@@ -298,5 +299,5 @@ fn leave_one_out_stats_is_stable_for_large_similar_scores() {
             "mean should be near 50,000, got {}",
             s.mean
         );
-    }
+    });
 }

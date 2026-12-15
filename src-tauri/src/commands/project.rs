@@ -3,17 +3,8 @@ use uuid::Uuid;
 use crate::models::duplicate_match::DuplicateMatch;
 use crate::models::session::ProjectImageStats;
 use crate::models::Project;
-use crate::modules::module_01 as flight_session;
 use crate::modules::module_01::orm::SessionStore;
 use crate::plugin_manager::error::CommandError;
-use crate::AppState;
-
-fn lock_err(e: impl std::fmt::Display) -> CommandError {
-    CommandError {
-        code: "DB_LOCK_POISONED".to_string(),
-        message: e.to_string(),
-    }
-}
 
 /// Creates a new mapping project.
 #[tauri::command]
@@ -53,9 +44,11 @@ pub fn update_project(
 
 /// Deletes a project and all its sessions.
 #[tauri::command]
-pub fn delete_project(state: tauri::State<AppState>, project_id: Uuid) -> Result<(), CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::delete_project(&conn, project_id)?)
+pub fn delete_project(
+    store: tauri::State<SessionStore>,
+    project_id: Uuid,
+) -> Result<(), CommandError> {
+    Ok(store.delete_project(project_id)?)
 }
 
 /// Counts images across all sessions in a project.

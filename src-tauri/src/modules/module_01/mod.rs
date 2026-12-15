@@ -1,11 +1,7 @@
 //! Flight sessions, image import, metadata extraction, and background sharpness scoring.
 //!
 //! [`image_importer`] plans imports from supplied metadata. [`import_io`]
-//! copies files and records the results through [`flight_session`].
-
-use std::sync::{Mutex, MutexGuard};
-
-use rusqlite::Connection;
+//! copies files and records the results through [`orm::SessionStore`].
 
 pub mod blur_detection;
 pub mod blur_queue;
@@ -36,15 +32,5 @@ pub(crate) mod test_support;
 pub mod thumbnail;
 
 pub use error::{MetadataError, SessionError};
-pub use flight_session::{
-    assign_image_to_session, delete_image_row, delete_project, delete_session, get_image,
-    get_images_by_session, get_project, get_session, image_from_metadata, init_schema,
-    insert_image, known_hashes_for_project, migrate_image_schema, move_image_row,
-    recalculate_session_date_range, reclassify_session_blur,
-};
+pub use flight_session::image_from_metadata;
 pub use orm::SessionStore;
-
-fn lock_db(db: &Mutex<Connection>) -> Result<MutexGuard<'_, Connection>, SessionError> {
-    db.lock()
-        .map_err(|err| SessionError::LockPoisoned(err.to_string()))
-}

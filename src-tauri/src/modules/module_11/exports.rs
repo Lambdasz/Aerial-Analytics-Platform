@@ -213,7 +213,8 @@ mod tests {
         let conn = Connection::open(dir.path().join("exports-test.db")).unwrap();
         crate::modules::module_09::plots::migrate_plot_schema(&conn).unwrap();
         crate::modules::module_09::indicators::migrate_indicator_schema(&conn).unwrap();
-        crate::modules::module_01::flight_session::migrate_image_schema(&conn).unwrap();
+        crate::modules::module_01::test_support::init_baseline_schema_for_rusqlite_tests(&conn)
+            .unwrap();
         crate::modules::module_10::comparisons::migrate_comparison_schema(&conn).unwrap();
         crate::plugin_manager::result_store::migrate_result_schema(&conn).unwrap();
         conn.execute(

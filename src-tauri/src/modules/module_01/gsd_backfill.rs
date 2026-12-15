@@ -7,12 +7,10 @@
 //! missing stays pending and is retried on the next start.
 
 use std::path::Path;
-use std::sync::Mutex;
-
-use rusqlite::{params, Connection};
 
 use super::gsd::{estimate_gsd, GsdInput, GSD_UNAVAILABLE};
 use super::metadata_extractor::extract_metadata;
+use super::orm::SessionStore;
 use crate::models::ImageMetadata;
 
 /// Values written back to one `image` row.
@@ -41,62 +39,15 @@ pub(crate) fn gsd_update(metadata: &ImageMetadata) -> GsdUpdate {
     }
 }
 
-/// Lists `(id, file_path)` of rows that have not been through GSD
-/// estimation yet.
-///
-/// # Purity
-///
-/// Impure — reads from the database.
-pub(crate) fn pending_rows(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
-    let mut stmt = conn.prepare("SELECT id, file_path FROM image WHERE gsd_source IS NULL")?;
-    let rows = stmt
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect();
-    rows
-}
-
-/// Writes one update.
-///
-/// # Purity
-///
-/// Impure — writes to the database.
-pub(crate) fn apply_update(
-    conn: &Connection,
-    image_id: &str,
-    update: &GsdUpdate,
-) -> rusqlite::Result<()> {
-    conn.execute(
-        "UPDATE image SET focal_length_mm = ?2, focal_length_35mm = ?3, \
-            relative_altitude_m = ?4, gsd_m = ?5, gsd_source = ?6 \
-         WHERE id = ?1 AND gsd_source IS NULL",
-        params![
-            image_id,
-            update.focal_length_mm,
-            update.focal_length_35mm.map(i64::from),
-            update.relative_altitude_m,
-            update.gsd_m,
-            update.gsd_source,
-        ],
-    )?;
-    Ok(())
-}
-
-/// Fills in GSD for every pending row and returns how many rows were
-/// updated. The database lock is held only for the listing and for each
-/// single update, never while a file is read.
+/// Fills in GSD for every pending row via [`SessionStore`] (Diesel ORM) and
+/// returns how many rows were updated. The database lock is held only for the
+/// listing and for each single update, never while a file is read.
 ///
 /// # Purity
 ///
 /// Impure — reads image files and writes to the database.
-pub fn backfill_gsd(db: &Mutex<Connection>) -> usize {
-    let pending = match db.lock() {
-        Ok(conn) => pending_rows(&conn),
-        Err(err) => {
-            eprintln!("warning: skipped the GSD backfill: {err}");
-            return 0;
-        }
-    };
-    let pending = match pending {
+pub fn backfill_gsd(store: &SessionStore) -> usize {
+    let pending = match store.pending_gsd_rows() {
         Ok(rows) => rows,
         Err(err) => {
             eprintln!("warning: skipped the GSD backfill: {err}");
@@ -117,8 +68,8 @@ pub fn backfill_gsd(db: &Mutex<Connection>) -> usize {
                 },
                 |metadata| gsd_update(&metadata),
             );
-            let conn = db.lock().ok()?;
-            apply_update(&conn, &id, &update)
+            store
+                .apply_gsd_update(&id, &update)
                 .map_err(|err| eprintln!("warning: GSD backfill failed for one image: {err}"))
                 .ok()
         })

@@ -8,26 +8,18 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Mutex;
 
-use rusqlite::{params, Connection};
 use uuid::Uuid;
 
-use super::camera_heading::camera_heading_deg;
 use super::drone_checks::{run_checks, worst_status, CheckSample};
 use super::drone_contribution::{build_contribution_yaml, contributor_credit, ContributionError};
-use super::drone_profile_store::{
-    get_profile, list_profiles, load_prepared_profiles, queue_contribution,
-};
 use super::drone_prompt::build_prompt_yaml;
 use super::drone_recipe::{
     apply_recipe, identity_key, parse_recipe, recipe_to_yaml, select_profile, FIRMWARE_TAG,
 };
 use super::error::SessionError;
-use super::flight_session::get_images_by_session;
-use super::gsd::{estimate_gsd, GsdInput, GSD_UNAVAILABLE};
-use super::lock_db;
 use super::metadata_extractor::extract_with_raw_tags;
+use super::orm::SessionStore;
 use crate::models::drone_profile::{
     ApplyProfilesReport, CheckStatus, ContributorKind, DroneContribution, DroneIdentity, NoteCount,
     RawTags, RecipeError, RecipePreview, SessionDrone, ValidationStats,
@@ -62,12 +54,6 @@ pub enum DroneIoError {
         /// EXIF model.
         model: String,
     },
-}
-
-impl From<rusqlite::Error> for DroneIoError {
-    fn from(err: rusqlite::Error) -> Self {
-        Self::Session(SessionError::Db(err))
-    }
 }
 
 fn same_drone(image: &Image, make_key: &str, model_key: &str) -> bool {
@@ -107,48 +93,58 @@ fn read_files(images: &[Image]) -> Vec<(Image, RawTags, ImageMetadata)> {
 ///
 /// Database failures.
 pub fn list_session_drones(
-    conn: &Connection,
+    store: &SessionStore,
     session_id: Uuid,
 ) -> Result<Vec<SessionDrone>, DroneIoError> {
-    let images = get_images_by_session(conn, session_id)?;
-    let profiles = list_profiles(conn)?;
-    let mut groups: BTreeMap<(String, String), SessionDrone> = BTreeMap::new();
-    for image in &images {
-        let (Some(make), Some(model)) = (image.make.as_deref(), image.camera_model.as_deref())
-        else {
-            continue;
-        };
-        let key = (identity_key(make), identity_key(model));
-        let entry = groups.entry(key.clone()).or_insert_with(|| SessionDrone {
-            make: make.to_string(),
-            model: model.to_string(),
-            image_count: 0,
-            missing_heading: 0,
-            missing_relative_altitude: 0,
-            missing_gsd: 0,
-            profile: profiles
-                .iter()
-                .filter(|p| identity_key(&p.make) == key.0 && identity_key(&p.model) == key.1)
-                .min_by_key(|p| p.firmware.is_some())
-                .cloned(),
-        });
-        entry.image_count += 1;
-        entry.missing_heading += usize::from(image.heading_deg.is_none());
-        entry.missing_relative_altitude += usize::from(image.relative_altitude_m.is_none());
-        entry.missing_gsd += usize::from(image.gsd_m.is_none());
-    }
+    let images = store.get_images_by_session(session_id)?;
+    let profiles = store.list_drone_profiles()?;
+    let groups = images
+        .iter()
+        .filter_map(|image| {
+            image
+                .make
+                .as_deref()
+                .zip(image.camera_model.as_deref())
+                .map(|(make, model)| (image, make, model))
+        })
+        .fold(
+            BTreeMap::<(String, String), SessionDrone>::new(),
+            |mut acc, (image, make, model)| {
+                let key = (identity_key(make), identity_key(model));
+                let entry = acc.entry(key.clone()).or_insert_with(|| SessionDrone {
+                    make: make.to_string(),
+                    model: model.to_string(),
+                    image_count: 0,
+                    missing_heading: 0,
+                    missing_relative_altitude: 0,
+                    missing_gsd: 0,
+                    profile: profiles
+                        .iter()
+                        .filter(|p| {
+                            identity_key(&p.make) == key.0 && identity_key(&p.model) == key.1
+                        })
+                        .min_by_key(|p| p.firmware.is_some())
+                        .cloned(),
+                });
+                entry.image_count += 1;
+                entry.missing_heading += usize::from(image.heading_deg.is_none());
+                entry.missing_relative_altitude += usize::from(image.relative_altitude_m.is_none());
+                entry.missing_gsd += usize::from(image.gsd_m.is_none());
+                acc
+            },
+        );
     Ok(groups.into_values().collect())
 }
 
 fn drone_images(
-    db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
     make: &str,
     model: &str,
 ) -> Result<Vec<Image>, DroneIoError> {
-    let conn = lock_db(db)?;
     let (make_key, model_key) = (identity_key(make), identity_key(model));
-    Ok(get_images_by_session(&conn, session_id)?
+    Ok(store
+        .get_images_by_session(session_id)?
         .into_iter()
         .filter(|image| same_drone(image, &make_key, &model_key))
         .collect())
@@ -161,12 +157,12 @@ fn drone_images(
 ///
 /// [`DroneIoError::NoSamples`] when no image of the drone can be read.
 pub fn build_session_prompt(
-    db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
     make: &str,
     model: &str,
 ) -> Result<String, DroneIoError> {
-    let images = drone_images(db, session_id, make, model)?;
+    let images = drone_images(store, session_id, make, model)?;
     let samples: Vec<(RawTags, ImageMetadata)> = read_files(&spread(&images, PROMPT_SAMPLES))
         .into_iter()
         .map(|(_, tags, metadata)| (tags, metadata))
@@ -199,13 +195,13 @@ fn firmware_matches(firmware_key: &str, tags: &RawTags) -> bool {
 ///
 /// [`DroneIoError::Recipe`] when the recipe is invalid; database failures.
 pub fn preview_recipe(
-    db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
     recipe_text: &str,
 ) -> Result<RecipePreview, DroneIoError> {
     let doc = parse_recipe(recipe_text)?;
     let recipe_yaml = recipe_to_yaml(&doc)?;
-    let images = drone_images(db, session_id, &doc.drone.make, &doc.drone.model)?;
+    let images = drone_images(store, session_id, &doc.drone.make, &doc.drone.model)?;
     let firmware_key = doc
         .drone
         .firmware
@@ -223,14 +219,15 @@ pub fn preview_recipe(
     } else {
         read.len()
     };
-    let mut note_counts: BTreeMap<(usize, String, String), NoteCount> = BTreeMap::new();
-    let samples: Vec<CheckSample> = read
-        .iter()
-        .map(|(_, tags, before)| {
+    let (samples, note_counts) = read.iter().fold(
+        (
+            Vec::with_capacity(read.len()),
+            BTreeMap::<(usize, String, String), NoteCount>::new(),
+        ),
+        |(mut samples, counts), (_, tags, before)| {
             let outcome = apply_recipe(&doc.recipe, tags, before);
-            for note in &outcome.notes {
-                note_counts
-                    .entry((note.step, format!("{:?}", note.code), note.detail.clone()))
+            let next_counts = outcome.notes.iter().fold(counts, |mut acc, note| {
+                acc.entry((note.step, format!("{:?}", note.code), note.detail.clone()))
                     .or_insert_with(|| NoteCount {
                         step: note.step,
                         code: note.code,
@@ -238,14 +235,16 @@ pub fn preview_recipe(
                         images: 0,
                     })
                     .images += 1;
-            }
-            CheckSample {
+                acc
+            });
+            samples.push(CheckSample {
                 before: before.clone(),
                 after: outcome.metadata,
                 notes: outcome.notes.len(),
-            }
-        })
-        .collect();
+            });
+            (samples, next_counts)
+        },
+    );
     let report = run_checks(matched, &samples);
     Ok(RecipePreview {
         recipe_yaml,
@@ -261,41 +260,19 @@ pub fn preview_recipe(
 
 /// Fills `after`'s empty geometry fields from the stored row, so a value
 /// the import took from a paired DNG is not lost by re-reading one file.
-fn merge_with_row(mut after: ImageMetadata, row: &Image) -> ImageMetadata {
-    after.gps_altitude_m = after.gps_altitude_m.or(row.gps_altitude_m);
-    after.heading_deg = after.heading_deg.or(row.heading_deg);
-    after.relative_altitude_m = after.relative_altitude_m.or(row.relative_altitude_m);
-    after.focal_length_mm = after
-        .focal_length_mm
-        .or(row.focal_length_mm.map(|v| v as f32));
-    after.focal_length_35mm = after.focal_length_35mm.or(row.focal_length_35mm);
-    after.width = after.width.or(row.width);
-    after.height = after.height.or(row.height);
-    after
-}
-
-fn write_geometry(
-    conn: &Connection,
-    image_id: Uuid,
-    metadata: &ImageMetadata,
-) -> rusqlite::Result<()> {
-    let gsd = estimate_gsd(&GsdInput::from_metadata(metadata));
-    conn.execute(
-        "UPDATE image SET gps_altitude_m = ?2, heading_deg = ?3, relative_altitude_m = ?4,
-            focal_length_mm = ?5, focal_length_35mm = ?6, gsd_m = ?7, gsd_source = ?8
-         WHERE id = ?1",
-        params![
-            image_id.to_string(),
-            metadata.gps_altitude_m,
-            camera_heading_deg(metadata),
-            metadata.relative_altitude_m,
-            metadata.focal_length_mm.map(f64::from),
-            metadata.focal_length_35mm.map(i64::from),
-            gsd.map(|g| g.gsd_m),
-            gsd.map_or(GSD_UNAVAILABLE, |g| g.source.as_str()),
-        ],
-    )?;
-    Ok(())
+fn merge_with_row(after: ImageMetadata, row: &Image) -> ImageMetadata {
+    ImageMetadata {
+        gps_altitude_m: after.gps_altitude_m.or(row.gps_altitude_m),
+        heading_deg: after.heading_deg.or(row.heading_deg),
+        relative_altitude_m: after.relative_altitude_m.or(row.relative_altitude_m),
+        focal_length_mm: after
+            .focal_length_mm
+            .or(row.focal_length_mm.map(|v| v as f32)),
+        focal_length_35mm: after.focal_length_35mm.or(row.focal_length_35mm),
+        width: after.width.or(row.width),
+        height: after.height.or(row.height),
+        ..after
+    }
 }
 
 /// Re-reads every session image that has a matching profile, applies it and
@@ -310,64 +287,76 @@ fn write_geometry(
 /// Database failures listing the images. A failed single update is logged
 /// and counted as unreadable.
 pub fn apply_profiles_to_session(
-    db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
 ) -> Result<ApplyProfilesReport, DroneIoError> {
-    let (images, profiles) = {
-        let conn = lock_db(db)?;
-        (
-            get_images_by_session(&conn, session_id)?,
-            load_prepared_profiles(&conn),
-        )
-    };
-    let mut report = ApplyProfilesReport::default();
-    for image in &images {
-        // Only images of a drone that has some profile are read; the exact
-        // profile (firmware pin) is chosen once the file's tags are known.
-        let (make_key, model_key) = (
-            image.make.as_deref().map(identity_key),
-            image.camera_model.as_deref().map(identity_key),
-        );
-        let has_candidate = profiles.iter().any(|p| {
-            Some(&p.make_key) == make_key.as_ref() && Some(&p.model_key) == model_key.as_ref()
-        });
-        if !has_candidate {
-            report.unmatched += 1;
-            continue;
-        }
-        let Ok((metadata, tags, _)) = extract_with_raw_tags(Path::new(&image.file_path)) else {
-            report.unreadable += 1;
-            continue;
-        };
-        let firmware = tags.get(FIRMWARE_TAG).map(String::as_str);
-        let Some(profile) = select_profile(
-            &profiles,
-            metadata.make.as_deref().or(image.make.as_deref()),
-            metadata
-                .camera_model_name
-                .as_deref()
-                .or(image.camera_model.as_deref()),
-            firmware,
-        ) else {
-            report.unmatched += 1;
-            continue;
-        };
-        let after = apply_recipe(&profile.steps, &tags, &metadata).metadata;
-        let merged = merge_with_row(after, image);
-        let written = lock_db(db)
-            .map_err(|err| err.to_string())
-            .and_then(|conn| write_geometry(&conn, image.id, &merged).map_err(|e| e.to_string()));
-        match written {
-            Ok(()) => report.updated += 1,
-            Err(err) => {
-                eprintln!(
-                    "warning: drone profile not applied to image {}: {err}",
-                    image.id
-                );
-                report.unreadable += 1;
-            }
-        }
+    let images = store.get_images_by_session(session_id)?;
+    let profiles = store.load_prepared_drone_profiles();
+
+    enum ApplyOutcome {
+        Updated,
+        Unreadable,
+        Unmatched,
     }
+
+    let report = images
+        .iter()
+        .map(|image| {
+            // Only images of a drone that has some profile are read; the exact
+            // profile (firmware pin) is chosen once the file's tags are known.
+            let make_key = image.make.as_deref().map(identity_key);
+            let model_key = image.camera_model.as_deref().map(identity_key);
+            let has_candidate = profiles.iter().any(|p| {
+                Some(&p.make_key) == make_key.as_ref() && Some(&p.model_key) == model_key.as_ref()
+            });
+            if !has_candidate {
+                return ApplyOutcome::Unmatched;
+            }
+            let Ok((metadata, tags, _)) = extract_with_raw_tags(Path::new(&image.file_path)) else {
+                return ApplyOutcome::Unreadable;
+            };
+            let firmware = tags.get(FIRMWARE_TAG).map(String::as_str);
+            let Some(profile) = select_profile(
+                &profiles,
+                metadata.make.as_deref().or(image.make.as_deref()),
+                metadata
+                    .camera_model_name
+                    .as_deref()
+                    .or(image.camera_model.as_deref()),
+                firmware,
+            ) else {
+                return ApplyOutcome::Unmatched;
+            };
+            let after = apply_recipe(&profile.steps, &tags, &metadata).metadata;
+            let merged = merge_with_row(after, image);
+            match store.update_image_geometry(image.id, &merged) {
+                Ok(()) => ApplyOutcome::Updated,
+                Err(err) => {
+                    eprintln!(
+                        "warning: drone profile not applied to image {}: {err}",
+                        image.id
+                    );
+                    ApplyOutcome::Unreadable
+                }
+            }
+        })
+        .fold(
+            ApplyProfilesReport::default(),
+            |report, outcome| match outcome {
+                ApplyOutcome::Updated => ApplyProfilesReport {
+                    updated: report.updated + 1,
+                    ..report
+                },
+                ApplyOutcome::Unreadable => ApplyProfilesReport {
+                    unreadable: report.unreadable + 1,
+                    ..report
+                },
+                ApplyOutcome::Unmatched => ApplyProfilesReport {
+                    unmatched: report.unmatched + 1,
+                    ..report
+                },
+            },
+        );
     Ok(report)
 }
 
@@ -379,7 +368,7 @@ pub fn apply_profiles_to_session(
 /// [`DroneIoError::ProfileNotFound`], [`DroneIoError::Contribution`] for
 /// an unusable name, database failures.
 pub fn build_contribution(
-    db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
     profile_id: &str,
     kind: ContributorKind,
@@ -387,13 +376,11 @@ pub fn build_contribution(
     stats: &ValidationStats,
 ) -> Result<(String, Option<String>), DroneIoError> {
     let credit = contributor_credit(kind, name)?;
-    let profile = {
-        let conn = lock_db(db)?;
-        get_profile(&conn, profile_id)?
-    }
-    .ok_or_else(|| DroneIoError::ProfileNotFound(profile_id.to_string()))?;
+    let profile = store
+        .get_drone_profile(profile_id)?
+        .ok_or_else(|| DroneIoError::ProfileNotFound(profile_id.to_string()))?;
     let doc = parse_recipe(&profile.recipe_yaml)?;
-    let images = drone_images(db, session_id, &doc.drone.make, &doc.drone.model)?;
+    let images = drone_images(store, session_id, &doc.drone.make, &doc.drone.model)?;
     let tag_names: Vec<String> = read_files(&spread(&images, PROMPT_SAMPLES))
         .into_iter()
         .flat_map(|(_, tags, _)| tags.into_keys())
@@ -413,7 +400,7 @@ pub fn build_contribution(
 /// `INVALID_VALUE` when `status` is [`CheckStatus::Fail`].
 #[allow(clippy::too_many_arguments)]
 pub fn queue_session_contribution(
-    db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
     profile_id: &str,
     kind: ContributorKind,
@@ -430,7 +417,8 @@ pub fn queue_session_contribution(
         }
         .into());
     }
-    let (payload_yaml, credit) = build_contribution(db, session_id, profile_id, kind, name, stats)?;
+    let (payload_yaml, credit) =
+        build_contribution(store, session_id, profile_id, kind, name, stats)?;
     let contribution = DroneContribution {
         id: Uuid::new_v4().to_string(),
         profile_id: profile_id.to_string(),
@@ -440,8 +428,7 @@ pub fn queue_session_contribution(
         status: "queued".to_string(),
         created_at: now.to_string(),
     };
-    let conn = lock_db(db)?;
-    queue_contribution(&conn, &contribution)?;
+    store.queue_drone_contribution(&contribution)?;
     Ok(contribution)
 }
 

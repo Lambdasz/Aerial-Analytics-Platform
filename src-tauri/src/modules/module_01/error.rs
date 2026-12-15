@@ -85,10 +85,6 @@ pub enum SessionError {
     #[error("migration refused: {0}")]
     MigrationRefused(String),
 
-    /// The underlying SQLite operation failed.
-    #[error("database error: {0}")]
-    Db(#[from] rusqlite::Error),
-
     /// The SQLite ORM could not run a statement.
     #[error("database error: {0}")]
     Orm(#[from] diesel::result::Error),
@@ -103,7 +99,7 @@ pub enum SessionError {
 
     /// The shared database mutex was poisoned by a panicking holder.
     ///
-    /// Kept distinct from [`SessionError::Db`] so the UI can tell "another
+    /// Kept distinct from [`SessionError::Orm`] so the UI can tell "another
     /// operation crashed mid-write" from "SQLite rejected the statement".
     #[error("database lock poisoned: {0}")]
     LockPoisoned(String),
@@ -117,7 +113,7 @@ impl SessionError {
             Self::ProjectNotFound { .. } => "PROJECT_NOT_FOUND",
             Self::ImageNotFound { .. } => "IMAGE_NOT_FOUND",
             Self::MigrationRefused(_) => "MIGRATION_REFUSED",
-            Self::Db(_) | Self::Orm(_) | Self::OrmConnection(_) => "DB_ERROR",
+            Self::Orm(_) | Self::OrmConnection(_) => "DB_ERROR",
             Self::Storage(_) => "STORAGE_ERROR",
             Self::LockPoisoned(_) => "DB_LOCK_POISONED",
         }

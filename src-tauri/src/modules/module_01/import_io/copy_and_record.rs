@@ -1,9 +1,7 @@
 //! Applies one candidate or JPEG/DNG pair to the library and database.
 
 use std::path::Path;
-use std::sync::Mutex;
 
-use rusqlite::Connection;
 use uuid::Uuid;
 
 use crate::models::image::{
@@ -14,12 +12,10 @@ use crate::models::Image;
 
 use super::super::drone_recipe::{apply_matching_profile, PreparedProfile};
 use super::super::error::SessionError;
-use super::super::flight_session::{
-    image_from_metadata, insert_images_and_recalculate, ExistingContent,
-};
+use super::super::flight_session::{image_from_metadata, ExistingContent};
 use super::super::image_importer::{candidate_basename, classify_file};
-use super::super::lock_db;
 use super::super::metadata_extractor::extract_with_raw_tags;
+use super::super::orm::SessionStore;
 use super::publish::{persist_pair, persist_single, remove_copy, CopiedFile};
 use super::reject;
 
@@ -57,7 +53,7 @@ impl CandidateOutcome {
 
 /// Per-run context for the copy-and-record helpers.
 pub(super) struct ImportScope<'a> {
-    db: &'a Mutex<Connection>,
+    store: &'a SessionStore,
     dest_dir: &'a Path,
     session_id: Uuid,
     /// Drone recipes applied to each copy's metadata.
@@ -66,13 +62,13 @@ pub(super) struct ImportScope<'a> {
 
 impl<'a> ImportScope<'a> {
     pub(super) fn new(
-        db: &'a Mutex<Connection>,
+        store: &'a SessionStore,
         dest_dir: &'a Path,
         session_id: Uuid,
         profiles: &'a [PreparedProfile],
     ) -> Self {
         Self {
-            db,
+            store,
             dest_dir,
             session_id,
             profiles,
@@ -249,7 +245,7 @@ impl<'a> ImportScope<'a> {
                 true,
             ),
         ];
-        match record_images(self.db, self.session_id, &images) {
+        match record_images(self.store, self.session_id, &images) {
             Ok(Recorded::Inserted) => (
                 jpeg.imported(jpeg_id, true, jpeg_warning),
                 dng.imported(dng_id, true, dng_warning),
@@ -302,7 +298,7 @@ impl<'a> ImportScope<'a> {
             sibling,
             ready,
         );
-        match record_images(self.db, self.session_id, std::slice::from_ref(&image)) {
+        match record_images(self.store, self.session_id, std::slice::from_ref(&image)) {
             Ok(Recorded::Inserted) => staged.imported(image_id, ready, metadata_warning),
             Ok(Recorded::Duplicate(existing)) => {
                 remove_copy(&copy.dest);
@@ -467,7 +463,7 @@ impl StagedFile<'_> {
 /// dominate the import. `blur_score` and `is_blurry` both start `None`;
 /// the insert queues the row in [`super::super::blur_queue`], the background
 /// task ([`super::super::blur_task::score_pending`]) fills in the score, and the
-/// session-wide [`super::super::flight_session::reclassify_session_blur`] pass sets
+/// session-wide blur reclassification pass sets
 /// `is_blurry` once scores exist.
 fn build_image(
     image_id: Uuid,
@@ -502,12 +498,11 @@ pub(super) enum Recorded {
 
 /// Inserts the records and recalculates the session range in one transaction.
 pub(super) fn record_images(
-    db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
     images: &[Image],
 ) -> Result<Recorded, SessionError> {
-    let conn = lock_db(db)?;
-    match insert_images_and_recalculate(&conn, session_id, images)? {
+    match store.insert_images_and_recalculate(session_id, images)? {
         None => Ok(Recorded::Inserted),
         Some(existing) => Ok(Recorded::Duplicate(existing)),
     }

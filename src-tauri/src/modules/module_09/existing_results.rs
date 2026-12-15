@@ -809,8 +809,9 @@ pub(crate) fn analyse_plots_from_existing_result_impl(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::module_01::flight_session::{init_schema, insert_image};
-    use crate::modules::module_01::test_support::{seed_project, seed_session};
+    use crate::modules::module_01::test_support::{
+        init_baseline_schema_for_rusqlite_tests, seed_image, seed_project, seed_session,
+    };
     use crate::modules::module_09::indicators::{list_indicators, migrate_indicator_schema};
     use crate::modules::module_09::plots::{
         insert_plot, migrate_plot_schema, polygon_from_geometry,
@@ -847,7 +848,7 @@ mod tests {
     /// A temporary database file (Module 9 storage needs a file; see `db_io`).
     fn setup_db() -> crate::modules::module_09::db_io::TestDb {
         let conn = crate::modules::module_09::db_io::test_db();
-        init_schema(&conn).unwrap();
+        init_baseline_schema_for_rusqlite_tests(&conn).unwrap();
         migrate_plot_schema(&conn).unwrap();
         migrate_indicator_schema(&conn).unwrap();
         migrate_result_schema(&conn).unwrap();
@@ -1063,7 +1064,7 @@ mod tests {
             gsd_source: None,
             footprint_bounds: None,
         };
-        insert_image(&conn, &image).unwrap();
+        seed_image(&conn, &image).unwrap();
         let project_id = project.id.to_string();
         let north = add_plot(
             &conn,

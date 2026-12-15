@@ -1,4 +1,7 @@
 use std::io;
+use std::sync::Mutex;
+
+use rusqlite::Connection;
 
 use super::copy_and_record::{fill_missing, record_images, Recorded};
 use super::publish::*;
@@ -6,8 +9,6 @@ use super::scan::*;
 use super::trash::*;
 use super::*;
 use crate::models::session::SessionStatus;
-use crate::modules::module_01::flight_session::{get_images_by_session, init_schema, insert_image};
-use crate::modules::module_01::test_support::{seed_project, seed_session};
 use crate::modules::module_01::{blur_detection, metadata_extractor::extract_metadata};
 
 /// Minimal little-endian TIFF with ImageWidth/ImageLength, enough for
@@ -183,30 +184,49 @@ fn write_dng_with_jpeg_preview(dir: &Path, name: &str, jpeg: &[u8]) -> PathBuf {
     path
 }
 
-fn test_db() -> Mutex<Connection> {
-    let conn = Connection::open_in_memory().expect("in-memory db");
-    init_schema(&conn).expect("schema");
-    Mutex::new(conn)
+struct TestDb {
+    _dir: tempfile::TempDir,
+    db: Mutex<Connection>,
+    store: super::super::orm::SessionStore,
 }
 
-fn session(db: &Mutex<Connection>) -> Uuid {
-    let conn = db.lock().expect("db lock");
-    seed_session(
-        &conn,
-        seed_project(&conn, "Test Project".to_string(), None)
-            .expect("project")
-            .id,
-        Some("Session".to_string()),
-    )
-    .expect("session")
-    .id
+impl std::ops::Deref for TestDb {
+    type Target = Mutex<Connection>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.db
+    }
+}
+
+fn test_db() -> TestDb {
+    let dir = tempfile::tempdir().expect("test db dir");
+    let path = dir.path().join("import_io.db");
+    let store = super::super::orm::SessionStore::new(path.clone());
+    store.run_migrations().expect("schema");
+    let conn = Connection::open(&path).expect("sqlite db");
+    TestDb {
+        _dir: dir,
+        db: Mutex::new(conn),
+        store,
+    }
+}
+
+fn session(db: &TestDb) -> Uuid {
+    let project = db
+        .store
+        .create_project("Test Project".to_string(), None)
+        .expect("project");
+    db.store
+        .create_session(project.id, Some("Session".to_string()))
+        .expect("session")
+        .id
 }
 
 /// Runs the deferred blur scoring to completion, as the background task
 /// does after an import.
-fn score_all(db: &Mutex<Connection>, session_id: Uuid) -> super::super::blur_task::BlurSummary {
+fn score_all(db: &TestDb, session_id: Uuid) -> super::super::blur_task::BlurSummary {
     super::super::blur_task::score_pending(
-        db,
+        &db.store,
         session_id,
         &std::sync::atomic::AtomicBool::new(false),
         |_| {},
@@ -237,7 +257,7 @@ fn copies_into_library_and_survives_source_removal() {
     let source = write_jpeg(source_dir.path(), "DJI_0001.JPG");
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(std::slice::from_ref(&source)),
@@ -248,8 +268,7 @@ fn copies_into_library_and_survives_source_removal() {
 
     assert_eq!(report.imported_image_ids.len(), 1);
     assert!(report.rejected.is_empty(), "{:?}", report.rejected);
-    let conn = db.lock().expect("db lock");
-    let images = get_images_by_session(&conn, session_id).expect("images");
+    let images = db.store.get_images_by_session(session_id).expect("images");
     assert_eq!(images.len(), 1);
     let stored = &images[0];
     assert_eq!(stored.id.to_string(), report.imported_image_ids[0]);
@@ -288,7 +307,7 @@ fn import_persists_a_blur_score() {
     );
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(std::slice::from_ref(&source)),
@@ -300,8 +319,7 @@ fn import_persists_a_blur_score() {
 
     score_all(&db, session_id);
 
-    let conn = db.lock().expect("db lock");
-    let images = get_images_by_session(&conn, session_id).expect("images");
+    let images = db.store.get_images_by_session(session_id).expect("images");
     assert_eq!(images.len(), 1);
     assert!(
         images[0].blur_score.is_some(),
@@ -319,7 +337,7 @@ fn small_source_image_is_not_scored_to_avoid_upscaling() {
     let source = write_jpeg(source_dir.path(), "DJI_0002.JPG");
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(std::slice::from_ref(&source)),
@@ -331,8 +349,7 @@ fn small_source_image_is_not_scored_to_avoid_upscaling() {
 
     score_all(&db, session_id);
 
-    let conn = db.lock().expect("db lock");
-    let images = get_images_by_session(&conn, session_id).expect("images");
+    let images = db.store.get_images_by_session(session_id).expect("images");
     assert_eq!(images.len(), 1);
     assert!(
         images[0].blur_score.is_none(),
@@ -366,7 +383,7 @@ fn session_import_flags_one_clear_outlier_among_sharp_images() {
         .collect();
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&source_paths),
@@ -378,8 +395,7 @@ fn session_import_flags_one_clear_outlier_among_sharp_images() {
 
     score_all(&db, session_id);
 
-    let conn = db.lock().expect("db lock");
-    let images = get_images_by_session(&conn, session_id).expect("images");
+    let images = db.store.get_images_by_session(session_id).expect("images");
     assert_eq!(images.len(), 6);
 
     let blurry = images
@@ -430,7 +446,7 @@ fn pair_import_scores_both_the_jpeg_and_the_dng_preview() {
     write_dng_with_jpeg_preview(source_dir.path(), "DJI_0001.DNG", &preview);
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[source_dir.path().to_path_buf()]),
@@ -442,8 +458,7 @@ fn pair_import_scores_both_the_jpeg_and_the_dng_preview() {
 
     score_all(&db, session_id);
 
-    let conn = db.lock().expect("db lock");
-    let images = get_images_by_session(&conn, session_id).expect("images");
+    let images = db.store.get_images_by_session(session_id).expect("images");
     let jpeg_row = images
         .iter()
         .find(|img| img.file_path.ends_with(".JPG"))
@@ -493,7 +508,7 @@ fn pair_import_does_not_queue_the_paired_dng_for_independent_scoring() {
     write_dng_with_jpeg_preview(source_dir.path(), "DJI_0001.DNG", &preview);
 
     run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[source_dir.path().to_path_buf()]),
@@ -502,8 +517,7 @@ fn pair_import_does_not_queue_the_paired_dng_for_independent_scoring() {
     )
     .expect("pair import");
 
-    let conn = db.lock().expect("db lock");
-    let images = get_images_by_session(&conn, session_id).expect("images");
+    let images = db.store.get_images_by_session(session_id).expect("images");
     let jpeg_id = images
         .iter()
         .find(|img| img.file_path.ends_with(".JPG"))
@@ -515,11 +529,11 @@ fn pair_import_does_not_queue_the_paired_dng_for_independent_scoring() {
         .expect("dng row")
         .id;
     assert!(
-        super::super::blur_queue::is_queued(&conn, jpeg_id).expect("jpeg queued check"),
+        db.store.is_blur_queued(jpeg_id).expect("jpeg queued check"),
         "the jpeg half is the only one that needs decoding"
     );
     assert!(
-        !super::super::blur_queue::is_queued(&conn, dng_id).expect("dng queued check"),
+        !db.store.is_blur_queued(dng_id).expect("dng queued check"),
         "a paired dng must not be queued for an independent, redundant decode"
     );
 }
@@ -533,7 +547,7 @@ fn standalone_dng_import_does_not_queue_it_for_scoring() {
     let source = write_dng(source_dir.path(), "DJI_0004.DNG", 4000, 3000);
 
     run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[source]),
@@ -542,11 +556,12 @@ fn standalone_dng_import_does_not_queue_it_for_scoring() {
     )
     .expect("import");
 
-    let conn = db.lock().expect("db lock");
-    let images = get_images_by_session(&conn, session_id).expect("images");
+    let images = db.store.get_images_by_session(session_id).expect("images");
     assert_eq!(images.len(), 1);
     assert!(
-        !super::super::blur_queue::is_queued(&conn, images[0].id).expect("dng queued check"),
+        !db.store
+            .is_blur_queued(images[0].id)
+            .expect("dng queued check"),
         "a standalone dng's score is never used by reclassify_session_blur, \
          so decoding it would just be thrown away"
     );
@@ -570,7 +585,7 @@ fn import_defers_blur_scoring_and_queues_every_image() {
         .collect();
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&paths),
@@ -581,8 +596,7 @@ fn import_defers_blur_scoring_and_queues_every_image() {
     assert_eq!(report.imported_image_ids.len(), 3);
 
     {
-        let conn = db.lock().expect("db lock");
-        let images = get_images_by_session(&conn, session_id).expect("images");
+        let images = db.store.get_images_by_session(session_id).expect("images");
         assert!(
             images.iter().all(|img| img.blur_score.is_none()),
             "import must not score inline"
@@ -594,8 +608,7 @@ fn import_defers_blur_scoring_and_queues_every_image() {
     assert_eq!((summary.done, summary.total), (3, 3));
     assert!(!summary.cancelled);
     assert_eq!(queued_count(&db), 0, "the queue is drained");
-    let conn = db.lock().expect("db lock");
-    let images = get_images_by_session(&conn, session_id).expect("images");
+    let images = db.store.get_images_by_session(session_id).expect("images");
     assert!(images.iter().all(|img| img.blur_score.is_some()));
 }
 
@@ -611,7 +624,7 @@ fn a_cancelled_run_scores_nothing_and_keeps_the_queue() {
         blur_detection::BLUR_SCORE_LONG_EDGE_PX,
     );
     run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(std::slice::from_ref(&source)),
@@ -621,7 +634,7 @@ fn a_cancelled_run_scores_nothing_and_keeps_the_queue() {
     .expect("import");
 
     let summary = super::super::blur_task::score_pending(
-        &db,
+        &db.store,
         session_id,
         &std::sync::atomic::AtomicBool::new(true),
         |_| {},
@@ -646,7 +659,7 @@ fn an_unscorable_image_is_dequeued_and_counted() {
     // 8x8: below the scoring cap, so it can never be scored.
     let source = write_jpeg(source_dir.path(), "tiny.jpg");
     run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(std::slice::from_ref(&source)),
@@ -683,7 +696,7 @@ fn a_panicking_scorer_counts_as_unscorable_and_does_not_end_the_run() {
         ),
     ];
     run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&paths),
@@ -695,10 +708,10 @@ fn a_panicking_scorer_counts_as_unscorable_and_does_not_end_the_run() {
     // A decoder bug on one malformed file must not unwind out of the run
     // (that would leave the caller's task "running" forever).
     let summary = super::super::blur_task::score_pending_with(
-        &db,
+        &db.store,
         session_id,
         &std::sync::atomic::AtomicBool::new(false),
-        &|path| {
+        |path| {
             if path.file_name().is_some_and(|name| name == "bad.jpg") {
                 panic!("simulated decoder bug");
             }
@@ -726,7 +739,7 @@ fn a_queue_row_that_can_never_be_scored_is_dequeued_not_left_pending() {
     let session_id = session(&db);
     let source = write_jpeg(source_dir.path(), "DJI_0004.JPG");
     run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(std::slice::from_ref(&source)),
@@ -738,12 +751,15 @@ fn a_queue_row_that_can_never_be_scored_is_dequeued_not_left_pending() {
         let conn = db.lock().expect("db lock");
         conn.execute("UPDATE image SET format = 'bmp'", [])
             .expect("corrupt the format");
-        let work =
-            super::super::blur_queue::pending_for_session(&conn, session_id).expect("work list");
-        assert!(work.is_empty(), "an unknown format cannot be scored");
-        super::super::blur_queue::prune_unscorable_for_session(&conn, session_id)
-            .expect("prune unscorable row");
     }
+    let work = db
+        .store
+        .pending_blur_for_session(session_id)
+        .expect("work list");
+    assert!(work.is_empty(), "an unknown format cannot be scored");
+    db.store
+        .prune_unscorable_blur_for_session(session_id)
+        .expect("prune unscorable row");
     assert_eq!(
         queued_count(&db),
         0,
@@ -759,7 +775,7 @@ fn queue_rows_of_deleted_images_do_not_keep_a_session_pending() {
     let session_id = session(&db);
     let source = write_jpeg(source_dir.path(), "DJI_0003.JPG");
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(std::slice::from_ref(&source)),
@@ -769,19 +785,19 @@ fn queue_rows_of_deleted_images_do_not_keep_a_session_pending() {
     .expect("import");
     let image_id = Uuid::parse_str(&report.imported_image_ids[0]).expect("image id");
 
-    let conn = db.lock().expect("db lock");
     assert_eq!(
-        super::super::blur_queue::pending_sessions(&conn).expect("pending"),
+        db.store.pending_blur_sessions().expect("pending"),
         vec![session_id]
     );
-    crate::modules::module_01::flight_session::delete_image_row(&conn, image_id)
-        .expect("delete row");
-    super::super::blur_queue::prune_orphaned(&conn).expect("prune orphan");
-    super::super::blur_queue::prune_unscorable(&conn).expect("prune legacy rows");
-    super::super::blur_queue::finalize_session(&conn, session_id)
+    db.store.delete_image_row(image_id).expect("delete row");
+    db.store.prune_orphaned_blur().expect("prune orphan");
+    db.store.prune_unscorable_blur().expect("prune legacy rows");
+    db.store
+        .finalize_blur_session(session_id)
         .expect("clear durable finalization");
     assert!(
-        super::super::blur_queue::pending_sessions(&conn)
+        db.store
+            .pending_blur_sessions()
             .expect("pending")
             .is_empty(),
         "the orphan queue row is pruned"
@@ -797,7 +813,7 @@ fn reimport_is_a_duplicate_and_writes_nothing() {
     let source = write_jpeg(source_dir.path(), "DJI_0002.JPG");
 
     let first = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(std::slice::from_ref(&source)),
@@ -808,7 +824,7 @@ fn reimport_is_a_duplicate_and_writes_nothing() {
     assert_eq!(first.imported_image_ids.len(), 1);
 
     let second = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[source]),
@@ -818,8 +834,7 @@ fn reimport_is_a_duplicate_and_writes_nothing() {
     .expect("second import");
     assert!(second.imported_image_ids.is_empty());
     assert_eq!(second.duplicates.len(), 1);
-    let conn = db.lock().expect("db lock");
-    assert_eq!(get_images_by_session(&conn, session_id).unwrap().len(), 1);
+    assert_eq!(db.store.get_images_by_session(session_id).unwrap().len(), 1);
 }
 
 #[test]
@@ -830,12 +845,7 @@ fn existing_destination_is_imported_under_a_suffix() {
     let session_id = session(&db);
     let source = write_jpeg(source_dir.path(), "DJI_0003.JPG");
 
-    let project_id = {
-        let conn = db.lock().expect("db lock");
-        crate::modules::module_01::get_session(&conn, session_id)
-            .unwrap()
-            .project_id
-    };
+    let project_id = db.store.get_session(session_id).unwrap().project_id;
     let dest_dir = session_images_dir(
         library.path(),
         &project_id.to_string(),
@@ -846,7 +856,7 @@ fn existing_destination_is_imported_under_a_suffix() {
     fs::write(&existing, b"not the same bytes").expect("preexisting");
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[source]),
@@ -862,8 +872,7 @@ fn existing_destination_is_imported_under_a_suffix() {
         b"not the same bytes"
     );
     assert!(dest_dir.join("DJI_0003 (2).JPG").is_file());
-    let conn = db.lock().expect("db lock");
-    assert_eq!(get_images_by_session(&conn, session_id).unwrap().len(), 1);
+    assert_eq!(db.store.get_images_by_session(session_id).unwrap().len(), 1);
 }
 
 #[test]
@@ -875,7 +884,7 @@ fn dng_without_jpeg_is_imported_but_not_analysis_ready() {
     let source = write_dng(source_dir.path(), "DJI_0004.DNG", 4000, 3000);
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[source]),
@@ -886,8 +895,7 @@ fn dng_without_jpeg_is_imported_but_not_analysis_ready() {
     assert_eq!(report.imported_image_ids.len(), 1);
     assert_eq!(report.not_analysis_ready, report.imported_image_ids);
 
-    let conn = db.lock().expect("db lock");
-    let images = get_images_by_session(&conn, session_id).unwrap();
+    let images = db.store.get_images_by_session(session_id).unwrap();
     assert_eq!(images[0].analysis_ready, Some(false));
     assert_eq!(images[0].raw_sibling_id, None);
     assert_eq!(images[0].width, Some(4000));
@@ -896,7 +904,7 @@ fn dng_without_jpeg_is_imported_but_not_analysis_ready() {
         Some("dng"),
         "format comes from the classifier, not the parser"
     );
-    let error = analysis_input(&conn, images[0].id).expect_err("not ready");
+    let error = analysis_input(&db.store, images[0].id).expect_err("not ready");
     assert!(matches!(
         error,
         ImportFailure::Import(ImportError::NotAnalysisReady { .. })
@@ -913,7 +921,7 @@ fn jpeg_dng_pair_is_linked_and_analysis_uses_the_jpeg() {
     let dng = write_dng(source_dir.path(), "DJI_0005.DNG", 4000, 3000);
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[jpeg, dng]),
@@ -924,8 +932,7 @@ fn jpeg_dng_pair_is_linked_and_analysis_uses_the_jpeg() {
     assert_eq!(report.imported_image_ids.len(), 2);
     assert!(report.not_analysis_ready.is_empty());
 
-    let conn = db.lock().expect("db lock");
-    let images = get_images_by_session(&conn, session_id).unwrap();
+    let images = db.store.get_images_by_session(session_id).unwrap();
     assert_eq!(images.len(), 2);
     let jpeg_row = images
         .iter()
@@ -940,9 +947,9 @@ fn jpeg_dng_pair_is_linked_and_analysis_uses_the_jpeg() {
     assert_eq!(jpeg_row.analysis_ready, Some(true));
     assert_eq!(dng_row.analysis_ready, Some(true));
 
-    let projection = analysis_input(&conn, dng_row.id).expect("dng input");
+    let projection = analysis_input(&db.store, dng_row.id).expect("dng input");
     assert_eq!(projection.path, jpeg_row.file_path);
-    let jpeg_projection = analysis_input(&conn, jpeg_row.id).expect("jpeg input");
+    let jpeg_projection = analysis_input(&db.store, jpeg_row.id).expect("jpeg input");
     assert_eq!(jpeg_projection.path, jpeg_row.file_path);
 }
 
@@ -953,12 +960,7 @@ fn failed_insert_deletes_the_copy() {
     let db = test_db();
     let session_id = session(&db);
     let source = write_jpeg(source_dir.path(), "DJI_0007.JPG");
-    let project_id = {
-        let conn = db.lock().expect("db lock");
-        crate::modules::module_01::get_session(&conn, session_id)
-            .unwrap()
-            .project_id
-    };
+    let project_id = db.store.get_session(session_id).unwrap().project_id;
     let dest_dir = session_images_dir(
         library.path(),
         &project_id.to_string(),
@@ -1002,13 +1004,10 @@ fn failed_insert_deletes_the_copy() {
         gsd_source: None,
         footprint_bounds: None,
     };
-    {
-        let conn = db.lock().expect("db lock");
-        insert_image(&conn, &conflict).expect("conflicting row");
-    }
+    db.store.insert_image(&conflict).expect("conflicting row");
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[source]),
@@ -1023,8 +1022,7 @@ fn failed_insert_deletes_the_copy() {
         ImportError::RecordFailed { .. }
     ));
     assert!(!canonical.exists());
-    let conn = db.lock().expect("db lock");
-    assert_eq!(get_images_by_session(&conn, session_id).unwrap().len(), 1);
+    assert_eq!(db.store.get_images_by_session(session_id).unwrap().len(), 1);
 }
 
 #[test]
@@ -1038,7 +1036,7 @@ fn two_same_named_files_in_one_batch_both_import() {
     let second = write_jpeg_seeded(second_dir.path(), "DJI_0020.JPG", 200);
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[first, second]),
@@ -1049,12 +1047,7 @@ fn two_same_named_files_in_one_batch_both_import() {
 
     assert_eq!(report.imported_image_ids.len(), 2);
     assert!(report.rejected.is_empty());
-    let project_id = {
-        let conn = db.lock().expect("db lock");
-        crate::modules::module_01::get_session(&conn, session_id)
-            .unwrap()
-            .project_id
-    };
+    let project_id = db.store.get_session(session_id).unwrap().project_id;
     let dest_dir = session_images_dir(
         library.path(),
         &project_id.to_string(),
@@ -1068,21 +1061,19 @@ fn two_same_named_files_in_one_batch_both_import() {
 fn record_images_rejects_a_duplicate_that_appeared_after_planning() {
     let db = test_db();
     let session_id = session(&db);
-    {
-        let conn = db.lock().expect("db lock");
-        insert_image(&conn, &image_row(session_id, "/lib/first.jpg", "H")).expect("row");
-    }
+    db.store
+        .insert_image(&image_row(session_id, "/lib/first.jpg", "H"))
+        .expect("row");
 
     let later = image_row(session_id, "/lib/second.jpg", "H");
-    match record_images(&db, session_id, std::slice::from_ref(&later)) {
+    match record_images(&db.store, session_id, std::slice::from_ref(&later)) {
         Ok(Recorded::Duplicate(existing)) => {
             assert_eq!(existing.index, 0);
         }
         Ok(Recorded::Inserted) => panic!("the duplicate slipped through"),
         Err(err) => panic!("record failed: {err}"),
     }
-    let conn = db.lock().expect("db lock");
-    assert_eq!(get_images_by_session(&conn, session_id).unwrap().len(), 1);
+    assert_eq!(db.store.get_images_by_session(session_id).unwrap().len(), 1);
 }
 
 #[test]
@@ -1094,12 +1085,7 @@ fn pair_with_an_unpersistable_jpeg_still_imports_the_dng() {
     let jpeg = write_jpeg(source_dir.path(), "DJI_0021.JPG");
     let dng = write_dng(source_dir.path(), "DJI_0021.DNG", 4000, 3000);
 
-    let project_id = {
-        let conn = db.lock().expect("db lock");
-        crate::modules::module_01::get_session(&conn, session_id)
-            .unwrap()
-            .project_id
-    };
+    let project_id = db.store.get_session(session_id).unwrap().project_id;
     let dest_dir = session_images_dir(
         library.path(),
         &project_id.to_string(),
@@ -1111,15 +1097,14 @@ fn pair_with_an_unpersistable_jpeg_still_imports_the_dng() {
     let jpeg_candidate = hash_file(&jpeg).expect("hash jpeg");
     let dng_candidate = hash_file(&dng).expect("hash dng");
     fs::remove_file(&jpeg).expect("remove jpeg source");
-    let scope = ImportScope::new(&db, &dest_dir, session_id, &[]);
+    let scope = ImportScope::new(&db.store, &dest_dir, session_id, &[]);
     let outcomes = scope.pair(&jpeg_candidate, &dng_candidate);
     assert!(matches!(&outcomes[0], CandidateOutcome::Rejected { .. }));
     assert!(matches!(
         &outcomes[1],
         CandidateOutcome::Imported(file) if file.not_analysis_ready
     ));
-    let conn = db.lock().expect("db lock");
-    assert_eq!(get_images_by_session(&conn, session_id).unwrap().len(), 1);
+    assert_eq!(db.store.get_images_by_session(session_id).unwrap().len(), 1);
 }
 
 #[test]
@@ -1131,12 +1116,7 @@ fn pair_with_an_unpersistable_dng_still_imports_the_jpeg() {
     let jpeg = write_jpeg(source_dir.path(), "DJI_0022.JPG");
     let dng = write_dng(source_dir.path(), "DJI_0022.DNG", 4000, 3000);
 
-    let project_id = {
-        let conn = db.lock().expect("db lock");
-        crate::modules::module_01::get_session(&conn, session_id)
-            .unwrap()
-            .project_id
-    };
+    let project_id = db.store.get_session(session_id).unwrap().project_id;
     let dest_dir = session_images_dir(
         library.path(),
         &project_id.to_string(),
@@ -1147,15 +1127,14 @@ fn pair_with_an_unpersistable_dng_still_imports_the_jpeg() {
     let jpeg_candidate = hash_file(&jpeg).expect("hash jpeg");
     let dng_candidate = hash_file(&dng).expect("hash dng");
     fs::remove_file(&dng).expect("remove dng source");
-    let scope = ImportScope::new(&db, &dest_dir, session_id, &[]);
+    let scope = ImportScope::new(&db.store, &dest_dir, session_id, &[]);
     let outcomes = scope.pair(&jpeg_candidate, &dng_candidate);
     assert!(matches!(
         &outcomes[0],
         CandidateOutcome::Imported(file) if !file.not_analysis_ready
     ));
     assert!(matches!(&outcomes[1], CandidateOutcome::Rejected { .. }));
-    let conn = db.lock().expect("db lock");
-    let rows = get_images_by_session(&conn, session_id).unwrap();
+    let rows = db.store.get_images_by_session(session_id).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].format.as_deref(), Some("jpeg"));
 }
@@ -1169,12 +1148,7 @@ fn pair_keeps_one_shared_suffix_when_the_jpeg_name_is_taken() {
     let jpeg = write_jpeg(source_dir.path(), "DJI_0023.JPG");
     let dng = write_dng(source_dir.path(), "DJI_0023.DNG", 4000, 3000);
 
-    let project_id = {
-        let conn = db.lock().expect("db lock");
-        crate::modules::module_01::get_session(&conn, session_id)
-            .unwrap()
-            .project_id
-    };
+    let project_id = db.store.get_session(session_id).unwrap().project_id;
     let dest_dir = session_images_dir(
         library.path(),
         &project_id.to_string(),
@@ -1184,7 +1158,7 @@ fn pair_keeps_one_shared_suffix_when_the_jpeg_name_is_taken() {
     fs::write(dest_dir.join("DJI_0023.JPG"), b"already here").expect("existing");
 
     run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[jpeg, dng]),
@@ -1280,14 +1254,13 @@ fn fallback_moves_preserve_same_stem_files_and_unrelated_partial() {
 fn dangling_raw_sibling_is_reported_as_not_ready() {
     let db = test_db();
     let session_id = session(&db);
-    let conn = db.lock().expect("db lock");
     let mut dng = image_row(session_id, "/lib/only.dng", "H");
     dng.format = Some("dng".to_string());
     dng.raw_sibling_id = Some(Uuid::new_v4());
     dng.analysis_ready = Some(true);
-    insert_image(&conn, &dng).expect("dng row");
+    db.store.insert_image(&dng).expect("dng row");
 
-    let error = analysis_input(&conn, dng.id).expect_err("dangling sibling");
+    let error = analysis_input(&db.store, dng.id).expect_err("dangling sibling");
     assert!(matches!(
         error,
         ImportFailure::Import(ImportError::NotAnalysisReady { .. })
@@ -1382,12 +1355,7 @@ fn pair_insert_failure_removes_both_copies() {
     let jpeg = write_jpeg(source_dir.path(), "DJI_0030.JPG");
     let dng = write_dng(source_dir.path(), "DJI_0030.DNG", 4000, 3000);
 
-    let project_id = {
-        let conn = db.lock().expect("db lock");
-        crate::modules::module_01::get_session(&conn, session_id)
-            .unwrap()
-            .project_id
-    };
+    let project_id = db.store.get_session(session_id).unwrap().project_id;
     let dest_dir = session_images_dir(
         library.path(),
         &project_id.to_string(),
@@ -1398,17 +1366,16 @@ fn pair_insert_failure_removes_both_copies() {
     fs::write(&jpeg_dest, b"placeholder").expect("placeholder");
     let canonical = dunce::canonicalize(&jpeg_dest).expect("canonical");
     fs::remove_file(&jpeg_dest).expect("remove placeholder");
-    {
-        let conn = db.lock().expect("db lock");
-        insert_image(
-            &conn,
-            &image_row(session_id, &canonical.display().to_string(), "other-hash"),
-        )
+    db.store
+        .insert_image(&image_row(
+            session_id,
+            &canonical.display().to_string(),
+            "other-hash",
+        ))
         .expect("conflicting row");
-    }
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[jpeg, dng]),
@@ -1441,7 +1408,7 @@ fn pair_with_jpeg_already_in_project_links_retroactively() {
 
     let jpeg_seed = write_jpeg(first_dir.path(), "DJI_0005.JPG");
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[jpeg_seed]),
@@ -1458,7 +1425,7 @@ fn pair_with_jpeg_already_in_project_links_retroactively() {
     let _ = jpeg_pair;
     write_dng(pair_dir.path(), "DJI_0005.DNG", 4000, 3000);
     let pair_report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[pair_dir.path().to_path_buf()]),
@@ -1489,16 +1456,9 @@ fn pair_with_jpeg_already_in_project_links_retroactively() {
     // The recorded dng is linked to the pre-existing jpeg, and the jpeg
     // now points back at it; the library keeps the original jpeg and
     // now holds the dng copy.
-    let project_id = {
-        let conn = db.lock().expect("db lock");
-        crate::modules::module_01::get_session(&conn, session_id)
-            .unwrap()
-            .project_id
-    };
+    let project_id = db.store.get_session(session_id).unwrap().project_id;
     {
-        let conn = db.lock().expect("db lock");
-        let rows =
-            crate::modules::module_01::get_images_by_session(&conn, session_id).expect("rows");
+        let rows = db.store.get_images_by_session(session_id).expect("rows");
         assert_eq!(rows.len(), 2);
         let dng_row = rows
             .iter()
@@ -1552,7 +1512,7 @@ fn dng_already_in_project_links_retroactively_to_a_later_jpeg() {
 
     write_dng(dng_dir.path(), "DJI_0007.DNG", 4000, 3000);
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[dng_dir.path().to_path_buf()]),
@@ -1566,7 +1526,7 @@ fn dng_already_in_project_links_retroactively_to_a_later_jpeg() {
 
     write_jpeg(jpeg_dir.path(), "DJI_0007.JPG");
     let jpeg_report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[jpeg_dir.path().to_path_buf()]),
@@ -1580,10 +1540,10 @@ fn dng_already_in_project_links_retroactively_to_a_later_jpeg() {
     assert!(jpeg_report.duplicates.is_empty());
     assert!(jpeg_report.rejected.is_empty());
 
-    let conn = db.lock().expect("db lock");
-    let dng_row =
-        crate::modules::module_01::get_image(&conn, Uuid::parse_str(&dng_id).expect("dng id"))
-            .expect("dng row");
+    let dng_row = db
+        .store
+        .get_image(Uuid::parse_str(&dng_id).expect("dng id"))
+        .expect("dng row");
     assert_eq!(
         dng_row.raw_sibling_id,
         Some(Uuid::parse_str(&jpeg_report.imported_image_ids[0]).expect("jpeg id")),
@@ -1613,7 +1573,7 @@ fn retroactive_linking_skips_an_ambiguous_stem() {
     // unpaired candidates for the jpeg's stem.
     write_dng(dng_dir.path(), "DJI_0009.DNG", 4000, 3000);
     run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[dng_dir.path().to_path_buf()]),
@@ -1625,7 +1585,7 @@ fn retroactive_linking_skips_an_ambiguous_stem() {
     let dng_dir_2 = tempfile::tempdir().expect("second dng dir");
     write_dng(dng_dir_2.path(), "DJI_0009.DNG", 4001, 3001);
     run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[dng_dir_2.path().to_path_buf()]),
@@ -1636,7 +1596,7 @@ fn retroactive_linking_skips_an_ambiguous_stem() {
 
     write_jpeg(jpeg_dir.path(), "DJI_0009.JPG");
     let jpeg_report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[jpeg_dir.path().to_path_buf()]),
@@ -1646,12 +1606,10 @@ fn retroactive_linking_skips_an_ambiguous_stem() {
     .expect("jpeg import");
 
     assert_eq!(jpeg_report.imported_image_ids.len(), 1);
-    let conn = db.lock().expect("db lock");
-    let jpeg_row = crate::modules::module_01::get_image(
-        &conn,
-        Uuid::parse_str(&jpeg_report.imported_image_ids[0]).expect("jpeg id"),
-    )
-    .expect("jpeg row");
+    let jpeg_row = db
+        .store
+        .get_image(Uuid::parse_str(&jpeg_report.imported_image_ids[0]).expect("jpeg id"))
+        .expect("jpeg row");
     assert_eq!(
         jpeg_row.raw_sibling_id, None,
         "two same-stem dngs make the stem ambiguous; the jpeg must not guess"
@@ -1673,7 +1631,7 @@ fn retroactive_linking_skips_a_stem_ambiguous_within_the_batch() {
 
     write_dng(dng_dir.path(), "DJI_0011.DNG", 4000, 3000);
     run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[dng_dir.path().to_path_buf()]),
@@ -1685,7 +1643,7 @@ fn retroactive_linking_skips_a_stem_ambiguous_within_the_batch() {
     write_jpeg_seeded(jpeg_dir.path(), "DJI_0011.JPG", 1);
     write_jpeg_seeded(jpeg_dir.path(), "DJI_0011.jpeg", 2);
     let jpeg_report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[jpeg_dir.path().to_path_buf()]),
@@ -1695,11 +1653,11 @@ fn retroactive_linking_skips_a_stem_ambiguous_within_the_batch() {
     .expect("ambiguous jpeg pair import");
 
     assert_eq!(jpeg_report.imported_image_ids.len(), 2);
-    let conn = db.lock().expect("db lock");
     for id in &jpeg_report.imported_image_ids {
-        let row =
-            crate::modules::module_01::get_image(&conn, Uuid::parse_str(id).expect("jpeg id"))
-                .expect("jpeg row");
+        let row = db
+            .store
+            .get_image(Uuid::parse_str(id).expect("jpeg id"))
+            .expect("jpeg row");
         assert_eq!(
             row.raw_sibling_id, None,
             "two same-stem jpegs in one batch are ambiguous; neither may claim the dng"
@@ -1736,12 +1694,7 @@ fn pair_survivor_case(lossing_side: PairSide) {
     let jpeg = write_jpeg(source_dir.path(), "DJI_0009.JPG");
     let dng = write_dng(source_dir.path(), "DJI_0009.DNG", 4000, 3000);
 
-    let project_id = {
-        let conn = db.lock().expect("db lock");
-        crate::modules::module_01::get_session(&conn, session_id)
-            .unwrap()
-            .project_id
-    };
+    let project_id = db.store.get_session(session_id).unwrap().project_id;
     let dest_dir = session_images_dir(
         library.path(),
         &project_id.to_string(),
@@ -1756,20 +1709,15 @@ fn pair_survivor_case(lossing_side: PairSide) {
         PairSide::Dng => (&dng_candidate, "DJI_0009.DNG"),
     };
     // The raced row carries exactly the losing half's content hash.
-    {
-        let conn = db.lock().expect("db lock");
-        insert_image(
-            &conn,
-            &image_row(
-                session_id,
-                "/elsewhere/already-there.jpg",
-                &losing.content_hash.0,
-            ),
-        )
+    db.store
+        .insert_image(&image_row(
+            session_id,
+            "/elsewhere/already-there.jpg",
+            &losing.content_hash.0,
+        ))
         .expect("racing row in place");
-    }
 
-    let scope = ImportScope::new(&db, &dest_dir, session_id, &[]);
+    let scope = ImportScope::new(&db.store, &dest_dir, session_id, &[]);
     let outcomes = scope.pair(&jpeg_candidate, &dng_candidate);
     let duplicate = outcomes
         .iter()
@@ -1835,7 +1783,7 @@ fn folder_import_reports_skipped_subtrees_even_without_candidates() {
     write_jpeg(&deep, "hidden-by-depth.jpg");
     let absent = source.path().join("removed");
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[source.path().to_owned(), absent.clone()]),
@@ -1859,7 +1807,7 @@ fn metadata_error_is_reported_while_untagged_and_damaged_images_are_kept() {
     let bad = source.path().join("damaged.jpg");
     fs::write(&bad, [0xff, 0xd8, 0xff, 0xd9]).expect("truncated JPEG");
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[good, bad.clone()]),
@@ -1926,7 +1874,7 @@ fn nested_folder_with_duplicate_file_names_imports_with_suffixes() {
     write_jpeg_seeded(&sub2, "DJI_0001.JPG", 2);
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[source_dir.path().to_path_buf()]),
@@ -1941,12 +1889,7 @@ fn nested_folder_with_duplicate_file_names_imports_with_suffixes() {
         "distinct bytes are not duplicates"
     );
 
-    let project_id = {
-        let conn = db.lock().expect("db lock");
-        crate::modules::module_01::get_session(&conn, session_id)
-            .unwrap()
-            .project_id
-    };
+    let project_id = db.store.get_session(session_id).unwrap().project_id;
     let dest_dir = session_images_dir(
         library.path(),
         &project_id.to_string(),
@@ -2008,7 +1951,7 @@ fn import_warms_the_list_thumbnail_cache_in_the_background() {
     write_jpeg_seeded(source_dir.path(), "DJI_0002.JPG", 2);
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[source_dir.path().to_path_buf()]),
@@ -2100,14 +2043,18 @@ fn orphan_sweep_keeps_rows_and_deletes_unreferenced_copies() {
     // A file database: the sweep reads through the ORM's own connection.
     let data = tempfile::tempdir().expect("data dir");
     let db_path = data.path().join("aerial.db");
-    let conn = Connection::open(&db_path).expect("db");
-    init_schema(&conn).expect("schema");
-    let db = Mutex::new(conn);
     let store = crate::modules::module_01::orm::SessionStore::new(db_path);
-    let session_id = session(&db);
+    store.run_migrations().expect("schema");
+    let project = store
+        .create_project("Test Project".to_string(), None)
+        .expect("project");
+    let session_id = store
+        .create_session(project.id, Some("Session".to_string()))
+        .expect("session")
+        .id;
     let source = write_jpeg(source_dir.path(), "DJI_0008.JPG");
     run_import(
-        &db,
+        &store,
         library.path(),
         session_id,
         &sources(&[source]),
@@ -2116,21 +2063,14 @@ fn orphan_sweep_keeps_rows_and_deletes_unreferenced_copies() {
     )
     .expect("import");
 
-    let project_id = {
-        let conn = db.lock().expect("db lock");
-        crate::modules::module_01::get_session(&conn, session_id)
-            .unwrap()
-            .project_id
-    };
     let dest_dir = session_images_dir(
         library.path(),
-        &project_id.to_string(),
+        &project.id.to_string(),
         &session_id.to_string(),
     );
     let stray = dest_dir.join("stray.JPG");
     fs::write(&stray, b"ownerless").expect("stray");
 
-    let conn = db.lock().expect("db lock");
     let paths = store.all_image_paths().expect("paths");
     let scopes = store.known_session_scopes().expect("scopes");
     let removed = cleanup_orphaned_copies_older_than(
@@ -2153,8 +2093,8 @@ fn orphan_sweep_keeps_rows_and_deletes_unreferenced_copies() {
         relative.to_string_lossy().ends_with("images/stray.JPG"),
         "orphan must keep its session-relative path: {relative:?}"
     );
-    assert_eq!(get_images_by_session(&conn, session_id).unwrap().len(), 1);
-    let stored = get_images_by_session(&conn, session_id).unwrap();
+    assert_eq!(store.get_images_by_session(session_id).unwrap().len(), 1);
+    let stored = store.get_images_by_session(session_id).unwrap();
     assert!(Path::new(&stored[0].file_path).is_file());
 }
 
@@ -2375,7 +2315,7 @@ fn removing_session_files_deletes_copies_and_empty_folders() {
     let session_id = session(&db);
     let source = write_jpeg(source_dir.path(), "DJI_0009.JPG");
     run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[source]),
@@ -2384,12 +2324,7 @@ fn removing_session_files_deletes_copies_and_empty_folders() {
     )
     .expect("import");
 
-    let project_id = {
-        let conn = db.lock().expect("db lock");
-        crate::modules::module_01::get_session(&conn, session_id)
-            .unwrap()
-            .project_id
-    };
+    let project_id = db.store.get_session(session_id).unwrap().project_id;
     let project_dir = library.path().join("projects").join(project_id.to_string());
     assert!(remove_session_files(
         library.path(),
@@ -2437,7 +2372,7 @@ fn delete_session_moves_folder_to_trash_when_remove_fails() {
     let session_id = session(&db);
     let source = write_jpeg(source_dir.path(), "DJI_0010.JPG");
     run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[source]),
@@ -2446,12 +2381,7 @@ fn delete_session_moves_folder_to_trash_when_remove_fails() {
     )
     .expect("import");
 
-    let project_id = {
-        let conn = db.lock().expect("db lock");
-        crate::modules::module_01::get_session(&conn, session_id)
-            .unwrap()
-            .project_id
-    };
+    let project_id = db.store.get_session(session_id).unwrap().project_id;
     let dest_dir = session_images_dir(
         library.path(),
         &project_id.to_string(),
@@ -2514,16 +2444,12 @@ fn session_dir_is_pure_and_nested() {
 
 #[test]
 fn legacy_dng_row_is_not_analysis_ready() {
-    let conn = Connection::open_in_memory().expect("db");
-    init_schema(&conn).expect("schema");
-    let session = seed_session(
-        &conn,
-        seed_project(&conn, "Test Project".to_string(), None)
-            .expect("project")
-            .id,
-        None,
-    )
-    .expect("session");
+    let db = test_db();
+    let project = db
+        .store
+        .create_project("Test Project".to_string(), None)
+        .expect("project");
+    let session = db.store.create_session(project.id, None).expect("session");
     let legacy = Image {
         id: Uuid::new_v4(),
         session_id: session.id,
@@ -2553,9 +2479,9 @@ fn legacy_dng_row_is_not_analysis_ready() {
         gsd_source: None,
         footprint_bounds: None,
     };
-    insert_image(&conn, &legacy).expect("legacy row");
+    db.store.insert_image(&legacy).expect("legacy row");
     assert!(matches!(
-        analysis_input(&conn, legacy.id),
+        analysis_input(&db.store, legacy.id),
         Err(ImportFailure::Import(ImportError::NotAnalysisReady { .. }))
     ));
     assert_eq!(session.status, SessionStatus::Active);
@@ -2622,19 +2548,13 @@ fn write_tagged_jpeg(dir: &Path, name: &str, make: &str, model: &str, xmp: &str)
 #[test]
 fn import_applies_the_matching_drone_profile() {
     use crate::models::drone_profile::DroneProfileSource;
-    use crate::modules::module_01::drone_profile_store::{
-        migrate_drone_profile_schema, save_profile,
-    };
 
     let source_dir = tempfile::tempdir().expect("source dir");
     let library = tempfile::tempdir().expect("library");
     let db = test_db();
     let session_id = session(&db);
-    {
-        let conn = db.lock().expect("db lock");
-        migrate_drone_profile_schema(&conn).expect("profile schema");
-        save_profile(
-            &conn,
+    db.store
+        .save_drone_profile(
             "schema: aap-drone-recipe/v1
 drone: { make: Autel Robotics, model: XT705 }
 recipe:
@@ -2647,7 +2567,6 @@ recipe:
             "2026-12-12T00:00:00Z",
         )
         .expect("save profile");
-    }
     let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF><rdf:Description Camera:Yaw="300" Camera:AboveGround="+60.5"/></rdf:RDF></x:xmpmeta>"#;
     let autel = write_tagged_jpeg(
         source_dir.path(),
@@ -2659,7 +2578,7 @@ recipe:
     let other = write_tagged_jpeg(source_dir.path(), "OTHER.JPG", "Other Corp", "Z1", packet);
 
     let report = run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&[autel, other]),
@@ -2669,8 +2588,7 @@ recipe:
     .expect("import");
     assert_eq!(report.imported_image_ids.len(), 2, "{:?}", report.rejected);
 
-    let conn = db.lock().expect("db lock");
-    let images = get_images_by_session(&conn, session_id).expect("images");
+    let images = db.store.get_images_by_session(session_id).expect("images");
     let by_make = |make: &str| {
         images
             .iter()
@@ -2691,15 +2609,11 @@ fn profiles_preview_and_apply_to_an_imported_session() {
     use crate::modules::module_01::drone_profile_io::{
         apply_profiles_to_session, build_session_prompt, list_session_drones, preview_recipe,
     };
-    use crate::modules::module_01::drone_profile_store::{
-        migrate_drone_profile_schema, save_profile,
-    };
 
     let source_dir = tempfile::tempdir().expect("source dir");
     let library = tempfile::tempdir().expect("library");
     let db = test_db();
     let session_id = session(&db);
-    migrate_drone_profile_schema(&db.lock().unwrap()).expect("profile schema");
     let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:Description Camera:Yaw="300" Camera:AboveGround="+60.5" Camera:SerialNumber="SN-9"/></x:xmpmeta>"#;
     let sources_list: Vec<PathBuf> = (0..2)
         .map(|i| {
@@ -2714,7 +2628,7 @@ fn profiles_preview_and_apply_to_an_imported_session() {
         })
         .collect();
     run_import(
-        &db,
+        &db.store,
         library.path(),
         session_id,
         &sources(&sources_list),
@@ -2724,12 +2638,13 @@ fn profiles_preview_and_apply_to_an_imported_session() {
     .expect("import");
 
     // Imported before any profile: telemetry missing.
-    let drones = list_session_drones(&db.lock().unwrap(), session_id).expect("drones");
+    let drones = list_session_drones(&db.store, session_id).expect("drones");
     assert_eq!(drones.len(), 1);
     assert_eq!((drones[0].image_count, drones[0].missing_heading), (2, 2));
     assert!(drones[0].profile.is_none());
 
-    let prompt = build_session_prompt(&db, session_id, "Autel Robotics", "XT705").expect("prompt");
+    let prompt =
+        build_session_prompt(&db.store, session_id, "Autel Robotics", "XT705").expect("prompt");
     assert!(
         prompt.contains("XMP:Camera:Yaw") && !prompt.contains("SN-9"),
         "{prompt}"
@@ -2743,7 +2658,7 @@ recipe:
   - map: { from: 'XMP:Camera:AboveGround', to: relative_altitude_m }
   - map: { from: 'XMP:Camera:Missing', to: gimbal_pitch_degree }
 ```";
-    let preview = preview_recipe(&db, session_id, recipe).expect("preview");
+    let preview = preview_recipe(&db.store, session_id, recipe).expect("preview");
     assert_eq!((preview.matched_images, preview.sampled_images), (2, 2));
     // The synthetic images are 8 px wide, so 60 m altitude gives a GSD of
     // metres per pixel: the check must refuse it.
@@ -2763,26 +2678,24 @@ recipe:
         .unwrap();
     assert_eq!(notes.status, CheckStatus::Warn);
     // A dry run stores nothing.
-    assert!(
-        list_session_drones(&db.lock().unwrap(), session_id).unwrap()[0]
-            .profile
-            .is_none()
-    );
+    assert!(list_session_drones(&db.store, session_id).unwrap()[0]
+        .profile
+        .is_none());
 
-    save_profile(
-        &db.lock().unwrap(),
-        recipe,
-        DroneProfileSource::User,
-        "p1",
-        "2026-12-12T00:00:00Z",
-    )
-    .expect("save");
-    let report = apply_profiles_to_session(&db, session_id).expect("apply");
+    db.store
+        .save_drone_profile(
+            recipe,
+            DroneProfileSource::User,
+            "p1",
+            "2026-12-12T00:00:00Z",
+        )
+        .expect("save");
+    let report = apply_profiles_to_session(&db.store, session_id).expect("apply");
     assert_eq!(
         (report.updated, report.unmatched, report.unreadable),
         (2, 0, 0)
     );
-    let images = get_images_by_session(&db.lock().unwrap(), session_id).unwrap();
+    let images = db.store.get_images_by_session(session_id).unwrap();
     assert!(images
         .iter()
         .all(|i| i.heading_deg == Some(300.0) && i.relative_altitude_m == Some(60.5)));
@@ -2792,11 +2705,10 @@ recipe:
         .all(|i| i.gsd_source.as_deref() == Some("unavailable")));
     // Running it again changes nothing.
     assert_eq!(
-        apply_profiles_to_session(&db, session_id).unwrap().updated,
+        apply_profiles_to_session(&db.store, session_id)
+            .unwrap()
+            .updated,
         2
     );
-    assert_eq!(
-        get_images_by_session(&db.lock().unwrap(), session_id).unwrap(),
-        images
-    );
+    assert_eq!(db.store.get_images_by_session(session_id).unwrap(), images);
 }

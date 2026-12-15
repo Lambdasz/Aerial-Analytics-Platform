@@ -113,18 +113,15 @@ mod tests {
     fn seeded_db() -> (tempfile::TempDir, Connection) {
         let dir = tempfile::tempdir().unwrap();
         let conn = Connection::open(dir.path().join("report-test.db")).unwrap();
-        crate::modules::module_01::flight_session::migrate_image_schema(&conn).unwrap();
+        crate::modules::module_01::test_support::init_baseline_schema_for_rusqlite_tests(&conn)
+            .unwrap();
         migrate_plot_schema(&conn).unwrap();
         crate::modules::module_09::indicators::migrate_indicator_schema(&conn).unwrap();
         crate::modules::module_10::comparisons::migrate_comparison_schema(&conn).unwrap();
         crate::plugin_manager::result_store::migrate_result_schema(&conn).unwrap();
         conn.execute(
-            "CREATE TABLE IF NOT EXISTS project (id TEXT PRIMARY KEY, name TEXT)",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO project (id, name) VALUES ('p1', 'Demo & <Test>')",
+            "INSERT INTO project (id, name, created_at, updated_at)
+             VALUES ('p1', 'Demo & <Test>', '2026-01-01T00:00:00', '2026-01-01T00:00:00')",
             [],
         )
         .unwrap();

@@ -246,15 +246,16 @@
 //!   supporting symlinked image files). Pairing is not limited to files
 //!   arriving in the same import call: a candidate with no same-batch
 //!   partner is also matched against unpaired images already in the session
-//!   (`flight_session::unpaired_images_for_session` +
+//!   (`orm::SessionStore::unpaired_images_for_session` +
 //!   `image_importer::find_retroactive_sibling`), so a JPEG and its DNG
 //!   still link even when imported in two separate, later operations — the
 //!   same one-JPEG-one-DNG-per-stem ambiguity guard applies across batches
 //!   as within one.
-//! - `modules::module_01::orm` — typed SQLite queries for routine project,
-//!   session, and image commands.
-//! - `modules::module_01::flight_session` — import and session transactions
-//!   and the SQLite schema, including the crash-safe image table migration.
+//! - `modules::module_01::orm` — Diesel ORM persistence (`SessionStore`) and
+//!   `diesel_migrations` schema management for Module 1 projects, sessions,
+//!   images, blur queues, drone profiles, and startup backfills.
+//! - `modules::module_01::flight_session` — pure domain constructors and
+//!   timestamp/image helpers (`image_from_metadata`).
 //! - `modules::module_01::blur_detection` — Laplacian-variance sharpness
 //!   scoring (`compute_blur_score`) on a grayscale buffer downscaled to a
 //!   1280px long edge when the source is larger — never upscaled, since that
@@ -264,18 +265,17 @@
 //!   this codebase. `blur_score` is **not** computed during
 //!   `import_io::run_import`: the import only queues each new JPEG row (see
 //!   `blur_queue`) and the scoring runs afterwards as a background task. A
-//!   paired DNG has its score mirrored from its JPEG sibling
-//!   (`blur_queue::copy_paired_dng_scores`) once scoring ends; a standalone
-//!   DNG with no sibling is never scored, and the count is reported to the
-//!   background-task UI as a deliberate skip
-//!   (`blur_queue::standalone_dng_count`), not silently dropped.
+//!   paired DNG has its score mirrored from its JPEG sibling during session
+//!   blur finalization (`SessionStore::finalize_blur_session`) once scoring
+//!   ends; a standalone DNG with no sibling is never scored, and the count
+//!   is reported to the background-task UI as a deliberate skip
+//!   (`SessionStore::standalone_dng_count`), not silently dropped.
 //!   `is_blurry` is then re-derived for every scored image in the session in
-//!   one pass (`flight_session::reclassify_session_blur`, called when a
-//!   scoring run ends) from the session's mean/stddev z-score, falling back
-//!   to an absolute hard floor only while the session has too few scored
-//!   images for a baseline — not frozen per image at insert time, so the
-//!   flag depends only on the session's current score set, not on import
-//!   order or batch boundaries.
+//!   one pass during `finalize_blur_session` from the session's mean/stddev
+//!   z-score, falling back to an absolute hard floor only while the session
+//!   has too few scored images for a baseline — not frozen per image at
+//!   insert time, so the flag depends only on the session's current score
+//!   set, not on import order or batch boundaries.
 //! - `modules::module_01::exposure_detection` — checks for clipped highlights
 //!   and shadows in the same background pass, including JPEGs below the blur
 //!   minimum size. A one-time migration queues JPEGs missing an exposure verdict.
@@ -1034,38 +1034,19 @@ fn adopt_legacy_db(target: &std::path::Path, legacy: &std::path::Path) -> bool {
 /// in production and `Duration::ZERO` in tests; `0` in the count means the
 /// sweep was skipped (no image rows) and nothing was trashed.
 pub(crate) fn run_library_sweep(
-    db: &std::sync::Mutex<rusqlite::Connection>,
     store: &modules::module_01::orm::SessionStore,
     root: &std::path::Path,
     min_age: std::time::Duration,
 ) -> usize {
     use modules::module_01::import_io;
-    let (referenced, known_scopes) = match db.lock() {
-        // Held while both lists are read: moves and imports change files and
-        // rows under this lock.
-        Ok(_guard) => {
-            let paths = match store.all_image_paths() {
-                Ok(paths) => paths,
-                Err(err) => {
-                    eprintln!("warning: skipped the library sweep: {err}");
-                    return 0;
-                }
-            };
-            let scopes = match store.known_session_scopes() {
-                Ok(scopes) => scopes,
-                Err(err) => {
-                    eprintln!("warning: skipped the library sweep: {err}");
-                    return 0;
-                }
-            };
-            (paths, scopes)
-        }
+    let snapshot = match store.library_sweep_snapshot() {
+        Ok(snapshot) => snapshot,
         Err(err) => {
             eprintln!("warning: skipped the library sweep: {err}");
             return 0;
         }
     };
-    import_io::cleanup_orphaned_copies_older_than(&referenced, &known_scopes, root, min_age)
+    import_io::cleanup_orphaned_copies_older_than(&snapshot.paths, &snapshot.scopes, root, min_age)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1124,15 +1105,11 @@ pub fn run() {
             };
             let (db_path, db_conn) = open_app_database(db_path)?;
             eprintln!("info: database opened at '{}'", db_path.display());
+            let session_store = modules::module_01::orm::SessionStore::new(db_path.clone());
             // A schema that cannot be initialised must not stop the desktop
             // app from opening: Modules 2-11 do not need it.
-            if let Err(err) = modules::module_01::init_schema(&db_conn) {
-                eprintln!("warning: could not initialize the session/image schema: {err}");
-            }
-            if let Err(err) =
-                modules::module_01::drone_profile_store::migrate_drone_profile_schema(&db_conn)
-            {
-                eprintln!("warning: could not initialize the drone profile schema: {err}");
+            if let Err(err) = session_store.run_migrations() {
+                eprintln!("warning: could not initialize Module 1 schema: {err}");
             }
             if let Err(err) = modules::module_09::migrate_plot_schema(&db_conn) {
                 eprintln!("warning: could not initialize the plot schema: {err}");
@@ -1186,30 +1163,30 @@ pub fn run() {
                     eprintln!("info: removed {removed} stale plugin run folder(s)");
                 }
             });
+            let backfill_store = session_store.clone();
             // Rows imported before GSD was stored get it from their library
             // copy, off the startup path.
             // The heading backfill runs after it on the same thread, so the
             // library is never read by both at once.
-            let gsd_db = Arc::clone(&db);
             std::thread::spawn(move || {
-                let filled = modules::module_01::gsd_backfill::backfill_gsd(&gsd_db);
+                let filled = modules::module_01::gsd_backfill::backfill_gsd(&backfill_store);
                 if filled > 0 {
                     eprintln!("info: estimated GSD for {filled} existing image(s)");
                 }
-                let headed = modules::module_01::heading_backfill::backfill_heading(&gsd_db);
+                let headed =
+                    modules::module_01::heading_backfill::backfill_heading(&backfill_store);
                 if headed > 0 {
                     eprintln!("info: read the camera heading of {headed} existing image(s)");
                 }
             });
-            let sweep_db = Arc::clone(&db);
             let sweep_root = Arc::clone(&library_root);
-            let sweep_store = modules::module_01::orm::SessionStore::new(db_path.clone());
+            let sweep_store = session_store.clone();
 
             let state_path = plugins_dir.join(plugin_manager::models::STATE_FILE);
             let registry = init_plugin_registry_from_dir(&plugins_dir);
 
             app.manage(services::background_tasks::BackgroundTasks::default());
-            app.manage(modules::module_01::orm::SessionStore::new(db_path));
+            app.manage(session_store);
             app.manage(map_store);
             app.manage(result_store);
             app.manage(AppState {
@@ -1227,7 +1204,6 @@ pub fn run() {
             // itself when the database has no image rows.
             std::thread::spawn(move || {
                 let trashed = run_library_sweep(
-                    &sweep_db,
                     &sweep_store,
                     &sweep_root,
                     modules::module_01::import_io::ORPHAN_MIN_AGE,

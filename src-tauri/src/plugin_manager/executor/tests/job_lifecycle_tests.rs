@@ -43,9 +43,8 @@ out_path.write_text(
     let image_str = image_path.to_string_lossy().into_owned();
 
     let db_path = temp_dir.path().join("library.db");
-    let conn = rusqlite::Connection::open(&db_path).unwrap();
-    crate::modules::module_01::flight_session::init_schema(&conn).unwrap();
     let store = crate::modules::module_01::orm::SessionStore::new(db_path);
+    store.run_migrations().unwrap();
     let project = store.create_project("Proj".into(), None).unwrap();
     let flight = store
         .create_session(project.id, Some("Sess".into()))
@@ -58,7 +57,7 @@ out_path.write_text(
     );
     img.width = Some(2000);
     img.height = Some(1500);
-    crate::modules::module_01::flight_session::insert_image(&conn, &img).unwrap();
+    store.insert_image(&img).unwrap();
 
     let mut registry = PluginRegistry::new();
     registry.register(mock_plugin_bundle(

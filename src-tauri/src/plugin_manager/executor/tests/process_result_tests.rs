@@ -194,17 +194,14 @@ fn autofill_image_metadata_returns_none_when_image_table_missing() {
 
 #[test]
 fn test_autofill_image_metadata_from_sqlite_fixture() {
-    use crate::modules::module_01::flight_session::{
-        image_from_metadata, init_schema, insert_image,
-    };
+    use crate::modules::module_01::flight_session::image_from_metadata;
     use crate::modules::module_01::orm::SessionStore;
 
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("library.db");
+    let store = SessionStore::new(db_path.clone());
+    store.run_migrations().unwrap();
     let conn = rusqlite::Connection::open(&db_path).unwrap();
-    init_schema(&conn).unwrap();
-
-    let store = SessionStore::new(db_path);
     let project = store.create_project("Proj".into(), None).unwrap();
     let flight = store
         .create_session(project.id, Some("Sess".into()))
@@ -222,7 +219,7 @@ fn test_autofill_image_metadata_from_sqlite_fixture() {
     full_img.gps_altitude_m = Some(82.5);
     full_img.width = Some(4000);
     full_img.height = Some(3000);
-    insert_image(&conn, &full_img).unwrap();
+    store.insert_image(&full_img).unwrap();
 
     let sparse_img = image_from_metadata(
         uuid::Uuid::new_v4(),
@@ -230,7 +227,7 @@ fn test_autofill_image_metadata_from_sqlite_fixture() {
         "/lib/sparse.jpg".into(),
         &Default::default(),
     );
-    insert_image(&conn, &sparse_img).unwrap();
+    store.insert_image(&sparse_img).unwrap();
 
     assert_eq!(autofill_image_metadata(&store, "/lib/missing.jpg"), None);
     assert_eq!(autofill_image_metadata(&store, "/lib/sparse.jpg"), None);

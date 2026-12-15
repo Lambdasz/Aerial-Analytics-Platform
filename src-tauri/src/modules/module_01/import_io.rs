@@ -74,10 +74,8 @@ pub(crate) use trash::{
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 use itertools::{Either, Itertools};
-use rusqlite::Connection;
 use uuid::Uuid;
 
 use crate::models::image::{
@@ -88,17 +86,12 @@ use crate::models::Image;
 use crate::plugin_manager::error::CommandError;
 use crate::plugin_manager::payload::ImageMetadata as PluginImageMetadata;
 
-use super::blur_queue;
-use super::drone_profile_store::load_prepared_profiles;
 use super::error::SessionError;
-use super::flight_session::{
-    get_image, get_session, known_hashes_for_project, unpaired_images_for_session,
-};
 use super::image_importer::{
     classify_file, find_retroactive_sibling, folding_for_os, import_images, pair_raw_siblings,
 };
-use super::lock_db;
 use super::metadata_extractor::to_plugin_metadata;
+use super::orm::SessionStore;
 use super::thumbnail;
 
 /// Read/write chunk size for hashing and copying.
@@ -213,17 +206,14 @@ pub(crate) fn is_library_copy(library_root: &Path, path: &Path) -> bool {
 /// files that cannot be staged, copied, or recorded are reported in the
 /// result's `rejected` list, not as an error.
 pub(crate) fn run_import(
-    db: &Mutex<Connection>,
+    store: &SessionStore,
     library_root: &Path,
     session_id: Uuid,
     sources: &[String],
     from_folder: bool,
     mut on_progress: impl FnMut(usize, usize, &str),
 ) -> Result<ImportReport, ImportFailure> {
-    let session = {
-        let conn = lock_db(db)?;
-        get_session(&conn, session_id)?
-    };
+    let session = store.get_session(session_id)?;
     let dest_dir = session_images_dir(
         library_root,
         &session.project_id.to_string(),
@@ -261,10 +251,7 @@ pub(crate) fn run_import(
         },
         candidates,
     };
-    let known = {
-        let conn = lock_db(db)?;
-        known_hashes_for_project(&conn, session.project_id)?
-    };
+    let known = store.known_hashes_for_project(session.project_id)?;
     let planned = import_images(&request, &known)?;
     let report = ImportReport {
         warnings,
@@ -277,7 +264,7 @@ pub(crate) fn run_import(
     let thumbs_dir = library_root.join(".thumbs");
 
     import_planned(
-        db,
+        store,
         &thumbs_dir,
         &dest_dir,
         session_id,
@@ -297,9 +284,9 @@ pub(crate) fn run_import(
 /// detached thread, so decoding them never holds the import open. Blur
 /// scores are not computed here; every inserted row is queued for the
 /// background task instead, inside the insert transaction
-/// ([`super::flight_session::insert_images_and_recalculate`]).
+/// ([`super::orm::SessionStore::insert_images_and_recalculate`]).
 fn import_planned(
-    db: &Mutex<Connection>,
+    store: &SessionStore,
     thumbs_dir: &Path,
     dest_dir: &Path,
     session_id: Uuid,
@@ -347,23 +334,17 @@ fn import_planned(
     // A stored sibling can match only a candidate with the same folded stem
     // and the opposite format. The matcher skips ambiguous stems in the batch,
     // so a stored sibling can have at most one claimant.
-    let retroactive_candidates = lock_db(db)
-        .and_then(|conn| unpaired_images_for_session(&conn, session_id))
+    let retroactive_candidates = store
+        .unpaired_images_for_session(session_id)
         .unwrap_or_else(|err| {
             eprintln!("warning: retroactive dng/jpeg pairing disabled for this import: {err}");
             Vec::new()
         });
     // Drone recipes are read once per import. Best-effort: without them the
     // import behaves as it did before profiles existed.
-    let profiles = match lock_db(db) {
-        Ok(conn) => load_prepared_profiles(&conn),
-        Err(err) => {
-            eprintln!("warning: drone profiles not applied to this import: {err}");
-            Vec::new()
-        }
-    };
+    let profiles = store.load_prepared_drone_profiles();
 
-    let scope = ImportScope::new(db, dest_dir, session_id, &profiles);
+    let scope = ImportScope::new(store, dest_dir, session_id, &profiles);
 
     let outcomes = work.into_iter().flat_map(|candidate| {
         let partner = partner_of
@@ -414,17 +395,14 @@ fn import_planned(
     // Imported rows queue finalization inside their insert transaction. Try
     // the pass now so healthy imports immediately expose mirrored scores;
     // failures leave the durable marker for startup or explicit retry.
-    match lock_db(db) {
-        Ok(conn) => match blur_queue::finalization_pending(&conn, session_id) {
-            Ok(true) => {
-                if let Err(err) = blur_queue::finalize_session(&conn, session_id) {
-                    eprintln!("warning: could not finalize session blur state: {err}");
-                }
+    match store.blur_finalization_pending(session_id) {
+        Ok(true) => {
+            if let Err(err) = store.finalize_blur_session(session_id) {
+                eprintln!("warning: could not finalize session blur state: {err}");
             }
-            Ok(false) => {}
-            Err(err) => eprintln!("warning: could not inspect blur finalization: {err}"),
-        },
-        Err(_) => eprintln!("warning: could not finalize session blur state: db lock"),
+        }
+        Ok(false) => {}
+        Err(err) => eprintln!("warning: could not inspect blur finalization: {err}"),
     }
 
     let candidate_image_ids: std::collections::HashMap<_, _> = imported
@@ -479,9 +457,9 @@ fn import_planned(
 /// batch. Kept as its own function so the worker can be tested without the
 /// scheduling race of an actual thread.
 fn warm_imported_thumbnails(dest_paths: Vec<PathBuf>, thumbs_dir: PathBuf) {
-    for dest in &dest_paths {
+    dest_paths.iter().for_each(|dest| {
         thumbnail::warm_thumbnail(dest, &thumbs_dir);
-    }
+    });
 }
 
 /// Minimum age before an unreferenced file is treated as an orphan.
@@ -543,15 +521,15 @@ pub(crate) fn plugin_projection(image: &Image) -> PluginImageMetadata {
 ///
 /// Impure — reads the image row(s).
 pub(crate) fn analysis_input(
-    conn: &Connection,
+    store: &SessionStore,
     image_id: Uuid,
 ) -> Result<PluginImageMetadata, ImportFailure> {
-    let image = get_image(conn, image_id)?;
+    let image = store.get_image(image_id)?;
     match (
         image.format.as_deref().and_then(ImageFormat::from_db),
         image.raw_sibling_id,
     ) {
-        (Some(ImageFormat::Dng), Some(sibling_id)) => match get_image(conn, sibling_id) {
+        (Some(ImageFormat::Dng), Some(sibling_id)) => match store.get_image(sibling_id) {
             Ok(sibling) => Ok(plugin_projection(&sibling)),
             // A dangling sibling means the JPEG is gone; the DNG is just as
             // unusable as one that never had a sibling. Reporting

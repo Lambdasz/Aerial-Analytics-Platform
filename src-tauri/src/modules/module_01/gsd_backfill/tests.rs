@@ -1,12 +1,18 @@
 use super::*;
-use crate::modules::module_01::flight_session::{image_from_metadata, init_schema, insert_image};
-use crate::modules::module_01::test_support::{seed_project, seed_session};
+use crate::modules::module_01::flight_session::image_from_metadata;
 use uuid::Uuid;
 
-fn memory_db() -> Connection {
-    let conn = Connection::open_in_memory().expect("in-memory db");
-    init_schema(&conn).expect("init schema");
-    conn
+struct TestDb {
+    _dir: tempfile::TempDir,
+    store: SessionStore,
+}
+
+fn test_db() -> TestDb {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("gsd_backfill.db");
+    let store = SessionStore::new(path);
+    store.run_migrations().expect("migrations");
+    TestDb { _dir: dir, store }
 }
 
 fn drone_metadata() -> ImageMetadata {
@@ -37,9 +43,9 @@ fn update_without_altitude_is_marked_unavailable() {
 
 #[test]
 fn import_stores_gsd_and_backfill_only_touches_legacy_rows() {
-    let conn = memory_db();
-    let project = seed_project(&conn, "p".into(), None).unwrap();
-    let session = seed_session(&conn, project.id, None).unwrap();
+    let env = test_db();
+    let project = env.store.create_project("p".into(), None).unwrap();
+    let session = env.store.create_session(project.id, None).unwrap();
 
     let fresh = image_from_metadata(
         Uuid::new_v4(),
@@ -48,31 +54,30 @@ fn import_stores_gsd_and_backfill_only_touches_legacy_rows() {
         &drone_metadata(),
     );
     assert_eq!(fresh.gsd_source.as_deref(), Some("focal_35mm"));
-    insert_image(&conn, &fresh).unwrap();
+    env.store.insert_image(&fresh).unwrap();
 
-    let mut legacy = image_from_metadata(
-        Uuid::new_v4(),
-        session.id,
-        "/lib/b.jpg".into(),
-        &ImageMetadata::default(),
-    );
-    legacy.gsd_source = None;
-    insert_image(&conn, &legacy).unwrap();
+    let legacy = crate::models::Image {
+        gsd_source: None,
+        ..image_from_metadata(
+            Uuid::new_v4(),
+            session.id,
+            "/lib/b.jpg".into(),
+            &ImageMetadata::default(),
+        )
+    };
+    env.store.insert_image(&legacy).unwrap();
 
-    let pending = pending_rows(&conn).unwrap();
+    let pending = env.store.pending_gsd_rows().unwrap();
     assert_eq!(
         pending,
         vec![(legacy.id.to_string(), "/lib/b.jpg".to_string())]
     );
 
-    apply_update(
-        &conn,
-        &legacy.id.to_string(),
-        &gsd_update(&drone_metadata()),
-    )
-    .unwrap();
-    assert!(pending_rows(&conn).unwrap().is_empty());
-    let stored = crate::modules::module_01::get_image(&conn, legacy.id).unwrap();
+    env.store
+        .apply_gsd_update(&legacy.id.to_string(), &gsd_update(&drone_metadata()))
+        .unwrap();
+    assert!(env.store.pending_gsd_rows().unwrap().is_empty());
+    let stored = env.store.get_image(legacy.id).unwrap();
     assert_eq!(stored.gsd_source.as_deref(), Some("focal_35mm"));
     assert_eq!(stored.focal_length_35mm, Some(24));
     assert!(stored.gsd_m.is_some());
@@ -80,19 +85,20 @@ fn import_stores_gsd_and_backfill_only_touches_legacy_rows() {
 
 #[test]
 fn backfill_leaves_rows_with_missing_files_pending() {
-    let conn = memory_db();
-    let project = seed_project(&conn, "p".into(), None).unwrap();
-    let session = seed_session(&conn, project.id, None).unwrap();
-    let mut legacy = image_from_metadata(
-        Uuid::new_v4(),
-        session.id,
-        "/definitely/missing.jpg".into(),
-        &ImageMetadata::default(),
-    );
-    legacy.gsd_source = None;
-    insert_image(&conn, &legacy).unwrap();
+    let env = test_db();
+    let project = env.store.create_project("p".into(), None).unwrap();
+    let session = env.store.create_session(project.id, None).unwrap();
+    let legacy = crate::models::Image {
+        gsd_source: None,
+        ..image_from_metadata(
+            Uuid::new_v4(),
+            session.id,
+            "/definitely/missing.jpg".into(),
+            &ImageMetadata::default(),
+        )
+    };
+    env.store.insert_image(&legacy).unwrap();
 
-    let db = Mutex::new(conn);
-    assert_eq!(backfill_gsd(&db), 0);
-    assert_eq!(pending_rows(&db.lock().unwrap()).unwrap().len(), 1);
+    assert_eq!(backfill_gsd(&env.store), 0);
+    assert_eq!(env.store.pending_gsd_rows().unwrap().len(), 1);
 }

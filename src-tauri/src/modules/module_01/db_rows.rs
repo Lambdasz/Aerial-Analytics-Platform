@@ -4,11 +4,11 @@ use diesel::deserialize::{self, FromSql};
 use diesel::sql_types::{is_nullable::NotNull, BigInt, Double, Nullable, SqlType, Text};
 use diesel::sqlite::{Sqlite, SqliteType, SqliteValue};
 use diesel::{Queryable, Selectable};
-use rusqlite::Row;
 use uuid::Uuid;
 
 use crate::models::{Image, Project, Session, SessionStatus};
 
+use super::error::SessionError;
 use super::flight_session::naive_from_db;
 use super::orm::schema;
 
@@ -93,17 +93,7 @@ pub(super) struct StoredProject {
 }
 
 impl StoredProject {
-    pub(super) fn from_sqlite(row: &Row) -> rusqlite::Result<Self> {
-        Ok(Self {
-            id: row.get(0)?,
-            name: row.get(1)?,
-            description: row.get(2)?,
-            created_at: row.get(3)?,
-            updated_at: row.get(4)?,
-        })
-    }
-
-    pub(super) fn into_model(self) -> rusqlite::Result<Project> {
+    pub(super) fn into_model(self) -> Result<Project, SessionError> {
         let Self {
             id,
             name,
@@ -113,16 +103,11 @@ impl StoredProject {
         } = self;
 
         Ok(Project {
-            id: Uuid::parse_str(&id)
-                .map_err(|e| conversion_err(0, rusqlite::types::Type::Text, e))?,
+            id: Uuid::parse_str(&id).map_err(decode_err)?,
             name,
             description,
-            created_at: created_at
-                .parse()
-                .map_err(|e| conversion_err(3, rusqlite::types::Type::Text, e))?,
-            updated_at: updated_at
-                .parse()
-                .map_err(|e| conversion_err(4, rusqlite::types::Type::Text, e))?,
+            created_at: created_at.parse().map_err(decode_err)?,
+            updated_at: updated_at.parse().map_err(decode_err)?,
         })
     }
 }
@@ -150,20 +135,7 @@ pub(super) struct StoredSession {
 }
 
 impl StoredSession {
-    pub(super) fn from_sqlite(row: &Row) -> rusqlite::Result<Self> {
-        Ok(Self {
-            id: row.get(0)?,
-            project_id: row.get(1)?,
-            name: row.get(2)?,
-            date_start: row.get(3)?,
-            date_end: row.get(4)?,
-            status: row.get(5)?,
-            created_at: row.get(6)?,
-            updated_at: row.get(7)?,
-        })
-    }
-
-    pub(super) fn into_model(self) -> rusqlite::Result<Session> {
+    pub(super) fn into_model(self) -> Result<Session, SessionError> {
         let Self {
             id,
             project_id,
@@ -176,39 +148,23 @@ impl StoredSession {
         } = self;
 
         Ok(Session {
-            id: Uuid::parse_str(&id)
-                .map_err(|err| conversion_err(0, rusqlite::types::Type::Text, err))?,
-            project_id: Uuid::parse_str(&project_id)
-                .map_err(|err| conversion_err(1, rusqlite::types::Type::Text, err))?,
+            id: Uuid::parse_str(&id).map_err(decode_err)?,
+            project_id: Uuid::parse_str(&project_id).map_err(decode_err)?,
             name,
             date_start: date_start
-                .map(|value| {
-                    naive_from_db(&value)
-                        .map_err(|e| conversion_err(3, rusqlite::types::Type::Text, e))
-                })
+                .map(|value| naive_from_db(&value).map_err(decode_err))
                 .transpose()?,
             date_end: date_end
-                .map(|value| {
-                    naive_from_db(&value)
-                        .map_err(|e| conversion_err(4, rusqlite::types::Type::Text, e))
-                })
+                .map(|value| naive_from_db(&value).map_err(decode_err))
                 .transpose()?,
             status: SessionStatus::from_db(&status).ok_or_else(|| {
-                conversion_err(
-                    5,
-                    rusqlite::types::Type::Text,
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        format!("unknown session status {status:?}"),
-                    ),
-                )
+                decode_err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("unknown session status {status:?}"),
+                ))
             })?,
-            created_at: created_at
-                .parse()
-                .map_err(|e| conversion_err(6, rusqlite::types::Type::Text, e))?,
-            updated_at: updated_at
-                .parse()
-                .map_err(|e| conversion_err(7, rusqlite::types::Type::Text, e))?,
+            created_at: created_at.parse().map_err(decode_err)?,
+            updated_at: updated_at.parse().map_err(decode_err)?,
         })
     }
 }
@@ -272,38 +228,7 @@ pub(super) struct StoredImage {
 }
 
 impl StoredImage {
-    pub(super) fn from_sqlite(row: &Row) -> rusqlite::Result<Self> {
-        Ok(Self {
-            id: row.get(0)?,
-            session_id: row.get(1)?,
-            file_path: row.get(2)?,
-            location_lat: row.get(3)?,
-            location_lon: row.get(4)?,
-            captured_at: row.get(5)?,
-            gps_altitude_m: row.get(6)?,
-            width: row.get(7)?,
-            height: row.get(8)?,
-            format: row.get(9)?,
-            make: row.get(10)?,
-            camera_model: row.get(11)?,
-            source_path: row.get(12)?,
-            content_hash: row.get(13)?,
-            file_size: row.get(14)?,
-            raw_sibling_id: row.get(15)?,
-            analysis_ready: row.get(16)?,
-            blur_score: row.get(17)?,
-            is_blurry: row.get(18)?,
-            heading_deg: row.get(19)?,
-            exposure_status: row.get(20)?,
-            focal_length_mm: row.get(21)?,
-            focal_length_35mm: row.get(22)?,
-            relative_altitude_m: row.get(23)?,
-            gsd_m: row.get(24)?,
-            gsd_source: row.get(25)?,
-        })
-    }
-
-    pub(super) fn into_model(self) -> rusqlite::Result<Image> {
+    pub(super) fn into_model(self) -> Result<Image, SessionError> {
         let Self {
             id,
             session_id,
@@ -334,47 +259,32 @@ impl StoredImage {
         } = self;
 
         let captured_at = captured_at
-            .map(|s| {
-                naive_from_db(&s).map_err(|e| conversion_err(5, rusqlite::types::Type::Text, e))
-            })
+            .map(|s| naive_from_db(&s).map_err(decode_err))
             .transpose()?;
         // Width/height are written by `insert_image` from `u32`, so any stored
         // value outside `u32` range is corrupt data, not a missing value.
         let width = width
-            .map(|v| {
-                u32::try_from(v).map_err(|e| conversion_err(7, rusqlite::types::Type::Integer, e))
-            })
+            .map(|v| u32::try_from(v).map_err(decode_err))
             .transpose()?;
         let height = height
-            .map(|v| {
-                u32::try_from(v).map_err(|e| conversion_err(8, rusqlite::types::Type::Integer, e))
-            })
+            .map(|v| u32::try_from(v).map_err(decode_err))
             .transpose()?;
         // Written from `u64`; a negative or non-representable value is corruption.
         let file_size = file_size
-            .map(|v| {
-                u64::try_from(v).map_err(|e| conversion_err(14, rusqlite::types::Type::Integer, e))
-            })
+            .map(|v| u64::try_from(v).map_err(decode_err))
             .transpose()?;
         let raw_sibling_id = raw_sibling_id
-            .map(|raw| {
-                Uuid::parse_str(&raw)
-                    .map_err(|e| conversion_err(15, rusqlite::types::Type::Text, e))
-            })
+            .map(|raw| Uuid::parse_str(&raw).map_err(decode_err))
             .transpose()?;
         // Stored as 0/1; anything else is not a boolean this code wrote.
         let analysis_ready = analysis_ready
             .map(|v| match v {
                 0 => Ok(false),
                 1 => Ok(true),
-                other => Err(conversion_err(
-                    16,
-                    rusqlite::types::Type::Integer,
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        format!("analysis_ready must be 0 or 1, found {other}"),
-                    ),
-                )),
+                other => Err(decode_err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("analysis_ready must be 0 or 1, found {other}"),
+                ))),
             })
             .transpose()?;
         // Stored as 0/1; anything else is not a boolean this code wrote.
@@ -382,22 +292,16 @@ impl StoredImage {
             .map(|v| match v {
                 0 => Ok(false),
                 1 => Ok(true),
-                other => Err(conversion_err(
-                    18,
-                    rusqlite::types::Type::Integer,
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        format!("is_blurry must be 0 or 1, found {other}"),
-                    ),
-                )),
+                other => Err(decode_err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("is_blurry must be 0 or 1, found {other}"),
+                ))),
             })
             .transpose()?;
 
         Ok(super::footprint::with_footprint(Image {
-            id: Uuid::parse_str(&id)
-                .map_err(|err| conversion_err(0, rusqlite::types::Type::Text, err))?,
-            session_id: Uuid::parse_str(&session_id)
-                .map_err(|err| conversion_err(1, rusqlite::types::Type::Text, err))?,
+            id: Uuid::parse_str(&id).map_err(decode_err)?,
+            session_id: Uuid::parse_str(&session_id).map_err(decode_err)?,
             file_path,
             location_lat,
             location_lon,
@@ -429,13 +333,8 @@ impl StoredImage {
     }
 }
 
-/// Wraps a parse error (UUID or `NaiveDateTime`) as a proper
-/// `rusqlite::Error::FromSqlConversionFailure` for a given column, so
-/// callers get a real `rusqlite::Error` instead of a made-up variant.
-fn conversion_err(
-    col: usize,
-    ty: rusqlite::types::Type,
-    err: impl std::error::Error + Send + Sync + 'static,
-) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(col, ty, Box::new(err))
+/// Wraps a field parse/range failure as a Diesel deserialization error so
+/// callers still receive `SessionError::code() == "DB_ERROR"`.
+fn decode_err(err: impl std::error::Error + Send + Sync + 'static) -> SessionError {
+    SessionError::Orm(diesel::result::Error::DeserializationError(Box::new(err)))
 }

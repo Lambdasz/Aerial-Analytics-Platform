@@ -12,7 +12,7 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use aerial_analytics_platform_lib::models::Image;
-use aerial_analytics_platform_lib::modules::module_01::{flight_session, SessionStore};
+use aerial_analytics_platform_lib::modules::module_01::SessionStore;
 use aerial_analytics_platform_lib::modules::module_09::{indicators, plots};
 use aerial_analytics_platform_lib::modules::module_10::analysis::ImageObservation;
 use aerial_analytics_platform_lib::modules::module_10::comparisons;
@@ -31,14 +31,14 @@ pub struct TestEnv {
 pub fn create_test_env() -> TestEnv {
     let root = tempfile::tempdir().expect("tempdir created");
     let db_path = root.path().join("test_aerial.db");
+    let store = SessionStore::new(db_path.clone());
+    store.run_migrations().expect("m1 schema");
     let conn = Connection::open(&db_path).expect("scratch sqlite opened");
-    flight_session::init_schema(&conn).expect("m1 schema");
     plots::migrate_plot_schema(&conn).expect("m9 plots");
     indicators::migrate_indicator_schema(&conn).expect("m9 indicators");
     comparisons::migrate_comparison_schema(&conn).expect("m10 comparisons");
     result_store::migrate_result_schema(&conn).expect("m2 result_store");
 
-    let store = SessionStore::new(db_path);
     let state = AppState {
         plugins: Arc::new(RwLock::new(PluginRegistry::new())),
         jobs: Arc::new(RwLock::new(ActiveJobTracker::new())),

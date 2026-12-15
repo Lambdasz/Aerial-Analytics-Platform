@@ -17,12 +17,11 @@
 //! # DNG is never decoded here
 //!
 //! The background task scores JPEGs. A DNG's score is either mirrored
-//! from its paired JPEG
-//! sibling (`super::blur_queue::copy_paired_dng_scores`) or, for a
-//! standalone DNG with no sibling, left absent entirely — see
-//! [`super::flight_session::reclassify_session_blur`] and
-//! `super::blur_queue::standalone_dng_count`, which reports the skip to
-//! the background-task UI.
+//! from its paired JPEG sibling during session blur finalization
+//! (`super::orm::SessionStore::finalize_blur_session`) or, for a standalone
+//! DNG with no sibling, left absent entirely — see
+//! `super::orm::SessionStore::standalone_dng_count`, which reports the skip
+//! to the background-task UI.
 //!
 //! # Why session-relative, not a single global threshold
 //!
@@ -41,7 +40,7 @@
 //! # Why classification is a whole-session pass, not per-image at insert time
 //!
 //! A background worker scores each queued JPEG once. After scoring,
-//! [`super::flight_session::reclassify_session_blur`] derives the flags
+//! `SessionStore::finalize_blur_session` reclassifies the flags
 //! from the session's current scores so import order cannot affect them.
 
 use image::GrayImage;
@@ -104,54 +103,56 @@ pub(crate) const MIN_SESSION_SAMPLE_FOR_RELATIVE: usize = 5;
 /// direct, unclamped indexing into the raw buffer; only the border actually
 /// needs the clamped lookup, since its window can run off the edge.
 pub(crate) fn compute_blur_score(gray: &GrayImage) -> f64 {
-    let (width, height) = gray.dimensions();
-    if width == 0 || height == 0 {
-        return 0.0;
+    match gray.dimensions() {
+        (0, _) | (_, 0) => 0.0,
+        (width, height) => {
+            let buf = gray.as_raw();
+            let w = width as usize;
+            let h = height as usize;
+
+            // Clamped lookup for the border, where a neighbour can run off the edge.
+            let pixel = |x: i64, y: i64| -> f64 {
+                let x = x.clamp(0, i64::from(width) - 1) as usize;
+                let y = y.clamp(0, i64::from(height) - 1) as usize;
+                f64::from(buf[y * w + x])
+            };
+            // Standard 3x3 Laplacian kernel: [[0,1,0],[1,-4,1],[0,1,0]].
+            let laplacian_at = |x: i64, y: i64| -> f64 {
+                pixel(x, y - 1) + pixel(x, y + 1) + pixel(x - 1, y) + pixel(x + 1, y)
+                    - 4.0 * pixel(x, y)
+            };
+
+            // The interior can index the raw buffer directly, without clamping.
+            let interior = (1..h.saturating_sub(1)).flat_map(|y| {
+                let row = y * w;
+                (1..w.saturating_sub(1)).map(move |x| {
+                    f64::from(buf[row - w + x])
+                        + f64::from(buf[row + w + x])
+                        + f64::from(buf[row + x - 1])
+                        + f64::from(buf[row + x + 1])
+                        - 4.0 * f64::from(buf[row + x])
+                })
+            });
+
+            // Visit each border pixel once, including on single-row or single-column images.
+            let horizontal_edges = (0..i64::from(width)).flat_map(|x| {
+                let top = laplacian_at(x, 0);
+                let bottom = (height > 1).then(|| laplacian_at(x, i64::from(height) - 1));
+                std::iter::once(top).chain(bottom)
+            });
+            let vertical_edges = (1..i64::from(height) - 1).flat_map(|y| {
+                let left = laplacian_at(0, y);
+                let right = (width > 1).then(|| laplacian_at(i64::from(width) - 1, y));
+                std::iter::once(left).chain(right)
+            });
+
+            interior
+                .chain(horizontal_edges)
+                .chain(vertical_edges)
+                .fold(Welford::default(), Welford::with_sample)
+                .population_variance()
+        }
     }
-    let buf = gray.as_raw();
-    let w = width as usize;
-    let h = height as usize;
-
-    // Clamped lookup for the border, where a neighbour can run off the edge.
-    let pixel = |x: i64, y: i64| -> f64 {
-        let x = x.clamp(0, width as i64 - 1) as usize;
-        let y = y.clamp(0, height as i64 - 1) as usize;
-        f64::from(buf[y * w + x])
-    };
-    // Standard 3x3 Laplacian kernel: [[0,1,0],[1,-4,1],[0,1,0]].
-    let laplacian_at = |x: i64, y: i64| -> f64 {
-        pixel(x, y - 1) + pixel(x, y + 1) + pixel(x - 1, y) + pixel(x + 1, y) - 4.0 * pixel(x, y)
-    };
-
-    // The interior can index the raw buffer directly, without clamping.
-    let interior = (1..h - 1).flat_map(|y| {
-        let row = y * w;
-        (1..w - 1).map(move |x| {
-            f64::from(buf[row - w + x])
-                + f64::from(buf[row + w + x])
-                + f64::from(buf[row + x - 1])
-                + f64::from(buf[row + x + 1])
-                - 4.0 * f64::from(buf[row + x])
-        })
-    });
-
-    // Visit each border pixel once, including on single-row or single-column images.
-    let horizontal_edges = (0..i64::from(width)).flat_map(|x| {
-        let top = laplacian_at(x, 0);
-        let bottom = (height > 1).then(|| laplacian_at(x, i64::from(height) - 1));
-        std::iter::once(top).chain(bottom)
-    });
-    let vertical_edges = (1..i64::from(height) - 1).flat_map(|y| {
-        let left = laplacian_at(0, y);
-        let right = (width > 1).then(|| laplacian_at(i64::from(width) - 1, y));
-        std::iter::once(left).chain(right)
-    });
-
-    let stats = interior
-        .chain(horizontal_edges)
-        .chain(vertical_edges)
-        .fold(Welford::default(), Welford::with_sample);
-    stats.population_variance()
 }
 
 /// Welford's one-pass variance updates the mean for each sample and adds
@@ -176,10 +177,9 @@ impl Welford {
     /// Population variance (divide by `n`, matching the old two-pass
     /// `variance` helper this replaces). `0.0` for fewer than 2 samples.
     fn population_variance(&self) -> f64 {
-        if self.count < 2 {
-            0.0
-        } else {
-            self.m2 / self.count as f64
+        match self.count {
+            0 | 1 => 0.0,
+            count => self.m2 / count as f64,
         }
     }
 }
@@ -195,21 +195,15 @@ pub(crate) struct ImageScores {
 /// Computes quality scores from decoded pixels.
 pub(super) fn score_decoded_image(decoded: &image::DynamicImage) -> ImageScores {
     let exposure = super::exposure_detection::classify_exposure(&decoded.to_luma8());
-    if !meets_scoring_size(decoded.width(), decoded.height()) {
-        return ImageScores {
-            blur: None,
-            exposure,
-        };
-    }
-    let resized = decoded.resize(
-        BLUR_SCORE_LONG_EDGE_PX,
-        BLUR_SCORE_LONG_EDGE_PX,
-        image::imageops::FilterType::Triangle,
-    );
-    ImageScores {
-        blur: Some(compute_blur_score(&resized.to_luma8())),
-        exposure,
-    }
+    let blur = meets_scoring_size(decoded.width(), decoded.height()).then(|| {
+        let resized = decoded.resize(
+            BLUR_SCORE_LONG_EDGE_PX,
+            BLUR_SCORE_LONG_EDGE_PX,
+            image::imageops::FilterType::Triangle,
+        );
+        compute_blur_score(&resized.to_luma8())
+    });
+    ImageScores { blur, exposure }
 }
 
 /// Whether a decoded image's long edge is already at or above
@@ -242,8 +236,8 @@ pub struct SessionBlurStats {
 /// function is O(n) — unlike recomputing a fresh mean/variance over a
 /// freshly collected "every other element" slice per index, which is
 /// O(n²). That used to cost ~368ms for a 3000-score session in a debug
-/// build of [`super::flight_session::reclassify_session_blur`], run under
-/// its write lock on every import.
+/// build of session blur reclassification, run under
+/// `SessionStore`'s write lock on every import.
 ///
 /// Centre the scores before summing to reduce cancellation when large scores
 /// are close together. Remove the candidate's contribution from both sums,
@@ -256,46 +250,46 @@ pub struct SessionBlurStats {
 /// Pure, total (never fails).
 pub(crate) fn leave_one_out_stats(scores: &[f64]) -> Vec<SessionBlurStats> {
     match scores.len() {
-        0 => return Vec::new(),
-        1 => {
-            return vec![SessionBlurStats {
-                mean: 0.0,
-                stddev: 0.0,
-                sample_count: 0,
-            }];
+        0 => Vec::new(),
+        1 => vec![SessionBlurStats {
+            mean: 0.0,
+            stddev: 0.0,
+            sample_count: 0,
+        }],
+        len => {
+            let shift = scores.iter().sum::<f64>() / len as f64;
+            let (sum_shifted, sum_sq_shifted) =
+                scores.iter().fold((0.0, 0.0), |(sum, sum_sq), score| {
+                    let delta = score - shift;
+                    (sum + delta, sum_sq + delta * delta)
+                });
+
+            let other_count = len - 1;
+            let divisor = other_count as f64;
+            scores
+                .iter()
+                .map(|score| {
+                    let delta = score - shift;
+                    let mean_shifted = (sum_shifted - delta) / divisor;
+                    let variance = ((sum_sq_shifted - delta * delta) / divisor
+                        - mean_shifted * mean_shifted)
+                        .max(0.0);
+                    SessionBlurStats {
+                        mean: mean_shifted + shift,
+                        stddev: variance.sqrt(),
+                        sample_count: other_count,
+                    }
+                })
+                .collect()
         }
-        _ => {}
     }
-
-    let shift = scores.iter().sum::<f64>() / scores.len() as f64;
-    let (sum_shifted, sum_sq_shifted) = scores.iter().fold((0.0, 0.0), |(sum, sum_sq), score| {
-        let delta = score - shift;
-        (sum + delta, sum_sq + delta * delta)
-    });
-
-    let other_count = scores.len() - 1;
-    let divisor = other_count as f64;
-    scores
-        .iter()
-        .map(|score| {
-            let delta = score - shift;
-            let mean_shifted = (sum_shifted - delta) / divisor;
-            let variance =
-                ((sum_sq_shifted - delta * delta) / divisor - mean_shifted * mean_shifted).max(0.0);
-            SessionBlurStats {
-                mean: mean_shifted + shift,
-                stddev: variance.sqrt(),
-                sample_count: other_count,
-            }
-        })
-        .collect()
 }
 
 /// Classifies one raw score as blurry, given its session's baseline stats.
 ///
 /// `stats` must be built from the *other* scored images in the session,
 /// excluding `raw_score` itself — see
-/// [`super::flight_session::reclassify_session_blur`], which computes this
+/// `SessionStore::finalize_blur_session`, which computes this
 /// leave-one-out baseline for every row. Including the candidate in its own
 /// mean and standard deviation pulls its z-score toward zero and can hide
 /// outliers in small sessions. The NIST handbook explains this limitation
@@ -315,27 +309,60 @@ pub(crate) fn leave_one_out_stats(scores: &[f64]) -> Vec<SessionBlurStats> {
 /// # Purity
 ///
 /// Pure, total.
+/// Rule selected for judging a single image's blur score against its session.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ClassificationRule {
+    /// No reliable session baseline yet: compare directly against `hard_floor`.
+    HardFloor(f64),
+    /// Reliable baseline available: compare the score's z-score to `threshold`.
+    RelativeZScore {
+        mean: f64,
+        stddev: f64,
+        threshold: f64,
+    },
+}
+
+impl ClassificationRule {
+    fn for_baseline(stats: &SessionBlurStats, hard_floor: f64, z_threshold: f64) -> Self {
+        if stats.sample_count < MIN_SESSION_SAMPLE_FOR_RELATIVE
+            || stats.stddev <= stats.mean.abs() * 1e-9
+        {
+            Self::HardFloor(hard_floor)
+        } else {
+            Self::RelativeZScore {
+                mean: stats.mean,
+                stddev: stats.stddev,
+                threshold: z_threshold,
+            }
+        }
+    }
+
+    fn is_blurry(self, raw_score: f64) -> bool {
+        match self {
+            Self::HardFloor(floor) => raw_score < floor,
+            Self::RelativeZScore {
+                mean,
+                stddev,
+                threshold,
+            } => (raw_score - mean) / stddev < threshold,
+        }
+    }
+}
+
 pub(crate) fn classify_blur(
     raw_score: f64,
     stats: &SessionBlurStats,
     hard_floor: f64,
     z_threshold: f64,
 ) -> bool {
-    if stats.sample_count < MIN_SESSION_SAMPLE_FOR_RELATIVE
-        || stats.stddev <= stats.mean.abs() * 1e-9
-    {
-        // No meaningful baseline yet: the absolute floor is the only signal
-        // available.
-        return raw_score < hard_floor;
-    }
-    (raw_score - stats.mean) / stats.stddev < z_threshold
+    ClassificationRule::for_baseline(stats, hard_floor, z_threshold).is_blurry(raw_score)
 }
 
 /// Classifies `score` against already-computed baseline stats with the
 /// module's thresholds. Thin wrapper around `classify_blur` for callers
 /// that already have a [`SessionBlurStats`] on hand — the session-wide
 /// reclassification pass in
-/// [`super::flight_session::reclassify_session_blur`] derives its
+/// `orm::blur_queue` derives its
 /// leave-one-out stats algebraically from a running sum/sum-of-squares
 /// rather than collecting a baseline `Vec` per row, so it has no slice to
 /// pass to a batch statistics function.

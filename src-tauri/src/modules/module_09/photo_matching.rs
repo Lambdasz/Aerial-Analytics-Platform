@@ -698,14 +698,15 @@ mod tests {
 
     #[test]
     fn plots_are_matched_to_the_session_photos_read_through_module_1() {
-        use crate::modules::module_01::flight_session::{init_schema, insert_image};
-        use crate::modules::module_01::test_support::{seed_project, seed_session};
+        use crate::modules::module_01::test_support::{
+            init_baseline_schema_for_rusqlite_tests, seed_image, seed_project, seed_session,
+        };
         use crate::modules::module_09::plots::{
             insert_plot, migrate_plot_schema, polygon_from_geometry,
         };
 
         let (conn, _dir) = crate::modules::module_09::db_io::test_db().into_parts();
-        init_schema(&conn).unwrap();
+        init_baseline_schema_for_rusqlite_tests(&conn).unwrap();
         migrate_plot_schema(&conn).unwrap();
         let project = seed_project(&conn, "P".into(), None).unwrap();
         let session = seed_session(&conn, project.id, None).unwrap();
@@ -718,7 +719,7 @@ mod tests {
         };
         [&west, &east, &blurred]
             .into_iter()
-            .for_each(|image| insert_image(&conn, image).unwrap());
+            .for_each(|image| seed_image(&conn, image).unwrap());
         let geometry = square(LON + 0.0099, LAT, STEP);
         let polygon = polygon_from_geometry(&geometry).unwrap();
         let near_east = insert_plot(&conn, None, None, "Near east", &polygon, None).unwrap();
