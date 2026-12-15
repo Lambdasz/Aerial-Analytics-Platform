@@ -131,7 +131,7 @@ struct RawXmpTags {
 
 /// Pixel dimensions read from a JPEG SOF0 segment or DNG IFD0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-struct PixelDimensions {
+pub(super) struct PixelDimensions {
     /// Image width in pixels.
     pub width: u32,
     /// Image height in pixels.
@@ -686,12 +686,12 @@ fn jpeg_segments(bytes: &[u8]) -> impl Iterator<Item = Result<(u8, &[u8]), Metad
 /// Whether `code` is a start-of-frame marker (SOF0–SOF15 minus DHT `0xC4`,
 /// JPG `0xC8` and DAC `0xCC`), so progressive, extended and arithmetic-coded
 /// JPEGs report their dimensions too.
-fn is_sof_marker(code: u8) -> bool {
+pub(super) fn is_sof_marker(code: u8) -> bool {
     matches!(code, 0xC0..=0xCF) && !matches!(code, 0xC4 | 0xC8 | 0xCC)
 }
 
 /// Reads JPEG dimensions by scanning for the first SOF marker.
-fn jpeg_dimensions(bytes: &[u8]) -> Result<PixelDimensions, MetadataError> {
+pub(super) fn jpeg_dimensions(bytes: &[u8]) -> Result<PixelDimensions, MetadataError> {
     if bytes.len() < 4 || bytes[0..2] != [0xFF, 0xD8] {
         return Err(malformed("not a JPEG"));
     }

@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 
 use super::dng_preview::read_dng_preview;
 use super::error::MetadataError;
+use super::metadata_extractor;
 
 /// The long edge a thumbnail is bounded to, in pixels.
 pub(crate) const THUMB_LONG_EDGE: u32 = 160;
@@ -164,7 +165,10 @@ fn jpeg_thumbnail(path: &Path) -> Result<Vec<u8>, MetadataError> {
     }
     let embedded = embedded_exif_thumbnail(&bytes).filter(|thumb| !is_letterboxed(thumb));
     if let Some(embedded) = embedded {
-        if jpeg_dimensions(&embedded).is_some_and(|(w, h)| w.max(h) <= THUMB_LONG_EDGE) {
+        if metadata_extractor::jpeg_dimensions(&embedded)
+            .ok()
+            .is_some_and(|d| d.width.max(d.height) <= THUMB_LONG_EDGE)
+        {
             // Already small: reuse byte-for-byte; no frame is ever decoded.
             return Ok(embedded);
         }
@@ -232,57 +236,6 @@ fn embedded_exif_thumbnail(jpeg_bytes: &[u8]) -> Option<Vec<u8>> {
     thumbnail
         .starts_with(&[0xFF, 0xD8])
         .then(|| thumbnail.to_vec())
-}
-
-/// `(width, height)` of a JPEG from its first SOF marker, without decoding pixels.
-fn jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
-    if !bytes.starts_with(&[0xFF, 0xD8]) {
-        return None;
-    }
-    let mut pos = 2usize;
-    while pos + 4 <= bytes.len() {
-        if bytes[pos] != 0xFF {
-            return None;
-        }
-        let code = bytes[pos + 1];
-        if code == 0xFF {
-            // Fill byte; advance until the real marker code.
-            pos += 1;
-            continue;
-        }
-        if is_standalone_jpeg_marker(code) {
-            pos += 2;
-            continue;
-        }
-        let length = u16::from_be_bytes([bytes[pos + 2], bytes[pos + 3]]) as usize;
-        if length < 2 || pos + 2 + length > bytes.len() {
-            return None;
-        }
-        if is_sof_marker(code) {
-            if length < 7 {
-                return None;
-            }
-            let height = u16::from_be_bytes([bytes[pos + 5], bytes[pos + 6]]) as u32;
-            let width = u16::from_be_bytes([bytes[pos + 7], bytes[pos + 8]]) as u32;
-            return (width > 0 && height > 0).then_some((width, height));
-        }
-        if code == 0xDA {
-            // Scan data starts; no SOF was found before it.
-            return None;
-        }
-        pos += 2 + length;
-    }
-    None
-}
-
-/// Markers that carry no length field.
-fn is_standalone_jpeg_marker(code: u8) -> bool {
-    code == 0x01 || (0xD0..=0xD7).contains(&code)
-}
-
-/// SOF markers of any frame type (excluding the non-SOF entries in `C0..=CF`).
-fn is_sof_marker(code: u8) -> bool {
-    matches!(code, 0xC0..=0xCF) && !matches!(code, 0xC4 | 0xC8 | 0xCC)
 }
 
 /// Decodes `bytes` (a JPEG) and re-encodes it with a `THUMB_LONG_EDGE` long edge.
