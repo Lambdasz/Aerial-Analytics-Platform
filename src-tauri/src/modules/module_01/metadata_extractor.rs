@@ -731,14 +731,11 @@ fn tiff_dimensions(tiff: &[u8]) -> Result<PixelDimensions, MetadataError> {
     let ifd0_dims = ifd_dimensions(tiff, &ifd0, endian);
 
     // (reduced_resolution, width, height)
-    let mut candidates: Vec<(bool, u32, u32)> = Vec::new();
     let is_reduced = |entries: &[IfdEntry]| {
         read_u32_val(tiff, entries, endian, 254).is_some_and(|kind| kind & 1 == 1)
     };
-    if let Some((w, h)) = ifd0_dims {
-        candidates.push((is_reduced(&ifd0), w, h));
-    }
-    if let Some(sub) = find_entry(&ifd0, 0x14A) {
+    let ifd0_candidate = ifd0_dims.map(|(w, h)| (is_reduced(&ifd0), w, h));
+    let sub_candidates = find_entry(&ifd0, 0x14A).into_iter().flat_map(|sub| {
         // Offsets are LONG; a lone offset is stored inline in the value field.
         let offsets: Vec<u32> = match entry_data(tiff, sub) {
             Some(data) if sub.typ == 4 => (0..data.len() / 4)
@@ -746,15 +743,13 @@ fn tiff_dimensions(tiff: &[u8]) -> Result<PixelDimensions, MetadataError> {
                 .collect(),
             _ => Vec::new(),
         };
-        for off in offsets {
-            let Ok(entries) = parse_ifd(tiff, endian, off as usize) else {
-                continue;
-            };
-            if let Some((w, h)) = ifd_dimensions(tiff, &entries, endian) {
-                candidates.push((is_reduced(&entries), w, h));
-            }
-        }
-    }
+        offsets.into_iter().filter_map(move |off| {
+            let entries = parse_ifd(tiff, endian, off as usize).ok()?;
+            ifd_dimensions(tiff, &entries, endian).map(|(w, h)| (is_reduced(&entries), w, h))
+        })
+    });
+    let candidates: Vec<(bool, u32, u32)> =
+        ifd0_candidate.into_iter().chain(sub_candidates).collect();
 
     let area = |(_, w, h): &(bool, u32, u32)| u64::from(*w) * u64::from(*h);
     let best = candidates
