@@ -120,9 +120,6 @@ fn mark<'a>(photo: &RgbImage, tree: &'a LocatedTree, style: &OverlayStyle) -> Ma
     }
 }
 
-/// Draw the AOI polygon outlines onto `canvas`.
-// Ref: Liu et al. (2022), Drones 6(2), 30 (https://doi.org/10.3390/drones6020030)
-//      Projects WGS84 AOI rings to rotated pixel coordinates for overlay rendering.
 fn with_aoi(
     mut canvas: RgbImage,
     aoi: &[Polygon],
@@ -273,25 +270,62 @@ fn with_summary(
     canvas
 }
 
-/// Convert the rendered RGB canvas to RGBA: untouched photo pixels become
-/// transparent (`alpha = 0`), leaving only crisp crown boxes, centers, tint,
-/// and AOI outlines so the overlay never double-layers or blurs adjacent map
-/// photos (and stays transparent outside AOI polygons — Issue #249).
-fn to_rgba(canvas: &RgbImage, photo: &RgbImage) -> RgbaImage {
-    let (width, height) = canvas.dimensions();
-    let pixels: Vec<u8> = canvas
-        .as_raw()
-        .par_chunks_exact(3)
-        .zip(photo.as_raw().par_chunks_exact(3))
-        .flat_map_iter(|(c, orig)| {
-            let alpha = if c != orig { 255 } else { 0 };
-            [c[0], c[1], c[2], alpha]
+/// Boolean mask of pixels inside any AOI polygon, projected through `georef`.
+// Ref: Liu et al. (2022), Drones 6(2), 30 (https://doi.org/10.3390/drones6020030)
+//      Projects WGS84 AOI rings to rotated pixel coordinates and rasterizes membership.
+fn aoi_pixel_mask(
+    aoi: &[Polygon],
+    georef: &ImageGeoreference,
+    (width, height): (u32, u32),
+) -> Vec<bool> {
+    let (w, h) = (width as usize, height as usize);
+    let to_pixel = |&(longitude, latitude): &(f64, f64)| {
+        geo_to_pixel(
+            GeoCoordinate {
+                latitude,
+                longitude,
+            },
+            georef,
+        )
+    };
+    aoi.iter()
+        .map(|polygon| {
+            let rings_px: Vec<Vec<(f64, f64)>> = polygon
+                .iter()
+                .map(|ring| ring.iter().map(to_pixel).collect())
+                .collect();
+            aap_geo::pixel_polygon_mask(w, h, &rings_px)
         })
-        .collect();
+        .reduce(|acc, poly| acc.into_iter().zip(poly).map(|(a, b)| a || b).collect())
+        .unwrap_or_else(|| vec![false; w * h])
+}
+
+/// Convert the rendered RGB canvas to RGBA; when an AOI is set, pixels outside
+/// the AOI that were not drawn over (outline/boxes/labels) become transparent.
+fn to_rgba(canvas: &RgbImage, photo: &RgbImage, aoi_mask: Option<&[bool]>) -> RgbaImage {
+    let (width, height) = canvas.dimensions();
+    let pixels: Vec<u8> = match aoi_mask {
+        None => canvas
+            .as_raw()
+            .par_chunks_exact(3)
+            .flat_map_iter(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        Some(mask) => canvas
+            .as_raw()
+            .par_chunks_exact(3)
+            .zip(photo.as_raw().par_chunks_exact(3))
+            .zip(mask.par_iter())
+            .flat_map_iter(|((c, orig), &inside)| {
+                let alpha = if inside || c != orig { 255 } else { 0 };
+                [c[0], c[1], c[2], alpha]
+            })
+            .collect(),
+    };
     RgbaImage::from_raw(width, height, pixels).expect("RGBA buffer matches dimensions")
 }
 
-/// Draw the detections as a transparent RGBA annotation overlay matching the photo size.
+/// Draw the detections over a copy of the original photo.
+/// When `aoi` is `Some`, pixels outside the AOI polygon are transparent (`alpha = 0`).
 pub fn render_overlay(
     photo: &RgbImage,
     trees: &[LocatedTree],
@@ -323,7 +357,8 @@ pub fn render_overlay(
     } else {
         canvas
     };
-    to_rgba(&canvas, photo)
+    let mask = aoi.map(|polygons| aoi_pixel_mask(polygons, georef, photo.dimensions()));
+    to_rgba(&canvas, photo, mask.as_deref())
 }
 
 #[cfg(test)]
@@ -436,8 +471,9 @@ mod tests {
     }
 
     #[test]
-    fn overlay_is_transparent_on_background_and_opaque_on_annotations() {
+    fn overlay_is_transparent_outside_aoi_and_opaque_inside() {
         let photo = RgbImage::from_pixel(200, 120, Rgb([40, 150, 40]));
+        // Small centered AOI (~4x4 m around (0, 0) on a 20x12 m photo).
         let aoi = vec![vec![vec![
             (-0.00002, 0.00002),
             (0.00002, 0.00002),
@@ -445,24 +481,20 @@ mod tests {
             (-0.00002, -0.00002),
             (-0.00002, 0.00002),
         ]]];
-        let style = OverlayStyle::default();
-        let overlay = render_overlay(
-            &photo,
-            &[tree(20.0, 0.9)],
-            &georef(),
-            Some(&aoi),
-            "deepforest",
-            &style,
-        );
+        let style = OverlayStyle {
+            show_summary_bar: false,
+            ..OverlayStyle::default()
+        };
+        let overlay = render_overlay(&photo, &[], &georef(), Some(&aoi), "deepforest", &style);
         assert_eq!(
             overlay.get_pixel(5, 5).0[3],
             0,
-            "untouched background outside AOI must be transparent"
+            "outside AOI must be transparent"
         );
         assert_eq!(
-            overlay.get_pixel(20, 55).0[3],
+            overlay.get_pixel(100, 60).0[3],
             255,
-            "drawn crown box must remain opaque"
+            "inside AOI must remain opaque"
         );
     }
 }
