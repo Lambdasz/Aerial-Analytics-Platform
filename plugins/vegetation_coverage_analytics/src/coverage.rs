@@ -4,6 +4,9 @@
 
 use crate::types::{BinaryMask, Coverage, PluginError, Result};
 
+// Referensi: Xie et al. (2022), Remote Sensing 14(15), 3833 (hal. 5, 9-10);
+// Wang et al. (2025), Plants 14(11), 1677 (hal. 1-2, 6).
+// Rumus FVC (%): (jumlah piksel vegetasi / total piksel) * 100.
 /// Counts coverage over the whole mask, or only where `keep` is true (AOI). Pure.
 pub fn calculate_coverage(mask: &BinaryMask, keep: Option<&[bool]>) -> Coverage {
     let (total, vegetation) = mask
@@ -26,6 +29,9 @@ pub fn calculate_coverage(mask: &BinaryMask, keep: Option<&[bool]>) -> Coverage 
     }
 }
 
+// Referensi: Xie et al. (2022), Remote Sensing 14(15), 3833 (hal. 9-10);
+// Getzin et al. (2014), Remote Sensing 6(8), 6988-7004 (hal. 1, 3).
+// Rumus luas fisik (m²): jumlah piksel * GSD².
 /// Vegetation and total ground area in m²; both `None` without a GSD. Pure.
 pub fn area_metrics(coverage: &Coverage, gsd_m: Option<f64>) -> (Option<f64>, Option<f64>) {
     match gsd_m {
@@ -40,6 +46,8 @@ pub fn area_metrics(coverage: &Coverage, gsd_m: Option<f64>) -> (Option<f64>, Op
     }
 }
 
+// Referensi: Martinez-Casasnovas et al. (2022), Agronomy 12(1), 102 (hal. 8, 13).
+// Klasifikasi tutupan vegetasi ke 3 kelas zona manajemen (low, medium, high).
 /// Low/medium/high classification from user thresholds. Pure Function.
 #[allow(clippy::manual_range_contains)]
 pub fn classify_coverage(

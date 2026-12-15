@@ -41,6 +41,8 @@ where
     bounds.iter().all(|v| v.is_finite()).then_some(bounds)
 }
 
+// Referensi: Snyder (1987), USGS Prof. Paper 1395 (proyeksi Equirectangular lokal);
+// Santos et al. (2023), Int. J. Appl. Earth Obs. Geoinf. 125 (hal. 4, Pers. 2-3: batas simetris dari pusat).
 /// The north-up box of `width_m` × `height_m` metres centred on `center`. Pure.
 pub fn bounds_around(center: Position, width_m: f64, height_m: f64) -> Bounds {
     let half_lon = (width_m / 2.0) / meters_per_degree_lon(center.1);

@@ -93,6 +93,7 @@ pub fn aoi_polygons(payload: &Value) -> Option<Vec<Polygon>> {
     geometry_polygons(payload.get("aoi")?.get("geometry")?)
 }
 
+// Referensi: Butler et al. (2016), IETF RFC 7946: The GeoJSON Format (§3.1.6 Polygon linear rings).
 /// Exterior ring of the payload AOI's first polygon. Pure.
 ///
 /// ```
@@ -114,6 +115,7 @@ pub fn aoi_bounds(payload: &Value) -> Option<Bounds> {
     geometry_bounds(payload.get("aoi")?.get("geometry")?)
 }
 
+// Referensi: Butler et al. (2016), IETF RFC 7946: The GeoJSON Format (§5 Bounding Box [west, south, east, north]).
 /// Valid bounds from an array of four numbers or a JSON string holding one
 /// (form fields arrive as text). Anything else, or `min >= max`, is `None`.
 /// Pure.

@@ -8,11 +8,15 @@ use crate::coverage::{area_metrics, calculate_coverage, classification_style, cl
 use crate::types::{BinaryMask, PlotComparison, PlotResult, PluginError, Result};
 use crate::zonation::round6;
 
+// Referensi: Galetzka & Glauner (2012/2017), arXiv:1207.3502 (hal. 1-2: algoritma Even-Odd / Ray-Casting).
+// Mendelegasikan uji titik di dalam poligon ke `aap_geo::point_in_ring`.
 /// Ray casting point-in-polygon on lon/lat (`aap_geo::point_in_ring`). Pure.
 pub fn point_in_polygon(lon: f64, lat: f64, ring: &[(f64, f64)]) -> bool {
     aap_geo::point_in_ring((lon, lat), ring)
 }
 
+// Referensi: OGC GeoTIFF Standard 1.1 (19-008r4, hal. 29 & 70-71: RasterPixelIsArea +0.5);
+// Galetzka & Glauner (2012/2017), arXiv:1207.3502 (Ray-Casting).
 /// Pixel selector for a polygon, using pixel centers
 /// (`aap_geo::polygon_pixel_mask`). Pure.
 pub fn polygon_pixel_mask(
@@ -24,6 +28,8 @@ pub fn polygon_pixel_mask(
     aap_geo::polygon_pixel_mask(bounds, width, height, &[ring.to_vec()])
 }
 
+// Referensi: Getzin et al. (2014), Remote Sensing 6(8), 6988-7004 (hal. 1, 3: analisis luas kanopi berbasis plot UAV);
+// Xie et al. (2022), Remote Sensing 14(15), 3833 (FVC & luas area).
 /// Coverage inside one plot polygon (Module 5 §5). Pure.
 pub fn calculate_plot_coverage(
     mask: &BinaryMask,
@@ -58,6 +64,7 @@ pub fn calculate_plot_coverage(
     })
 }
 
+// Referensi: Getzin et al. (2014), Remote Sensing 6(8), 6988-7004 (perbandingan spasial antar-plot UAV).
 /// Average / extremes / ranking across plots (Module 5 §6). Pure.
 pub fn compare_plots(plots: &[PlotResult]) -> PlotComparison {
     let mut ranked: Vec<&PlotResult> = plots.iter().collect();
@@ -81,6 +88,7 @@ pub fn compare_plots(plots: &[PlotResult]) -> PlotComparison {
     }
 }
 
+// Referensi: Butler et al. (2016), IETF RFC 7946: The GeoJSON Format (§3.1.6 Polygon linear rings).
 /// Plot results as a GeoJSON FeatureCollection. Pure.
 pub fn plots_geojson(plots: &[PlotResult], rings: &[(String, Vec<(f64, f64)>)]) -> Value {
     let features: Vec<Value> = plots

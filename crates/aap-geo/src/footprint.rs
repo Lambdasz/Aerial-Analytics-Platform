@@ -38,6 +38,10 @@ fn positive(value: Option<f64>) -> Option<f64> {
     value.filter(|v| v.is_finite() && *v > 0.0)
 }
 
+// Referensi: Almasi et al. (2024), Drones 8(8), 386 (hal. 6, Pers. 3-4: Dw = GSD * imW, DH = GSD * imH);
+// Santos et al. (2023), Int. J. Appl. Earth Obs. Geoinf. 125 (hal. 4, Pers. 1: HFOV & GSD);
+// Kainz et al. (2022), Applied Sciences 12(19), 9485 (hal. 8, Pers. 1-3: hubungan hFOV, vFOV, aspect ratio);
+// Atik & Arkali (2025), Drones 9(1), 15.
 /// `(width_m, height_m)` of the photo on the ground, or `None` when neither a
 /// GSD with pixel size nor a positive altitude is known. Pure.
 pub fn photo_ground_size_m(input: &FootprintInput) -> Option<(f64, f64)> {
