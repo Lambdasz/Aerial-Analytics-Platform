@@ -17,8 +17,10 @@ use uuid::Uuid;
 use super::models::{NewBlurFinalizeRow, NewBlurQueueRow, NewSchemaMigration};
 use super::schema::{blur_finalize_queue, blur_queue, image, schema_migration, session};
 use super::SessionStore;
+use crate::models::Image;
 use crate::modules::module_01::blur_detection::{self, ImageScores, SessionBlurStats};
 use crate::modules::module_01::blur_queue::{BlurQueueStore, PendingImage};
+use crate::modules::module_01::db_rows::StoredImage;
 use crate::modules::module_01::error::SessionError;
 
 /// SQLite bind-parameter chunk size kept well below the historical 999 limit.
@@ -52,13 +54,27 @@ impl SessionStore {
     }
 
     /// Whether `image_id` is still waiting in `blur_queue`.
+    #[cfg(test)]
     pub(crate) fn is_blur_queued(&self, image_id: Uuid) -> Result<bool, SessionError> {
+        self.with_db(|db| is_blur_queued_in_db(db, image_id))
+    }
+
+    /// Reads an image row and its `blur_queue` membership under one store lock
+    /// so copied images never pair old scores with a post-scoring queue state.
+    pub(crate) fn get_image_with_blur_queue_status(
+        &self,
+        image_id: Uuid,
+    ) -> Result<(Image, bool), SessionError> {
         self.with_db(|db| {
-            diesel::select(exists(
-                blur_queue::table.filter(blur_queue::image_id.eq(image_id.to_string())),
-            ))
-            .get_result::<bool>(db)
-            .map_err(SessionError::from)
+            let img = image::table
+                .find(image_id.to_string())
+                .select(StoredImage::as_select())
+                .first(db)
+                .optional()?
+                .ok_or(SessionError::ImageNotFound { image_id })?
+                .into_model()?;
+            let queued = is_blur_queued_in_db(db, image_id)?;
+            Ok((img, queued))
         })
     }
 
@@ -220,6 +236,14 @@ impl BlurQueueStore for SessionStore {
     fn finalize_session(&self, session_id: Uuid) -> Result<(), SessionError> {
         self.finalize_blur_session(session_id)
     }
+}
+
+fn is_blur_queued_in_db(db: &mut SqliteConnection, image_id: Uuid) -> Result<bool, SessionError> {
+    diesel::select(exists(
+        blur_queue::table.filter(blur_queue::image_id.eq(image_id.to_string())),
+    ))
+    .get_result::<bool>(db)
+    .map_err(SessionError::from)
 }
 
 pub(super) fn queue_legacy_exposure_backfill_in_db(

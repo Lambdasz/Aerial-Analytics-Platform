@@ -258,18 +258,19 @@ impl SessionStore {
     }
 
     /// Deletes one image row, unlinks any sibling, recalculates the session
-    /// date range, and marks the session for blur finalization atomically.
-    pub(crate) fn delete_image_row(&self, image_id: Uuid) -> Result<(), SessionError> {
+    /// date range, and marks the session for blur finalization atomically,
+    /// returning the deleted [`Image`] record.
+    pub(crate) fn delete_image_row(&self, image_id: Uuid) -> Result<Image, SessionError> {
         self.with_db(|db| {
-            let img = get_image_in_db(db, image_id)?;
             db.immediate_transaction(|db| {
+                let img = get_image_in_db(db, image_id)?;
                 diesel::delete(image::table.find(image_id.to_string())).execute(db)?;
                 if let Some(sibling_id) = img.raw_sibling_id {
                     unlink_sibling_in_db(db, sibling_id)?;
                 }
                 recalculate_session_date_range_in_db(db, img.session_id)?;
                 queue_finalization_in_tx(db, img.session_id)?;
-                Ok(())
+                Ok(img)
             })
         })
     }

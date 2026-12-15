@@ -320,44 +320,84 @@ struct HuffmanTables {
     ac: [Option<Huffman>; 4],
 }
 
+struct DhtEntry<'a> {
+    is_dc: bool,
+    slot: usize,
+    table: Huffman,
+    rest: &'a [u8],
+}
+
 /// A DHT entry stores 16 code counts followed by the symbols in code order.
 /// JPEG assigns consecutive codes at each length, then left-shifts for the
 /// next length. Counts `[1, 0, 2, ...]` start with codes `0`, `100`, and `101`.
 /// See ITU-T T.81, B.2.4.2 and Annex C.
 /// <https://www.w3.org/Graphics/JPEG/itu-t81#page=54>
-fn parse_huffman(mut p: &[u8], mut tables: HuffmanTables) -> Result<HuffmanTables, String> {
-    // One segment can redefine several slots. Walk its variable-length
-    // entries in order and replace the owned slots in place.
-    while !p.is_empty() {
-        let info = p[0];
-        let counts = p.get(1..17).ok_or("short DHT segment")?;
-        let total: usize = counts.iter().map(|&c| usize::from(c)).sum();
-        let values = p.get(17..17 + total).ok_or("short DHT segment")?.to_vec();
-        let ranges = std::array::from_fn(|index| {
-            // The prefix gives the first code and symbol offset for this length.
-            let (min_code, offset) =
-                counts[..index]
-                    .iter()
-                    .fold((0i32, 0usize), |(code, offset), &count| {
-                        ((code + i32::from(count)) << 1, offset + usize::from(count))
-                    });
-            let count = i32::from(counts[index]);
-            HuffmanRange {
-                min_code,
-                max_code: if count > 0 { min_code + count - 1 } else { -1 },
-                offset,
-            }
-        });
-        let table = Huffman { ranges, values };
-        let slot = usize::from(info & 15).min(3);
-        if info >> 4 == 0 {
-            tables.dc[slot] = Some(table);
-        } else {
-            tables.ac[slot] = Some(table);
-        }
-        p = &p[17 + total..];
+fn parse_dht_entry(p: &[u8]) -> Option<Result<DhtEntry<'_>, String>> {
+    if p.is_empty() {
+        return None;
     }
-    Ok(tables)
+    let info = p[0];
+    let Some(counts) = p.get(1..17) else {
+        return Some(Err("short DHT segment".into()));
+    };
+    let total: usize = counts.iter().map(|&c| usize::from(c)).sum();
+    let Some(values) = p.get(17..17 + total).map(<[u8]>::to_vec) else {
+        return Some(Err("short DHT segment".into()));
+    };
+    let ranges = std::array::from_fn(|index| {
+        // The prefix gives the first code and symbol offset for this length.
+        let (min_code, offset) = counts[..index]
+            .iter()
+            .fold((0i32, 0usize), |(code, offset), &count| {
+                ((code + i32::from(count)) << 1, offset + usize::from(count))
+            });
+        let count = i32::from(counts[index]);
+        HuffmanRange {
+            min_code,
+            max_code: if count > 0 { min_code + count - 1 } else { -1 },
+            offset,
+        }
+    });
+    Some(Ok(DhtEntry {
+        is_dc: info >> 4 == 0,
+        slot: usize::from(info & 15).min(3),
+        table: Huffman { ranges, values },
+        rest: &p[17 + total..],
+    }))
+}
+
+fn replace_slot(slots: [Option<Huffman>; 4], slot: usize, table: Huffman) -> [Option<Huffman>; 4] {
+    let [s0, s1, s2, s3] = slots;
+    match slot {
+        0 => [Some(table), s1, s2, s3],
+        1 => [s0, Some(table), s2, s3],
+        2 => [s0, s1, Some(table), s3],
+        _ => [s0, s1, s2, Some(table)],
+    }
+}
+
+fn parse_huffman(p: &[u8], tables: HuffmanTables) -> Result<HuffmanTables, String> {
+    // One segment can redefine several slots. Unfold its variable-length
+    // entries into an immutable fold over the owned table slots.
+    std::iter::successors(parse_dht_entry(p), |prev| {
+        prev.as_ref()
+            .ok()
+            .and_then(|entry| parse_dht_entry(entry.rest))
+    })
+    .try_fold(tables, |acc, entry| {
+        let entry = entry?;
+        Ok(if entry.is_dc {
+            HuffmanTables {
+                dc: replace_slot(acc.dc, entry.slot, entry.table),
+                ac: acc.ac,
+            }
+        } else {
+            HuffmanTables {
+                dc: acc.dc,
+                ac: replace_slot(acc.ac, entry.slot, entry.table),
+            }
+        })
+    })
 }
 
 fn parse_scan(p: &[u8], frame: &Frame, progressive: bool) -> Result<Scan, String> {

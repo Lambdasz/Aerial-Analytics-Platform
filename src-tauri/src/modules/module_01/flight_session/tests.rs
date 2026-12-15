@@ -1805,7 +1805,10 @@ fn deleting_a_row_keeps_a_surviving_jpeg_analysable() {
     env.store.insert_image(&jpeg).expect("jpeg row");
     env.store.insert_image(&dng).expect("dng row");
 
-    env.store.delete_image_row(dng_id).expect("delete dng");
+    let deleted = env.store.delete_image_row(dng_id).expect("delete dng");
+    assert_eq!(deleted.id, dng_id);
+    assert_eq!(deleted.session_id, session.id);
+    assert_eq!(deleted.file_path, "/lib/a.dng");
 
     assert!(matches!(
         env.store.get_image(dng_id),

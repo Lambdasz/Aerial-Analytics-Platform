@@ -283,8 +283,7 @@ pub(crate) fn delete_image_impl(
                 .to_string(),
         });
     }
-    let image = store.get_image(image_id)?;
-    store.delete_image_row(image_id)?;
+    let image = store.delete_image_row(image_id)?;
     store.finalize_blur_after_change(image.session_id);
     // Only files inside the app-owned project layout are removed.
     let path = Path::new(&image.file_path);
@@ -459,7 +458,11 @@ pub(crate) fn copy_image_impl(
     image_id: Uuid,
     target_session_id: Uuid,
 ) -> Result<(), CommandError> {
-    let (image, _source, target) = validate_image_and_target(store, image_id, target_session_id)?;
+    let (_image, _source, target) = validate_image_and_target(store, image_id, target_session_id)?;
+    // Read the source image and its queue membership together under one store
+    // lock so scoring finishing concurrently cannot leave a copy with empty
+    // scores while skipping the queue.
+    let (image, source_queued) = store.get_image_with_blur_queue_status(image_id)?;
     if !import_io::is_library_copy(&state.library_root, Path::new(&image.file_path)) {
         return Err(CommandError {
             code: "NOT_A_LIBRARY_COPY".to_string(),
@@ -473,9 +476,6 @@ pub(crate) fn copy_image_impl(
         &target.project_id.to_string(),
         &target_session_id.to_string(),
     );
-    // A copy of an image that is still waiting for its blur score has no
-    // score either, so it must wait in the queue too.
-    let source_queued = store.is_blur_queued(image.id)?;
     let new_path = import_io::copy_image_file(Path::new(&image.file_path), &dest_dir)?;
     // Store the resolved form so later library checks never trip over a
     // symlinked library root. `dunce` matches what import stores: it leaves
