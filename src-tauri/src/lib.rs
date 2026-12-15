@@ -246,7 +246,7 @@
 //!   supporting symlinked image files). Pairing is not limited to files
 //!   arriving in the same import call: a candidate with no same-batch
 //!   partner is also matched against unpaired images already in the session
-//!   (`flight_session::unpaired_images_for_session` +
+//!   (`SessionStore::unpaired_images_for_session` +
 //!   `image_importer::find_retroactive_sibling`), so a JPEG and its DNG
 //!   still link even when imported in two separate, later operations — the
 //!   same one-JPEG-one-DNG-per-stem ambiguity guard applies across batches
@@ -265,12 +265,12 @@
 //!   `import_io::run_import`: the import only queues each new JPEG row (see
 //!   `blur_queue`) and the scoring runs afterwards as a background task. A
 //!   paired DNG has its score mirrored from its JPEG sibling
-//!   (`blur_queue::copy_paired_dng_scores`) once scoring ends; a standalone
+//!   (`SessionStore::finalize_session`) once scoring ends; a standalone
 //!   DNG with no sibling is never scored, and the count is reported to the
 //!   background-task UI as a deliberate skip
 //!   (`blur_queue::standalone_dng_count`), not silently dropped.
 //!   `is_blurry` is then re-derived for every scored image in the session in
-//!   one pass (`flight_session::reclassify_session_blur`, called when a
+//!   one pass (`SessionStore::finalize_session`, called when a
 //!   scoring run ends) from the session's mean/stddev z-score, falling back
 //!   to an absolute hard floor only while the session has too few scored
 //!   images for a baseline — not frozen per image at insert time, so the

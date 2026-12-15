@@ -51,8 +51,24 @@ diesel::table! {
         relative_altitude_m -> Nullable<Double>,
         gsd_m -> Nullable<Double>,
         gsd_source -> Nullable<Text>,
+        heading_checked -> Nullable<BigInt>,
     }
 }
 
 diesel::joinable!(image -> session (session_id));
 diesel::allow_tables_to_appear_in_same_query!(image, session);
+
+diesel::table! {
+    blur_queue (image_id) {
+        image_id -> Text,
+        session_id -> Text,
+        queued_at -> Text,
+    }
+}
+
+diesel::table! {
+    blur_finalize_queue (session_id) {
+        session_id -> Text,
+        queued_at -> Text,
+    }
+}

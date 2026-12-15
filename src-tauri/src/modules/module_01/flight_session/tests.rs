@@ -1,6 +1,10 @@
 use super::*;
 use crate::models::image::ImageFormat;
-use crate::modules::module_01::test_support::{seed_project, seed_session};
+use crate::modules::module_01::test_support::{
+    assign_image_to_session, delete_image_row, file_db, known_hashes_for_project, link_sibling,
+    move_image_row, recalculate_session_date_range, reclassify_session_blur, seed_project,
+    seed_session,
+};
 
 /// Minimal image row for insert tests; `content_hash` is what matters.
 fn image_row(session_id: Uuid, file_path: &str, content_hash: Option<&str>) -> Image {
@@ -108,8 +112,9 @@ fn full_metadata() -> ImageMetadata {
     }
 }
 
+/// File-backed despite the name, so the store can open it too.
 fn memory_db() -> Connection {
-    let conn = Connection::open_in_memory().expect("in-memory db");
+    let conn = file_db();
     init_schema(&conn).expect("init schema");
     conn
 }
@@ -1116,7 +1121,7 @@ const LEGACY_REQUIRED_METADATA_DDL: &str = "CREATE TABLE image (
 
 #[test]
 fn migrates_required_metadata_schema_preserving_rows_and_values() {
-    let conn = Connection::open_in_memory().expect("in-memory db");
+    let conn = file_db();
     let session_id = seeded_session(&conn);
     conn.execute(LEGACY_REQUIRED_METADATA_DDL, [])
         .expect("legacy image table");
@@ -1365,43 +1370,6 @@ fn foreign_keys_are_enforced() {
 }
 
 #[test]
-fn delete_session_removes_a_session_with_images() {
-    let conn = memory_db();
-    let session = seed_session(&conn, test_project(&conn).id, None).expect("session");
-    for path in ["/lib/a.jpg", "/lib/b.jpg"] {
-        insert_image(&conn, &image_row(session.id, path, None)).expect("image");
-    }
-    delete_session(&conn, session.id).expect("cascade delete");
-    assert!(matches!(
-        get_session(&conn, session.id),
-        Err(SessionError::NotFound { .. })
-    ));
-    assert_eq!(
-        get_images_by_session(&conn, session.id).expect("images"),
-        Vec::<Image>::new()
-    );
-}
-
-#[test]
-fn delete_session_of_missing_id_keeps_other_rows() {
-    let conn = memory_db();
-    let kept = seed_session(&conn, test_project(&conn).id, None).expect("kept session");
-    for path in ["/lib/keep1.jpg", "/lib/keep2.jpg"] {
-        insert_image(&conn, &image_row(kept.id, path, None)).expect("image");
-    }
-
-    assert!(matches!(
-        delete_session(&conn, Uuid::new_v4()),
-        Err(SessionError::NotFound { .. })
-    ));
-    assert!(get_session(&conn, kept.id).is_ok());
-    assert_eq!(
-        get_images_by_session(&conn, kept.id).expect("images").len(),
-        2
-    );
-}
-
-#[test]
 fn assign_tolerates_a_deleted_previous_session() {
     let conn = memory_db();
     // Foreign keys are off on connections that never enabled them; that
@@ -1425,14 +1393,11 @@ fn assign_tolerates_a_deleted_previous_session() {
 }
 
 #[test]
-fn assign_rolls_back_when_the_target_session_is_missing() {
+fn assign_rolls_back_when_a_later_step_fails() {
     let conn = memory_db();
-    // With foreign keys off the UPDATE itself succeeds, so only the
-    // transaction can undo it when the recalculation then fails.
-    conn.execute("PRAGMA foreign_keys = OFF", [])
-        .expect("pragma");
     let project = test_project(&conn);
     let original = seed_session(&conn, project.id, None).expect("original");
+    let target = seed_session(&conn, project.id, None).expect("target");
     let image = image_from_metadata(
         Uuid::new_v4(),
         original.id,
@@ -1440,9 +1405,16 @@ fn assign_rolls_back_when_the_target_session_is_missing() {
         &full_metadata(),
     );
     insert_image(&conn, &image).expect("image");
+    // The image update succeeds and the date recalculation then fails, so
+    // only the transaction can undo the move.
+    conn.execute_batch(
+        "CREATE TRIGGER fail_dates BEFORE UPDATE ON session
+         BEGIN SELECT RAISE(ABORT, 'no dates'); END;",
+    )
+    .expect("trigger");
 
-    let err = assign_image_to_session(&conn, Uuid::new_v4(), image.id).unwrap_err();
-    assert!(matches!(err, SessionError::NotFound { .. }));
+    assert!(assign_image_to_session(&conn, target.id, image.id).is_err());
+
     let stored = get_image(&conn, image.id).expect("image");
     assert_eq!(stored.session_id, original.id, "the move must roll back");
 }
@@ -1474,52 +1446,6 @@ fn emptied_session_has_unknown_capture_range() {
         moved.date_start.unwrap(),
         "2026-09-18T07:12:00".parse::<NaiveDateTime>().unwrap()
     );
-}
-
-#[test]
-fn delete_project_atomically_cascades_sessions_and_images() {
-    let conn = memory_db();
-    let project = test_project(&conn);
-    let s1 = seed_session(&conn, project.id, None).expect("s1");
-    let s2 = seed_session(&conn, project.id, None).expect("s2");
-
-    let img1 = image_from_metadata(
-        Uuid::new_v4(),
-        s1.id,
-        "/a.jpg".to_string(),
-        &full_metadata(),
-    );
-    let img2 = image_from_metadata(
-        Uuid::new_v4(),
-        s2.id,
-        "/b.jpg".to_string(),
-        &full_metadata(),
-    );
-    insert_image(&conn, &img1).expect("img1");
-    insert_image(&conn, &img2).expect("img2");
-
-    delete_project(&conn, project.id).expect("delete project");
-
-    assert!(matches!(
-        get_project(&conn, project.id),
-        Err(SessionError::ProjectNotFound { .. })
-    ));
-    assert!(matches!(
-        get_session(&conn, s1.id),
-        Err(SessionError::NotFound { .. })
-    ));
-    assert!(matches!(
-        get_session(&conn, s2.id),
-        Err(SessionError::NotFound { .. })
-    ));
-    assert!(matches!(
-        get_image(&conn, img1.id),
-        Err(SessionError::ImageNotFound { .. })
-    ));
-    assert!(matches!(
-        get_image(&conn, img2.id),
-        Err(SessionError::ImageNotFound { .. })
-    ));
 }
 
 #[test]
@@ -1777,16 +1703,6 @@ fn link_sibling_refuses_a_row_that_no_longer_exists() {
     let err = link_sibling(&conn, Uuid::new_v4(), Uuid::new_v4())
         .expect_err("a deleted/nonexistent sibling must not succeed silently");
     assert!(matches!(err, SessionError::Storage(_)));
-}
-
-#[test]
-fn project_deletion_rejects_a_missing_project() {
-    let conn = memory_db();
-    let missing = Uuid::new_v4();
-    assert!(matches!(
-        delete_project(&conn, missing),
-        Err(SessionError::ProjectNotFound { project_id }) if project_id == missing
-    ));
 }
 
 #[test]

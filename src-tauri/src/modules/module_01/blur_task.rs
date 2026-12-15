@@ -17,6 +17,7 @@ use super::blur_detection;
 use super::blur_queue::{self, PendingImage};
 use super::error::SessionError;
 use super::lock_db;
+use super::orm::SessionStore;
 
 /// Upper bound on concurrent scoring threads.
 ///
@@ -71,12 +72,14 @@ fn worker_count(total: usize) -> usize {
 /// error: they are counted in [`BlurSummary::unscorable`] and dequeued.
 pub(crate) fn score_pending(
     db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
     cancel: &AtomicBool,
     on_update: impl Fn(BlurProgress) + Sync,
 ) -> Result<BlurSummary, SessionError> {
     score_pending_with(
         db,
+        store,
         session_id,
         cancel,
         &blur_detection::blur_score_for_copy,
@@ -93,6 +96,7 @@ pub(crate) fn score_pending(
 /// `panic = "abort"`, where a panic ends the process regardless.)
 pub(crate) fn score_pending_with(
     db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
     cancel: &AtomicBool,
     scorer: &(dyn Fn(&Path) -> blur_detection::ImageScores + Sync),
@@ -157,7 +161,7 @@ pub(crate) fn score_pending_with(
 
     // Finalization is durable and atomic. Keep its marker on any failure so
     // startup or an explicit retry can run it again without rescoring images.
-    lock_db(db).and_then(|conn| blur_queue::finalize_session(&conn, session_id))?;
+    lock_db(db).and_then(|_guard| store.finalize_session(session_id))?;
 
     if let Some(err) = failure.into_inner().ok().flatten() {
         return Err(err);

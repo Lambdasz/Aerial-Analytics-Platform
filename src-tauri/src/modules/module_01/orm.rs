@@ -19,12 +19,14 @@ use super::db_rows::{Checked, StoredImage, StoredProject, StoredSession};
 use super::error::SessionError;
 use super::flight_session::{new_project, new_session};
 
+mod images;
 pub(super) mod schema;
 
 use schema::{image, project, session};
 
-/// An independently configured connection for routine queries. Compound
-/// writes stay on the connection that owns their transaction.
+/// Module 1's own Diesel connection to the app database, for its queries and
+/// writes. The writes that span several rows live in `orm/images.rs`.
+///
 /// Clones share that one connection, so a background task can own a handle.
 #[derive(Clone)]
 pub struct SessionStore {
@@ -110,6 +112,28 @@ impl SessionStore {
                     return Err(SessionError::ProjectNotFound { project_id: id });
                 }
                 get_project(db, id)
+            })
+        })
+    }
+
+    /// Deletes a project, its sessions, and their images in one transaction.
+    /// Children go first because the foreign keys are enforced. A missing
+    /// project is [`SessionError::ProjectNotFound`] and changes nothing.
+    pub(crate) fn delete_project(&self, id: Uuid) -> Result<(), SessionError> {
+        let project_id = id.to_string();
+        self.with_db(|db| {
+            db.immediate_transaction(|db| {
+                let sessions = session::table
+                    .filter(session::project_id.eq(&project_id))
+                    .select(session::id);
+                diesel::delete(image::table.filter(image::session_id.eq_any(sessions)))
+                    .execute(db)?;
+                diesel::delete(session::table.filter(session::project_id.eq(&project_id)))
+                    .execute(db)?;
+                if diesel::delete(project::table.find(&project_id)).execute(db)? == 0 {
+                    return Err(SessionError::ProjectNotFound { project_id: id });
+                }
+                Ok(())
             })
         })
     }
@@ -200,6 +224,26 @@ impl SessionStore {
         })
     }
 
+    /// Deletes a session and its image rows in one transaction. Images go
+    /// first: `image.session_id` is an enforced foreign key. A missing session
+    /// is [`SessionError::NotFound`] and the rollback undoes the image delete.
+    ///
+    /// Copied files stay on disk; the caller confirms with the user first and
+    /// removes them afterwards.
+    pub(crate) fn delete_session(&self, id: Uuid) -> Result<(), SessionError> {
+        let session_id = id.to_string();
+        self.with_db(|db| {
+            db.immediate_transaction(|db| {
+                diesel::delete(image::table.filter(image::session_id.eq(&session_id)))
+                    .execute(db)?;
+                if diesel::delete(session::table.find(&session_id)).execute(db)? == 0 {
+                    return Err(SessionError::NotFound { session_id: id });
+                }
+                Ok(())
+            })
+        })
+    }
+
     pub(crate) fn get_images_by_session(&self, id: Uuid) -> Result<Vec<Image>, SessionError> {
         self.with_db(|db| {
             image::table
@@ -251,16 +295,7 @@ impl SessionStore {
     // with the first caller.
     #[allow(dead_code)]
     pub(crate) fn get_image(&self, id: Uuid) -> Result<Image, SessionError> {
-        self.with_db(|db| {
-            image::table
-                .find(id.to_string())
-                .select(StoredImage::as_select())
-                .first(db)
-                .optional()?
-                .ok_or(SessionError::ImageNotFound { image_id: id })?
-                .into_model()
-                .map_err(SessionError::from)
-        })
+        self.with_db(|db| find_image(db, id))
     }
 
     /// `None` when no row holds this library path, e.g. an image outside the
@@ -327,30 +362,33 @@ impl SessionStore {
             // Keep the chunks in one read snapshot. Allow room for the project
             // bind under SQLite's historical 999-variable limit.
             db.transaction(|db| {
-                let mut matches = Vec::new();
-                for chunk in image_ids.chunks(900) {
-                    let rows = image::table
-                        .inner_join(session::table)
-                        .filter(session::project_id.eq(&project_id))
-                        .filter(image::id.eq_any(chunk))
-                        .select((image::id, image::file_path, session::id, session::name))
-                        .load::<(String, String, String, String)>(db)?;
-                    matches.extend(rows.into_iter().map(
-                        |(image_id, path, session_id, session_name)| {
-                            DuplicateMatch {
-                                image_id,
-                                file_name: Path::new(&path)
-                                    .file_name()
-                                    .and_then(|name| name.to_str())
-                                    .unwrap_or(&path)
-                                    .to_owned(),
-                                session_id,
-                                session_name,
-                            }
+                let rows_per_chunk = image_ids
+                    .chunks(900)
+                    .map(|chunk| {
+                        image::table
+                            .inner_join(session::table)
+                            .filter(session::project_id.eq(&project_id))
+                            .filter(image::id.eq_any(chunk))
+                            .select((image::id, image::file_path, session::id, session::name))
+                            .load::<(String, String, String, String)>(db)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(rows_per_chunk
+                    .into_iter()
+                    .flatten()
+                    .map(
+                        |(image_id, path, session_id, session_name)| DuplicateMatch {
+                            image_id,
+                            file_name: Path::new(&path)
+                                .file_name()
+                                .and_then(|name| name.to_str())
+                                .unwrap_or(&path)
+                                .to_owned(),
+                            session_id,
+                            session_name,
                         },
-                    ));
-                }
-                Ok(matches)
+                    )
+                    .collect())
             })
         })
     }
@@ -403,6 +441,10 @@ fn sqlite_url(path: &Path) -> Result<Cow<'_, str>, SessionError> {
     {
         use std::os::unix::ffi::OsStrExt;
 
+        // Percent-encoding as in RFC 3986: unsafe bytes become %XX with uppercase hex
+        // digits (section 2.1); letters, digits and -._~ stay as they are (section 2.3).
+        // https://www.rfc-editor.org/rfc/rfc3986#section-2.1
+        // SQLite URI filenames and `mode=rw`: https://www.sqlite.org/uri.html
         const HEX: &[u8; 16] = b"0123456789ABCDEF";
         let absolute = std::path::absolute(path)
             .map_err(|error| SessionError::OrmConnection(error.to_string()))?;
@@ -444,6 +486,17 @@ fn get_session(db: &mut SqliteConnection, id: Uuid) -> Result<Session, SessionEr
         .first(db)
         .optional()?
         .ok_or(SessionError::NotFound { session_id: id })?
+        .into_model()
+        .map_err(SessionError::from)
+}
+
+fn find_image(db: &mut SqliteConnection, id: Uuid) -> Result<Image, SessionError> {
+    image::table
+        .find(id.to_string())
+        .select(StoredImage::as_select())
+        .first(db)
+        .optional()?
+        .ok_or(SessionError::ImageNotFound { image_id: id })?
         .into_model()
         .map_err(SessionError::from)
 }

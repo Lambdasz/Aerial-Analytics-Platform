@@ -1,7 +1,7 @@
 //! Flight sessions, image import, metadata extraction, and background sharpness scoring.
 //!
 //! [`image_importer`] plans imports from supplied metadata. [`import_io`]
-//! copies files and records the results through [`flight_session`].
+//! copies files and records the results through `orm`.
 
 use std::sync::{Mutex, MutexGuard};
 
@@ -37,10 +37,8 @@ pub mod thumbnail;
 
 pub use error::{MetadataError, SessionError};
 pub use flight_session::{
-    assign_image_to_session, delete_image_row, delete_project, delete_session, get_image,
-    get_images_by_session, get_project, get_session, image_from_metadata, init_schema,
-    insert_image, known_hashes_for_project, migrate_image_schema, move_image_row,
-    recalculate_session_date_range, reclassify_session_blur,
+    get_image, get_images_by_session, get_project, get_session, image_from_metadata, init_schema,
+    migrate_image_schema,
 };
 pub use orm::SessionStore;
 

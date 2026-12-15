@@ -10,10 +10,9 @@ use chrono::{NaiveDateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
-use super::blur_detection::SessionBlurStats;
 use super::db_rows::{StoredImage, StoredProject, StoredSession};
 use super::error::SessionError;
-use crate::models::image::{ImageFormat, ImageMetadata};
+use crate::models::image::ImageMetadata;
 use crate::models::{Image, Project, Session, SessionStatus};
 
 /// Canonical storage order, shared by projections and table creation.
@@ -105,6 +104,8 @@ fn column_ddl(column: &ColumnInfo) -> String {
     ddl
 }
 
+/// Why not Diesel: this is `PRAGMA table_info`. Diesel's query builder has no
+/// PRAGMA; `sql_query` would run it, but that is still handwritten SQL.
 fn table_info(conn: &Connection, table: &str) -> Result<Vec<ColumnInfo>, SessionError> {
     let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
     let columns = stmt
@@ -121,6 +122,10 @@ fn table_info(conn: &Connection, table: &str) -> Result<Vec<ColumnInfo>, Session
     Ok(columns)
 }
 
+/// Why not Diesel: the query itself could be written with Diesel, but it is a step
+/// of the rusqlite migration and only has that connection. A second (Diesel)
+/// connection would split `recover_image_table`'s check from its drop, and could
+/// not see the in-memory databases the migration tests use.
 fn table_exists(conn: &Connection, table: &str) -> Result<bool, SessionError> {
     Ok(conn
         .query_row(
@@ -202,6 +207,10 @@ fn available_rowid_alias(names: &[&str]) -> Option<&'static str> {
 /// `sql IS NULL` marks auto-created indexes (constraint enforcement); the new
 /// table recreates those itself. Only explicit `CREATE INDEX` statements are
 /// captured here so the migration can replay them.
+///
+/// Why not Diesel: the query itself could be written with Diesel, but its only use
+/// is the rebuild in `migrate_image_schema`, which runs on the rusqlite connection
+/// and replays the returned `CREATE INDEX` text as raw SQL.
 fn user_indexes_on_image(conn: &Connection) -> Result<Vec<(String, String)>, SessionError> {
     let mut stmt = conn.prepare(
         "SELECT name, sql FROM sqlite_master
@@ -218,6 +227,9 @@ fn user_indexes_on_image(conn: &Connection) -> Result<Vec<(String, String)>, Ses
     Ok(indexes)
 }
 
+/// Why not Diesel: the query itself could be written with Diesel, but the table
+/// name is chosen at run time and the answer decides what the rusqlite migration
+/// drops, so it reads on that same connection.
 fn table_is_empty(conn: &Connection, table: &str) -> Result<bool, SessionError> {
     let quoted = quote_ident(table);
     Ok(conn
@@ -234,6 +246,10 @@ fn table_is_empty(conn: &Connection, table: &str) -> Result<bool, SessionError> 
 /// this module's public functions take `&Connection` and must keep doing
 /// so. `IMMEDIATE` takes the write lock up front, so the DDL sequence below
 /// it cannot interleave with another writer.
+///
+/// Why not Diesel: Diesel has `immediate_transaction`, but only for its own
+/// connection. This one must wrap statements sent on the rusqlite connection
+/// (the migration here and `blur_queue`).
 pub(super) fn with_immediate_transaction<T>(
     conn: &Connection,
     body: impl FnOnce(&Connection) -> Result<T, SessionError>,
@@ -259,6 +275,10 @@ pub(super) fn with_immediate_transaction<T>(
 /// Fails before a rebuild when a custom column carries a constraint the
 /// rebuild cannot reproduce, so the migration errors instead of silently
 /// weakening the table.
+///
+/// Why not Diesel: it inspects the table definition (`PRAGMA index_list` and
+/// `index_info`, foreign keys, triggers, the stored DDL text). Diesel's query
+/// builder has no PRAGMA, so most of this cannot be asked for through it.
 fn reject_unrebuildable_columns(
     conn: &Connection,
     columns: &[ColumnInfo],
@@ -350,6 +370,9 @@ fn reject_unrebuildable_columns(
 /// - `image` is empty and `image_new` has rows: `image` is the table created
 ///   after the crash, so the rows in `image_new` win
 /// - both empty: the leftover copy is dropped
+///
+/// Why not Diesel: it runs `DROP TABLE` and `ALTER TABLE ... RENAME`. Diesel's
+/// query builder reads and writes rows; it cannot change tables.
 fn recover_image_table(conn: &Connection) -> Result<(), SessionError> {
     if !table_exists(conn, "image_new")? {
         return Ok(());
@@ -373,6 +396,9 @@ fn recover_image_table(conn: &Connection) -> Result<(), SessionError> {
 
 /// Creates the project, session, image and blur queue tables and upgrades legacy
 /// image storage. Returns a migration error if rebuilding would lose a constraint.
+///
+/// Why not Diesel: it runs `CREATE TABLE` and `CREATE INDEX`. Diesel's query
+/// builder cannot create them, and Diesel migrations are SQL files anyway.
 pub fn init_schema(conn: &Connection) -> Result<(), SessionError> {
     conn.execute(
         "CREATE TABLE IF NOT EXISTS project (
@@ -422,6 +448,10 @@ pub fn init_schema(conn: &Connection) -> Result<(), SessionError> {
 /// session creation rather than image capture. A marker makes startup work
 /// constant after migration, and this update deliberately leaves activity
 /// timestamps alone.
+///
+/// Why not Diesel: it creates `schema_migration` (`CREATE TABLE`, which the query
+/// builder cannot do) and must mark and update in one transaction during the
+/// rusqlite migration.
 fn backfill_legacy_session_dates(conn: &Connection) -> Result<(), SessionError> {
     with_immediate_transaction(conn, |conn| {
         conn.execute(
@@ -475,6 +505,12 @@ fn backfill_legacy_session_dates(conn: &Connection) -> Result<(), SessionError> 
 /// # Purity
 ///
 /// Impure — DDL and data copy against the database.
+///
+/// # Why not Diesel
+///
+/// `ALTER TABLE ADD COLUMN`, `DROP`, `RENAME` and a table rebuild whose column
+/// list is only known at run time. Diesel's `table!` is fixed at compile time and
+/// its query builder cannot change tables.
 pub fn migrate_image_schema(conn: &Connection) -> Result<(), SessionError> {
     if !table_exists(conn, "image")? {
         conn.execute(
@@ -640,246 +676,16 @@ pub fn get_sessions_by_project(
     Ok(sessions)
 }
 
-/// Associates an already-imported image with a session.
-///
-/// # Purity
-///
-/// Impure. Also triggers [`recalculate_session_date_range`] for the target
-/// session, since adding an image can shift `date_start`/`date_end`, and for
-/// the previous one when it still exists. Everything runs in one
-/// transaction: on error nothing is changed.
-pub fn assign_image_to_session(
-    conn: &Connection,
-    session_id: Uuid,
-    image_id: Uuid,
-) -> Result<(), SessionError> {
-    // One transaction: the move and both recalculations commit together, so
-    // a failure never leaves the image moved while the caller sees an error.
-    with_immediate_transaction(conn, |conn| {
-        let previous_session_id: String = conn
-            .query_row(
-                "SELECT session_id FROM image WHERE id = ?1",
-                params![image_id.to_string()],
-                |row| row.get(0),
-            )
-            .optional()?
-            .ok_or(SessionError::ImageNotFound { image_id })?;
-
-        conn.execute(
-            "UPDATE image SET session_id = ?1 WHERE id = ?2",
-            params![session_id.to_string(), image_id.to_string()],
-        )?;
-        super::blur_queue::queue_finalization(conn, session_id)?;
-
-        recalculate_session_date_range(conn, session_id)?;
-
-        if let Some(previous) = Uuid::parse_str(&previous_session_id)
-            .ok()
-            .filter(|previous| *previous != session_id)
-        {
-            super::blur_queue::queue_finalization(conn, previous)?;
-            // The previous session may be gone (the image row outlived a
-            // `delete_session`); there is nothing to recalculate then.
-            match recalculate_session_date_range(conn, previous) {
-                Ok(()) | Err(SessionError::NotFound { .. }) => {}
-                Err(err) => return Err(err),
-            }
-        }
-        Ok(())
-    })
-}
-
-/// Recomputes `date_start`/`date_end` for a session from the `captured_at`
-/// of every image currently assigned to it.
-///
-/// # Purity
-///
-/// Impure (reads images, writes the session) — but delegates the actual
-/// min/max computation to the pure `compute_date_range`.
-///
-/// # Errors
-///
-/// [`SessionError::NotFound`] if the session doesn't exist. A session with
-/// zero dated images assigned has an unknown capture range (`NULL` for both
-/// dates), not a creation-time placeholder or stale dates.
-pub fn recalculate_session_date_range(
-    conn: &Connection,
-    session_id: Uuid,
-) -> Result<(), SessionError> {
-    let exists: Option<i64> = conn
-        .query_row(
-            "SELECT 1 FROM session WHERE id = ?1",
-            params![session_id.to_string()],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let Some(_) = exists else {
-        return Err(SessionError::NotFound { session_id });
-    };
-
-    let images = get_images_by_session(conn, session_id)?;
-
-    // No dated image left: clear the range rather than keeping stale dates.
-    let range = compute_date_range(&images);
-
-    conn.execute(
-        "UPDATE session SET date_start = ?1, date_end = ?2, updated_at = ?3 WHERE id = ?4",
-        params![
-            range.map(|(start, _)| naive_to_db(start)),
-            range.map(|(_, end)| naive_to_db(end)),
-            Utc::now().to_rfc3339(),
-            session_id.to_string(),
-        ],
-    )?;
-    Ok(())
-}
-
-/// Deletes a session and, by cascade, the image rows that belong to it.
-///
-/// Bundled SQLite is compiled with `SQLITE_DEFAULT_FOREIGN_KEYS`, so foreign
-/// keys are always on and `image.session_id REFERENCES session(id)` is
-/// enforced. The child rows are therefore deleted **first**: dropping the
-/// session before its images would fail every statement with
-/// `FOREIGN KEY constraint failed` and roll back. If the session is missing,
-/// the empty child delete is undone by the rollback and
-/// [`SessionError::NotFound`] is returned.
-///
-/// The copied files are removed by
-/// `crate::modules::module_01::import_io::remove_session_files` (the
-/// database layer never touches the disk).
-///
-/// The caller must obtain confirmation before deleting the session and its images.
-pub fn delete_session(conn: &Connection, session_id: Uuid) -> Result<(), SessionError> {
-    with_immediate_transaction(conn, |conn| {
-        let deleted = conn.execute(
-            "DELETE FROM image WHERE session_id = ?1",
-            params![session_id.to_string()],
-        )?;
-        let rows = conn.execute(
-            "DELETE FROM session WHERE id = ?1",
-            params![session_id.to_string()],
-        )?;
-        require_changed(rows, session_id)?;
-        Ok(deleted)
-    })
-    .map(|_| ())
-}
-
 /// The row that already holds an imported image's content.
 ///
-/// Returned by [`insert_images_and_recalculate`] when a second import of the
+/// Returned by `SessionStore::insert_images_and_recalculate` when a second import of the
 /// same bytes (a concurrent run, or a re-import) reaches the insert after the
 /// plan was made.
 pub(crate) struct ExistingContent {
-    /// Index into the batch passed to [`insert_images_and_recalculate`].
+    /// Index into the inserted batch.
     pub index: usize,
     /// Image that already stores those bytes, in the same project.
     pub existing_image_id: Uuid,
-}
-
-/// Inserts one import's records and recalculates the session range atomically.
-///
-/// Duplicate detection normally runs in the pure planner before any file is
-/// copied. That check is a snapshot: two imports started at the same time can
-/// both pass it and both copy the same bytes. The `IMMEDIATE` transaction
-/// serialises writers, so re-checking every content hash **inside** it makes
-/// the second writer see the first one's rows.
-///
-/// A row in `images` with `raw_sibling_id` set to an id outside this batch
-/// (found by `image_importer::find_retroactive_sibling` against
-/// [`unpaired_images_for_session`]) is linked back to that existing row via
-/// [`link_sibling`], in the same transaction.
-///
-/// # Purity
-///
-/// Impure — writes the database.
-///
-/// # Returns
-///
-/// `Ok(None)` when every row was inserted. `Ok(Some(existing))` when a hash
-/// is already stored in the project: nothing from this batch is inserted, and
-/// the caller decides what to report (and removes the copies).
-pub(crate) fn insert_images_and_recalculate(
-    conn: &Connection,
-    session_id: Uuid,
-    images: &[Image],
-) -> Result<Option<ExistingContent>, SessionError> {
-    with_immediate_transaction(conn, |conn| {
-        let project_id: String = conn.query_row(
-            "SELECT project_id FROM session WHERE id = ?1",
-            params![session_id.to_string()],
-            |row| row.get(0),
-        )?;
-        for (index, image) in images.iter().enumerate() {
-            let Some(hash) = image
-                .content_hash
-                .as_deref()
-                .filter(|hash| !hash.is_empty())
-            else {
-                continue;
-            };
-            let existing: Option<String> = conn
-                .query_row(
-                    "SELECT i.id FROM image i
-                     JOIN session s ON s.id = i.session_id
-                     WHERE s.project_id = ?1 AND i.content_hash = ?2
-                     LIMIT 1",
-                    params![project_id, hash],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if let Some(raw) = existing {
-                let existing_image_id = Uuid::parse_str(&raw).map_err(|err| {
-                    SessionError::Storage(format!("stored image id '{raw}' is not a UUID: {err}"))
-                })?;
-                return Ok(Some(ExistingContent {
-                    index,
-                    existing_image_id,
-                }));
-            }
-        }
-        for image in images {
-            insert_image(conn, image)?;
-        }
-        // A row inserted with a `raw_sibling_id` pointing outside this batch
-        // is a retroactive link to an image from an earlier import batch —
-        // `ImportScope::pair` already sets both sides directly when it
-        // builds a same-batch pair's two rows together, so only this case
-        // needs the existing row updated to point back (see
-        // `link_sibling`). Same transaction as the insert, so the link can
-        // never be one-sided.
-        let batch_ids: std::collections::HashSet<Uuid> =
-            images.iter().map(|image| image.id).collect();
-        for image in images {
-            if let Some(sibling_id) = image.raw_sibling_id {
-                if !batch_ids.contains(&sibling_id) {
-                    link_sibling(conn, sibling_id, image.id)?;
-                }
-            }
-        }
-        // Blur scoring is deferred: queue the rows in the same transaction
-        // as the insert, so an image can never be stored without being
-        // queued (it would otherwise stay unscored forever). Every DNG is
-        // excluded, paired or not: a paired DNG is the same capture as its
-        // JPEG sibling, so decoding its preview independently would waste a
-        // decode for a score that gets copied over anyway (see
-        // `blur_queue::copy_paired_dng_scores`); a standalone DNG's score is
-        // never used by `reclassify_session_blur` either, so decoding it
-        // would just be thrown away.
-        let ids: Vec<Uuid> = images
-            .iter()
-            .filter(|image| {
-                image.format.as_deref().and_then(ImageFormat::from_db) != Some(ImageFormat::Dng)
-            })
-            .map(|image| image.id)
-            .collect();
-        super::blur_queue::enqueue(conn, session_id, &ids)?;
-        // Also mark the session when this batch contains only DNGs: a newly
-        // linked DNG may need its existing JPEG score mirrored atomically.
-        super::blur_queue::queue_finalization(conn, session_id)?;
-        recalculate_session_date_range(conn, session_id)?;
-        Ok(None)
-    })
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -912,40 +718,6 @@ pub fn get_project(conn: &Connection, project_id: Uuid) -> Result<Project, Sessi
     )
     .optional()?
     .ok_or(SessionError::ProjectNotFound { project_id })
-}
-
-/// Deletes a project, its sessions, and all associated images atomically.
-///
-/// # Errors
-///
-/// Returns [`SessionError::ProjectNotFound`] if the project does not exist.
-///
-/// # Purity
-///
-/// Impure.
-pub fn delete_project(conn: &Connection, project_id: Uuid) -> Result<(), SessionError> {
-    get_project(conn, project_id)?;
-
-    with_immediate_transaction(conn, |conn| {
-        conn.execute(
-            "DELETE FROM image WHERE session_id IN (SELECT id FROM session WHERE project_id = ?1)",
-            params![project_id.to_string()],
-        )?;
-        conn.execute(
-            "DELETE FROM session WHERE project_id = ?1",
-            params![project_id.to_string()],
-        )?;
-        let rows = conn.execute(
-            "DELETE FROM project WHERE id = ?1",
-            params![project_id.to_string()],
-        )?;
-        if rows == 0 {
-            return Err(SessionError::ProjectNotFound { project_id });
-        }
-        Ok(())
-    })?;
-
-    Ok(())
 }
 
 fn row_to_project(row: &Row) -> rusqlite::Result<Project> {
@@ -1012,15 +784,9 @@ pub fn image_from_metadata(
     })
 }
 
-/// Persists one image record built by [`image_from_metadata`].
-///
-/// # Purity
-///
-/// Impure — writes a new row.
-///
-/// # Errors
-///
-/// [`SessionError::Db`] if the insert fails (e.g. duplicate `file_path`).
+/// Test fixture: writes a row through the raw connection. The app inserts
+/// through `SessionStore`.
+#[cfg(test)]
 pub fn insert_image(conn: &Connection, image: &Image) -> Result<(), SessionError> {
     conn.execute(
         "INSERT INTO image (id, session_id, file_path, location_lat, location_lon, \
@@ -1059,22 +825,6 @@ pub fn insert_image(conn: &Connection, image: &Image) -> Result<(), SessionError
         ],
     )?;
     Ok(())
-}
-
-/// Inserts a copied image and its blur queue state atomically.
-pub(crate) fn insert_copied_image(
-    conn: &Connection,
-    image: &Image,
-    queue_blur_score: bool,
-) -> Result<(), SessionError> {
-    with_immediate_transaction(conn, |conn| {
-        insert_image(conn, image)?;
-        if queue_blur_score && image.format.as_deref() == Some("jpeg") {
-            super::blur_queue::enqueue(conn, image.session_id, &[image.id])?;
-        }
-        super::blur_queue::queue_finalization(conn, image.session_id)?;
-        recalculate_session_date_range(conn, image.session_id)
-    })
 }
 
 /// Fetches a single persisted image by id, including its stored metadata.
@@ -1139,309 +889,6 @@ pub fn get_images_by_session(
     Ok(images)
 }
 
-/// Clears `raw_sibling_id` on a JPEG/DNG partner, demotes a DNG that no
-/// longer has a JPEG pair, and clears an unscored DNG's copied `is_blurry` flag.
-///
-/// A lone DNG is not analysis-ready (Module 1 cannot hand raw pixels to a
-/// plugin); a surviving JPEG stays as it was. If the DNG copied its blur flag
-/// from its partner, unlinking it clears that flag so an unscored DNG does not
-/// carry a stale blur warning forever. One statement so all effects share the
-/// caller's transaction.
-fn unlink_sibling(conn: &Connection, sibling_id: Uuid) -> Result<(), SessionError> {
-    conn.execute(
-        "UPDATE image SET raw_sibling_id = NULL, \
-            analysis_ready = CASE WHEN format = 'dng' THEN 0 ELSE analysis_ready END, \
-            is_blurry = CASE WHEN blur_score IS NULL THEN NULL ELSE is_blurry END \
-         WHERE id = ?1",
-        params![sibling_id.to_string()],
-    )?;
-    Ok(())
-}
-
-/// Points `sibling_id`'s existing row at `image_id`, the row that was just
-/// inserted pointing at it — the inverse of [`unlink_sibling`], for a pair
-/// discovered across separate import batches (a same-batch pair already has
-/// both sides set when `ImportScope::pair` builds the two rows together, see
-/// [`insert_images_and_recalculate`]) rather than built together within one
-/// `pair` call.
-///
-/// A DNG's `analysis_ready` flips to `true`, mirroring the effect `pair`
-/// applies to a same-batch pair; the JPEG side is unaffected (already
-/// `true`). `blur_score`/`is_blurry` are left alone: a paired DNG's score is
-/// mirrored from its sibling by `blur_queue::copy_paired_dng_scores`, called
-/// right after this in the same import.
-///
-/// Guarded by `raw_sibling_id IS NULL` and the affected-row count, not just
-/// the id: `unpaired_images_for_session` is read before this transaction's
-/// `BEGIN IMMEDIATE`, so between that read and this write another writer
-/// could have paired or deleted `sibling_id` first. Silently overwriting
-/// that link would leave the *other* writer's row pointing at `sibling_id`
-/// while `sibling_id` now points elsewhere — a one-sided link. Returning an
-/// error instead rolls back the whole transaction (see
-/// `with_immediate_transaction`), so the new row this call was meant to
-/// link is not left half-paired either.
-///
-/// # Errors
-///
-/// [`SessionError::Storage`] when `sibling_id` no longer exists or already
-/// has a sibling.
-fn link_sibling(conn: &Connection, sibling_id: Uuid, image_id: Uuid) -> Result<(), SessionError> {
-    let changed = conn.execute(
-        "UPDATE image SET raw_sibling_id = ?2, \
-            analysis_ready = CASE WHEN format = 'dng' THEN 1 ELSE analysis_ready END \
-         WHERE id = ?1 AND raw_sibling_id IS NULL",
-        params![sibling_id.to_string(), image_id.to_string()],
-    )?;
-    if changed != 1 {
-        return Err(SessionError::Storage(format!(
-            "could not link sibling '{sibling_id}': it no longer exists or is already paired"
-        )));
-    }
-    Ok(())
-}
-
-/// Unpaired JPEG/DNG images of `session_id`, as `(id, format, file_name)`
-/// triples — `file_name` is the basename of each row's original
-/// `source_path` (falling back to its stored `file_path` for a row imported
-/// before `source_path` was tracked), for matching against a new candidate's
-/// name with the exact same stem rule `pair_raw_siblings` uses in-batch.
-///
-/// Only rows with no sibling yet are returned: an already-paired image is
-/// never a candidate for another, ambiguous link.
-///
-/// # Purity
-///
-/// Impure — reads the `image` table.
-pub(crate) fn unpaired_images_for_session(
-    conn: &Connection,
-    session_id: Uuid,
-) -> Result<Vec<(Uuid, ImageFormat, String)>, SessionError> {
-    let mut stmt = conn.prepare(
-        "SELECT id, format, COALESCE(source_path, file_path) FROM image
-         WHERE session_id = ?1 AND raw_sibling_id IS NULL
-           AND format IN ('jpeg', 'dng')",
-    )?;
-    let rows = stmt
-        .query_map(params![session_id.to_string()], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut images = Vec::new();
-    for (id, format, file_name) in rows {
-        let Ok(id) = Uuid::parse_str(&id) else {
-            continue;
-        };
-        let format = match format.as_str() {
-            "jpeg" => ImageFormat::Jpeg,
-            "dng" => ImageFormat::Dng,
-            _ => continue,
-        };
-        images.push((id, format, file_name));
-    }
-    Ok(images)
-}
-
-/// Deletes one image row, unlinking its raw sibling when it had one.
-///
-/// The caller removes the file itself; this only touches the database. Runs
-/// in one transaction, so a crash cannot leave the sibling pointing at a row
-/// that no longer exists.
-///
-/// # Purity
-///
-/// Impure — deletes a row.
-///
-/// # Errors
-///
-/// [`SessionError::ImageNotFound`] if the id is unknown, [`SessionError::Db`]
-/// on any database error.
-pub fn delete_image_row(conn: &Connection, image_id: Uuid) -> Result<(), SessionError> {
-    let image = get_image(conn, image_id)?;
-    with_immediate_transaction(conn, |conn| {
-        conn.execute(
-            "DELETE FROM image WHERE id = ?1",
-            params![image_id.to_string()],
-        )?;
-        if let Some(sibling_id) = image.raw_sibling_id {
-            unlink_sibling(conn, sibling_id)?;
-        }
-        recalculate_session_date_range(conn, image.session_id)?;
-        super::blur_queue::queue_finalization(conn, image.session_id)?;
-        Ok(())
-    })
-}
-
-/// Moves one image row to another session and points it at its relocated file.
-///
-/// The caller has already verified the sessions share a project and has
-/// already moved the file to `new_file_path`. The moved image loses its pair
-/// link and a DNG partner left behind is demoted; moving one half of a pair
-/// never silently keeps a link across sessions. A moved DNG is demoted too:
-/// it leaves its JPEG behind, so it is exactly as analysable as any other
-/// lone DNG.
-///
-/// # Purity
-///
-/// Impure — updates a row.
-///
-/// # Errors
-///
-/// [`SessionError::ImageNotFound`] if the id is unknown, [`SessionError::Db`]
-/// on any database error.
-pub fn move_image_row(
-    conn: &Connection,
-    image_id: Uuid,
-    target_session_id: Uuid,
-    new_file_path: &str,
-) -> Result<(), SessionError> {
-    let image = get_image(conn, image_id)?;
-    with_immediate_transaction(conn, |conn| {
-        conn.execute(
-            "UPDATE image SET session_id = ?2, file_path = ?3, raw_sibling_id = NULL, \
-                analysis_ready = CASE WHEN format = 'dng' THEN 0 ELSE analysis_ready END, \
-                is_blurry = CASE WHEN blur_score IS NULL THEN NULL ELSE is_blurry END \
-             WHERE id = ?1",
-            params![
-                image_id.to_string(),
-                target_session_id.to_string(),
-                new_file_path
-            ],
-        )?;
-        if let Some(sibling_id) = image.raw_sibling_id {
-            unlink_sibling(conn, sibling_id)?;
-        }
-        recalculate_session_date_range(conn, image.session_id)?;
-        super::blur_queue::queue_finalization(conn, image.session_id)?;
-        recalculate_session_date_range(conn, target_session_id)?;
-        super::blur_queue::queue_finalization(conn, target_session_id)?;
-        Ok(())
-    })
-}
-
-/// Re-derives `is_blurry` for every scored image in a session from the
-/// session's current score distribution, in one transaction.
-///
-/// `classify` receives one image's `blur_score` and the leave-one-out
-/// baseline stats (mean/stddev/count) of every *other* scored image in the
-/// session, and decides whether that image is blurry. Running this once
-/// over the whole session, rather than classifying each image incrementally
-/// as it is inserted, makes the result depend only on the session's final
-/// score set — not on import order or how many separate import runs it took
-/// to assemble it. Every DNG — paired with a same-stem JPEG or standalone —
-/// is excluded from the baseline and from direct classification: a DNG
-/// preview's score sits on a different scale than a camera JPEG's, so
-/// mixing it into a JPEG-dominated baseline is a format mismatch, not a
-/// sharpness signal. A paired DNG mirrors its JPEG's flag instead (same
-/// capture, so classifying it independently would double-count that
-/// capture); a standalone DNG has no JPEG to mirror, so it is actively
-/// cleared to unflagged (`is_blurry` set to `None`) rather than left
-/// untouched — this also clears a flag left over from before a DNG was
-/// excluded (an existing database) or from losing its JPEG partner
-/// (deleted or moved away), since a paired DNG carries a copied
-/// `blur_score` that would otherwise make it look already-classified. A
-/// scored row with no `format` recorded (e.g. migrated before this column
-/// existed) is treated as "not a DNG" and kept in the baseline, rather than
-/// silently dropped by SQL's three-valued `NULL` logic.
-///
-/// Each row's leave-one-out baseline comes from
-/// `super::blur_detection::leave_one_out_stats` in linear time. Updating
-/// the session after a score, pairing or membership change keeps the flags
-/// consistent with the current baseline.
-///
-/// # Purity
-///
-/// Impure — reads and updates the `image` table.
-pub fn reclassify_session_blur(
-    conn: &Connection,
-    session_id: Uuid,
-    classify: impl Fn(f64, &SessionBlurStats) -> bool,
-) -> Result<(), SessionError> {
-    with_immediate_transaction(conn, |conn| {
-        reclassify_session_blur_in_transaction(conn, session_id, classify)
-    })
-}
-
-/// Reclassifies blur flags within a caller-owned transaction.
-pub(crate) fn reclassify_session_blur_in_transaction(
-    conn: &Connection,
-    session_id: Uuid,
-    classify: impl Fn(f64, &SessionBlurStats) -> bool,
-) -> Result<(), SessionError> {
-    let scored: Vec<(String, f64)> = {
-        let mut stmt = conn.prepare(
-            "SELECT id, blur_score FROM image
-                 WHERE session_id = ?1 AND blur_score IS NOT NULL
-                   AND (format IS NULL OR format != 'dng')",
-        )?;
-        let rows = stmt.query_map(params![session_id.to_string()], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?;
-        rows.collect::<Result<_, _>>()?
-    };
-    let scores: Vec<f64> = scored.iter().map(|(_, score)| *score).collect();
-    let stats = super::blur_detection::leave_one_out_stats(&scores);
-    let mut update = conn.prepare("UPDATE image SET is_blurry = ?1 WHERE id = ?2")?;
-    for ((id, score), stats) in scored.iter().zip(stats.iter()) {
-        update.execute(params![i64::from(classify(*score, stats)), id])?;
-    }
-    // A paired DNG is the same capture as its JPEG: mirror its flag.
-    conn.execute(
-        "UPDATE image SET is_blurry =
-                 (SELECT j.is_blurry FROM image j WHERE j.id = image.raw_sibling_id)
-             WHERE session_id = ?1 AND format = 'dng' AND raw_sibling_id IS NOT NULL",
-        params![session_id.to_string()],
-    )?;
-    // A DNG with no JPEG partner is never classified (see the query
-    // above), so clear any flag left over from before it was excluded
-    // or unlinked — a stale flag from a prior score-it-independently
-    // pass, or one orphaned when its JPEG was deleted or moved away.
-    conn.execute(
-        "UPDATE image SET is_blurry = NULL
-             WHERE session_id = ?1 AND format = 'dng' AND raw_sibling_id IS NULL",
-        params![session_id.to_string()],
-    )?;
-    Ok(())
-}
-
-/// Lists the content hashes of every image already stored in a project.
-///
-/// This is the duplicate scope for an import: an image is a duplicate when
-/// its hash matches one of these, even if it lives in a different session.
-/// Rows without a hash (migrated from before copy-on-import) are skipped —
-/// they cannot prove a duplicate.
-///
-/// # Purity
-///
-/// Impure — reads from the database.
-///
-/// # Returns
-///
-/// `(image_id, content_hash)` pairs ordered by image id, so the first entry
-/// for a repeated hash is stable across calls.
-pub fn known_hashes_for_project(
-    conn: &Connection,
-    project_id: Uuid,
-) -> Result<Vec<(String, crate::models::image::ContentHash)>, SessionError> {
-    let mut stmt = conn.prepare(
-        "SELECT i.id, i.content_hash FROM image i
-         JOIN session s ON s.id = i.session_id
-         WHERE s.project_id = ?1 AND i.content_hash IS NOT NULL AND i.content_hash <> ''
-         ORDER BY i.id",
-    )?;
-    let hashes = stmt
-        .query_map(params![project_id.to_string()], |row| {
-            let id: String = row.get(0)?;
-            let hash: String = row.get(1)?;
-            Ok((id, crate::models::image::ContentHash(hash)))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(hashes)
-}
-
 /// Derives a session's `(date_start, date_end)` as the min/max `captured_at`
 /// across a set of images.
 ///
@@ -1454,7 +901,7 @@ pub fn known_hashes_for_project(
 /// # Returns
 ///
 /// `None` when `images` is empty or none of them has a capture time.
-fn compute_date_range(images: &[Image]) -> Option<(NaiveDateTime, NaiveDateTime)> {
+pub(super) fn compute_date_range(images: &[Image]) -> Option<(NaiveDateTime, NaiveDateTime)> {
     let mut iter = images.iter().filter_map(|img| img.captured_at);
     let first = iter.next()?;
     let (min, max) = iter.fold((first, first), |(min, max), t| (min.min(t), max.max(t)));
@@ -1471,14 +918,6 @@ fn default_session_name(at: NaiveDateTime) -> String {
     format!("Session - {}", at.format("%Y-%m-%d %H:%M"))
 }
 
-/// Errors with [`SessionError::NotFound`] when an `UPDATE`/`DELETE` touched no row.
-fn require_changed(rows: usize, session_id: Uuid) -> Result<(), SessionError> {
-    if rows == 0 {
-        return Err(SessionError::NotFound { session_id });
-    }
-    Ok(())
-}
-
 fn row_to_session(row: &Row) -> rusqlite::Result<Session> {
     StoredSession::from_sqlite(row)?.into_model()
 }
@@ -1492,7 +931,7 @@ fn row_to_image(row: &Row) -> rusqlite::Result<Image> {
 ///
 /// `NaiveDateTime::to_string` emits a space separator that `str::parse`
 /// cannot read back, so timestamps must go through this helper instead.
-fn naive_to_db(dt: NaiveDateTime) -> String {
+pub(super) fn naive_to_db(dt: NaiveDateTime) -> String {
     dt.format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 

@@ -53,9 +53,14 @@ pub fn update_project(
 
 /// Deletes a project and all its sessions.
 #[tauri::command]
-pub fn delete_project(state: tauri::State<AppState>, project_id: Uuid) -> Result<(), CommandError> {
-    let conn = state.db.lock().map_err(lock_err)?;
-    Ok(flight_session::delete_project(&conn, project_id)?)
+pub fn delete_project(
+    state: tauri::State<AppState>,
+    store: tauri::State<SessionStore>,
+    project_id: Uuid,
+) -> Result<(), CommandError> {
+    // Imports and moves change files and rows under this lock.
+    let _guard = state.db.lock().map_err(lock_err)?;
+    Ok(store.delete_project(project_id)?)
 }
 
 /// Counts images across all sessions in a project.

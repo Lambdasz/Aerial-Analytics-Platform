@@ -91,16 +91,14 @@ use super::blur_queue;
 use super::drone_profile_store::load_prepared_profiles;
 use super::drone_recipe::{apply_matching_profile, PreparedProfile};
 use super::error::SessionError;
-use super::flight_session::{
-    get_image, get_session, image_from_metadata, insert_images_and_recalculate,
-    known_hashes_for_project, unpaired_images_for_session, ExistingContent,
-};
+use super::flight_session::{image_from_metadata, ExistingContent};
 use super::image_importer::{
     classify_file, dest_basename, find_retroactive_sibling, folding_for_os, import_images,
     pair_raw_siblings,
 };
 use super::lock_db;
 use super::metadata_extractor::{extract_with_raw_tags, to_plugin_metadata};
+use super::orm::SessionStore;
 use super::thumbnail;
 
 /// Read/write chunk size for hashing and copying.
@@ -216,6 +214,7 @@ pub(crate) fn is_library_copy(library_root: &Path, path: &Path) -> bool {
 /// result's `rejected` list, not as an error.
 pub(crate) fn run_import(
     db: &Mutex<Connection>,
+    store: &SessionStore,
     library_root: &Path,
     session_id: Uuid,
     sources: &[String],
@@ -223,8 +222,8 @@ pub(crate) fn run_import(
     mut on_progress: impl FnMut(usize, usize, &str),
 ) -> Result<ImportReport, ImportFailure> {
     let session = {
-        let conn = lock_db(db)?;
-        get_session(&conn, session_id)?
+        let _guard = lock_db(db)?;
+        store.get_session(session_id)?
     };
     let dest_dir = session_images_dir(
         library_root,
@@ -266,8 +265,8 @@ pub(crate) fn run_import(
         candidates,
     };
     let known = {
-        let conn = lock_db(db)?;
-        known_hashes_for_project(&conn, session.project_id)?
+        let _guard = lock_db(db)?;
+        store.known_hashes_for_project(session.project_id)?
     };
     let mut report = import_images(&request, &known)?;
     report.warnings = warnings;
@@ -281,6 +280,7 @@ pub(crate) fn run_import(
 
     import_planned(
         db,
+        store,
         &thumbs_dir,
         &dest_dir,
         session_id,
@@ -300,9 +300,11 @@ pub(crate) fn run_import(
 /// detached thread, so decoding them never holds the import open. Blur
 /// scores are not computed here; every inserted row is queued for the
 /// background task instead, inside the insert transaction
-/// ([`super::flight_session::insert_images_and_recalculate`]).
+/// (`SessionStore::insert_images_and_recalculate`).
+#[allow(clippy::too_many_arguments)]
 fn import_planned(
     db: &Mutex<Connection>,
+    store: &SessionStore,
     thumbs_dir: &Path,
     dest_dir: &Path,
     session_id: Uuid,
@@ -359,10 +361,12 @@ fn import_planned(
     // and consumed as matches are claimed below, so two same-stem candidates
     // in this batch cannot both retroactively claim the same existing row.
     let mut retroactive_candidates = match lock_db(db) {
-        Ok(conn) => unpaired_images_for_session(&conn, session_id).unwrap_or_else(|err| {
-            eprintln!("warning: retroactive dng/jpeg pairing disabled for this import: {err}");
-            Vec::new()
-        }),
+        Ok(_guard) => store
+            .unpaired_images_for_session(session_id)
+            .unwrap_or_else(|err| {
+                eprintln!("warning: retroactive dng/jpeg pairing disabled for this import: {err}");
+                Vec::new()
+            }),
         Err(err) => {
             eprintln!("warning: retroactive dng/jpeg pairing disabled for this import: {err}");
             Vec::new()
@@ -386,6 +390,7 @@ fn import_planned(
             .copied();
         let mut scope = ImportScope {
             db,
+            store,
             dest_dir,
             session_id,
             profiles: &profiles,
@@ -448,7 +453,7 @@ fn import_planned(
     match lock_db(db) {
         Ok(conn) => match blur_queue::finalization_pending(&conn, session_id) {
             Ok(true) => {
-                if let Err(err) = blur_queue::finalize_session(&conn, session_id) {
+                if let Err(err) = store.finalize_session(session_id) {
                     eprintln!("warning: could not finalize session blur state: {err}");
                 }
             }
@@ -527,6 +532,7 @@ fn base_name_for(candidate: &ImportCandidate) -> Result<String, ImportError> {
 
 /// Per-run context for the copy-and-record helpers.
 struct ImportScope<'a> {
+    store: &'a SessionStore,
     db: &'a Mutex<Connection>,
     dest_dir: &'a Path,
     session_id: Uuid,
@@ -685,7 +691,7 @@ impl ImportScope<'_> {
                 true,
             ),
         ];
-        match record_images(self.db, self.session_id, &images) {
+        match record_images(self.db, self.store, self.session_id, &images) {
             Ok(Recorded::Inserted) => {}
             Ok(Recorded::Duplicate(existing)) => {
                 remove_copy(&jpeg_copy.dest);
@@ -773,7 +779,12 @@ impl ImportScope<'_> {
             sibling,
             ready,
         );
-        match record_images(self.db, self.session_id, std::slice::from_ref(&image)) {
+        match record_images(
+            self.db,
+            self.store,
+            self.session_id,
+            std::slice::from_ref(&image),
+        ) {
             Ok(Recorded::Inserted) => {}
             Ok(Recorded::Duplicate(existing)) => {
                 remove_copy(&copy.dest);
@@ -923,7 +934,7 @@ struct StagedFile<'a> {
 /// dominate the import. `blur_score` and `is_blurry` both start `None`;
 /// the insert queues the row in [`super::blur_queue`], the background
 /// task ([`super::blur_task::score_pending`]) fills in the score, and the
-/// session-wide [`super::flight_session::reclassify_session_blur`] pass sets
+/// session-wide blur pass sets
 /// `is_blurry` once scores exist.
 fn build_image(
     image_id: Uuid,
@@ -958,11 +969,12 @@ enum Recorded {
 /// Inserts the records and recalculates the session range in one transaction.
 fn record_images(
     db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
     images: &[Image],
 ) -> Result<Recorded, SessionError> {
-    let conn = lock_db(db)?;
-    match insert_images_and_recalculate(&conn, session_id, images)? {
+    let _guard = lock_db(db)?;
+    match store.insert_images_and_recalculate(session_id, images)? {
         None => Ok(Recorded::Inserted),
         Some(existing) => Ok(Recorded::Duplicate(existing)),
     }
@@ -1044,15 +1056,15 @@ pub(crate) fn plugin_projection(image: &Image) -> PluginImageMetadata {
 ///
 /// Impure — reads the image row(s).
 pub(crate) fn analysis_input(
-    conn: &Connection,
+    store: &SessionStore,
     image_id: Uuid,
 ) -> Result<PluginImageMetadata, ImportFailure> {
-    let image = get_image(conn, image_id)?;
+    let image = store.get_image(image_id)?;
     match (
         image.format.as_deref().and_then(ImageFormat::from_db),
         image.raw_sibling_id,
     ) {
-        (Some(ImageFormat::Dng), Some(sibling_id)) => match get_image(conn, sibling_id) {
+        (Some(ImageFormat::Dng), Some(sibling_id)) => match store.get_image(sibling_id) {
             Ok(sibling) => Ok(plugin_projection(&sibling)),
             // A dangling sibling means the JPEG is gone; the DNG is just as
             // unusable as one that never had a sibling. Reporting

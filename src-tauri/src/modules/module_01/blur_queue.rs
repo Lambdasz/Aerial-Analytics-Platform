@@ -18,8 +18,8 @@
 //! `prune_orphaned`.
 //!
 //! Only JPEGs are ever queued (see
-//! `flight_session::insert_images_and_recalculate`, which excludes every
-//! DNG from the `enqueue` call). A DNG row can still appear here from a
+//! `SessionStore::insert_images_and_recalculate`, which never queues a
+//! DNG). A DNG row can still appear here from a
 //! database written before that exclusion existed; `prune_unscorable_for_session`
 //! removes those legacy rows before a task counts or scores its work.
 
@@ -90,6 +90,7 @@ pub(super) fn queue_legacy_exposure_backfill(conn: &Connection) -> Result<(), Se
 /// Idempotent: an id that is already queued is left alone. The stored
 /// `session_id` is informational; the image row decides which session an
 /// image belongs to.
+#[cfg(test)]
 pub(crate) fn enqueue(
     conn: &Connection,
     session_id: Uuid,
@@ -222,40 +223,6 @@ pub(crate) fn prune_orphaned(conn: &Connection) -> Result<(), SessionError> {
     Ok(())
 }
 
-/// Finalizes a session's paired scores and classification atomically, clearing
-/// the durable marker only after both writes succeed.
-pub(crate) fn finalize_session(conn: &Connection, session_id: Uuid) -> Result<(), SessionError> {
-    super::flight_session::with_immediate_transaction(conn, |conn| {
-        copy_paired_dng_scores(conn, session_id)?;
-        conn.execute(
-            "UPDATE image SET exposure_status =
-                 (SELECT j.exposure_status FROM image j WHERE j.id = image.raw_sibling_id)
-             WHERE session_id = ?1 AND format = 'dng'
-               AND (SELECT j.exposure_status FROM image j WHERE j.id = image.raw_sibling_id)
-                   IS NOT NULL",
-            params![session_id.to_string()],
-        )?;
-        super::flight_session::reclassify_session_blur_in_transaction(
-            conn,
-            session_id,
-            super::blur_detection::classify_with_stats,
-        )?;
-        conn.execute(
-            "DELETE FROM blur_finalize_queue WHERE session_id = ?1",
-            params![session_id.to_string()],
-        )?;
-        Ok(())
-    })
-}
-
-/// Refreshes flags after a committed image change. If it fails, the marker
-/// remains available to the session task and its Retry action.
-pub(crate) fn finalize_after_change(conn: &Connection, session_id: Uuid) {
-    if let Err(err) = finalize_session(conn, session_id) {
-        eprintln!("warning: could not finalize session blur state: {err}");
-    }
-}
-
 pub(crate) fn finalization_pending(
     conn: &Connection,
     session_id: Uuid,
@@ -317,46 +284,11 @@ pub(crate) fn record_score(
     })
 }
 
-/// Copies a paired DNG's `blur_score` from its JPEG sibling.
-///
-/// A paired DNG is never queued (see `flight_session::insert_images_and_recalculate`,
-/// which excludes it from the `enqueue` call) — its preview is the same
-/// capture as its JPEG sibling, so decoding it a second time would be
-/// wasted work for a score that just gets mirrored here. This runs inside
-/// [`finalize_session`] with reclassification and marker removal atomically.
-///
-/// Idempotent, and kept in sync rather than only filled once: every paired
-/// DNG whose sibling has a score is copied, even when the DNG already has
-/// one. A JPEG's score only ever changes by being rescored to the same
-/// value (scoring is deterministic for the same bytes), but if that ever
-/// changes, copying unconditionally means the DNG's score and its mirrored
-/// `is_blurry` flag (see `reclassify_session_blur`) can never drift apart. A
-/// sibling that is not yet scored itself (still queued, or its scoring
-/// failed) leaves the DNG's score `NULL`, consistent with how every other
-/// not-yet-scored image is represented.
-///
-/// # Purity
-///
-/// Impure — updates the `image` table.
-pub(crate) fn copy_paired_dng_scores(
-    conn: &Connection,
-    session_id: Uuid,
-) -> Result<(), SessionError> {
-    conn.execute(
-        "UPDATE image SET blur_score =
-             (SELECT j.blur_score FROM image j WHERE j.id = image.raw_sibling_id)
-         WHERE session_id = ?1 AND format = 'dng' AND raw_sibling_id IS NOT NULL
-           AND (SELECT j.blur_score FROM image j WHERE j.id = image.raw_sibling_id) IS NOT NULL",
-        params![session_id.to_string()],
-    )?;
-    Ok(())
-}
-
 /// Number of standalone DNGs (no same-stem JPEG sibling) in `session_id`.
 ///
 /// A standalone DNG is never queued and never scored — see
 /// [`blur_score_for_copy`](super::blur_detection::blur_score_for_copy)'s
-/// module docs — so this is the count [`super::flight_session::reclassify_session_blur`]
+/// module docs — so this is the count the store's final blur pass
 /// excludes from its baseline (and clears any stale flag on), reported to
 /// the background-task UI as deliberately skipped rather than silently
 /// dropped.

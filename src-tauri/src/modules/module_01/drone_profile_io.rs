@@ -24,10 +24,10 @@ use super::drone_recipe::{
     apply_recipe, identity_key, parse_recipe, recipe_to_yaml, select_profile, FIRMWARE_TAG,
 };
 use super::error::SessionError;
-use super::flight_session::get_images_by_session;
 use super::gsd::{estimate_gsd, GsdInput, GSD_UNAVAILABLE};
 use super::lock_db;
 use super::metadata_extractor::extract_with_raw_tags;
+use super::orm::SessionStore;
 use crate::models::drone_profile::{
     ApplyProfilesReport, CheckStatus, ContributorKind, DroneContribution, DroneIdentity, NoteCount,
     RawTags, RecipeError, RecipePreview, SessionDrone, ValidationStats,
@@ -106,11 +106,12 @@ fn read_files(images: &[Image]) -> Vec<(Image, RawTags, ImageMetadata)> {
 /// # Errors
 ///
 /// Database failures.
-pub fn list_session_drones(
+pub(crate) fn list_session_drones(
     conn: &Connection,
+    store: &SessionStore,
     session_id: Uuid,
 ) -> Result<Vec<SessionDrone>, DroneIoError> {
-    let images = get_images_by_session(conn, session_id)?;
+    let images = store.get_images_by_session(session_id)?;
     let profiles = list_profiles(conn)?;
     let mut groups: BTreeMap<(String, String), SessionDrone> = BTreeMap::new();
     for image in &images {
@@ -142,13 +143,15 @@ pub fn list_session_drones(
 
 fn drone_images(
     db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
     make: &str,
     model: &str,
 ) -> Result<Vec<Image>, DroneIoError> {
-    let conn = lock_db(db)?;
+    let _guard = lock_db(db)?;
     let (make_key, model_key) = (identity_key(make), identity_key(model));
-    Ok(get_images_by_session(&conn, session_id)?
+    Ok(store
+        .get_images_by_session(session_id)?
         .into_iter()
         .filter(|image| same_drone(image, &make_key, &model_key))
         .collect())
@@ -160,13 +163,14 @@ fn drone_images(
 /// # Errors
 ///
 /// [`DroneIoError::NoSamples`] when no image of the drone can be read.
-pub fn build_session_prompt(
+pub(crate) fn build_session_prompt(
     db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
     make: &str,
     model: &str,
 ) -> Result<String, DroneIoError> {
-    let images = drone_images(db, session_id, make, model)?;
+    let images = drone_images(db, store, session_id, make, model)?;
     let samples: Vec<(RawTags, ImageMetadata)> = read_files(&spread(&images, PROMPT_SAMPLES))
         .into_iter()
         .map(|(_, tags, metadata)| (tags, metadata))
@@ -198,14 +202,15 @@ fn firmware_matches(firmware_key: &str, tags: &RawTags) -> bool {
 /// # Errors
 ///
 /// [`DroneIoError::Recipe`] when the recipe is invalid; database failures.
-pub fn preview_recipe(
+pub(crate) fn preview_recipe(
     db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
     recipe_text: &str,
 ) -> Result<RecipePreview, DroneIoError> {
     let doc = parse_recipe(recipe_text)?;
     let recipe_yaml = recipe_to_yaml(&doc)?;
-    let images = drone_images(db, session_id, &doc.drone.make, &doc.drone.model)?;
+    let images = drone_images(db, store, session_id, &doc.drone.make, &doc.drone.model)?;
     let firmware_key = doc
         .drone
         .firmware
@@ -309,14 +314,15 @@ fn write_geometry(
 ///
 /// Database failures listing the images. A failed single update is logged
 /// and counted as unreadable.
-pub fn apply_profiles_to_session(
+pub(crate) fn apply_profiles_to_session(
     db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
 ) -> Result<ApplyProfilesReport, DroneIoError> {
     let (images, profiles) = {
         let conn = lock_db(db)?;
         (
-            get_images_by_session(&conn, session_id)?,
+            store.get_images_by_session(session_id)?,
             load_prepared_profiles(&conn),
         )
     };
@@ -378,8 +384,9 @@ pub fn apply_profiles_to_session(
 ///
 /// [`DroneIoError::ProfileNotFound`], [`DroneIoError::Contribution`] for
 /// an unusable name, database failures.
-pub fn build_contribution(
+pub(crate) fn build_contribution(
     db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
     profile_id: &str,
     kind: ContributorKind,
@@ -393,7 +400,7 @@ pub fn build_contribution(
     }
     .ok_or_else(|| DroneIoError::ProfileNotFound(profile_id.to_string()))?;
     let doc = parse_recipe(&profile.recipe_yaml)?;
-    let images = drone_images(db, session_id, &doc.drone.make, &doc.drone.model)?;
+    let images = drone_images(db, store, session_id, &doc.drone.make, &doc.drone.model)?;
     let tag_names: Vec<String> = read_files(&spread(&images, PROMPT_SAMPLES))
         .into_iter()
         .flat_map(|(_, tags, _)| tags.into_keys())
@@ -412,8 +419,9 @@ pub fn build_contribution(
 /// As [`build_contribution`]; [`DroneIoError::Recipe`] with
 /// `INVALID_VALUE` when `status` is [`CheckStatus::Fail`].
 #[allow(clippy::too_many_arguments)]
-pub fn queue_session_contribution(
+pub(crate) fn queue_session_contribution(
     db: &Mutex<Connection>,
+    store: &SessionStore,
     session_id: Uuid,
     profile_id: &str,
     kind: ContributorKind,
@@ -430,7 +438,8 @@ pub fn queue_session_contribution(
         }
         .into());
     }
-    let (payload_yaml, credit) = build_contribution(db, session_id, profile_id, kind, name, stats)?;
+    let (payload_yaml, credit) =
+        build_contribution(db, store, session_id, profile_id, kind, name, stats)?;
     let contribution = DroneContribution {
         id: Uuid::new_v4().to_string(),
         profile_id: profile_id.to_string(),
