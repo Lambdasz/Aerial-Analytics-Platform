@@ -14,6 +14,26 @@ pub struct Module4MaskSpec {
     pub threshold: f64,
 }
 
+/// Menormalisasi satu piksel RGB mentah `[0.0, 255.0]` ke rentang `[0.0, 1.0]`.
+fn normalize_pixel(pixel: &[f64; 3]) -> [f64; 3] {
+    let [r, g, b] = *pixel;
+    [
+        (r / RGB_BYTE_SCALE).clamp(0.0, 1.0),
+        (g / RGB_BYTE_SCALE).clamp(0.0, 1.0),
+        (b / RGB_BYTE_SCALE).clamp(0.0, 1.0),
+    ]
+}
+
+/// Mengembalikan skala satu piksel RGB ternormalisasi `[0.0, 1.0]` ke rentang `[0.0, 255.0]`.
+fn denormalize_pixel(pixel: &[f64; 3]) -> [f64; 3] {
+    let [r, g, b] = *pixel;
+    [
+        (r * RGB_BYTE_SCALE).clamp(0.0, RGB_BYTE_SCALE),
+        (g * RGB_BYTE_SCALE).clamp(0.0, RGB_BYTE_SCALE),
+        (b * RGB_BYTE_SCALE).clamp(0.0, RGB_BYTE_SCALE),
+    ]
+}
+
 /// Mengonversi [`rgb_vegetation::RgbArray`] (`[0.0, 255.0]`) ke [`NormalizedRgb`] (`[0.0, 1.0]`).
 ///
 /// # Arguments
@@ -32,17 +52,7 @@ pub struct Module4MaskSpec {
 /// assert!((norm.pixels[0][1] - 0.5).abs() < 1e-6);
 /// ```
 pub fn normalize_rgb(raw: &rgb_vegetation::RgbArray) -> NormalizedRgb {
-    let pixels = raw
-        .pixels
-        .iter()
-        .map(|&[r, g, b]| {
-            [
-                (r / RGB_BYTE_SCALE).clamp(0.0, 1.0),
-                (g / RGB_BYTE_SCALE).clamp(0.0, 1.0),
-                (b / RGB_BYTE_SCALE).clamp(0.0, 1.0),
-            ]
-        })
-        .collect();
+    let pixels = raw.pixels.iter().map(normalize_pixel).collect();
     NormalizedRgb {
         width: raw.width,
         height: raw.height,
@@ -68,17 +78,7 @@ pub fn normalize_rgb(raw: &rgb_vegetation::RgbArray) -> NormalizedRgb {
 /// assert!((raw.pixels[0][0] - 255.0).abs() < 1e-6);
 /// ```
 pub fn denormalize_rgb(norm: &NormalizedRgb) -> rgb_vegetation::RgbArray {
-    let pixels = norm
-        .pixels
-        .iter()
-        .map(|&[r, g, b]| {
-            [
-                (r * RGB_BYTE_SCALE).clamp(0.0, RGB_BYTE_SCALE),
-                (g * RGB_BYTE_SCALE).clamp(0.0, RGB_BYTE_SCALE),
-                (b * RGB_BYTE_SCALE).clamp(0.0, RGB_BYTE_SCALE),
-            ]
-        })
-        .collect();
+    let pixels = norm.pixels.iter().map(denormalize_pixel).collect();
     rgb_vegetation::RgbArray {
         width: norm.width,
         height: norm.height,

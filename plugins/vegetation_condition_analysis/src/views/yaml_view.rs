@@ -239,6 +239,24 @@ pub fn format_progress_line(exec_id: &str, pct_and_stage: (u8, &str)) -> String 
     )
 }
 
+/// Memformat satu [`ExperimentSummaryRow`] menjadi satu baris CSV terurut.
+fn format_csv_row(row: &ExperimentSummaryRow) -> String {
+    format!(
+        "{},{},{},{},{},{},{},{},{},{},{}",
+        row.image_name,
+        row.total_pixels,
+        row.vegetation_pixels,
+        round_decimals(row.vegetation_coverage_pct, 4),
+        round_decimals(row.mean_vari, 4),
+        round_decimals(row.mean_hue_deg, 2),
+        round_decimals(row.vigorous_pct, 2),
+        round_decimals(row.moderate_stress_pct, 2),
+        round_decimals(row.severe_stress_pct, 2),
+        round_decimals(row.yellowing_pct, 2),
+        round_decimals(row.browning_pct, 2),
+    )
+}
+
 /// Merender seluruh baris [`ExperimentSummaryRow`] menjadi teks CSV lengkap dengan header baku.
 ///
 /// # Arguments
@@ -249,22 +267,7 @@ pub fn format_progress_line(exec_id: &str, pct_and_stage: (u8, &str)) -> String 
 pub fn format_summary_csv(rows: &[ExperimentSummaryRow]) -> String {
     let header = "image_name,total_pixels,vegetation_pixels,vegetation_coverage_pct,mean_vari,mean_hue_deg,vigorous_pct,moderate_stress_pct,severe_stress_pct,yellowing_pct,browning_pct";
     std::iter::once(header.to_string())
-        .chain(rows.iter().map(|row| {
-            format!(
-                "{},{},{},{},{},{},{},{},{},{},{}",
-                row.image_name,
-                row.total_pixels,
-                row.vegetation_pixels,
-                round_decimals(row.vegetation_coverage_pct, 4),
-                round_decimals(row.mean_vari, 4),
-                round_decimals(row.mean_hue_deg, 2),
-                round_decimals(row.vigorous_pct, 2),
-                round_decimals(row.moderate_stress_pct, 2),
-                round_decimals(row.severe_stress_pct, 2),
-                round_decimals(row.yellowing_pct, 2),
-                round_decimals(row.browning_pct, 2),
-            )
-        }))
+        .chain(rows.iter().map(format_csv_row))
         .collect::<Vec<_>>()
         .join("\n")
         + "\n"

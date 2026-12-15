@@ -9,8 +9,8 @@ use crate::domain::spectral::analyze_color_characteristics;
 use crate::domain::yellowing::detect_yellowing;
 use crate::domain::zonation::{compare_plots, evaluate_plot, generate_zonation_with_aoi};
 use crate::models::{
-    AnalysisInput, CanopyContext, CanopyView, PlotQuery, PlotResult, PlotRingEntry, PluginError,
-    RasterExtent, Result, VegetationAnalysisOutput,
+    AnalysisInput, CanopyContext, CanopyView, PlotQuery, PlotRequest, PlotResult, PlotRingEntry,
+    PluginError, RasterExtent, Result, VegetationAnalysisOutput,
 };
 use crate::utils::safe_percentage;
 
@@ -19,6 +19,30 @@ struct EvaluatedPlots {
     plots: Vec<PlotResult>,
     rings: Vec<PlotRingEntry>,
     warnings: Vec<String>,
+}
+
+/// Mengevaluasi satu poligon plot terhadap batas raster citra dan mengembalikan hasil atau pesan peringatan luar batas.
+fn evaluate_single_plot(
+    ctx_and_extent: (&CanopyContext<'_>, &RasterExtent),
+    req: &PlotRequest,
+) -> std::result::Result<(PlotResult, PlotRingEntry), String> {
+    let (ctx, extent) = ctx_and_extent;
+    let selector = polygon_pixel_mask(extent, &req.ring);
+    if selector.iter().any(|&k| k) {
+        let query = PlotQuery {
+            plot_id: &req.plot_id,
+            keep: &selector,
+        };
+        Ok((
+            evaluate_plot(ctx, &query),
+            (req.plot_id.clone(), req.ring.clone()),
+        ))
+    } else {
+        Err(format!(
+            "plot '{}' does not overlap the image extent",
+            req.plot_id
+        ))
+    }
 }
 
 /// Mengevaluasi seluruh poligon plot pada citra bergeoreferensi secara murni tanpa mutasi.
@@ -44,26 +68,7 @@ fn evaluate_all_plots(
     let (matched, missed): (Vec<_>, Vec<_>) = input
         .plot_requests
         .iter()
-        .map(
-            |req| -> std::result::Result<(PlotResult, PlotRingEntry), String> {
-                let selector = polygon_pixel_mask(extent, &req.ring);
-                if selector.iter().any(|&k| k) {
-                    let query = PlotQuery {
-                        plot_id: &req.plot_id,
-                        keep: &selector,
-                    };
-                    Ok((
-                        evaluate_plot(ctx, &query),
-                        (req.plot_id.clone(), req.ring.clone()),
-                    ))
-                } else {
-                    Err(format!(
-                        "plot '{}' does not overlap the image extent",
-                        req.plot_id
-                    ))
-                }
-            },
-        )
+        .map(|req| evaluate_single_plot((ctx, extent), req))
         .partition(std::result::Result::is_ok);
 
     // Hasil dipindahkan (move), bukan di-clone ulang.

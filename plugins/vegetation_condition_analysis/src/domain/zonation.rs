@@ -35,6 +35,18 @@ fn span_bounds(origin_and_len: (usize, usize), parts: (usize, usize)) -> (usize,
     )
 }
 
+/// Memperluas kotak batas piksel `(x0, y0, x1, y1)` dengan satu indeks piksel linear pada citra selebar `width`.
+fn expand_pixel_bounds(
+    bounds: (usize, usize, usize, usize),
+    index_and_width: (usize, usize),
+) -> (usize, usize, usize, usize) {
+    let (x0, y0, x1, y1) = bounds;
+    let (index, width) = index_and_width;
+    let x = index % width;
+    let y = index / width;
+    (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1))
+}
+
 /// Menghitung kotak batas piksel ketat (*tight bounding box*) seluruh piksel aktif pada selektor AOI.
 fn selector_pixel_window(selector: &[bool], dims: (usize, usize)) -> Option<PixelWindow> {
     let (width, height) = dims;
@@ -43,20 +55,34 @@ fn selector_pixel_window(selector: &[bool], dims: (usize, usize)) -> Option<Pixe
         .enumerate()
         .take(width * height)
         .filter(|&(_, &inside)| inside)
-        .fold(
-            (width, height, 0usize, 0usize),
-            |(x0, y0, x1, y1), (i, _)| {
-                let x = i % width;
-                let y = i / width;
-                (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1))
-            },
-        );
+        .fold((width, height, 0usize, 0usize), |acc, (i, _)| {
+            expand_pixel_bounds(acc, (i, width))
+        });
     (min_x < max_x && min_y < max_y).then_some(PixelWindow {
         min_x,
         min_y,
         max_x,
         max_y,
     })
+}
+
+/// Memeriksa apakah indeks piksel `idx` lolos selektor AOI opsional pada [`CellTarget`].
+fn is_pixel_selected(keep: Option<&[bool]>, idx: usize) -> bool {
+    keep.is_none_or(|selector| selector.get(idx).copied().unwrap_or(false))
+}
+
+/// Menambahkan satu sampel piksel kanopi/kondisi ke akumulator sel grid.
+fn accumulate_cell_pixel(
+    state: (usize, ConditionAccumulator),
+    ctx_and_idx: (&CanopyContext<'_>, usize),
+) -> (usize, ConditionAccumulator) {
+    let (evaluated, cond) = state;
+    let (ctx, idx) = ctx_and_idx;
+    let sample = (
+        ctx.canopy.data.get(idx).copied().unwrap_or(0),
+        ctx.classes.get(idx).copied().unwrap_or(0),
+    );
+    (evaluated + 1, cond.next(sample))
 }
 
 /// Mengagregasikan satu sel zonasi grid menggunakan produk Kartesius piksel, filter AOI, dan *fold*.
@@ -75,21 +101,10 @@ fn summarize_grid_cell(ctx: &CanopyContext<'_>, loc: (&CellTarget<'_>, GridCoord
 
     let (evaluated_pixels, acc) = cartesian(y0..y1, x0..x1)
         .map(|(y, x)| y * target.spec.width + x)
-        .filter(|&idx| {
-            target
-                .keep
-                .is_none_or(|selector| selector.get(idx).copied().unwrap_or(false))
-        })
-        .fold(
-            (0usize, ConditionAccumulator::ZERO),
-            |(evaluated, cond), idx| {
-                let sample = (
-                    ctx.canopy.data.get(idx).copied().unwrap_or(0),
-                    ctx.classes.get(idx).copied().unwrap_or(0),
-                );
-                (evaluated + 1, cond.next(sample))
-            },
-        );
+        .filter(|&idx| is_pixel_selected(target.keep, idx))
+        .fold((0usize, ConditionAccumulator::ZERO), |state, idx| {
+            accumulate_cell_pixel(state, (ctx, idx))
+        });
 
     GridCell {
         row: coord.row,
@@ -251,6 +266,16 @@ pub fn cell_dominant(cell: &GridCell) -> (&'static str, f64) {
     (pick.0, safe_percentage(pick.1, cell.canopy_pixels))
 }
 
+/// Membentuk sampel `(mask, class_code, vari)` untuk satu piksel plot pada indeks `i`.
+fn plot_pixel_sample(ctx: &CanopyContext<'_>, index_and_mask: (usize, u8)) -> (u8, u8, f64) {
+    let (i, mask) = index_and_mask;
+    (
+        mask,
+        ctx.classes.get(i).copied().unwrap_or(0),
+        ctx.vari_grid.get(i).copied().unwrap_or(0.0),
+    )
+}
+
 /// Mengevaluasi ringkasan kondisi kanopi di dalam satu plot poligon secara fungsional murni.
 ///
 /// # Arguments
@@ -278,13 +303,14 @@ pub fn evaluate_plot(ctx: &CanopyContext<'_>, query: &PlotQuery<'_>) -> PlotResu
         .keep
         .iter()
         .copied()
-        .zip(ctx.canopy.data.iter().copied().enumerate().map(|(i, m)| {
-            (
-                m,
-                ctx.classes.get(i).copied().unwrap_or(0),
-                ctx.vari_grid.get(i).copied().unwrap_or(0.0),
-            )
-        }))
+        .zip(
+            ctx.canopy
+                .data
+                .iter()
+                .copied()
+                .enumerate()
+                .map(|entry| plot_pixel_sample(ctx, entry)),
+        )
         .fold(PlotAccumulator::ZERO, PlotAccumulator::next);
 
     let stats = stats_from_accumulator(&acc.condition);

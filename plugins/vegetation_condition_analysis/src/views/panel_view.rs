@@ -282,28 +282,33 @@ const fn glyph_5x7(ch: char) -> [u8; 7] {
     }
 }
 
+/// Mengevaluasi apakah satu [`TextLabel`] mewarnai koordinat kanvas `(px, py)`.
+fn sample_single_label(lbl: &TextLabel, coord: (u32, u32)) -> Option<[u8; 3]> {
+    let (px, py) = coord;
+    let adv = 6 * lbl.scale;
+    let char_count = lbl.text.chars().count() as u32;
+    let total_w = char_count * adv;
+    let total_h = 7 * lbl.scale;
+    if px < lbl.x || py < lbl.y || px >= lbl.x + total_w || py >= lbl.y + total_h {
+        return None;
+    }
+    let rel_x = px - lbl.x;
+    let char_idx = (rel_x / adv) as usize;
+    let gx = (rel_x % adv) / lbl.scale;
+    if gx >= 5 {
+        return None;
+    }
+    let gy = ((py - lbl.y) / lbl.scale) as usize;
+    let ch = lbl.text.chars().nth(char_idx)?;
+    let row_bits = glyph_5x7(ch)[gy];
+    ((row_bits >> (4 - gx)) & 1 == 1).then_some(lbl.color)
+}
+
 /// Mengevaluasi warna piksel label teks bitmap pada koordinat kanvas `(x, y)`.
 fn sample_labels_pixel(labels: &[TextLabel], coord: (u32, u32)) -> Option<[u8; 3]> {
-    let (px, py) = coord;
-    labels.iter().find_map(|lbl| {
-        let adv = 6 * lbl.scale;
-        let char_count = lbl.text.chars().count() as u32;
-        let total_w = char_count * adv;
-        let total_h = 7 * lbl.scale;
-        if px < lbl.x || py < lbl.y || px >= lbl.x + total_w || py >= lbl.y + total_h {
-            return None;
-        }
-        let rel_x = px - lbl.x;
-        let char_idx = (rel_x / adv) as usize;
-        let gx = (rel_x % adv) / lbl.scale;
-        if gx >= 5 {
-            return None;
-        }
-        let gy = ((py - lbl.y) / lbl.scale) as usize;
-        let ch = lbl.text.chars().nth(char_idx)?;
-        let row_bits = glyph_5x7(ch)[gy];
-        ((row_bits >> (4 - gx)) & 1 == 1).then_some(lbl.color)
-    })
+    labels
+        .iter()
+        .find_map(|lbl| sample_single_label(lbl, coord))
 }
 
 /// Menghitung warna gradasi *RdYlGn* 5-stop bagi rentang nilai ternormalisasi `t` dalam `[0.0, 1.0]`.
@@ -424,6 +429,23 @@ fn sample_legend_box(layout: &PanelCanvasLayout<'_>, coord: (u32, u32)) -> Optio
         .or(Some(BG_CANVAS))
 }
 
+/// Menguji apakah koordinat kanvas `(px, py)` jatuh pada slot panel `(row, col)` dan mengembalikan koordinat lokalnya.
+fn hit_test_panel_slot(
+    layout: &PanelCanvasLayout<'_>,
+    slot_and_coord: ((usize, usize), (u32, u32)),
+) -> Option<(usize, u32, u32)> {
+    let ((row, col), (px, py)) = slot_and_coord;
+    let x0 = layout.col_xs[col];
+    let y0 = layout.row_ys[row];
+    let x1 = x0 + layout.panel_w;
+    let y1 = y0 + layout.panel_h;
+    if px >= x0 && px < x1 && py >= y0 && py < y1 {
+        Some((row * 3 + col, px - x0, py - y0))
+    } else {
+        None
+    }
+}
+
 /// Menghitung warna piksel kanvas komparatif 2x3 pada koordinat `(x, y)` secara murni.
 fn sample_canvas_pixel(layout: &PanelCanvasLayout<'_>, coord: (u32, u32)) -> [u8; 3] {
     let (px, py) = coord;
@@ -445,17 +467,8 @@ fn sample_canvas_pixel(layout: &PanelCanvasLayout<'_>, coord: (u32, u32)) -> [u8
         return rdylgn_color(t);
     }
 
-    let panel_hit = cartesian(0..2usize, 0..3usize).find_map(|(row, col)| {
-        let x0 = layout.col_xs[col];
-        let y0 = layout.row_ys[row];
-        let x1 = x0 + layout.panel_w;
-        let y1 = y0 + layout.panel_h;
-        if px >= x0 && px < x1 && py >= y0 && py < y1 {
-            Some((row * 3 + col, px - x0, py - y0))
-        } else {
-            None
-        }
-    });
+    let panel_hit =
+        cartesian(0..2usize, 0..3usize).find_map(|slot| hit_test_panel_slot(layout, (slot, coord)));
 
     match panel_hit {
         Some((panel_idx, local_x, local_y)) => {
