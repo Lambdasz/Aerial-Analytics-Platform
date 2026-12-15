@@ -1,7 +1,7 @@
 {
   "name": "aerial-analytics-platform",
   "private": true,
-  "version": "2.12.6",
+  "version": "2.12.7",
   "type": "module",
   "scripts": {
     "dev": "vite",
