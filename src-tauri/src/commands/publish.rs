@@ -685,6 +685,42 @@ pub(crate) fn publish_plugin_run_with_target(
     Ok(saved_layers)
 }
 
+/// Picks the layer's default display mode from the published vector geometries
+/// so Point and LineString artifacts are not mislabeled as Polygon layers.
+fn vector_display_preference(
+    spatial_results: &[SpatialResult],
+    fields: Option<Vec<FieldDef>>,
+) -> LayerDisplayMode {
+    if spatial_results
+        .iter()
+        .all(|r| matches!(r.geometry, SpatialGeometry::Point { .. }))
+    {
+        return LayerDisplayMode::Point {
+            color: LAYER_COLOR.to_string(),
+            icon: String::new(),
+            image_url: None,
+            fields,
+        };
+    }
+    if spatial_results
+        .iter()
+        .all(|r| matches!(r.geometry, SpatialGeometry::LineString { .. }))
+    {
+        return LayerDisplayMode::Line {
+            color: LAYER_COLOR.to_string(),
+            weight: 3.0,
+            image_url: None,
+            fields,
+        };
+    }
+    LayerDisplayMode::Polygon {
+        color: LAYER_COLOR.to_string(),
+        opacity: LAYER_OPACITY,
+        image_url: None,
+        fields,
+    }
+}
+
 /// Builds a polygon/point layer from a GeoJSON artifact.
 #[allow(clippy::too_many_arguments)]
 fn vector_payload(
@@ -742,12 +778,7 @@ fn vector_payload(
         project_id,
         session_id,
         layer_name: name,
-        display_preference: LayerDisplayMode::Polygon {
-            color: LAYER_COLOR.to_string(),
-            opacity: LAYER_OPACITY,
-            image_url: None,
-            fields,
-        },
+        display_preference: vector_display_preference(&spatial_results, fields),
         spatial_results,
         updated_at: Some(chrono::Utc::now().to_rfc3339()),
         concurrency_token: None,
@@ -1120,5 +1151,51 @@ mod tests {
             capped_overlay_dimensions(3000, 4000, 2000),
             Some((1500, 2000))
         );
+    }
+
+    #[test]
+    fn vector_display_preference_matches_feature_geometry_type() {
+        let make_result = |geometry: SpatialGeometry| SpatialResult {
+            source: "test".to_string(),
+            geometry,
+            properties: SpatialProperties::Generic(serde_json::Map::new()),
+            image_url: None,
+            edited_fields: None,
+            extra: serde_json::Map::new(),
+        };
+
+        let point = make_result(SpatialGeometry::Point {
+            coordinates: vec![116.85, -1.24],
+        });
+        assert!(matches!(
+            vector_display_preference(std::slice::from_ref(&point), None),
+            LayerDisplayMode::Point { .. }
+        ));
+
+        let line = make_result(SpatialGeometry::LineString {
+            coordinates: vec![vec![116.85, -1.24], vec![116.86, -1.25]],
+        });
+        assert!(matches!(
+            vector_display_preference(&[line], None),
+            LayerDisplayMode::Line { .. }
+        ));
+
+        let polygon = make_result(SpatialGeometry::Polygon {
+            coordinates: vec![vec![
+                vec![116.85, -1.24],
+                vec![116.86, -1.24],
+                vec![116.86, -1.25],
+                vec![116.85, -1.24],
+            ]],
+        });
+        assert!(matches!(
+            vector_display_preference(std::slice::from_ref(&polygon), None),
+            LayerDisplayMode::Polygon { .. }
+        ));
+        // Mixed geometries fall back to Polygon
+        assert!(matches!(
+            vector_display_preference(&[point, polygon], None),
+            LayerDisplayMode::Polygon { .. }
+        ));
     }
 }
