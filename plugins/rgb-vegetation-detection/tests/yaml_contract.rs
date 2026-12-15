@@ -55,7 +55,7 @@ fn cli_reads_block_yaml_and_writes_results_with_artifacts() {
     .save(&image)
     .unwrap();
 
-    for method in ["ExG", "ExR", "VARI"] {
+    for method in ["ExG", "ExR", "VARI", "VDVI", "RGRI", "RGBVI"] {
         let payload = json!({
             "execution_id": format!("yaml-{method}"),
             "output_dir": dir.0,
