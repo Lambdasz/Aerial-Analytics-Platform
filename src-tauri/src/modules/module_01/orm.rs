@@ -213,6 +213,43 @@ impl SessionStore {
         })
     }
 
+    /// `(id, file_path)` of images with no GSD estimate yet.
+    pub(crate) fn pending_gsd_rows(&self) -> Result<Vec<(String, String)>, SessionError> {
+        self.with_db(|db| {
+            Ok(image::table
+                .filter(image::gsd_source.is_null())
+                .select((image::id, image::file_path))
+                .load::<(String, String)>(db)?)
+        })
+    }
+
+    /// Writes one row's GSD estimate, only while it is still pending.
+    pub(crate) fn apply_gsd_update(
+        &self,
+        image_id: &str,
+        update: &super::gsd_backfill::GsdUpdate,
+    ) -> Result<(), SessionError> {
+        self.with_db(|db| {
+            diesel::update(
+                image::table
+                    .filter(image::id.eq(image_id))
+                    .filter(image::gsd_source.is_null()),
+            )
+            .set((
+                image::focal_length_mm.eq(update.focal_length_mm),
+                image::focal_length_35mm.eq(update.focal_length_35mm.map(i64::from)),
+                image::relative_altitude_m.eq(update.relative_altitude_m),
+                image::gsd_m.eq(update.gsd_m),
+                image::gsd_source.eq(update.gsd_source),
+            ))
+            .execute(db)?;
+            Ok(())
+        })
+    }
+
+    // Offered to other modules before any of them calls it; drop the `allow`
+    // with the first caller.
+    #[allow(dead_code)]
     pub(crate) fn get_image(&self, id: Uuid) -> Result<Image, SessionError> {
         self.with_db(|db| {
             image::table

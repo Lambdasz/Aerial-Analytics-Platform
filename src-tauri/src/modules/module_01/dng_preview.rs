@@ -13,9 +13,12 @@
 //!
 //! ## Purity Boundary
 //!
-//! `read_dng_preview` is the only impure function here. Everything else
-//! is a pure walk over the TIFF/IFD structures of an in-memory file, so the
-//! candidate search can be exercised with fixtures and no file on disk.
+//! This module separates a thin imperative I/O shell from a pure core:
+//! - **Impure shell**: [`read_dng_preview`] and its private file-reading
+//!   helper `read_file_capped` (filesystem metadata and reads).
+//! - **Pure core**: `collect_candidates` and every TIFF/IFD traversal helper
+//!   below it operate solely on in-memory values with no I/O or mutation, so
+//!   the candidate search can be exercised with fixtures and no file on disk.
 //!
 //! ## Module Contracts
 //!
@@ -105,6 +108,10 @@ pub(crate) fn read_dng_preview(path: &Path) -> Result<Vec<u8>, MetadataError> {
 }
 
 /// Reads the whole file, refusing anything over [`MAX_FILE_BYTES`].
+///
+/// # Purity
+///
+/// Impure — queries filesystem metadata and reads the file.
 fn read_file_capped(path: &Path) -> Result<Vec<u8>, MetadataError> {
     let length = std::fs::metadata(path)?.len();
     if length > MAX_FILE_BYTES {
@@ -121,73 +128,70 @@ fn read_file_capped(path: &Path) -> Result<Vec<u8>, MetadataError> {
 }
 
 /// Collects every embedded-JPEG candidate in the container, in search order.
+///
+/// # Purity
+///
+/// Pure.
 fn collect_candidates(tiff: &[u8]) -> Vec<&[u8]> {
-    let mut out: Vec<&[u8]> = Vec::new();
     let Some((endian, ifd0_offset)) = tiff_header(tiff) else {
-        return out;
+        return Vec::new();
     };
     let Ok(ifd0) = parse_ifd(tiff, endian, ifd0_offset) else {
-        return out;
+        return Vec::new();
     };
 
     // 1. The DNG's own preview tags on IFD0.
-    push_preview_tags(tiff, &ifd0, endian, &mut out);
+    let ifd0_preview = preview_tag_blob(tiff, &ifd0, endian);
 
     // 2. The thumbnail IFD.
-    if let Some(ifd1) = next_ifd(tiff, endian, ifd0_offset, ifd0.len()) {
-        if let Ok(entries) = parse_ifd(tiff, endian, ifd1) {
-            push_interchange(tiff, &entries, endian, &mut out);
-        }
-    }
+    let ifd1_preview = next_ifd(tiff, endian, ifd0_offset, ifd0.len())
+        .and_then(|ifd1| parse_ifd(tiff, endian, ifd1).ok())
+        .and_then(|entries| interchange_blob(tiff, &entries, endian));
 
     // 3. The same tags on IFD0.
-    push_interchange(tiff, &ifd0, endian, &mut out);
+    let ifd0_interchange = interchange_blob(tiff, &ifd0, endian);
 
     // 4. The reduced-resolution SubIFDs.
-    for sub in sub_ifd_offsets(tiff, &ifd0, endian) {
-        let Ok(entries) = parse_ifd(tiff, endian, sub) else {
-            continue;
-        };
-        push_interchange(tiff, &entries, endian, &mut out);
-    }
+    let sub_ifd_previews = sub_ifd_offsets(tiff, &ifd0, endian)
+        .into_iter()
+        .filter_map(|sub| parse_ifd(tiff, endian, sub).ok())
+        .filter_map(|entries| interchange_blob(tiff, &entries, endian));
 
-    out
+    [ifd0_preview, ifd1_preview, ifd0_interchange]
+        .into_iter()
+        .flatten()
+        .chain(sub_ifd_previews)
+        .collect()
 }
 
-/// Pushes the blob named by a `PreviewImageStart`/`PreviewImageLength` pair.
-fn push_preview_tags<'a>(
+/// Returns the blob named by a `PreviewImageStart`/`PreviewImageLength` pair.
+fn preview_tag_blob<'a>(
     tiff: &'a [u8],
     entries: &[IfdEntry],
     endian: TiffEndian,
-    out: &mut Vec<&'a [u8]>,
-) {
-    if let Some(blob) = tagged_blob(
+) -> Option<&'a [u8]> {
+    tagged_blob(
         tiff,
         entries,
         endian,
         PREVIEW_IMAGE_START,
         PREVIEW_IMAGE_LENGTH,
-    ) {
-        out.push(blob);
-    }
+    )
 }
 
-/// Pushes the blob named by a `JPEGInterchangeFormat`/`Length` pair.
-fn push_interchange<'a>(
+/// Returns the blob named by a `JPEGInterchangeFormat`/`Length` pair.
+fn interchange_blob<'a>(
     tiff: &'a [u8],
     entries: &[IfdEntry],
     endian: TiffEndian,
-    out: &mut Vec<&'a [u8]>,
-) {
-    if let Some(blob) = tagged_blob(
+) -> Option<&'a [u8]> {
+    tagged_blob(
         tiff,
         entries,
         endian,
         JPEG_INTERCHANGE_FORMAT,
         JPEG_INTERCHANGE_FORMAT_LENGTH,
-    ) {
-        out.push(blob);
-    }
+    )
 }
 
 /// Reads the blob an offset/length tag pair points at.
@@ -213,6 +217,10 @@ fn is_jpeg(bytes: &[u8]) -> bool {
 }
 
 /// The offset of the IFD that follows the one at `ifd_offset`.
+///
+/// # Purity
+///
+/// Pure.
 fn next_ifd(
     tiff: &[u8],
     endian: TiffEndian,
@@ -225,6 +233,10 @@ fn next_ifd(
 }
 
 /// The offsets of the SubIFDs listed by the `SubIFDs` tag of `entries`.
+///
+/// # Purity
+///
+/// Pure.
 fn sub_ifd_offsets(tiff: &[u8], entries: &[IfdEntry], endian: TiffEndian) -> Vec<usize> {
     let Some(entry) = find_entry(entries, SUB_IFD_TAG) else {
         return Vec::new();

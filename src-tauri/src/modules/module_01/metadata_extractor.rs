@@ -131,7 +131,7 @@ struct RawXmpTags {
 
 /// Pixel dimensions read from a JPEG SOF0 segment or DNG IFD0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-struct PixelDimensions {
+pub(super) struct PixelDimensions {
     /// Image width in pixels.
     pub width: u32,
     /// Image height in pixels.
@@ -387,6 +387,9 @@ fn normalized_extension(path: &Path) -> String {
 /// cannot tell them apart. `path` in the returned errors is always empty:
 /// this function has no path, and callers that have one (e.g.
 /// `image_importer::classify_file`) overwrite it.
+/// SOURCE 1 (MAIN) : https://garykessler.net/library/file_sigs_GCK_latest.html
+/// SOURCE 2 (JPEG-JPG) : https://loc.gov/preservation/digital/formats/fdd/fdd000018.shtml  
+/// SOURCE 3 (DNG) : https://helpx.adobe.com/content/dam/help/en/camera-raw/digital-negative/jcr_content/root/content/flex/items/position/position-par/download_section_1690056821/download-1/TIFF6.pdf
 pub(crate) fn detect_format(header: &[u8], extension: &str) -> Result<ImageFormat, MetadataError> {
     let extension = extension.trim_start_matches('.').to_ascii_lowercase();
     match extension.as_str() {
@@ -424,20 +427,30 @@ pub(super) enum TiffEndian {
     Big,
 }
 
+impl TiffEndian {
+    fn decode_u16(self, bytes: [u8; 2]) -> u16 {
+        match self {
+            Self::Little => u16::from_le_bytes(bytes),
+            Self::Big => u16::from_be_bytes(bytes),
+        }
+    }
+
+    fn decode_u32(self, bytes: [u8; 4]) -> u32 {
+        match self {
+            Self::Little => u32::from_le_bytes(bytes),
+            Self::Big => u32::from_be_bytes(bytes),
+        }
+    }
+}
+
 fn u16_at(data: &[u8], off: usize, endian: TiffEndian) -> Option<u16> {
-    let b = data.get(off..off + 2)?;
-    Some(match endian {
-        TiffEndian::Little => u16::from_le_bytes([b[0], b[1]]),
-        TiffEndian::Big => u16::from_be_bytes([b[0], b[1]]),
-    })
+    let b = data.get(off..off.checked_add(2)?)?;
+    Some(endian.decode_u16([b[0], b[1]]))
 }
 
 pub(super) fn u32_at(data: &[u8], off: usize, endian: TiffEndian) -> Option<u32> {
-    let b = data.get(off..off + 4)?;
-    Some(match endian {
-        TiffEndian::Little => u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
-        TiffEndian::Big => u32::from_be_bytes([b[0], b[1], b[2], b[3]]),
-    })
+    let b = data.get(off..off.checked_add(4)?)?;
+    Some(endian.decode_u32([b[0], b[1], b[2], b[3]]))
 }
 
 /// One 12-byte IFD entry. `val_bytes` holds the raw 4-byte value field so
@@ -462,32 +475,48 @@ fn type_size(typ: u16) -> Option<u64> {
     }
 }
 
+fn parse_ifd_entry(entry_bytes: &[u8; 12], endian: TiffEndian) -> IfdEntry {
+    let val_bytes = [
+        entry_bytes[8],
+        entry_bytes[9],
+        entry_bytes[10],
+        entry_bytes[11],
+    ];
+    IfdEntry {
+        tag: endian.decode_u16([entry_bytes[0], entry_bytes[1]]),
+        typ: endian.decode_u16([entry_bytes[2], entry_bytes[3]]),
+        count: endian.decode_u32([
+            entry_bytes[4],
+            entry_bytes[5],
+            entry_bytes[6],
+            entry_bytes[7],
+        ]),
+        val_bytes,
+        val_u32: endian.decode_u32(val_bytes),
+    }
+}
+
 pub(super) fn parse_ifd(
     tiff: &[u8],
     endian: TiffEndian,
     ifd_offset: usize,
 ) -> Result<Vec<IfdEntry>, MetadataError> {
     let bad = || MetadataError::MalformedExif("truncated IFD".to_string());
-    let count = u16_at(tiff, ifd_offset, endian).ok_or_else(bad)? as usize;
-    let mut entries = Vec::with_capacity(count.min(64));
-    for i in 0..count {
-        let base = ifd_offset.checked_add(2 + i * 12).ok_or_else(bad)?;
-        let entry_bytes = tiff.get(base..base + 12).ok_or_else(bad)?;
-        let tag = u16_at(entry_bytes, 0, endian).ok_or_else(bad)?;
-        let typ = u16_at(entry_bytes, 2, endian).ok_or_else(bad)?;
-        let cnt = u32_at(entry_bytes, 4, endian).ok_or_else(bad)?;
-        let mut val_bytes = [0u8; 4];
-        val_bytes.copy_from_slice(&entry_bytes[8..12]);
-        let val_u32 = u32_at(entry_bytes, 8, endian).ok_or_else(bad)?;
-        entries.push(IfdEntry {
-            tag,
-            typ,
-            count: cnt,
-            val_bytes,
-            val_u32,
-        });
-    }
-    Ok(entries)
+    let count = usize::from(u16_at(tiff, ifd_offset, endian).ok_or_else(bad)?);
+    let start = ifd_offset.checked_add(2).ok_or_else(bad)?;
+    let end = count
+        .checked_mul(12)
+        .and_then(|len| start.checked_add(len))
+        .ok_or_else(bad)?;
+
+    Ok(tiff
+        .get(start..end)
+        .ok_or_else(bad)?
+        .as_chunks::<12>()
+        .0
+        .iter()
+        .map(|entry_bytes| parse_ifd_entry(entry_bytes, endian))
+        .collect())
 }
 
 pub(super) fn find_entry(entries: &[IfdEntry], tag: u16) -> Option<&IfdEntry> {
@@ -569,6 +598,8 @@ pub(super) fn read_u32_val(
     }
 }
 
+/// SOURCE 1 (MAIN) : https://garykessler.net/library/file_sigs_GCK_latest.html
+/// SOURCE 2 (List) : https://en.wikipedia.org/wiki/List_of_file_signatures
 /// Validates the TIFF header and returns `(endian, ifd0_offset)`.
 pub(super) fn tiff_header(tiff: &[u8]) -> Option<(TiffEndian, usize)> {
     let magic = tiff.get(0..4)?;
@@ -655,18 +686,21 @@ fn jpeg_segments(bytes: &[u8]) -> impl Iterator<Item = Result<(u8, &[u8]), Metad
 /// Whether `code` is a start-of-frame marker (SOF0–SOF15 minus DHT `0xC4`,
 /// JPG `0xC8` and DAC `0xCC`), so progressive, extended and arithmetic-coded
 /// JPEGs report their dimensions too.
-fn is_sof_marker(code: u8) -> bool {
+pub(super) fn is_sof_marker(code: u8) -> bool {
     matches!(code, 0xC0..=0xCF) && !matches!(code, 0xC4 | 0xC8 | 0xCC)
 }
 
 /// Reads JPEG dimensions by scanning for the first SOF marker.
-fn jpeg_dimensions(bytes: &[u8]) -> Result<PixelDimensions, MetadataError> {
+pub(super) fn jpeg_dimensions(bytes: &[u8]) -> Result<PixelDimensions, MetadataError> {
     if bytes.len() < 4 || bytes[0..2] != [0xFF, 0xD8] {
         return Err(malformed("not a JPEG"));
     }
-    for segment in jpeg_segments(bytes) {
-        let (code, seg) = segment?;
-        if is_sof_marker(code) {
+    let segments: Vec<(u8, &[u8])> = jpeg_segments(bytes).collect::<Result<_, _>>()?;
+
+    segments
+        .into_iter()
+        .filter(|(code, _)| is_sof_marker(*code))
+        .map(|(_, seg)| {
             if seg.len() < 7 {
                 return Err(malformed("truncated SOF segment"));
             }
@@ -675,10 +709,10 @@ fn jpeg_dimensions(bytes: &[u8]) -> Result<PixelDimensions, MetadataError> {
             if width == 0 || height == 0 {
                 return Err(malformed("invalid SOF dimensions"));
             }
-            return Ok(PixelDimensions { width, height });
-        }
-    }
-    Err(malformed("SOF marker not found"))
+            Ok(PixelDimensions { width, height })
+        })
+        .next()
+        .unwrap_or_else(|| Err(malformed("SOF marker not found")))
 }
 
 /// `(width, height)` of one IFD, `None` when either is absent or zero.
@@ -700,14 +734,11 @@ fn tiff_dimensions(tiff: &[u8]) -> Result<PixelDimensions, MetadataError> {
     let ifd0_dims = ifd_dimensions(tiff, &ifd0, endian);
 
     // (reduced_resolution, width, height)
-    let mut candidates: Vec<(bool, u32, u32)> = Vec::new();
     let is_reduced = |entries: &[IfdEntry]| {
         read_u32_val(tiff, entries, endian, 254).is_some_and(|kind| kind & 1 == 1)
     };
-    if let Some((w, h)) = ifd0_dims {
-        candidates.push((is_reduced(&ifd0), w, h));
-    }
-    if let Some(sub) = find_entry(&ifd0, 0x14A) {
+    let ifd0_candidate = ifd0_dims.map(|(w, h)| (is_reduced(&ifd0), w, h));
+    let sub_candidates = find_entry(&ifd0, 0x14A).into_iter().flat_map(|sub| {
         // Offsets are LONG; a lone offset is stored inline in the value field.
         let offsets: Vec<u32> = match entry_data(tiff, sub) {
             Some(data) if sub.typ == 4 => (0..data.len() / 4)
@@ -715,15 +746,13 @@ fn tiff_dimensions(tiff: &[u8]) -> Result<PixelDimensions, MetadataError> {
                 .collect(),
             _ => Vec::new(),
         };
-        for off in offsets {
-            let Ok(entries) = parse_ifd(tiff, endian, off as usize) else {
-                continue;
-            };
-            if let Some((w, h)) = ifd_dimensions(tiff, &entries, endian) {
-                candidates.push((is_reduced(&entries), w, h));
-            }
-        }
-    }
+        offsets.into_iter().filter_map(move |off| {
+            let entries = parse_ifd(tiff, endian, off as usize).ok()?;
+            ifd_dimensions(tiff, &entries, endian).map(|(w, h)| (is_reduced(&entries), w, h))
+        })
+    });
+    let candidates: Vec<(bool, u32, u32)> =
+        ifd0_candidate.into_iter().chain(sub_candidates).collect();
 
     let area = |(_, w, h): &(bool, u32, u32)| u64::from(*w) * u64::from(*h);
     let best = candidates
@@ -1019,31 +1048,120 @@ fn parse_dji_f32(value: &str) -> Option<f32> {
     value.trim().parse().ok().filter(|v: &f32| v.is_finite())
 }
 
-/// Overwrites `slot` only when `new` parsed; an invalid repeat keeps the old value.
-fn keep<T: Copy>(slot: &mut Option<T>, new: Option<T>) {
-    *slot = new.or(*slot);
+/// Merges one parsed `drone-dji:Name="value"` attribute into `tags`.
+///
+/// Non-numeric values leave the field unchanged; a valid value already read
+/// from the same tag is kept when a later repeat fails to parse. Unknown
+/// attributes (e.g. new firmware tags) leave `tags` untouched, so newer
+/// packets keep parsing.
+fn apply_dji_tag(tags: RawXmpTags, (name, value): (&str, &str)) -> RawXmpTags {
+    match name {
+        "AbsoluteAltitude" => RawXmpTags {
+            absolute_altitude_m: parse_dji_f64(value).or(tags.absolute_altitude_m),
+            ..tags
+        },
+        "RelativeAltitude" => RawXmpTags {
+            relative_altitude_m: parse_dji_f64(value).or(tags.relative_altitude_m),
+            ..tags
+        },
+        "GimbalRollDegree" => RawXmpTags {
+            gimbal_roll_degree: parse_dji_f32(value).or(tags.gimbal_roll_degree),
+            ..tags
+        },
+        "GimbalYawDegree" => RawXmpTags {
+            gimbal_yaw_degree: parse_dji_f32(value).or(tags.gimbal_yaw_degree),
+            ..tags
+        },
+        "GimbalPitchDegree" => RawXmpTags {
+            gimbal_pitch_degree: parse_dji_f32(value).or(tags.gimbal_pitch_degree),
+            ..tags
+        },
+        "FlightRollDegree" => RawXmpTags {
+            flight_roll_degree: parse_dji_f32(value).or(tags.flight_roll_degree),
+            ..tags
+        },
+        "FlightYawDegree" => RawXmpTags {
+            flight_yaw_degree: parse_dji_f32(value).or(tags.flight_yaw_degree),
+            ..tags
+        },
+        "FlightPitchDegree" => RawXmpTags {
+            flight_pitch_degree: parse_dji_f32(value).or(tags.flight_pitch_degree),
+            ..tags
+        },
+        "FlightXSpeed" => RawXmpTags {
+            flight_x_speed: parse_dji_f32(value).or(tags.flight_x_speed),
+            ..tags
+        },
+        "FlightYSpeed" => RawXmpTags {
+            flight_y_speed: parse_dji_f32(value).or(tags.flight_y_speed),
+            ..tags
+        },
+        "FlightZSpeed" => RawXmpTags {
+            flight_z_speed: parse_dji_f32(value).or(tags.flight_z_speed),
+            ..tags
+        },
+        _ => tags,
+    }
 }
 
-/// Assigns one parsed `drone-dji:Name="value"` attribute to its field.
-///
-/// Non-numeric values leave the field unset; a valid value already read
-/// from the same tag is kept. Unknown attributes (e.g. new firmware tags)
-/// are ignored, so newer packets keep parsing.
-fn assign_dji_tag(tags: &mut RawXmpTags, name: &str, value: &str) {
-    match name {
-        "AbsoluteAltitude" => keep(&mut tags.absolute_altitude_m, parse_dji_f64(value)),
-        "RelativeAltitude" => keep(&mut tags.relative_altitude_m, parse_dji_f64(value)),
-        "GimbalRollDegree" => keep(&mut tags.gimbal_roll_degree, parse_dji_f32(value)),
-        "GimbalYawDegree" => keep(&mut tags.gimbal_yaw_degree, parse_dji_f32(value)),
-        "GimbalPitchDegree" => keep(&mut tags.gimbal_pitch_degree, parse_dji_f32(value)),
-        "FlightRollDegree" => keep(&mut tags.flight_roll_degree, parse_dji_f32(value)),
-        "FlightYawDegree" => keep(&mut tags.flight_yaw_degree, parse_dji_f32(value)),
-        "FlightPitchDegree" => keep(&mut tags.flight_pitch_degree, parse_dji_f32(value)),
-        "FlightXSpeed" => keep(&mut tags.flight_x_speed, parse_dji_f32(value)),
-        "FlightYSpeed" => keep(&mut tags.flight_y_speed, parse_dji_f32(value)),
-        "FlightZSpeed" => keep(&mut tags.flight_z_speed, parse_dji_f32(value)),
-        _ => {}
+/// Prefix for DJI XMP telemetry attributes and elements.
+const DJI_XMP_PREFIX: &str = "drone-dji:";
+
+fn trim_xml_ws(s: &str) -> &str {
+    s.trim_start_matches([' ', '\t', '\n', '\r'])
+}
+
+/// Scans the next `drone-dji:` occurrence in `input`, returning any parsed
+/// `(name, value)` pair together with the unread suffix, or `None` when no
+/// prefix remains.
+fn scan_dji_entry(input: &str) -> Option<(Option<(&str, &str)>, &str)> {
+    let found = input.find(DJI_XMP_PREFIX)?;
+    let after_prefix = &input[found + DJI_XMP_PREFIX.len()..];
+    // Every byte matching `is_ascii_alphanumeric` is single-byte ASCII, so
+    // `name_len` is always a valid UTF-8 char boundary.
+    let name_len = after_prefix
+        .bytes()
+        .take_while(u8::is_ascii_alphanumeric)
+        .count();
+    let (name, after_name) = after_prefix.split_at(name_len);
+    if name.is_empty() {
+        return Some((None, after_prefix));
     }
+    let after_ws = trim_xml_ws(after_name);
+    if let Some(rhs) = after_ws.strip_prefix('=') {
+        // Attribute form: name = "value" | 'value'.
+        let rhs = trim_xml_ws(rhs);
+        let Some((quote, after_quote)) = rhs
+            .strip_prefix('"')
+            .map(|rest| ('"', rest))
+            .or_else(|| rhs.strip_prefix('\'').map(|rest| ('\'', rest)))
+        else {
+            // Unquoted value: not an attribute, skip this occurrence.
+            return Some((None, after_name));
+        };
+        // A truncated value ends at the packet end; keep going.
+        let (value, rest) = after_quote.split_once(quote).unwrap_or((after_quote, ""));
+        Some((Some((name, value)), rest))
+    } else if let Some(after_gt) = after_ws.strip_prefix('>') {
+        // Element form: <drone-dji:Name>value</drone-dji:Name>.
+        let close = format!("</{DJI_XMP_PREFIX}{name}>");
+        let value_end = after_gt
+            .find(&close)
+            .or_else(|| after_gt.find('<'))
+            .unwrap_or(after_gt.len());
+        let (value, rest) = after_gt.split_at(value_end);
+        Some((Some((name, value)), rest))
+    } else {
+        // Stray text, namespace declarations, or an attribute this parser
+        // does not understand: skip it.
+        Some((None, after_name))
+    }
+}
+
+/// Yields every `(name, value)` telemetry entry found inside an XMP packet.
+fn dji_xmp_entries(packet: &str) -> impl Iterator<Item = (&str, &str)> {
+    std::iter::successors(scan_dji_entry(packet), |&(_, rest)| scan_dji_entry(rest))
+        .filter_map(|(entry, _)| entry)
 }
 
 /// Byte span of the XMP packet, or `None` when the file carries none.
@@ -1068,6 +1186,7 @@ fn xmp_packet_span(text: &str) -> Option<(usize, usize)> {
 /// is all the extractor needs. A truncated or invalid structure is not an
 /// error here: whatever was read is returned and [`jpeg_segments`] reports
 /// the exact problem.
+/// SOURCE ABOUT CURSOR : https://doc.rust-lang.org/std/io/trait.Read.html
 fn read_jpeg_head<R: Read>(reader: &mut R) -> std::io::Result<Vec<u8>> {
     fn read_byte<R: Read>(reader: &mut R, out: &mut Vec<u8>) -> std::io::Result<Option<u8>> {
         let mut byte = [0u8; 1];
@@ -1182,86 +1301,11 @@ fn parse_xmp_dji(bytes: &[u8]) -> RawXmpTags {
     // XMP packets are UTF-8 text embedded in the file; view the bytes
     // lossily so arbitrary binary cannot break the scan.
     let text = String::from_utf8_lossy(bytes);
-    let Some((start, end)) = xmp_packet_span(&text) else {
-        return RawXmpTags::default();
-    };
-    const PREFIX: &str = "drone-dji:";
-    let packet = &text[start..end];
-    let raw = packet.as_bytes();
-    let mut tags = RawXmpTags::default();
-    let mut cursor = 0;
-    while let Some(found) = packet[cursor..].find(PREFIX) {
-        // Every index below is a char boundary: `PREFIX`, the attribute
-        // name, whitespace, `=`, the quotes, and the tag markers are all
-        // ASCII.
-        let at = cursor + found;
-        let name_start = at + PREFIX.len();
-        let mut i = name_start;
-        while matches!(raw.get(i), Some(b) if b.is_ascii_alphanumeric()) {
-            i += 1;
-        }
-        let name = &packet[name_start..i];
-        if name.is_empty() {
-            cursor = name_start;
-            continue;
-        }
-        let mut j = i;
-        while matches!(raw.get(j), Some(b' ' | b'\t' | b'\n' | b'\r')) {
-            j += 1;
-        }
-        match raw.get(j) {
-            // Attribute form: name = "value" | 'value'.
-            Some(b'=') => {
-                let mut k = j + 1;
-                while matches!(raw.get(k), Some(b' ' | b'\t' | b'\n' | b'\r')) {
-                    k += 1;
-                }
-                let quote = match raw.get(k) {
-                    Some(b'"') => b'"',
-                    Some(b'\'') => b'\'',
-                    // Unquoted value: not an attribute, skip this occurrence.
-                    _ => {
-                        cursor = i;
-                        continue;
-                    }
-                };
-                let value_start = k + 1;
-                let mut k = value_start;
-                let value_end = loop {
-                    match raw.get(k) {
-                        None => break k,
-                        Some(b) if *b == quote => break k,
-                        _ => k += 1,
-                    }
-                };
-                assign_dji_tag(&mut tags, name, &packet[value_start..value_end]);
-                // A truncated value ends at the packet end; keep going.
-                cursor = if value_end < raw.len() {
-                    value_end + 1
-                } else {
-                    value_end
-                };
-            }
-            // Element form: <drone-dji:Name>value</drone-dji:Name>.
-            Some(b'>') => {
-                let text_start = j + 1;
-                let close = format!("</{PREFIX}{name}>");
-                let value_end = packet[text_start..]
-                    .find(&close)
-                    .or_else(|| packet[text_start..].find('<'))
-                    .unwrap_or(packet.len() - text_start);
-                assign_dji_tag(&mut tags, name, &packet[text_start..text_start + value_end]);
-                cursor = text_start + value_end;
-            }
-            // Stray text, namespace declarations, or an attribute this
-            // parser does not understand: skip it.
-            _ => {
-                cursor = i;
-                continue;
-            }
-        }
-    }
-    tags
+    xmp_packet_span(&text)
+        .map(|(start, end)| {
+            dji_xmp_entries(&text[start..end]).fold(RawXmpTags::default(), apply_dji_tag)
+        })
+        .unwrap_or_default()
 }
 
 /// Reads pixel dimensions from a JPEG SOF0 segment or DNG IFD0.
@@ -1469,15 +1513,19 @@ fn field_presence(metadata: &ImageMetadata) -> [(&'static str, bool); 33] {
 /// by Image Quality Checking to flag images with missing metadata.
 pub fn describe_completeness(metadata: &ImageMetadata) -> MetadataCompleteness {
     let fields = field_presence(metadata);
-    let mut present = Vec::with_capacity(fields.len());
-    let mut missing = Vec::with_capacity(fields.len());
-    for (name, is_present) in fields {
-        if is_present {
-            present.push(name.to_string());
-        } else {
-            missing.push(name.to_string());
-        }
-    }
+
+    let present = fields
+        .iter()
+        .filter(|(_, is_present)| *is_present)
+        .map(|(name, _)| name.to_string())
+        .collect();
+
+    let missing = fields
+        .iter()
+        .filter(|(_, is_present)| !is_present)
+        .map(|(name, _)| name.to_string())
+        .collect();
+
     MetadataCompleteness { present, missing }
 }
 
