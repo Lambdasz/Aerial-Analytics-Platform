@@ -58,6 +58,46 @@ fn exr_flags_green_below_the_negated_threshold() {
 }
 
 #[test]
+fn vdvi_rgri_and_rgbvi_detect_vegetation_and_handle_zero_denominators() {
+    let rgb = img(vec![
+        [10.0, 200.0, 10.0],
+        [100.0, 100.0, 100.0],
+        [0.0, 0.0, 0.0],
+        [200.0, 0.0, 0.0],
+    ]);
+
+    assert_eq!(default_threshold("VDVI"), Some(0.04));
+    assert_eq!(default_threshold("RGRI"), Some(0.63));
+    assert_eq!(default_threshold("RGBVI"), Some(0.0));
+
+    let vdvi = calculate_vegetation_index(&rgb, "VDVI").unwrap();
+    assert_eq!(vdvi[1], 0.0);
+    assert_eq!(vdvi[2], 0.0);
+    assert_eq!(
+        apply_threshold(&vdvi, "VDVI", 0.04).unwrap(),
+        vec![1, 0, 0, 0]
+    );
+
+    let rgri = calculate_vegetation_index(&rgb, "RGRI").unwrap();
+    assert!(rgri[0] < 0.63);
+    assert_eq!(rgri[1], 1.0);
+    assert!(rgri[2].is_infinite() && rgri[3].is_infinite());
+    assert_eq!(
+        apply_threshold(&rgri, "RGRI", 0.63).unwrap(),
+        vec![1, 0, 0, 0]
+    );
+
+    let rgbvi = calculate_vegetation_index(&rgb, "RGBVI").unwrap();
+    assert_eq!(rgbvi[1], 0.0);
+    assert_eq!(rgbvi[2], 0.0);
+    assert_eq!(rgbvi[3], 0.0);
+    assert_eq!(
+        apply_threshold(&rgbvi, "RGBVI", 0.0).unwrap(),
+        vec![1, 0, 0, 0]
+    );
+}
+
+#[test]
 fn bounds_follow_the_aoi_polygon() {
     let payload = json!({"aoi": {"geometry": {
         "type": "Polygon",
@@ -80,7 +120,7 @@ fn parallel_detection_preserves_mask_overlay_and_statistics() {
             .build()
             .unwrap()
             .install(|| {
-                let outputs = ["ExG", "ExR", "VARI"].map(|method| {
+                let outputs = ["ExG", "ExR", "VARI", "VDVI", "RGRI", "RGBVI"].map(|method| {
                     let threshold = default_threshold(method).unwrap();
                     let index = calculate_vegetation_index(&rgb, method).unwrap();
                     let mask = detect_vegetation(&rgb, method, threshold).unwrap();

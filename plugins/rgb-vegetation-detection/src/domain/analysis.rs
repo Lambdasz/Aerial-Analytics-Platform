@@ -11,6 +11,9 @@ enum VegetationIndex {
     ExG,
     ExR,
     Vari,
+    Vdvi,
+    Rgri,
+    Rgbvi,
 }
 
 impl VegetationIndex {
@@ -19,6 +22,9 @@ impl VegetationIndex {
             "ExG" => Ok(Self::ExG),
             "ExR" => Ok(Self::ExR),
             "VARI" => Ok(Self::Vari),
+            "VDVI" => Ok(Self::Vdvi),
+            "RGRI" => Ok(Self::Rgri),
+            "RGBVI" => Ok(Self::Rgbvi),
             _ => Err(AnalysisError::Value(format!("Unknown method: {method}"))),
         }
     }
@@ -27,9 +33,19 @@ impl VegetationIndex {
     // Ye et al. (2025), ISPRS J. Photogramm. Remote Sens. 229, 170-187 (segmentasi threshold ExG).
     fn threshold(self) -> f64 {
         match self {
+            // ExG 0.10: Khulal et al. (2026), §2.3 Eq. 1; Štroner et al. (2023), §4 p. 13 (via Anders et al. 2019).
             Self::ExG => 0.10,
+            // ExR 0.0: titik netral 1.4*rn - gn; perilaku threshold Otsu negatif/nol dibahas di An et al. (2026), §3.3 Table 10.
             Self::ExR => 0.0,
+            // VARI 0.08: Anzar et al. (2025), ISPRS Archives XLVIII-G-2025, p. 169 Table 1 & §4.2-4.3.
             Self::Vari => 0.08,
+            // VDVI 0.04: Wang et al. (2025), Plants 14(11):1677, §3.1 (rentang 0.03-0.06, nilai pohon/median = 0.04).
+            Self::Vdvi => 0.04,
+            // RGRI 0.63: Wang et al. (2025), Plants 14(11):1677, §3.1 (rentang 0.52-0.70, nilai tanaman/tengah = 0.63).
+            Self::Rgri => 0.63,
+            // RGBVI 0.0: titik netral analitik G^2 > R*B dari Wang et al. (2025) Eq. 4 / Bendig et al. (2015);
+            // tabel Wang menulis -20 yang berada di luar rentang matematis rumus [-1, 1] dan validator 0.0..=1.0.
+            Self::Rgbvi => 0.0,
         }
     }
 
@@ -44,16 +60,47 @@ impl VegetationIndex {
                 let total = if sum == 0.0 { 1e-6 } else { sum };
                 let (rn, gn, bn) = (r / total, g / total, b / total);
                 match self {
+                    // ExG: Štroner et al. (2023), Table 1; Khulal et al. (2026), §2.3 Eq. 1.
                     Self::ExG => 2.0 * gn - rn - bn,
+                    // ExR: Štroner et al. (2023), Table 1; An, Park & Song (2026), §2.3 Eq. 2.
                     _ => 1.4 * rn - gn,
                 }
             }
+            // VARI: Štroner et al. (2023), Table 1; Anzar et al. (2025), §3.2.3 Eq. 3 (guard numerik internal).
             Self::Vari => {
                 let denom = g + r - b;
                 if denom.abs() >= 1.0 {
                     ((g - r) / denom).clamp(-1.0, 1.0)
                 } else {
                     0.0
+                }
+            }
+            // VDVI: Wang et al. (2025), Plants 14(11):1677, §2.3.1 Eq. 2.
+            Self::Vdvi => {
+                let denom = 2.0 * g + r + b;
+                if denom == 0.0 {
+                    0.0
+                } else {
+                    (2.0 * g - r - b) / denom
+                }
+            }
+            // RGRI: Wang et al. (2025), Plants 14(11):1677, §2.3.1 Eq. 3 (piksel G == 0 tidak dianggap vegetasi).
+            Self::Rgri => {
+                if g > 0.0 {
+                    r / g
+                } else {
+                    f64::INFINITY
+                }
+            }
+            // RGBVI: Wang et al. (2025), Plants 14(11):1677, §2.3.1 Eq. 4 / Bendig et al. (2015).
+            Self::Rgbvi => {
+                let g2 = g * g;
+                let rb = r * b;
+                let denom = g2 + rb;
+                if denom == 0.0 {
+                    0.0
+                } else {
+                    (g2 - rb) / denom
                 }
             }
         }
@@ -88,19 +135,24 @@ pub fn calculate_vegetation_index(rgb: &RgbArray, method: &str) -> Result<Vec<f6
         .collect())
 }
 
-/// Mengubah indeks menjadi mask biner 0/1. ExG dan VARI: vegetasi bila indeks
-/// di atas threshold. ExR mengukur kelebihan merah, jadi tandanya dibalik:
-/// vegetasi bila indeks di bawah `-threshold`.
+/// Mengubah indeks menjadi mask biner 0/1. ExG, VARI, VDVI, dan RGBVI: vegetasi
+/// bila indeks di atas threshold. ExR mengukur kelebihan merah, jadi tandanya
+/// dibalik (vegetasi bila indeks di bawah `-threshold`). RGRI mengukur rasio
+/// merah terhadap hijau, jadi vegetasi bila indeks di bawah `threshold`.
 pub fn apply_threshold(index: &[f64], method: &str, threshold: f64) -> Result<Vec<u8>> {
-    let sign = match VegetationIndex::parse(method)? {
-        VegetationIndex::ExR => -1.0,
-        VegetationIndex::ExG | VegetationIndex::Vari => 1.0,
+    let is_vegetation: fn(f64, f64) -> bool = match VegetationIndex::parse(method)? {
+        VegetationIndex::ExR => |value, threshold| -value > threshold,
+        VegetationIndex::Rgri => |value, threshold| value < threshold,
+        VegetationIndex::ExG
+        | VegetationIndex::Vari
+        | VegetationIndex::Vdvi
+        | VegetationIndex::Rgbvi => |value, threshold| value > threshold,
     };
     validate_threshold(threshold)?;
     Ok(index
         .par_iter()
         .with_min_len(PIXELS_PER_CHUNK)
-        .map(|&value| sign * value > threshold)
+        .map(|&value| is_vegetation(value, threshold))
         .map(u8::from)
         .collect())
 }

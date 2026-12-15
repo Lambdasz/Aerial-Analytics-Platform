@@ -2,7 +2,7 @@
 
 Plugin for the Aerial Analytics Platform, written in Rust in a functional style (pure calculation
 functions, `Result`-based errors, side effects only at the I/O edges). It follows the plugin
-contract in `plugins/template` and supports the ExG / ExR / VARI vegetation indices.
+contract in `plugins/template` and supports the ExG / ExR / VARI / VDVI / RGRI / RGBVI vegetation indices.
 
 ## Install
 
@@ -19,7 +19,7 @@ contract in `plugins/template` and supports the ExG / ExR / VARI vegetation indi
 | `src/main.rs`                           | Read the CLI flags and pass `--input` and `--output` to the controller.                                                                                                                                                                                                         |
 | `src/controller.rs`                     | Read the payload, call the calculation and I/O functions, write the YAML result.                                                                                                                                                                                                |
 | `src/payload.rs`                        | Read parameters and metadata from the payload. Image bounds come from `aap_geo::resolve_photo_bounds` (`image_bounds`, AOI, `metadata.bounds`, then GPS and GSD). GSD comes from `metadata.gsd_m` (computed by Module 1), else from altitude with an assumed 60° field of view. |
-| `src/domain/analysis.rs`                | Compute the ExG, ExR or VARI index, threshold it into a mask, compute statistics and build the overlay.                                                                                                                                                                         |
+| `src/domain/analysis.rs`                | Compute the ExG, ExR, VARI, VDVI, RGRI or RGBVI index, threshold it into a mask, compute statistics and build the overlay.                                                                                                                                                                         |
 | `src/io/image_io.rs`                    | Open a JPEG, PNG or TIFF and save the mask and overlay as PNG.                                                                                                                                                                                                                  |
 | `src/contract_check.rs`                 | Pure input checks copied identically into each RGB plugin: payload parameters against the embedded `plugin.yaml`, and rejection of JPEGs whose picture is incomplete. Called by `payload.rs` and `io/image_io.rs`.                                                              |
 | `src/domain/models.rs` and `src/lib.rs` | Define the image, statistics and error types, then export the functions other plugins use.                                                                                                                                                                                      |
