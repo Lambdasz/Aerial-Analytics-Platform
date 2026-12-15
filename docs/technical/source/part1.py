@@ -327,8 +327,7 @@ def chapter_repository():
     story += [P(
         "Two legacy shapes are grandfathered and must not be copied. Module 3 registers its commands "
         "from " + cin("modules/module_03/*/*_ipc_cmd.rs") + " rather than from " +
-        cin("commands/") + ", and " + cin("greet") + " sits inline in " +
-        cin("lib.rs") + ". The rule for new code is one line: a command function goes in " +
+        cin("commands/") + ". The rule for new code is one line: a command function goes in " +
         cin("commands/") + " and is registered in " + cin("invoke_handler") +
         ". Adding a capability entry is not part of it.")]
 

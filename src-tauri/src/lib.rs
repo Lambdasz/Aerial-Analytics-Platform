@@ -872,13 +872,6 @@ pub struct AppState {
     pub library_root: Arc<PathBuf>,
 }
 
-// Learn more about Tauri commands at
-// https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
-
 pub mod models;
 
 /// Discovers and registers plugins from a specified directory, restoring persisted state if present.
@@ -1250,7 +1243,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            greet,
             // Background tasks
             commands::background_tasks::list_background_tasks,
             commands::background_tasks::cancel_background_task,
