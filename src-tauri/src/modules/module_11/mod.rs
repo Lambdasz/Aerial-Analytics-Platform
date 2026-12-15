@@ -21,3 +21,6 @@ pub mod transform;
 
 pub use dashboard::{build_project_dashboard, list_plugin_results, ProjectDashboard};
 pub use models::Module11Error;
+
+#[cfg(test)]
+mod tests;
