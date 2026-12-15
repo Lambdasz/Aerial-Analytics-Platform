@@ -623,7 +623,7 @@ def appendices():
         "Appendix")
 
     story += [P(
-        "The registry in " + cin("lib.rs") + " holds 125 entries at this commit. The counts below are "
+        "The registry in " + cin("lib.rs") + " holds 124 entries at this commit. The counts below are "
         "the " + cin("#[tauri::command]") + " functions declared per file; one of them (" +
         cin("commands/e2e_tests.rs") + ") exists only for tests. Module 3's 39 commands are declared "
         "inside " + cin("modules/module_03/") + " and listed in section 9.5.")]
@@ -641,7 +641,6 @@ def appendices():
         [cin("commands/aoi_analysis.rs"), "1", "Orthomosaic clip for an AOI"],
         [cin("commands/publish.rs"), "1", "Publish a plugin run"],
         [cin("commands/e2e_tests.rs"), "1", "Test-only harness"],
-        [cin("lib.rs") + " (" + cin("greet") + ")", "1", "Template leftover"],
         [cin("module_03/*_ipc_cmd.rs"), "39", "Map Explorer (section 9.5)"],
     ], [38, 8, 54])]
 
