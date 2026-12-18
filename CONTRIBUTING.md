@@ -7,6 +7,7 @@ This document covers the workflow, conventions, and quality gates you'll need to
 - [Getting Started](#getting-started)
 - [Development Workflow](#development-workflow)
 - [Branching](#branching)
+- [Dependencies](#dependencies)
 - [Commit Conventions](#commit-conventions)
 - [Code Style & Quality Gates](#code-style--quality-gates)
 - [Architecture Notes](#architecture-notes)
@@ -43,6 +44,20 @@ npm ci
 Branch off `main` using the same `<type>/<short-kebab-description>` pattern used throughout this repo
 (e.g. `chore/scaffold-project`, `feat/plugin-loader`), where `<type>` matches one of the commit types
 below.
+
+## Dependencies
+
+> [!WARNING]
+> **STOP!** If you do really want to do something with this project dependencies, you MUST:
+>
+> 1. Identify what dependencies you want to add. Check if they are compatible with current tech stack.
+> 2. Notify [Project Lead](https://github.com/muhammadzaini213) or [Module 1 Lead](https://github.com/andinaufal120) that you want to add dependencies.
+> 3. `git pull`, and create a new branch (e.g. `chore/add-react-router`, `chore/bump-eslint`) from `main`.
+> 4. Update/add dependencies (commands in the [Development Guide](docs/development.md#dealing-with-dependencies)), commit, push, and open a Pull Request (PR) against `main` immediately.
+> 5. Notify [Project Lead](https://github.com/muhammadzaini213) or [Module 1 Lead](https://github.com/andinaufal120) that you have completed your work and one of them will merge your PR onto main.
+> 6. Checkout to another local branch (such as `main`), and run `git pull` immediately.
+>
+> Dependency-related branches are intended to be **very short-lived** (i.e. must be merged and deleted under 1 day after creating the branch).
 
 ## Commit Conventions
 
