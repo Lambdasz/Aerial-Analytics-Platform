@@ -31,6 +31,7 @@ The Aerial Analytics Platform is designed to process and analyze RGB aerial imag
 * [Screenshots](#screenshots)
 * [Modules](#modules)
 * [Download](#download)
+* [Documentation](#documentation)
 * [Development](#development)
 * [Contributing](#contributing)
 * [Privacy](#privacy)
@@ -150,6 +151,15 @@ model weights downloads them there when you confirm.
 | RGB Vegetation Detection (4) | [Aerial-Plugin-RGB-Vegetation-Detection](https://github.com/Lambdasz/Aerial-Plugin-RGB-Vegetation-Detection)           |
 | Vegetation Coverage (5)      | [Aerial-Plugin-Vegetation-Coverage-Analytics](https://github.com/Lambdasz/Aerial-Plugin-Vegetation-Coverage-Analytics) |
 | Starter for a new plugin     | [Aerial-Plugin-Template](https://github.com/Lambdasz/Aerial-Plugin-Template)                                           |
+
+## Documentation
+
+| Document                                                                                      | For                                                                                         |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [User Guide](docs/user-guide/Aerial-Analytics-Platform-User-Guide.pdf) (PDF)                  | Using the app: projects, plugins, the map, plots and reports, step by step with screenshots |
+| [Technical Reference](docs/technical/Aerial-Analytics-Platform-Technical-Reference.pdf) (PDF) | Architecture, data model, the plugin contract and every module                              |
+| [Development Guide](docs/development.md)                                                      | Setting up, scripts, tests and CI                                                           |
+| [docs/README.md](docs/README.md)                                                              | Index of all documentation in the repository                                                |
 
 ## Development
 
