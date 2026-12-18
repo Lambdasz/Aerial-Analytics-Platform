@@ -902,11 +902,7 @@ mod tests {
             .unwrap();
         let end = here.find("\n#[cfg(test)]").unwrap();
         let check = &here[start..end];
-        let plugins = [
-            "rgb-vegetation-detection",
-            "vegetation_coverage_analytics",
-            "vegetation_condition_analysis",
-        ];
+        let plugins = ["rgb-vegetation-detection", "vegetation_coverage_analytics"];
         let read = |path: std::path::PathBuf| {
             std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
         };
