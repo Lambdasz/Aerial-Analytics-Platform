@@ -1,6 +1,6 @@
 /* Hallmark · shape: Feature Stack · genre: modern-minimal · theme: Vantage (by request) · job: try · draw: a7200c
  * hero: Settled · nav: floating pill · footer: letter close · imagery: product captures 8 · signature: terrain point-cloud sweep and corner ticks · vantage: terrain/steel
- * axes: dark/grotesk-sans/chromatic-lime · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
+ * axes: dark/grotesk-sans/herb-green (dark roast paper, herb-butter green and terracotta from the Lambdaz mark) · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R4 V5 · weakest: R, kept real captures and interactive point cloud by grouping secondary shots in a two-tab switcher */
 
 :root {
@@ -36,8 +36,8 @@
   --dur-short: 220ms;
   --dur-long: 420ms;
 
-  --color-error: oklch(72% 0.15 27);
-  --color-success: oklch(76% 0.13 150);
+  --color-error: #f08a6c;
+  --color-success: #9fd07a;
 
   --container: 1440px;
   --gutter: 64px;
@@ -56,22 +56,24 @@
   --z-toast: 500;
   --z-tooltip: 600;
 
-  --color-paper: oklch(13.5% 0.012 235);
-  --color-paper-2: oklch(17% 0.014 235);
-  --color-paper-3: oklch(21% 0.016 235);
-  --color-ink: oklch(95% 0.006 230);
-  --color-ink-2: oklch(82% 0.012 230);
-  --color-muted: oklch(66% 0.016 230);
-  --color-rule: oklch(27% 0.014 235);
-  --color-rule-2: oklch(34% 0.016 235);
-  --color-accent: oklch(89% 0.19 126);
-  --color-accent-hi: oklch(93% 0.17 126);
-  --color-accent-ink: oklch(19% 0.04 126);
-  --color-focus: oklch(89% 0.19 126);
-  --point-lo: oklch(42% 0.04 245);
-  --point-mid: oklch(70% 0.04 232);
-  --point-hi: oklch(96% 0.02 215);
-  --color-slot: oklch(21% 0.016 235);
+  --color-paper: #140d0a;
+  --color-paper-2: #1c1410;
+  --color-paper-3: #251a15;
+  --color-ink: #f6ede3;
+  --color-ink-2: #d9c8b8;
+  --color-muted: #a8927f;
+  --color-rule: #2e221c;
+  --color-rule-2: #4a3a30;
+  --color-tick: #d9774f;
+  --color-accent: #b9d26a;
+  --color-accent-hi: #cbe07f;
+  --color-accent-ink: #1a2208;
+  --color-focus: #b9d26a;
+  --point-lo: #4a3328;
+  --point-mid: #a8775a;
+  --point-hi: #f0d9c0;
+  --point-sweep: #b9d26a;
+  --color-slot: #251a15;
 
   --font-display: "Geologica", ui-sans-serif, system-ui, sans-serif;
   --font-body: "Geologica", ui-sans-serif, system-ui, sans-serif;

@@ -36,7 +36,7 @@
   inset: 0;
   pointer-events: none;
   z-index: var(--z-raised);
-  border: var(--rule-hair) solid var(--color-rule-2);
+  border: var(--rule-hair) solid var(--color-tick);
   -webkit-mask: conic-gradient(at var(--tick) var(--tick), transparent 75%, var(--color-ink) 0) 0
     0 / calc(100% - var(--tick)) calc(100% - var(--tick));
   mask: conic-gradient(at var(--tick) var(--tick), transparent 75%, var(--color-ink) 0) 0 0 /
@@ -130,7 +130,7 @@
 
 .head-nav a:hover {
   color: var(--color-ink);
-  border-bottom-color: var(--color-accent);
+  border-bottom-color: var(--color-tick);
 }
 
 /* ---------- buttons (eight states) ---------- */
