@@ -194,7 +194,7 @@
 //! | Priority | Modules | Rationale |
 //! |----------|---------|-----------|
 //! | **Critical** | 1, 2, 3 | The application does not run without these. |
-//! | **High** | 4, 5, 6 (three Rust plugins), 7, 8 | Proves the plugin architecture — without them the demo is just a map. Implementation details still subject to paper review. |
+//! | **High** | 4, 5 (Rust plugins in this repository), 6, 7, 8 (plugins in their own repositories) | Proves the plugin architecture — without them the demo is just a map. Implementation details still subject to paper review. |
 //! | **Medium** | 9, 10 | Simplify plugin usage and analysis; the app works without them, but with more friction. |
 //! | **Low** | 11 | Only fully functional once all other modules are complete. |
 //!
@@ -578,29 +578,9 @@
 //! classes, chlorosis (yellowing) and necrosis (browning) shares, condition
 //! zonation, and per-plot comparison.
 //!
-//! ### Plugin Contract
-//!
-//! | Item | Value |
-//! |------|-------|
-//! | Architecture | Pure Functional MVC Rust binary plugin (`plugins/vegetation_condition_analysis/`) |
-//! | Interface | `plugin.yaml` |
-//! | Entrypoint | `bin/main` built from `src/main.rs` (plus optional `src/bin/experiment.rs`) |
-//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
-//! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | `PROGRESS:` JSON/YAML stream + completion line on stdout; YAML result and GeoJSON/PNG artefacts on disk |
-//!
-//! Entrypoint:
-//!
-//! ```rust,ignore
-//! fn main() -> ExitCode { /* --healthcheck | --input / --output */ }
-//! ```
-//!
-//! **Status**: Implemented (`vegetation-condition-analysis`) with a 100% non-mutable
-//! MVC architecture (`models`, `utils`, `domain`, `views`, `controllers`, external
-//! `tests/`) and fixed arity (`<= 2` parameters): integrates directly with Module 4
-//! (`rgb-vegetation-detection`) across `mask_source` modes (`auto`, `module4`, `file`),
-//! computing VARI greenness, RGB/HSL colour statistics, 3-tier condition classes,
-//! yellowing/browning tinted RGBA masks, grid zonation, and ranked plot summaries.
+//! **Status**: Not in this repository. The plugin (`vegetation-condition-analysis`) lives in
+//! [`Lambdasz/Aerial-Plugin-Vegetation-Condition-Analysis`](https://github.com/Lambdasz/Aerial-Plugin-Vegetation-Condition-Analysis)
+//! and is installed as a plugin zip from the Plugin Manager.
 //!
 //! ---
 //!
@@ -610,32 +590,9 @@
 //! crowns from aerial RGB imagery. Returns spatial locations, confidence
 //! values, and density metrics.
 //!
-//! ### Plugin Contract
-//!
-//! | Item | Value |
-//! |------|-------|
-//! | Architecture | Rust binary plugin (`plugins/tree_detection/`); DeepForest RetinaNet through ONNX Runtime (`ort`) behind the `onnx` cargo feature (a `release-features` entry), no Python |
-//! | Interface | `plugin.yaml` |
-//! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` \| `--input <payload.yaml> --output <result.yaml>` |
-//! | Execution | isolated subprocess via the Module 2 supervisor: `payload.yaml` in → `result.yaml` out; inference runs in the same process |
-//! | Progress | stdout `PROGRESS: {json}` lines parsed by Module 2 |
-//!
-//! Entrypoint:
-//!
-//! ```rust,ignore
-//! fn main() -> ExitCode { /* --healthcheck | --input / --output */ }
-//! ```
-//!
-//! **Status**: Implemented (`tree-detection-counting`) at `plugins/tree_detection/`:
-//! all eight features in Rust, `deepforest` (pre-trained RetinaNet, optional
-//! fine-tuned model as `.onnx`) and `stub` detectors, PNG overlay, unit and CLI
-//! tests. `deepforest` needs a build with `--features onnx` and the exported
-//! model `models/deepforest-tree.onnx`, declared as a plugin asset in
-//! `plugin.yaml` (downloaded once from the Plugin Manager, loaded offline from
-//! `AAP_PLUGIN_ASSETS_DIR`); without either only `stub` runs, and
-//! `--healthcheck` reports `unhealthy`. `training/export_onnx.py` makes the
-//! model from the PyTorch weights (Python is needed only there).
+//! **Status**: Not in this repository. The plugin (`tree-detection-counting`) lives in
+//! [`Lambdasz/Aerial-Plugin-Tree-Detection`](https://github.com/Lambdasz/Aerial-Plugin-Tree-Detection)
+//! and is installed as a plugin zip from the Plugin Manager.
 //!
 //! ---
 //!
@@ -645,32 +602,9 @@
 //! water, built areas) from RGB aerial imagery. Produces classified masks,
 //! per-class statistics, and boundary vectors.
 //!
-//! ### Plugin Contract
-//!
-//! No platform-side Rust code — the core app reaches it only through Module 2.
-//!
-//! | Item | Value |
-//! |------|-------|
-//! | Architecture | Rust binary plugin (`plugins/rgb-landcover-classification/`): functional core in `src/lib.rs`, imperative shell in `src/main.rs`; DeepLabV3+ inference through ONNX Runtime (`ort`) behind the optional `onnx` cargo feature |
-//! | Interface | `plugin.yaml` |
-//! | Entrypoint | `bin/rgb-landcover-classification` built from `src/main.rs` |
-//! | CLI | `--healthcheck` \| `--validate-parameters <yaml>` \| `--input <payload.yaml> --output <result.yaml>` |
-//! | Execution | isolated subprocess via the Module 2 supervisor: `payload.yaml` in → `result.yaml` out |
-//! | Progress | stdout `PROGRESS:{json}` lines parsed by Module 2 |
-//!
-//! Entrypoint:
-//!
-//! ```rust,ignore
-//! fn main() -> ExitCode { /* --healthcheck | --validate-parameters | --input / --output */ }
-//! ```
-//!
-//! **Status**: Implemented in Rust (tiled inference, AOI masking, GSD
-//! resolution, per-class statistics, boundary vectors, per-plot analysis).
-//! Model weights are not trained yet: the binary needs `.onnx` weights at
-//! `weights_path` and a build with `--features onnx`, otherwise it writes a
-//! structured failure and `--healthcheck` reports `unhealthy` with the
-//! reason. `main.py`, `train.py` and `export_onnx.py` are the
-//! earlier Python implementation and the training/ONNX-export tooling.
+//! **Status**: Not in this repository. The plugin (`rgb-landcover-classification`) lives in
+//! [`Lambdasz/Aerial-Plugin-RGB-Landcover-Classification`](https://github.com/Lambdasz/Aerial-Plugin-RGB-Landcover-Classification)
+//! and is installed as a plugin zip from the Plugin Manager.
 //!
 //! ---
 //!

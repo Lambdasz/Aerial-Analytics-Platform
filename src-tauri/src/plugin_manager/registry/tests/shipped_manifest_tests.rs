@@ -80,7 +80,7 @@ fn shipped_manifests_validate_and_vegetation_consumers_declare_module4() {
         validated += 1;
 
         let id = contract.manifest.metadata.id.as_str();
-        if id == "vegetation-coverage-analytics" || id == "vegetation-condition-analysis" {
+        if id == "vegetation-coverage-analytics" {
             found_consumers.insert(id.to_string());
             assert_eq!(
                 contract.manifest.consumes.len(),
@@ -100,5 +100,5 @@ fn shipped_manifests_validate_and_vegetation_consumers_declare_module4() {
     }
 
     assert!(validated > 0, "expected shipped plugin manifests");
-    assert_eq!(found_consumers.len(), 2);
+    assert_eq!(found_consumers.len(), 1);
 }

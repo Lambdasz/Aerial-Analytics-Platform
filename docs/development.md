@@ -242,10 +242,7 @@ are built by the **Release** workflow when a `v*` tag is pushed (see
 ├── package-lock.json             # Locked versions of npm dependencies
 ├── plugins/                      # Analytical plugins (Module 2: Extension System), one plugin.yaml each
 │   ├── rgb-vegetation-detection/ # Vegetation detection plugin (Rust binary)
-│   ├── rgb-landcover-classification/  # Land-cover classification plugin (Rust binary, optional ONNX)
 │   ├── vegetation_coverage_analytics/ # Vegetation coverage + zonation plugin (Rust)
-│   ├── vegetation_condition_analysis/ # Vegetation condition plugin (Rust)
-│   ├── tree_detection/           # Tree detection plugin (Rust + DeepForest via ONNX)
 │   └── template/                 # Canonical starter template for new plugins (Rust binary)
 ├── public/                       # Static assets served directly
 │   ├── tauri.svg

@@ -1,5 +1,0 @@
-/target/
-/bin/
-*.pdb
-!src/bin/
-!src/bin/**
