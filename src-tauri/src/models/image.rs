@@ -26,9 +26,17 @@ pub struct ContentHash(pub String);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SessionTarget {
     /// Import into a session that already exists.
-    Existing { id: String },
+    Existing {
+        /// Id of the session.
+        id: String,
+    },
     /// Create a new session with `label` as part of this import.
-    New { id: String, label: String },
+    New {
+        /// Id for the new session.
+        id: String,
+        /// Name of the new session.
+        label: String,
+    },
 }
 
 /// One import operation over a set of picked files.
@@ -64,15 +72,20 @@ pub struct ImportCandidate {
 /// id or the id of an earlier candidate that is being imported.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DuplicateFlag {
+    /// Original path the file was imported from.
     pub source_path: String,
+    /// Id of the image already in the library with the same content.
     pub existing_image_id: String,
+    /// Hash of the file content, used to detect duplicates.
     pub content_hash: ContentHash,
 }
 
 /// A candidate that could not be imported, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RejectedFile {
+    /// Original path the file was imported from.
     pub source_path: String,
+    /// Why the file was rejected.
     pub reason: ImportError,
 }
 
@@ -99,7 +112,9 @@ pub struct IncompleteMetadataFlag {
 /// A recoverable problem encountered during scanning or metadata extraction.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImportWarning {
+    /// Original path the file was imported from.
     pub source_path: String,
+    /// Why the warning was raised.
     pub reason: String,
 }
 
@@ -114,6 +129,7 @@ pub struct ImportReport {
     pub duplicates: Vec<DuplicateFlag>,
     /// Candidates that failed to import, with reasons.
     pub rejected: Vec<RejectedFile>,
+    /// Files imported with a warning.
     #[serde(default)]
     pub warnings: Vec<ImportWarning>,
     /// Ids of imported images that need a raw decode before analysis: DNG
@@ -132,53 +148,97 @@ pub enum ImportError {
     /// The request contained no candidates.
     NoImagesFound,
     /// `session_id` does not reference an existing session.
-    SessionNotFound { session_id: String },
+    SessionNotFound {
+        /// The missing session id.
+        session_id: String,
+    },
     /// Legacy serialized error retained for readers of earlier import reports.
-    NotImplemented { path: String },
+    NotImplemented {
+        /// Path of the file.
+        path: String,
+    },
     /// File name cannot be used as a destination name: it is empty, `.`,
     /// `..`, or ends in a path separator, so no basename can be derived
     /// from it. This is a naming problem, not a format problem — kept
     /// separate from [`ImportError::UnsupportedFormat`] so the UI reports
     /// the real cause instead of misleading the user about the file format.
-    InvalidFileName { path: String },
+    InvalidFileName {
+        /// Path of the file.
+        path: String,
+    },
     /// `content_hash` is empty, so the file's content was never hashed
     /// (for example the read failed). It cannot be deduplicated, and an
     /// empty value would make unrelated files look identical.
-    MissingContentHash { path: String },
+    MissingContentHash {
+        /// Path of the file.
+        path: String,
+    },
     /// Extension is not jpeg/jpg/dng (or missing). `extension` has no leading dot.
     ///
     /// Also used as a defensive fallback by `module_01::image_importer::classify_file`
     /// when the format detector fails in a way its contract says can't happen;
     /// in that case `extension` isn't necessarily the actual cause.
-    UnsupportedFormat { path: String, extension: String },
+    UnsupportedFormat {
+        /// Path of the file.
+        path: String,
+        /// File extension without the leading dot.
+        extension: String,
+    },
     /// Extension is jpeg/dng but `header` magic does not match.
-    MagicMismatch { path: String },
+    MagicMismatch {
+        /// Path of the file.
+        path: String,
+    },
     /// The file has a JPEG signature but its data stops before the
     /// end-of-image marker (an interrupted copy or download), so decoding it
     /// would analyse grey padding instead of the photo. `reason` says where
     /// the structure breaks.
-    DamagedImage { path: String, reason: String },
+    DamagedImage {
+        /// Path of the file.
+        path: String,
+        /// What went wrong.
+        reason: String,
+    },
     /// The picked path is not a regular file: a folder, a FIFO, or a device
     /// node. Reported separately from [`ImportError::CopyFailed`] because
     /// nothing was copied — the user picked the wrong kind of path.
-    NotAFile { path: String },
+    NotAFile {
+        /// Path of the file.
+        path: String,
+    },
     /// Copying the source into the project's library failed. `path` is the
     /// source path the user picked when it is known, and `reason` says what
     /// went wrong. The failed file leaves no row and no half-written copy
     /// behind.
-    CopyFailed { path: String, reason: String },
+    CopyFailed {
+        /// Path of the file.
+        path: String,
+        /// What went wrong.
+        reason: String,
+    },
     /// The copy exists, but the database row could not be written. The copy
     /// is deleted again, so this is a database problem rather than a file
     /// problem — reported separately from [`ImportError::CopyFailed`] so the
     /// UI does not blame the image.
-    RecordFailed { path: String, reason: String },
+    RecordFailed {
+        /// Path of the file.
+        path: String,
+        /// What went wrong.
+        reason: String,
+    },
     /// The destination name is already taken by a file that appeared after
     /// the plan was made. The import never overwrites: re-plan with the new
     /// folder contents to get a name-conflict prompt.
-    DestinationExists { path: String },
+    DestinationExists {
+        /// Path of the file.
+        path: String,
+    },
     /// The image cannot be handed to a plugin: it is a DNG with no
     /// same-stem JPEG, and Module 1 does not decode DNG pixels.
-    NotAnalysisReady { image_id: String },
+    NotAnalysisReady {
+        /// Id of the image.
+        image_id: String,
+    },
 }
 
 impl std::fmt::Display for ImportError {

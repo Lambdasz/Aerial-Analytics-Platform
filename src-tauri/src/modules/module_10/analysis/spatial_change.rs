@@ -15,7 +15,9 @@ use crate::modules::module_10::errors::SpatialChangeError;
 /// A vegetation mask over a WGS 84 rectangle, possibly turned.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VegetationMask {
+    /// Mask width in pixels.
     pub width: usize,
+    /// Mask height in pixels.
     pub height: usize,
     /// The photo's unrotated footprint `[min_lon, min_lat, max_lon, max_lat]`:
     /// north-up, centred on the photo.
@@ -106,13 +108,21 @@ impl VegetationMask {
 /// Pixels that changed between the two masks over the shared footprint.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChangeGrid {
+    /// Grid width in cells.
     pub width: usize,
+    /// Grid height in cells.
     pub height: usize,
+    /// Geographic bounds of the grid: west, south, east, north.
     pub bounds: [f64; 4],
+    /// 1 where vegetation was gained, 0 elsewhere, row by row.
     pub gain: Vec<u8>,
+    /// 1 where vegetation was lost, 0 elsewhere, row by row.
     pub loss: Vec<u8>,
+    /// Number of gain cells.
     pub gain_pixels: usize,
+    /// Number of loss cells.
     pub loss_pixels: usize,
+    /// Number of cells in the grid.
     pub total_pixels: usize,
 }
 
@@ -120,9 +130,13 @@ pub struct ChangeGrid {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangeFeature {
+    /// `gain` or `loss`.
     pub change_type: String,
+    /// Number of cells in the region.
     pub pixels: usize,
+    /// Area of the region in square metres.
     pub area_m2: f64,
+    /// Bounding box of the region: west, south, east, north.
     pub bbox: [f64; 4],
 }
 
@@ -130,21 +144,37 @@ pub struct ChangeFeature {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpatialChangeReport {
+    /// Bounds of the "before" image: west, south, east, north.
     pub before_bounds: [f64; 4],
+    /// Bounds of the "after" image: west, south, east, north.
     pub after_bounds: [f64; 4],
+    /// Bounds of the compared overlap: west, south, east, north.
     pub change_bounds: [f64; 4],
+    /// Grid width in cells.
     pub grid_width: usize,
+    /// Grid height in cells.
     pub grid_height: usize,
+    /// Total gain area in square metres.
     pub gain_area_m2: f64,
+    /// Total loss area in square metres.
     pub loss_area_m2: f64,
+    /// Share of the overlap that changed, in percent.
     pub changed_fraction_percent: f64,
+    /// Size of the change.
     pub magnitude: f64,
+    /// Magnitude class of the change.
     pub magnitude_level: String,
+    /// The gain and loss regions.
     pub features: Vec<ChangeFeature>,
+    /// The regions as a GeoJSON feature collection.
     pub geojson: Value,
+    /// Id of the published map layer.
     pub layer_id: String,
+    /// Name of the published map layer.
     pub layer_name: String,
+    /// Where the "before" mask came from.
     pub before_mask_source: String,
+    /// Where the "after" mask came from.
     pub after_mask_source: String,
 }
 

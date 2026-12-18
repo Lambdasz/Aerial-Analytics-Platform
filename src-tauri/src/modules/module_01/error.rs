@@ -15,12 +15,20 @@ pub enum MetadataError {
     /// The file extension or magic bytes do not correspond to a supported
     /// aerial image format (JPEG or DNG).
     #[error("unsupported format for '{path}' (extension: '{extension}')")]
-    UnsupportedFormat { path: String, extension: String },
+    UnsupportedFormat {
+        /// Path of the file.
+        path: String,
+        /// File extension.
+        extension: String,
+    },
 
     /// The file extension claims a supported format, but the leading bytes
     /// do not match that format's magic number.
     #[error("magic byte mismatch for '{path}'")]
-    MagicMismatch { path: String },
+    MagicMismatch {
+        /// Path of the file.
+        path: String,
+    },
 
     /// The EXIF segment was present but could not be parsed.
     #[error("malformed EXIF data: {0}")]
@@ -36,7 +44,10 @@ pub enum MetadataError {
     /// no embedded JPEG. Callers should say the preview is unavailable rather
     /// than report a failure to read the image.
     #[error("no preview image available for '{path}'")]
-    PreviewUnavailable { path: String },
+    PreviewUnavailable {
+        /// Path of the file.
+        path: String,
+    },
 }
 
 impl MetadataError {
@@ -70,16 +81,25 @@ impl From<MetadataError> for crate::plugin_manager::error::CommandError {
 pub enum SessionError {
     /// No session exists with the given id.
     #[error("session '{session_id}' not found")]
-    NotFound { session_id: uuid::Uuid },
+    NotFound {
+        /// The missing session id.
+        session_id: uuid::Uuid,
+    },
 
     /// No project exists with the given id.
     #[error("project '{project_id}' not found")]
-    ProjectNotFound { project_id: uuid::Uuid },
+    ProjectNotFound {
+        /// The missing project id.
+        project_id: uuid::Uuid,
+    },
 
     /// `assign_image_to_session` was called with an image id that does not
     /// exist in the `image` table.
     #[error("image '{image_id}' not found")]
-    ImageNotFound { image_id: uuid::Uuid },
+    ImageNotFound {
+        /// The missing image id.
+        image_id: uuid::Uuid,
+    },
 
     /// A table rebuild would lose data or a constraint.
     #[error("migration refused: {0}")]

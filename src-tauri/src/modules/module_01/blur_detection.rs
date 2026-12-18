@@ -264,8 +264,11 @@ fn meets_scoring_size(width: u32, height: u32) -> bool {
 /// baseline.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SessionBlurStats {
+    /// Mean sharpness score.
     pub mean: f64,
+    /// Standard deviation of the sharpness scores.
     pub stddev: f64,
+    /// Number of images measured.
     pub sample_count: usize,
 }
 

@@ -14,18 +14,23 @@ use super::schema::plugin_image_result;
 /// Domain error produced by [`super::ResultStore`] and Diesel `plugin_image_result` queries.
 #[derive(Debug, Error)]
 pub enum ResultStoreError {
+    /// A database query failed.
     #[error("plugin result ORM query failed: {0}")]
     Orm(#[from] diesel::result::Error),
 
+    /// The database could not be opened.
     #[error("failed to open plugin result database connection: {0}")]
     Connection(String),
 
+    /// The database lock is poisoned.
     #[error("plugin result database lock poisoned: {0}")]
     LockPoisoned(String),
 
+    /// The database path is not valid UTF-8.
     #[error("plugin result database path is not valid UTF-8: {0}")]
     InvalidPath(String),
 
+    /// The store needs a file-backed database.
     #[error("plugin result compatibility shim requires a file-backed SQLite database; in-memory SQLite is not supported")]
     InMemoryUnsupported,
 }
@@ -34,22 +39,30 @@ pub enum ResultStoreError {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ImagePluginResult {
+    /// Result id.
     pub id: String,
+    /// Id of the analysed image.
     pub image_id: String,
+    /// Owning flight session id.
     pub session_id: Option<String>,
+    /// Id of the plugin that produced the value.
     pub plugin_id: String,
+    /// Id of the plugin run that produced the value.
     pub execution_id: Option<String>,
     /// Raw plugin metrics object.
     pub metrics: Value,
     /// Artifact name -> artifact object (`file_path`, `format`, `bounds?`).
     pub artifacts: Value,
+    /// Creation time (RFC 3339 text).
     pub created_at: String,
 }
 
 /// Stored artifact metadata projected from `plugin_image_result`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredArtifact {
+    /// Path of the file.
     pub file_path: String,
+    /// File format of the output.
     pub format: String,
 }
 

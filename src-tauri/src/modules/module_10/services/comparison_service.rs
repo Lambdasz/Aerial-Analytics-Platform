@@ -83,6 +83,7 @@ pub fn summarize_observations(session_id: Uuid, images: &[Image]) -> SessionObse
     }
 }
 
+/// Groups a session's images by capture date.
 pub fn get_observation_periods_impl(
     store: &SessionStore,
     session_id: Uuid,
@@ -124,6 +125,7 @@ pub fn analyze_vegetation_change(
     })
 }
 
+/// Measures the vegetation coverage change between the first and last date of one session.
 pub fn get_vegetation_change_impl(
     state: &AppState,
     store: &SessionStore,
@@ -603,6 +605,7 @@ pub fn compare_selected_periods_impl(
     })
 }
 
+/// Writes a stored comparison to a JSON (or CSV) export file and returns its path.
 pub fn export_comparison_json_impl(
     state: &AppState,
     comparison_id: String,
@@ -871,6 +874,7 @@ pub fn export_comparison_csv_impl(
     write_export_file(&format!("temporal_report_{}.csv", record.id), &csv)
 }
 
+/// Summarises every stored comparison of a project.
 pub fn get_change_summary_impl(
     state: &AppState,
     project_id: Uuid,
@@ -1041,6 +1045,7 @@ fn finalize_spatial_report(
     }
 }
 
+/// Detects the areas of vegetation gain and loss between two observations and publishes them as a map layer.
 pub fn detect_change_areas_impl(
     app: Option<&tauri::AppHandle>,
     state: &AppState,

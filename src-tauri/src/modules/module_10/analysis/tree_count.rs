@@ -15,15 +15,19 @@ pub const TREE_COUNT_UNIT: &str = "pohon";
 /// Direction of a tree-count change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum TreeCountDirection {
+    /// More trees after than before.
     #[serde(rename = "bertambah")]
     Increased,
+    /// Fewer trees after than before.
     #[serde(rename = "berkurang")]
     Decreased,
+    /// The same number of trees.
     #[serde(rename = "tetap")]
     Unchanged,
 }
 
 impl TreeCountDirection {
+    /// Stable label of the direction, as sent to the frontend.
     pub const fn label(self) -> &'static str {
         match self {
             Self::Increased => "bertambah",
@@ -37,12 +41,17 @@ impl TreeCountDirection {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TreeCountChange {
+    /// Location the counts belong to.
     pub location_id: String,
+    /// Tree count before.
     pub before: u32,
+    /// Tree count after.
     pub after: u32,
     /// `after - before`; negative when trees disappeared.
     pub change: i64,
+    /// Whether the count went up, down or stayed the same.
     pub direction: TreeCountDirection,
+    /// Unit of the counts.
     pub unit: String,
 }
 
@@ -87,12 +96,19 @@ pub fn calculate_tree_count_changes(
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TreeCountSummary {
+    /// Number of locations compared.
     pub total_locations: usize,
+    /// Total tree count before.
     pub total_before: u64,
+    /// Total tree count after.
     pub total_after: u64,
+    /// Total after minus total before.
     pub net_change: i64,
+    /// Number of locations with more trees.
     pub increased_count: usize,
+    /// Number of locations with fewer trees.
     pub decreased_count: usize,
+    /// Number of locations with the same count.
     pub unchanged_count: usize,
 }
 

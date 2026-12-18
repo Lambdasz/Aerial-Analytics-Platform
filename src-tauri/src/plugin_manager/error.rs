@@ -4,60 +4,94 @@ use thiserror::Error;
 /// Domain error enum for all Plugin Manager operations (Rust Core)
 #[derive(Debug, Error)]
 pub enum PluginError {
+    /// No plugin with this id is registered.
     #[error("Plugin '{0}' not found in registry")]
     NotFound(String),
 
+    /// The plugin's manifest is invalid.
     #[error("Invalid manifest at '{path}': {message}")]
-    ManifestInvalid { path: String, message: String },
+    ManifestInvalid {
+        /// Path of the manifest.
+        path: String,
+        /// What is wrong.
+        message: String,
+    },
 
+    /// A contract file the manifest points to is missing or invalid.
     #[error("Sub-contract missing or invalid at '{path}': {message}")]
-    SubcontractInvalid { path: String, message: String },
+    SubcontractInvalid {
+        /// Path of the contract file.
+        path: String,
+        /// What is wrong.
+        message: String,
+    },
 
+    /// A path or archive entry tries to leave the plugin folder.
     #[error("Security violation: {0}")]
     SecurityViolation(String),
 
+    /// The plugin archive could not be read.
     #[error("ZIP archive error: {0}")]
     ArchiveError(String),
 
+    /// The plugin state file could not be read or written.
     #[error("State persistence error: {0}")]
     StateError(String),
 
+    /// The health check failed: plugin id and reason.
     #[error("Healthcheck failed for '{0}': {1}")]
     HealthcheckFailed(String, String),
 
+    /// The plugin run failed.
     #[error("Execution error: {0}")]
     ExecutionError(String),
 
+    /// The run took longer than the limit, in seconds.
     #[error("Execution timed out after {0} seconds")]
     Timeout(u64),
 
+    /// No running job has this id.
     #[error("Job '{0}' not found in active tracker")]
     JobNotFound(String),
 
+    /// The plugin is disabled or not registered.
     #[error("Plugin '{0}' is disabled or not registered")]
     PluginUnavailable(String),
 
+    /// The job has not finished successfully.
     #[error("Job '{0}' is not in Completed state")]
     NotCompleted(String),
 
+    /// An output file the plugin reported does not exist.
     #[error("Artifact file not found on disk: {0}")]
     ArtifactMissing(String),
 
+    /// The run parameters are invalid.
     #[error("Invalid plugin parameters: {0}")]
     InvalidParameters(String),
 
+    /// The plugin does not accept this file type.
     #[error("Unsupported MIME type '{mime}'; the plugin accepts: {supported}")]
-    UnsupportedMimeType { mime: String, supported: String },
+    UnsupportedMimeType {
+        /// MIME type of the file.
+        mime: String,
+        /// MIME types the plugin accepts.
+        supported: String,
+    },
 
+    /// The area of interest is invalid.
     #[error("Invalid area of interest: {0}")]
     InvalidAoi(String),
 
+    /// The plugin process could not be started.
     #[error("Process spawn failed: {0}")]
     SpawnFailed(String),
 
+    /// Data could not be converted to or from JSON.
     #[error("Serialization error: {0}")]
     Serialization(String),
 
+    /// A file operation failed.
     #[error("I/O error: {0}")]
     Io(String),
 }
@@ -65,7 +99,9 @@ pub enum PluginError {
 /// Structured Command Error DTO returned to frontend through Tauri IPC
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CommandError {
+    /// Stable error code.
     pub code: String,
+    /// Readable message.
     pub message: String,
 }
 

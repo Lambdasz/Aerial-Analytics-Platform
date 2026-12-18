@@ -12,9 +12,13 @@ use crate::modules::module_03::ortho_source::job_manager::CancellationToken;
 /// Result of the adaptive display compression loop.
 #[derive(Debug, Clone)]
 pub struct AdaptiveEncodeResult {
+    /// Size of the display copy in bytes.
     pub display_size_bytes: u64,
+    /// Width and height of the encoded image.
     pub final_dimensions: [u32; 2],
+    /// Output format, for example `png` or `jpeg`.
     pub format: String,
+    /// Notes about anything the encoder had to change.
     pub warnings: Vec<String>,
 }
 
@@ -60,8 +64,11 @@ impl<'a, W: Write> Write for CancellableWriter<'a, W> {
 /// PNG encoding parameters (compression and filter).
 #[derive(Debug, Clone, Copy)]
 pub struct PngEncodeSettings {
+    /// Compression level.
     pub compression: png::Compression,
+    /// Row filter.
     pub filter: png::FilterType,
+    /// Whether the filter is chosen per row.
     pub adaptive: png::AdaptiveFilterType,
 }
 

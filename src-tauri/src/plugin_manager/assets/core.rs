@@ -15,11 +15,15 @@ pub const ASSETS_ENV: &str = "AAP_PLUGIN_ASSETS_DIR";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetStatusDto {
+    /// Path of the file inside the plugin folder.
     pub path: String,
+    /// Address the file is downloaded from.
     pub url: String,
     /// Host part of `url`, shown in the download confirmation.
     pub host: String,
+    /// Size in bytes.
     pub size_bytes: u64,
+    /// Free-text description.
     pub description: Option<String>,
     /// Whether the file is in the asset folder with the declared size.
     pub present: bool,

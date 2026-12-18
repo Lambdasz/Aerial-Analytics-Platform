@@ -75,7 +75,9 @@ impl GsdInput {
 /// A GSD estimate in metres per pixel.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GsdEstimate {
+    /// Ground sample distance in metres per pixel.
     pub gsd_m: f64,
+    /// How the estimate was obtained.
     pub source: GsdSource,
 }
 

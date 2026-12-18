@@ -137,6 +137,7 @@ pub fn group_plugin_results_for_csv(
     rows
 }
 
+/// Column order of the plot indicator CSV export.
 pub const PLOT_INDICATOR_COLUMNS: &[&str] = &[
     "execution_no",
     "source",
@@ -285,6 +286,7 @@ pub fn build_plots_geojson(plots: &[PlotRecord]) -> Value {
     json!({ "type": "FeatureCollection", "features": features })
 }
 
+/// Column order of the image metadata CSV export.
 pub const IMAGE_METADATA_COLUMNS: &[&str] = &[
     "project",
     "session",

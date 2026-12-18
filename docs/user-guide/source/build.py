@@ -364,7 +364,7 @@ story += [Spacer(1, 70 * mm), Paragraph("Aerial Analytics Platform", ParagraphSt
 story += [Spacer(1, 150 * mm),
           P("<b>Aerial Analytics Platform — User Guide</b><br/>Edition 1.4, December 2026", "imprint"),
           Spacer(1, 6),
-          P("This edition describes the desktop application as of commit ad31d04, which gives the application an English "
+          P("This edition describes the desktop application as of commit db426d0 (version 2.12.8), which gives the application an English "
             "interface with Indonesian as an alternative. Edition 1.4 shows the English interface throughout: every "
             "screenshot and screen label has been updated, and section 2.5 explains how to switch to Indonesian. Each "
             "module in the release has a chapter of its own.", "imprint"),
@@ -462,7 +462,7 @@ story += [
     P("On Linux, &lt;app-data&gt; is " + code_inline("~/.local/share/com.lambdasz.aerial-analytics-platform") + ". Plugin run "
       "folders that no saved result refers to are removed automatically after seven days.", "small"),
     H2F("The main window", figure("03_project_overview.png", "The main window with a project selected.",
-           marks=[(215, 205), (1063, 70), (780, 32), (215, 622), (930, 175)],
+           marks=[(215, 205), (1063, 70), (818, 32), (215, 622), (1063, 128)],
            legend=["<b>Sidebar.</b> One entry per page of the application, from " + ui("Image &amp; Project Manager") + " to " + ui("Dashboard &amp; Reporting") + ".",
                    "<b>Project picker.</b> Every page works on the project chosen here.",
                    "<b>Language picker.</b> Switches the interface between English and Indonesian.",
@@ -505,7 +505,7 @@ story += [
     P("Each session appears as a card in the " + ui("Session List") + ". Use the search field, the "
       + ui("Active") + " / " + ui("Archived") + " / " + ui("All") + " filter and the sort menu to find a session."),
     figure("04_session_cards.png", "Session cards show status, dates, the number of images and progress.",
-           marks=[(432, 288), (638, 287), (530, 514), (480, 567), (352, 672), (708, 672)],
+           marks=[(440, 329), (638, 329), (600, 556), (500, 608), (365, 715), (698, 715)],
            legend=["Status: active or archived.",
                    "Menu with " + ui("Rename") + ", " + ui("Archive") + " and " + ui("Delete session") + ".",
                    "Number of photographs in the session.",
@@ -544,7 +544,7 @@ story += chapter("4", "The Plugin System",
     "Module 2 · Plugin System & Extension Manager")
 story += [
     H2F("The Plugin Manager", figure("10_plugin_manager.png", "The Plugin Manager with the analysis plugins healthy.",
-           marks=[(430, 270), (532, 352), (1002, 152), (787, 598), (829, 598), (1013, 500)],
+           marks=[(521, 228), (316, 299), (812, 108), (745, 485), (848, 485), (1020, 350)],
            legend=["Summary: plugins installed and enabled, runtime types, and how many are healthy.",
                    "Search, and filter by category or by status.",
                    ui("Install Plugin") + " adds a plugin from a .zip archive; " + ui("Reload Plugins") + " rescans the plugins folder.",
@@ -563,15 +563,19 @@ story += [
     note("note", "Demonstration plugins return sample values rather than real measurements, and therefore start "
          "disabled. Switch one on only to try out the analysis pipeline."),
     H2("Running a plugin on a photograph"),
-    *steps(["Select a plugin and click " + ui("Run Plugin") + ".",
-            "Choose the project, the session and one image, then click " + ui("Run") + ".",
-            "Adjust the parameters — each is explained beneath its field — and click " + ui("Execute Analysis") + ". "
-            + ui("Save as Default") + " keeps your values for next time."]),
-    figure("13_run_select_image.png", "Choosing the project, session and image.", width=0.7, crop=(320, 210, 880, 590)),
-    P("While the plugin runs, a progress bar shows its current stage; " + ui("Abort Job") + " stops it. When the run "
-      "finishes, the details panel reports success, the time taken, a " + ui("Metrics Summary")
-      + " and the layers that were produced. The results are also published to the Map Explorer and saved for the dashboard."),
-    figure("15_run_result.png", "A completed run.", width=0.36, crop=(895, 60, 1135, 720)),
+    *steps(["Click " + ui("Run Plugin") + ". The dialog lists the enabled plugins; tick the ones to run. They run in the "
+            "order shown, and a plugin that needs another one's output, such as Coverage Analytics with the vegetation mask, runs after it.",
+            "Choose the " + ui("Analysis Scope") + " — " + ui("Entire Project") + ", " + ui("Single Session") + " or "
+            + ui("Single Image") + " — and then the project, the session and, for a single image, the photograph.",
+            "Click " + ui("Run Analysis") + ". The runs continue in the background, with their progress under " + ui("Background Tasks") + "."]),
+    figure("13_run_select_image.png", "Choosing the plugins, the scope and the image.", width=0.7, crop=(300, 46, 900, 754)),
+    P("When the runs finish, the task under " + ui("Background Tasks") + " reports how many analyses finished and how long "
+      "they took. The results are published to the Map Explorer and saved for the dashboard."),
+    figure("15_run_result.png", "A finished batch under Background Tasks.", width=0.36, crop=(0, 450, 258, 740)),
+    P("To change the parameters of a single run, tick one plugin, choose " + ui("Single Image") + " and click "
+      + ui("Configure Parameters &amp; Run...") + ". Adjust the parameters — each is explained beneath its field — and click "
+      + ui("Execute Analysis") + ". A progress bar shows the current stage, and " + ui("Abort Job") + " stops it; afterwards the "
+      "details panel reports the time taken, a " + ui("Metrics Summary") + " and the layers that were produced."),
     note("caution", "A value outside a parameter's permitted range, or of the wrong type, is refused before the plugin "
          "starts, and the message names every problem. Correct the value and run the plugin again."),
     H2("Default parameters and the plugin contract"),
@@ -588,7 +592,7 @@ story += chapter("5", "Exploring Results on the Map",
     "Module 3 · Aerial Image Map Explorer")
 story += [
     H2F("The map and its layers", figure("16_map_layers.png", "The Map Explorer with published analysis layers over OpenStreetMap.",
-           marks=[(450, 192), (535, 326), (365, 372), (1110, 592), (1110, 700), (748, 727), (990, 757)],
+           marks=[(450, 190), (586, 406), (365, 488), (1110, 592), (1110, 700), (748, 727), (990, 757)],
            legend=["Tabs: " + ui("Layers") + ", " + ui("AOI") + ", " + ui("Analysis Results") + ", " + ui("Plots") + " and " + ui("Gallery") + ".",
                    "Show or hide a layer.",
                    "Layer opacity.",
@@ -633,7 +637,7 @@ story += [
       "<i>vegetation mask</i>, a coloured overlay, and statistics about the green colour of the vegetated pixels. Other "
       "modules build on this mask: Coverage Analytics (chapter 7) can read it."),
     CondPageBreak(75 * mm), H2("Parameters"),
-    figure("14_run_parameters.png", "The two parameters of Vegetation Detection.", width=0.7, crop=(320, 240, 880, 560)),
+    figure("14_run_parameters.png", "The two parameters of Vegetation Detection.", width=0.7, crop=(320, 195, 880, 605)),
     table([["Parameter", "Default", "Meaning"],
            [ui("Vegetation Index Method"), "ExG", "<b>ExG</b> (Excess Green, 2G − R − B) suits most drone photographs. <b>ExR</b> "
             "(green minus 1.4 × red) separates plants from reddish soil. <b>VARI</b> is less sensitive to haze and lighting."],
@@ -685,7 +689,7 @@ story += [
            [ui("Zonation Cells"), "Number of grid zones; the grid itself is the Coverage Zonation Grid layer, coloured by class."],
            [ui("Plots Analysed") + ", " + ui("Average Plot Coverage") + ", " + ui("Highest / Lowest Coverage Plot"), "Per-plot results, when plots were given."],
            ["Vegetation Mask Used (layer)", "The mask the numbers were computed from."]], [40, 60]),
-    P("On the park photograph of figure 6.2, for example, the plugin reports a coverage of 96.4% and classifies it as high."),
+    P("On the park photograph of figure 6.2, for example, the plugin reports a coverage of 81.9% and classifies it as high."),
 ]
 
 # ---- Module 9 ------------------------------------------------------------------------------
@@ -694,12 +698,11 @@ story += chapter("8", "Measuring Plots",
     "Module 9 · Area & Plot Analytics")
 story += [
     H2F("The Plots tab", figure("23_plots.png", "The Plots tab with three plots and the comparison panel.",
-           marks=[(268, 270), (632, 270), (268, 308), (632, 308), (620, 352), (563, 492), (610, 716)],
+           marks=[(268, 270), (632, 270), (268, 308), (632, 308), (614, 356), (610, 679)],
            legend=[ui("From AOI") + " converts saved areas of interest into plots.",
                    ui("Import GeoJSON") + " loads plot boundaries from a file.",
                    ui("Analyse") + " runs plugins for the selected plots.",
                    ui("On map") + " shows the plots as a map layer.",
-                   "Saved areas of interest that are not yet plots; " + ui("Add all") + " converts them in one step.",
                    "Report, rename and delete a plot.",
                    ui("Comparison &amp; Ranking") + ": choose an indicator to see its mean, range and ranking."])),
     H2("Creating and analysing plots"),
@@ -718,7 +721,7 @@ story += chapter("9", "Dashboard and Reports",
     "Module 11 · Dashboard & Reporting")
 story += [
     H2F("The analytics summary", figure("28_dashboard.png", "The analytics summary.",
-           marks=[(430, 255), (960, 222), (1005, 288), (655, 378), (1135, 384)],
+           marks=[(462, 220), (960, 222), (944, 290), (655, 378), (1160, 356)],
            legend=["Sessions, images (with the number that carry GPS) and plots (with their total area).",
                    ui("Plugin results") + ", divided into image results and plot runs.",
                    "Choose the plots and the indicator to compare.",

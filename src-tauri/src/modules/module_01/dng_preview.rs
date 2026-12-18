@@ -14,7 +14,7 @@
 //! ## Purity Boundary
 //!
 //! This module separates a thin imperative I/O shell from a pure core:
-//! - **Impure shell**: [`read_dng_preview`] and its private file-reading
+//! - **Impure shell**: `read_dng_preview` and its private file-reading
 //!   helper `read_file_capped` (filesystem metadata and reads).
 //! - **Pure core**: `collect_candidates` and every TIFF/IFD traversal helper
 //!   below it operate solely on in-memory values with no I/O or mutation, so

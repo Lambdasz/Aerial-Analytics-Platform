@@ -19,16 +19,22 @@ pub const EXCESS_GREEN_THRESHOLD: f32 = 20.0;
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VegetationCoverage {
+    /// Number of pixels sampled.
     pub sampled_pixels: u64,
+    /// Number of sampled pixels classified as vegetation.
     pub vegetation_pixels: u64,
+    /// Share of sampled pixels that are vegetation, in percent.
     pub coverage_percent: f64,
 }
 
 /// 10.3 Vegetation Coverage Change expressed in percentage points.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct VegetationCoverageChange {
+    /// Coverage before, in percent.
     pub before: f64,
+    /// Coverage after, in percent.
     pub after: f64,
+    /// After minus before, in percentage points.
     pub change: f64,
 }
 

@@ -11,8 +11,11 @@ pub(crate) const STATE_FILE: &str = "plugin_state.yaml";
 /// Cached result of the most recent pre-flight dependency health check.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CachedHealthcheck {
-    pub status: String,     // "healthy" | "unhealthy"
+    /// `healthy` or `unhealthy`.
+    pub status: String, // "healthy" | "unhealthy"
+    /// Time of the check (ISO 8601).
     pub checked_at: String, // ISO 8601
+    /// Message from the check, if any.
     #[serde(default)]
     pub message: Option<String>,
 }
@@ -20,8 +23,10 @@ pub struct CachedHealthcheck {
 /// Cumulative execution metrics and last-run timestamp tracked per plugin.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PluginStats {
+    /// Number of runs.
     #[serde(default)]
     pub execution_count: u64,
+    /// Time of the last run, if any.
     #[serde(default)]
     pub last_executed_at: Option<String>,
 }
@@ -29,13 +34,19 @@ pub struct PluginStats {
 /// Operational state record stored per plugin in `plugin_state.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PluginStateRecord {
+    /// Installed version.
     pub version: String,
+    /// Whether the item is enabled.
     pub enabled: bool,
+    /// Time of installation.
     pub installed_at: String,
+    /// Last health check, if any.
     #[serde(default)]
     pub last_healthcheck: Option<CachedHealthcheck>,
+    /// Parameter values the user saved.
     #[serde(default)]
     pub custom_parameters: serde_json::Value,
+    /// Run statistics.
     #[serde(default)]
     pub stats: PluginStats,
 }
@@ -43,8 +54,11 @@ pub struct PluginStateRecord {
 /// Canonical root state store atomically persisted to `plugin_state.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PluginStateStore {
+    /// Version of the stored record layout.
     pub schema_version: u32,
+    /// Last update time (RFC 3339 text).
     pub updated_at: String,
+    /// State of each plugin by id.
     pub plugins: HashMap<String, PluginStateRecord>,
 }
 

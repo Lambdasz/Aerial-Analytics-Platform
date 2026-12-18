@@ -15,7 +15,9 @@ use crate::modules::module_10::errors::TemporalChangeError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ObservationSkipReason {
+    /// The image has no capture time.
     MissingCaptureTime,
+    /// The image cannot be analysed (for example a DNG without a JPEG sibling).
     NotAnalysisReady,
 }
 
@@ -23,8 +25,11 @@ pub enum ObservationSkipReason {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkippedImage {
+    /// Id of the skipped image.
     pub image_id: Uuid,
+    /// Path of the skipped image.
     pub file_path: String,
+    /// Why it was skipped.
     pub reason: ObservationSkipReason,
 }
 
@@ -32,7 +37,9 @@ pub struct SkippedImage {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObservationCollection {
+    /// Images that can be analysed, ordered by capture time.
     pub observations: Vec<ImageObservation>,
+    /// Images left out, with the reason.
     pub skipped: Vec<SkippedImage>,
 }
 
@@ -40,14 +47,19 @@ pub struct ObservationCollection {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum SpatialComparability {
+    /// Both images have positions and lie close enough to compare.
     Comparable {
+        /// Distance between the two camera positions, in metres.
         #[serde(rename = "distanceM")]
         distance_m: f64,
     },
+    /// Both images have positions but lie too far apart.
     Disjoint {
+        /// Distance between the two camera positions, in metres.
         #[serde(rename = "distanceM")]
         distance_m: f64,
     },
+    /// At least one image has no position, so the overlap cannot be checked.
     Unverified,
 }
 
@@ -124,13 +136,21 @@ pub fn assess_spatial_comparability(
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageObservation {
+    /// Image id.
     pub image_id: Uuid,
+    /// Path of the image.
     pub file_path: String,
+    /// Capture time.
     pub captured_at: NaiveDateTime,
+    /// Latitude in decimal degrees, if known.
     pub latitude: Option<f64>,
+    /// Longitude in decimal degrees, if known.
     pub longitude: Option<f64>,
+    /// Altitude in metres, if known.
     pub altitude_m: Option<f64>,
+    /// Width in pixels, if known.
     pub width: Option<u32>,
+    /// Height in pixels, if known.
     pub height: Option<u32>,
     /// Module 1's ground sample distance (m/px); the footprint uses it
     /// before the assumed field of view.
@@ -145,6 +165,7 @@ pub struct ImageObservation {
 }
 
 impl ImageObservation {
+    /// Creates an observation without position or size metadata.
     pub fn new(image_id: Uuid, file_path: impl Into<String>, captured_at: NaiveDateTime) -> Self {
         Self {
             image_id,
@@ -195,6 +216,7 @@ impl ImageObservation {
         Self { gsd_m, ..self }.with_footprint()
     }
 
+    /// Adds position, altitude and size metadata.
     pub fn with_metadata(
         self,
         latitude: Option<f64>,
@@ -214,10 +236,12 @@ impl ImageObservation {
         .with_footprint()
     }
 
+    /// Calendar date of the capture.
     pub fn acquisition_date(&self) -> NaiveDate {
         self.captured_at.date()
     }
 
+    /// Whether both latitude and longitude are known.
     pub fn has_location(&self) -> bool {
         self.latitude.is_some() && self.longitude.is_some()
     }
@@ -286,7 +310,9 @@ pub fn observations_from_images(images: &[Image]) -> ObservationCollection {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObservationPeriod {
+    /// Capture date shared by the observations.
     pub date: NaiveDate,
+    /// Observations taken on that date.
     pub observations: Vec<ImageObservation>,
 }
 
@@ -321,8 +347,11 @@ pub fn group_by_acquisition_date(observations: &[ImageObservation]) -> Vec<Obser
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BeforeAfterComparison {
+    /// The earlier observation.
     pub before: ImageObservation,
+    /// The later observation.
     pub after: ImageObservation,
+    /// Days between the two observations.
     pub interval_days: i64,
 }
 

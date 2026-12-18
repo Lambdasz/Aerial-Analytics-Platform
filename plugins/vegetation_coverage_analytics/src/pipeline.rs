@@ -175,6 +175,7 @@ pub async fn healthcheck_info() -> Value {
     })
 }
 
+/// Threshold from the `threshold_value` parameter, or the method's default.
 pub fn resolve_threshold(parameters: &Value, method: &str) -> f64 {
     number_param(parameters, "threshold_value").unwrap_or_else(|| default_threshold(method))
 }
@@ -189,6 +190,7 @@ pub fn resolve_grid_size(parameters: &Value, has_aoi: bool) -> usize {
     }
 }
 
+/// Folder for outputs: the payload's `output_dir`, or the folder of the output file. Creates it if needed.
 pub async fn resolve_output_dir(payload: &Value, output_path: &Path) -> Result<PathBuf> {
     let fallback = std::path::absolute(output_path)
         .map_err(|e| PluginError::Io(e.to_string()))?
@@ -207,6 +209,7 @@ pub async fn resolve_output_dir(payload: &Value, output_path: &Path) -> Result<P
     Ok(dir)
 }
 
+/// Artifact entry for an output file, with its format and optional bounds.
 pub fn artifact(path: &Path, format: &str, bounds: Option<[f64; 4]>) -> Value {
     let base = [
         (
@@ -219,6 +222,7 @@ pub fn artifact(path: &Path, format: &str, bounds: Option<[f64; 4]>) -> Value {
     Value::Object(base.into_iter().chain(optional_bounds).collect())
 }
 
+/// Loads the vegetation mask from a file or derives it from the image, and names its source.
 pub async fn resolve_mask(payload: &Value, parameters: &Value) -> Result<(BinaryMask, String)> {
     let explicit_source = parameters["mask_source"].as_str();
     let mask_path = parameters["mask_path"].as_str().unwrap_or("").trim();
@@ -498,6 +502,7 @@ pub async fn finish(
     }))
 }
 
+/// Result JSON for a failed run.
 pub fn failure_result(execution_id: &str, duration_ms: u64, error: &str) -> Value {
     json!({
         "execution_id": execution_id,

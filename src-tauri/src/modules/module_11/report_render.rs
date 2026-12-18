@@ -371,17 +371,24 @@ fn render_rows<T>(items: &[T], render: impl Fn(&T) -> String) -> String {
 /// arguments of [`render_report_html`].
 #[derive(Debug, Clone, Copy)]
 pub struct ReportMeta<'a> {
+    /// Time the report was generated.
     pub generated_at: &'a str,
+    /// Report wording in the chosen language.
     pub text: &'a ReportText,
 }
 
 /// Table slices rendered inside [`render_report_html`].
 #[derive(Debug, Clone, Copy)]
 pub struct ReportTables<'a> {
+    /// Plots of the project.
     pub plots: &'a [PlotRecord],
+    /// Stored comparisons.
     pub comparisons: &'a [ComparisonRecord],
+    /// Indicator values per plot.
     pub plot_indicators: &'a [PlotIndicatorRow],
+    /// Plugin result rows: image, plugin, metric, value.
     pub result_rows: &'a [(String, String, String, String)],
+    /// Image metadata rows.
     pub images: &'a [ImageMetadataRow],
 }
 

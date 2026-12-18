@@ -22,28 +22,41 @@ pub enum PhotoSessionScope {
 /// Validated and normalized photo query specification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhotoQuerySpec {
+    /// Owning project id.
     pub project_id: Option<String>,
+    /// Which sessions to include.
     pub scope: PhotoSessionScope,
+    /// Whether archived sessions are included.
     pub include_archived: bool,
 }
 
 /// Raw input of a single session row from the database for pure aggregation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawSessionRecord {
+    /// Session id.
     pub id: String,
+    /// Owning project id.
     pub project_id: String,
+    /// Session name.
     pub name: String,
+    /// Session status.
     pub status: String,
+    /// Capture date of the earliest photograph in the session.
     pub date_start: Option<String>,
+    /// Capture date of the latest photograph in the session.
     pub date_end: Option<String>,
+    /// Creation time (RFC 3339 text).
     pub created_at: String,
 }
 
 /// Raw input of a single image row from the database for pure per-session count calculation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawImageCountRecord {
+    /// Owning flight session id.
     pub session_id: String,
+    /// Whether the image has GPS coordinates.
     pub has_gps: bool,
+    /// 1 when a plugin may analyse the image (a JPEG, or a DNG with a JPEG sibling).
     pub analysis_ready: bool,
 }
 

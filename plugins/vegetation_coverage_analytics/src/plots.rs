@@ -129,7 +129,9 @@ pub fn plots_geojson(plots: &[PlotResult], rings: &[(String, Vec<(f64, f64)>)]) 
 
 /// One plot description parsed from the `plots` parameter.
 pub struct PlotRequest {
+    /// Plot id.
     pub plot_id: String,
+    /// Plot outline as `(longitude, latitude)` pairs.
     pub ring: Vec<(f64, f64)>,
 }
 

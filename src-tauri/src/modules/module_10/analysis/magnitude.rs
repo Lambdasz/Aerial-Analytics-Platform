@@ -27,10 +27,13 @@ pub const DEFAULT_SIGNIFICANCE_THRESHOLD: f64 = 10.0;
 /// Magnitude severity bucket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum MagnitudeLevel {
+    /// Small change.
     #[serde(rename = "rendah")]
     Low,
+    /// Moderate change.
     #[serde(rename = "sedang")]
     Medium,
+    /// Large change.
     #[serde(rename = "tinggi")]
     High,
 }
@@ -38,15 +41,19 @@ pub enum MagnitudeLevel {
 /// Direction of a magnitude change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum MagnitudeDirection {
+    /// The value went up.
     #[serde(rename = "meningkat")]
     Increased,
+    /// The value went down.
     #[serde(rename = "menurun")]
     Decreased,
+    /// The value did not change.
     #[serde(rename = "tetap")]
     Unchanged,
 }
 
 impl MagnitudeDirection {
+    /// Stable label of the direction, as sent to the frontend.
     pub const fn label(self) -> &'static str {
         match self {
             Self::Increased => "meningkat",
@@ -60,12 +67,19 @@ impl MagnitudeDirection {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangeMagnitudeEntry {
+    /// Location the values belong to.
     pub location_id: String,
+    /// Value before.
     pub before: f64,
+    /// Value after.
     pub after: f64,
+    /// After minus before.
     pub change: f64,
+    /// Absolute size of the change.
     pub magnitude: f64,
+    /// Whether the value went up, down or stayed the same.
     pub direction: MagnitudeDirection,
+    /// Magnitude class of the change.
     pub level: MagnitudeLevel,
 }
 
@@ -102,11 +116,17 @@ pub fn classify_change_magnitude(magnitude: f64) -> Result<MagnitudeLevel, Tempo
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MagnitudeSummary {
+    /// Number of locations compared.
     pub total_locations: usize,
+    /// Number of locations with a small change.
     pub low_count: usize,
+    /// Number of locations with a moderate change.
     pub medium_count: usize,
+    /// Number of locations with a large change.
     pub high_count: usize,
+    /// Mean magnitude across locations.
     pub mean_magnitude: f64,
+    /// Largest magnitude.
     pub max_magnitude: f64,
 }
 
@@ -179,8 +199,10 @@ pub fn calculate_change_magnitudes(
 /// 10.7 Change Area Detection result for one location.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SignificantChangeArea {
+    /// The change at this location.
     #[serde(flatten)]
     pub change: ChangeMagnitudeEntry,
+    /// Whether the change passes the significance threshold.
     pub significant: bool,
 }
 

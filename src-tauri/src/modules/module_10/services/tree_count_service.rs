@@ -30,17 +30,26 @@ pub const TREE_DETECTION_PLUGIN_ID: &str = "tree-detection-counting";
 /// Output of comparing validated Module 7 tree-count runs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TreeComparisonBundle {
+    /// Tree count changes per location.
     pub changes: Vec<TreeCountChange>,
+    /// Summary of the changes.
     pub summary: TreeCountSummary,
+    /// Tree density comparison, when both runs report a density.
     pub density: Option<TreeDensityComparison>,
+    /// Tree count change as a typed metric.
     pub metric_delta: TypedMetricDelta,
 }
 
 /// Outcome of evaluating Module 7 results for a Before/After image pair.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TreeEvaluationOutcome {
+    /// Both runs are valid; holds the comparison.
     Available(Box<TreeComparisonBundle>),
-    Unavailable { reason: String },
+    /// The comparison cannot be made.
+    Unavailable {
+        /// Why the comparison cannot be made.
+        reason: String,
+    },
 }
 
 fn parse_u32_metric(value: Option<&Value>) -> Option<u32> {

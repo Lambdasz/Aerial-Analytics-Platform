@@ -17,15 +17,25 @@ use crate::plugin_manager::result_store::ImagePluginResult;
 #[diesel(table_name = plot)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct PlotRow {
+    /// Plot id.
     pub id: String,
+    /// Owning project id.
     pub project_id: Option<String>,
+    /// Owning flight session id.
     pub session_id: Option<String>,
+    /// Plot name.
     pub name: String,
+    /// Plot outline as GeoJSON.
     pub geometry: String,
+    /// Id of the area of interest the plot was created from.
     pub source_aoi_id: Option<String>,
+    /// Area in square metres.
     pub area_m2: f64,
+    /// Geodesic perimeter in metres.
     pub perimeter_m: f64,
+    /// Creation time (RFC 3339 text).
     pub created_at: String,
+    /// Last update time (RFC 3339 text).
     pub updated_at: String,
 }
 
@@ -73,13 +83,21 @@ impl PlotRow {
 #[diesel(table_name = plot_indicator)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct IndicatorRow {
+    /// Id of the plot.
     pub plot_id: String,
+    /// Id of the plugin that produced the value.
     pub plugin_id: String,
+    /// Id of the plugin run that produced the value.
     pub execution_id: Option<String>,
+    /// Indicator name.
     pub indicator: String,
+    /// Unit, if known.
     pub unit: Option<String>,
+    /// Numeric value, if any.
     pub value: Option<f64>,
+    /// Text value, for non-numeric indicators.
     pub text_value: Option<String>,
+    /// Creation time (RFC 3339 text).
     pub created_at: String,
 }
 
@@ -104,14 +122,23 @@ impl IndicatorRow {
 #[diesel(table_name = plot_indicator)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct NewIndicatorRow {
+    /// Row id.
     pub id: String,
+    /// Id of the plot.
     pub plot_id: String,
+    /// Id of the plugin that produced the value.
     pub plugin_id: String,
+    /// Id of the plugin run that produced the value.
     pub execution_id: Option<String>,
+    /// Indicator name.
     pub indicator: String,
+    /// Unit, if known.
     pub unit: Option<String>,
+    /// Numeric value, if any.
     pub value: Option<f64>,
+    /// Text value, for non-numeric indicators.
     pub text_value: Option<String>,
+    /// Creation time (RFC 3339 text).
     pub created_at: String,
 }
 
@@ -158,13 +185,21 @@ impl NewIndicatorRow {
 #[diesel(table_name = plugin_image_result)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct PluginResultRow {
+    /// Result id.
     pub id: String,
+    /// Id of the analysed image.
     pub image_id: String,
+    /// Owning flight session id.
     pub session_id: Option<String>,
+    /// Id of the plugin that produced the value.
     pub plugin_id: String,
+    /// Id of the plugin run that produced the value.
     pub execution_id: Option<String>,
+    /// Metrics, as JSON.
     pub metrics: String,
+    /// Output files, as JSON.
     pub artifacts: String,
+    /// Creation time (RFC 3339 text).
     pub created_at: String,
 }
 
@@ -195,11 +230,17 @@ impl PluginResultRow {
 #[diesel(table_name = ortho_image)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct OrthoSourceRow {
+    /// File name.
     pub filename: String,
+    /// Owning project id.
     pub project_id: Option<String>,
+    /// Western bound in degrees longitude.
     pub bounds_west: Option<f64>,
+    /// Southern bound in degrees latitude.
     pub bounds_south: Option<f64>,
+    /// Eastern bound in degrees longitude.
     pub bounds_east: Option<f64>,
+    /// Northern bound in degrees latitude.
     pub bounds_north: Option<f64>,
 }
 

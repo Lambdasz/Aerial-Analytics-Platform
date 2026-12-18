@@ -13,19 +13,33 @@ use crate::modules::module_03::orm_schema::{image, session};
 #[diesel(table_name = image)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct Module1ImageRow {
+    /// Image id.
     pub id: String,
+    /// Owning flight session id.
     pub session_id: String,
+    /// Path of the file.
     pub file_path: String,
+    /// Latitude in decimal degrees (WGS84).
     pub location_lat: Option<f64>,
+    /// Longitude in decimal degrees (WGS84).
     pub location_lon: Option<f64>,
+    /// GPS altitude above sea level, in metres.
     pub gps_altitude_m: Option<f64>,
+    /// Height above the take-off point, in metres.
     pub relative_altitude_m: Option<f64>,
+    /// Ground sample distance in metres per pixel.
     pub gsd_m: Option<f64>,
+    /// How the ground sample distance was obtained.
     pub gsd_source: Option<String>,
+    /// Camera heading in degrees clockwise from north.
     pub heading_deg: Option<f64>,
+    /// File size in bytes.
     pub file_size: Option<i64>,
+    /// Width in pixels.
     pub width: Option<i64>,
+    /// Height in pixels.
     pub height: Option<i64>,
+    /// Capture time read from EXIF.
     pub captured_at: Option<String>,
 }
 
@@ -76,12 +90,19 @@ impl Module1ImageRow {
 #[diesel(table_name = session)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct Module1SessionRow {
+    /// Session id.
     pub id: String,
+    /// Owning project id.
     pub project_id: String,
+    /// Session name.
     pub name: String,
+    /// Session status.
     pub status: String,
+    /// Capture date of the earliest photograph in the session.
     pub date_start: Option<String>,
+    /// Capture date of the latest photograph in the session.
     pub date_end: Option<String>,
+    /// Creation time (RFC 3339 text).
     pub created_at: String,
 }
 
@@ -105,9 +126,13 @@ impl Module1SessionRow {
 #[diesel(table_name = image)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct Module1ImageCountRow {
+    /// Owning flight session id.
     pub session_id: String,
+    /// Latitude in decimal degrees (WGS84).
     pub location_lat: Option<f64>,
+    /// Longitude in decimal degrees (WGS84).
     pub location_lon: Option<f64>,
+    /// 1 when a plugin may analyse the image (a JPEG, or a DNG with a JPEG sibling).
     pub analysis_ready: Option<i32>,
 }
 

@@ -270,8 +270,8 @@ def chapter_verification():
 
     story += [H2("The test inventory")]
     story += [P(
-        "At this commit the Rust tree contains 579 test functions, counted from " +
-        cin("#[test]") + " attributes, and the interface has seven Vitest files beside the helpers "
+        "At this commit the Rust tree contains 803 test functions, counted from " +
+        cin("#[test]") + " attributes, and the interface has 23 Vitest files beside the helpers "
         "they test. The distribution matters more than the number.")]
     story += [mk.table([
         ["Layer", "Covered by tests", "Not covered"],
@@ -286,7 +286,7 @@ def chapter_verification():
         ["Interface", "Pure helpers: " + cin("plotAnalytics") + ", " + cin("sessionStats") + ", " +
          cin("importCompletion"), "Components, hooks and screens"],
         ["CI", "Lint, format, Clippy, " + cin("cargo test") + ", Vite build, Tauri build on Linux and "
-         "Windows", "Plugin crates, Vitest, rustdoc"],
+         "Windows; Clippy also fails on a public item without a doc comment", "Plugin crates, Vitest, a rustdoc build"],
     ], [20, 48, 32])]
     story += [P(
         "The pattern the project asks new commands to follow is the third row: a heavy command exposes "
@@ -378,25 +378,27 @@ def appendices():
         "Appendix")
 
     story += [P(
-        "The registry in " + cin("lib.rs") + " holds 124 entries at this commit. The counts below are "
+        "The registry in " + cin("lib.rs") + " holds 133 entries at this commit. The counts below are "
         "the " + cin("#[tauri::command]") + " functions declared per file; one of them (" +
-        cin("commands/e2e_tests.rs") + ") exists only for tests. Module 3's 39 commands are declared "
+        cin("commands/e2e_tests.rs") + ") exists only for tests. Module 3's 32 commands are declared "
         "inside " + cin("modules/module_03/") + " and listed in section 9.5.")]
     story += [mk.table([
         ["File", "Count", "Domain"],
+        [cin("commands/plugins.rs"), "20", "Plugin registry, lifecycle, jobs, results"],
+        [cin("commands/temporal.rs"), "16", "Module 10 comparisons and change regions"],
+        [cin("commands/plots.rs"), "15", "Module 9 plots, indicators, layer"],
         [cin("commands/session.rs"), "13", "Sessions, images within a session, deletion and moves"],
-        [cin("commands/plugins.rs"), "14", "Plugin registry, lifecycle, jobs, results"],
-        [cin("commands/temporal.rs"), "11", "Module 10 comparisons and change regions"],
-        [cin("commands/plots.rs"), "11", "Module 9 plots, indicators, layer"],
+        [cin("commands/drone_profiles.rs"), "11", "Module 1 drone metadata profiles"],
         [cin("commands/project.rs"), "8", "Projects, duplicate matching, image statistics"],
-        [cin("commands/dashboard.rs"), "6", "Module 11 dashboard, exports, report"],
+        [cin("commands/dashboard.rs"), "7", "Module 11 dashboard, exports, report"],
         [cin("commands/background_tasks.rs"), "4", "Task listing, cancellation, retry, cleanup"],
+        [cin("commands/plugin_batch.rs"), "3", "Batch enable/disable, batch check, batch start"],
         [cin("commands/image_preview.rs"), "3", "Preview, thumbnail, source thumbnail"],
         [cin("commands/import.rs"), "2", "Import and analysis-input resolution"],
         [cin("commands/aoi_analysis.rs"), "1", "Orthomosaic clip for an AOI"],
         [cin("commands/publish.rs"), "1", "Publish a plugin run"],
         [cin("commands/e2e_tests.rs"), "1", "Test-only harness"],
-        [cin("module_03/*_ipc_cmd.rs"), "39", "Map Explorer (section 9.5)"],
+        [cin("module_03/*_ipc_cmd.rs"), "32", "Map Explorer (section 9.5)"],
     ], [38, 8, 54])]
 
     story += [H2("Commands by module, in one line each")]
