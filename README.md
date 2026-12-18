@@ -96,7 +96,7 @@ as `.zip` files.
 
 <a href="https://flathub.org/apps/io.github.Lambdasz.Aerial-Analytics-Platform"><img width="200" alt="Get it on Flathub" src="https://flathub.org/api/badge?locale=en"></a>
 
-On Linux (x86_64) the app is on
+On Linux (x86_64 and ARM64) the app is on
 [Flathub](https://flathub.org/apps/io.github.Lambdasz.Aerial-Analytics-Platform). If Flathub is not
 set up yet, add it first:
 
