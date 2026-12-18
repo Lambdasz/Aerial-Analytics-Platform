@@ -22,6 +22,8 @@ export const tasks: Translation<typeof en> = {
 
   "tasks.title.blurScoring": "Menilai kualitas citra",
   "tasks.title.assetDownload": "Mengunduh model untuk {name}",
+  "tasks.title.pluginRun": "Analisis · {name}",
+  "tasks.title.pluginBatch_other": "Analisis batch ({count} plugin)",
   "tasks.title.exportCsv": "Ekspor CSV (Hasil plugin)",
   "tasks.title.exportGeojson": "Ekspor GeoJSON (Plot)",
   "tasks.title.exportJson": "Ekspor JSON (Ringkasan dasbor)",
