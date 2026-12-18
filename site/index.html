@@ -30,6 +30,38 @@
     <link rel="stylesheet" href="./page.css" />
     <script>
       document.documentElement.classList.add("js");
+      (() => {
+        const root = document.documentElement;
+        const query = matchMedia("(prefers-color-scheme: light)");
+        let saved = null;
+        try {
+          saved = localStorage.getItem("aap_site_theme");
+        } catch {
+          saved = null;
+        }
+        const apply = (theme) => {
+          root.dataset.theme = theme;
+          document.dispatchEvent(new CustomEvent("themechange"));
+        };
+        apply(saved === "light" || saved === "dark" ? saved : query.matches ? "light" : "dark");
+        query.addEventListener("change", (event) => {
+          let stored = null;
+          try {
+            stored = localStorage.getItem("aap_site_theme");
+          } catch {
+            stored = null;
+          }
+          if (!stored) apply(event.matches ? "light" : "dark");
+        });
+        window.aapSetTheme = (theme) => {
+          try {
+            localStorage.setItem("aap_site_theme", theme);
+          } catch {
+            // The choice just won't survive a reload.
+          }
+          apply(theme);
+        };
+      })();
     </script>
   </head>
   <body id="top">
@@ -59,6 +91,23 @@
           <a href="#install">Install</a>
           <a href="#build">Build</a>
         </nav>
+
+        <button
+          class="theme-toggle"
+          type="button"
+          data-theme-toggle
+          aria-label="Switch to day mode"
+        >
+          <svg class="theme-toggle__sun" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path
+              d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
+            />
+          </svg>
+          <svg class="theme-toggle__moon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" />
+          </svg>
+        </button>
 
         <a
           class="btn btn--line btn--nav"
@@ -583,7 +632,7 @@ npm run test:unit      # Vitest pure helpers</code></pre>
             <p>
               We build open tools for aerial imagery analysis, starting with the Aerial Analytics
               Platform. The team mark is a rack of lamb, and the colours of this page come from it:
-              the dark roast, the green herb butter, and the terracotta board.
+              the roast browns, the green herb butter, and the terracotta board.
             </p>
           </div>
         </div>
@@ -641,17 +690,40 @@ npm run test:unit      # Vitest pure helpers</code></pre>
       });
 
       (() => {
+        const toggle = document.querySelector("[data-theme-toggle]");
+        if (!toggle) return;
+        const sync = () => {
+          const light = document.documentElement.dataset.theme === "light";
+          toggle.setAttribute("aria-label", light ? "Switch to night mode" : "Switch to day mode");
+        };
+        sync();
+        document.addEventListener("themechange", sync);
+        toggle.addEventListener("click", () => {
+          const light = document.documentElement.dataset.theme === "light";
+          window.aapSetTheme(light ? "dark" : "light");
+        });
+      })();
+
+      (() => {
         const fig = document.querySelector("[data-loop]");
         const canvas = fig && fig.querySelector("canvas");
         if (!fig || !canvas) return;
         const ctx = canvas.getContext("2d");
         const btn = fig.querySelector("[data-loop-toggle]");
-        const style = getComputedStyle(document.documentElement);
-        const colPaper = style.getPropertyValue("--color-paper").trim();
-        const colLo = style.getPropertyValue("--point-lo").trim();
-        const colMid = style.getPropertyValue("--point-mid").trim();
-        const colHi = style.getPropertyValue("--point-hi").trim();
-        const colLime = style.getPropertyValue("--point-sweep").trim();
+        let colPaper, colLo, colMid, colHi, colLime;
+        const readColours = () => {
+          const style = getComputedStyle(document.documentElement);
+          colPaper = style.getPropertyValue("--color-paper").trim();
+          colLo = style.getPropertyValue("--point-lo").trim();
+          colMid = style.getPropertyValue("--point-mid").trim();
+          colHi = style.getPropertyValue("--point-hi").trim();
+          colLime = style.getPropertyValue("--point-sweep").trim();
+        };
+        readColours();
+        document.addEventListener("themechange", () => {
+          readColours();
+          draw(state.phase);
+        });
 
         const layers = { ground: true, structures: true, canopy: true, found: true };
         document.querySelectorAll("input[data-layer]").forEach((inp) => {
