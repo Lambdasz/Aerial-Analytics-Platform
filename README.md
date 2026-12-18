@@ -92,38 +92,20 @@ as `.zip` files.
 
 ## Download
 
-### Flatpak (Flathub)
+### Linux (Flatpak)
 
-<a href="https://flathub.org/apps/io.github.Lambdasz.Aerial-Analytics-Platform"><img width="200" alt="Get it on Flathub" src="https://flathub.org/api/badge?locale=en"></a>
-
-On Linux (x86_64 and ARM64) the app is on
-[Flathub](https://flathub.org/apps/io.github.Lambdasz.Aerial-Analytics-Platform). If Flathub is not
-set up yet, add it first:
+On Linux (x86_64 and ARM64), install from
+[Flathub](https://flathub.org/apps/io.github.Lambdasz.Aerial-Analytics-Platform). The first line adds
+Flathub if it is not set up yet:
 
 ```bash
 flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-```
-
-Install and run:
-
-```bash
 flatpak install flathub io.github.Lambdasz.Aerial-Analytics-Platform
-flatpak run io.github.Lambdasz.Aerial-Analytics-Platform
-```
-
-Update (only this app, or every installed Flatpak):
-
-```bash
 flatpak update io.github.Lambdasz.Aerial-Analytics-Platform
-flatpak update
-```
-
-Uninstall (add `--delete-data` to also remove everything the app stored):
-
-```bash
 flatpak uninstall io.github.Lambdasz.Aerial-Analytics-Platform
 ```
 
+Add `--delete-data` to `flatpak uninstall` to also remove everything the app stored.
 The Flatpak reads photos from your Pictures and Downloads folders and from removable drives
 (`/media`, `/run/media`), and keeps its data under
 `~/.var/app/io.github.Lambdasz.Aerial-Analytics-Platform/`.
