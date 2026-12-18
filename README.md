@@ -96,19 +96,19 @@ Screenshots use six photographs of Aukerman Park, Ohio, from the public OpenDron
 The platform is split into eleven modules. Modules 4–8 are analysis plugins, installed separately
 as `.zip` files.
 
-| #   | Module                                 | What it does                                                         |
-| --- | -------------------------------------- | -------------------------------------------------------------------- |
-| 1   | Aerial Image & Project Manager         | Projects, flight sessions, photo import, metadata, GSD, blur scores  |
-| 2   | Plugin System & Extension Manager      | Install, enable, health-check and run plugins in isolation           |
-| 3   | Aerial Image Map Explorer              | Map with photos, orthomosaics, AOIs, annotations and plugin results  |
-| 4   | RGB Vegetation Detection               | Vegetation masks from RGB photos (plugin)                            |
-| 5   | Vegetation Coverage Analytics          | Coverage and zonation (plugin)                                       |
-| 6   | RGB Vegetation Condition Analysis      | Visible vegetation condition from RGB colour (plugin)                |
-| 7   | Tree Detection & Counting              | Tree detection with a DeepForest ONNX model (plugin)                 |
-| 8   | RGB Land-Cover Classification          | Land-cover segmentation with an ONNX model (plugin)                  |
-| 9   | Area & Plot Analytics                  | Plots, geodesic area and per-plot indicators (Plots tab in Module 3) |
-| 10  | Simple Temporal Change Analysis        | Compare two flights over the same area                               |
-| 11  | Aerial Analytics Dashboard & Reporting | Dashboard, exports and a printable HTML report                       |
+| #   | Module                                 | What it does                                                                                                                               |
+| --- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Aerial Image & Project Manager         | Projects, flight sessions, photo import, metadata, GSD, blur scores                                                                        |
+| 2   | Plugin System & Extension Manager      | Install, enable, health-check and run plugins in isolation                                                                                 |
+| 3   | Aerial Image Map Explorer              | Map with photos, orthomosaics, AOIs, annotations and plugin results                                                                        |
+| 4   | RGB Vegetation Detection               | Vegetation masks from RGB photos (plugin)                                                                                                  |
+| 5   | Vegetation Coverage Analytics          | Coverage and zonation (plugin)                                                                                                             |
+| 6   | RGB Vegetation Condition Analysis      | Visible vegetation condition from RGB colour (plugin, [own repo](https://github.com/Lambdasz/Aerial-Plugin-Vegetation-Condition-Analysis)) |
+| 7   | Tree Detection & Counting              | Tree detection with a DeepForest ONNX model (plugin, [own repo](https://github.com/Lambdasz/Aerial-Plugin-Tree-Detection))                 |
+| 8   | RGB Land-Cover Classification          | Land-cover segmentation with an ONNX model (plugin, [own repo](https://github.com/Lambdasz/Aerial-Plugin-RGB-Landcover-Classification))    |
+| 9   | Area & Plot Analytics                  | Plots, geodesic area and per-plot indicators (Plots tab in Module 3)                                                                       |
+| 10  | Simple Temporal Change Analysis        | Compare two flights over the same area                                                                                                     |
+| 11  | Aerial Analytics Dashboard & Reporting | Dashboard, exports and a printable HTML report                                                                                             |
 
 ## Download
 
