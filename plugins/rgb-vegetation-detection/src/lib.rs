@@ -2,6 +2,8 @@
 //!
 //! Alur aplikasi: CLI → controller → payload, analisis, dan I/O gambar.
 
+#![warn(missing_docs)]
+
 pub mod contract_check;
 mod controller;
 mod domain;

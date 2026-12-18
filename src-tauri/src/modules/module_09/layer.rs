@@ -24,7 +24,9 @@ use crate::modules::module_03::sp_result::types::{
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlotImportOutcome {
+    /// Plots that were imported.
     pub plots: Vec<PlotRecord>,
+    /// Features that were skipped, with the reason.
     pub skipped: Vec<String>,
 }
 

@@ -3,7 +3,7 @@
 //! Import already reads every source once to hash it ([`super::import_io`]);
 //! the same bytes are passed to [`check_jpeg`], so a file whose picture data
 //! is missing (an interrupted copy or download, or data cut short and given a
-//! new end marker) is rejected as [`crate::models::ImportError::DamagedImage`]
+//! new end marker) is rejected as `ImportError::DamagedImage`
 //! without a second read. Decoders would otherwise fill the missing area with
 //! grey and the plugins would measure that padding as if it were imagery.
 

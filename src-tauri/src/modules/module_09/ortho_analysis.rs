@@ -41,9 +41,13 @@ use crate::plugin_manager::models::StandardJobResultDto;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AnalysePlotsOrthoPayload {
+    /// Orthomosaic to analyse.
     pub ortho_id: String,
+    /// Plots to analyse.
     pub plot_ids: Vec<String>,
+    /// Id of the plugin that produced the value.
     pub plugin_id: String,
+    /// Run parameters by name.
     #[serde(default)]
     pub parameters: HashMap<String, Value>,
 }
@@ -52,8 +56,11 @@ pub struct AnalysePlotsOrthoPayload {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlotAnalysisOutcome {
+    /// Number of plots analysed successfully.
     pub successful_plots: usize,
+    /// Plots that failed, with the reason.
     pub failed_plots: Vec<String>,
+    /// Number of slices processed across all plots.
     pub total_slices_processed: usize,
 }
 
@@ -61,13 +68,21 @@ pub struct PlotAnalysisOutcome {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlotAnalysisProgressEvent {
+    /// Current stage.
     pub stage: String,
+    /// Zero-based index of the current plot.
     pub plot_index: usize,
+    /// Number of plots.
     pub total_plots: usize,
+    /// Name of the current plot.
     pub plot_name: String,
+    /// Zero-based index of the current slice.
     pub slice_index: usize,
+    /// Number of slices in the current plot.
     pub total_slices: usize,
+    /// Overall progress in percent.
     pub percent: f64,
+    /// Readable progress message.
     pub message: String,
 }
 

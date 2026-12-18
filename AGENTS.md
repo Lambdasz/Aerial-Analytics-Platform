@@ -120,6 +120,10 @@ Each module gets a `## Module N — Name` section in the crate docs at the top o
 
 There is also a `## Development Priorities` table right after the intro; keep it in sync when module scope changes.
 
+### Rustdoc: every public item
+
+`src-tauri` and `crates/aap-geo` set `#![warn(missing_docs)]`, and `npm run lint:rust` runs Clippy on both with `-D warnings`, so a public item without a `///` comment fails the pre-commit hook and CI. The plugin libraries under `plugins/` set the same lint, but no hook runs Clippy on them: check them by hand. That covers structs, fields, enum variants (and their named fields), functions, methods, constants, type aliases, modules and `diesel::table!` tables and columns. Write one short sentence on what the item is or does; give units (metres, percent, RFC 3339) where they matter. Run `cargo doc --manifest-path src-tauri/Cargo.toml --no-deps` before pushing: it must print no warnings (an intra-doc link to a private item warns, so write those names in backticks instead of `[...]`).
+
 ### Plugin contract
 
 Each plugin declares everything in one `plugin.yaml` (`metadata`, `runtime`, `parameters`, inputs/outputs), validated against `schemas/plugin.schema.yaml`. The old JSON layout (`manifest.json` + `parameters.json` …) is gone: discovery skips a directory that has `manifest.json` but no `plugin.yaml`. See `plugins/template/` for the canonical starter.

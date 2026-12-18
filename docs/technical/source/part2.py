@@ -425,28 +425,26 @@ def chapter_module3():
         ["Group", "Commands"],
         ["Measurement", cin("measure_distance") + ", " + cin("measure_area") + ", " +
          cin("measure_perimeter")],
-        ["Areas of interest", cin("create_aoi_cmd") + ", " + cin("save_aoi") + ", " +
-         cin("save_new_aoi_cmd") + ", " + cin("get_saved_aois") + ", " +
+        ["Areas of interest", cin("save_aoi") + ", " + cin("get_saved_aois") + ", " +
          cin("delete_saved_aoi")],
         ["Annotations", cin("create_annotation_cmd") + ", " + cin("get_saved_annotations") + ", " +
-         cin("get_annotation_by_id") + ", " + cin("update_annotation_cmd") + ", " +
-         cin("delete_annotation_cmd")],
-        ["Layers", cin("get_saved_layers")],
-        ["Spatial results", cin("save_spatial_result") + ", " + cin("get_saved_spatial_results") +
-         ", " + cin("get_saved_spatial_results_summary") + ", " +
-         cin("update_saved_spatial_result") + ", " + cin("delete_saved_spatial_result") + ", " +
-         cin("count_spatial_result_dependents") + ", " + cin("check_spatial_result_manual_edits")],
+         cin("update_annotation_cmd") + ", " + cin("delete_annotation_cmd")],
+        ["Layers", cin("get_saved_layers") + ", " + cin("upsert_layer_state") + ", " +
+         cin("save_layers_order")],
+        ["Spatial results", cin("get_saved_spatial_results") + ", " +
+         cin("get_saved_spatial_results_summary") + ", " + cin("get_saved_spatial_result") + ", " +
+         cin("update_saved_spatial_result") + ", " + cin("count_spatial_result_dependents") + ", " +
+         cin("delete_saved_spatial_result")],
         ["Orthomosaics", cin("list_ortho_images") + ", " + cin("get_ortho_image") + ", " +
-         cin("import_ortho_image") + ", " + cin("start_import_ortho_job") + ", " +
+         cin("update_ortho_image") + ", " + cin("start_import_ortho_job") + ", " +
          cin("get_import_job_status") + ", " + cin("cancel_import_job") + ", " +
          cin("delete_ortho_image") + ", " + cin("get_ortho_cascade_summary") + ", " +
-         cin("inspect_geotiff_header") + ", " + cin("get_instance_status")],
-        ["Photos", cin("get_photos") + ", " + cin("import_photo")],
-        ["Storage and analysis", cin("get_storage_root_path") + ", " +
-         cin("prepare_aoi_ortho_clip")],
+         cin("inspect_geotiff_header") + ", " + cin("get_instance_status") + ", " +
+         cin("get_storage_root_path")],
+        ["Photos", cin("get_project_photo_sessions") + ", " + cin("get_photos")],
     ], [20, 80])]
     story += [P(
-        "These 39 commands are the legacy exception in section 3.2: they are registered from " +
+        "These 32 commands are the legacy exception in section 3.2: they are registered from " +
         cin("modules/module_03/*/*_ipc_cmd.rs") + " rather than from " + cin("commands/") + ". A new "
         "Map Explorer command should still be written where its siblings are, so the module stays "
         "coherent, but a new <i>cross-module</i> command belongs in " + cin("commands/") + ".")]

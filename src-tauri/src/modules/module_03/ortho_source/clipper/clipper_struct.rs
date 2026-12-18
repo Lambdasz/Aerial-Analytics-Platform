@@ -10,16 +10,22 @@ use tiff::decoder::Decoder;
 /// Errors occurring during orthomosaic raster clipping operations.
 #[derive(Debug, thiserror::Error)]
 pub enum ClipperError {
+    /// The plot lies outside the orthomosaic.
     #[error("Plot coordinates are outside the orthomosaic image extent")]
     OutOfBounds,
+    /// The polygon is not valid.
     #[error("Invalid polygon geometry: {0}")]
     InvalidGeometry(String),
+    /// No orthomosaic with this id is stored.
     #[error("Orthomosaic image '{0}' was not found in storage")]
     OrthoNotFound(String),
+    /// The stored orthomosaic has no bounds.
     #[error("Orthomosaic image metadata is corrupted or missing bounds")]
     MissingBounds,
+    /// The image could not be read or processed.
     #[error("Failed to read or process image: {0}")]
     ImageError(String),
+    /// A file operation failed.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -27,9 +33,13 @@ pub enum ClipperError {
 /// Bounding box in the raster pixel coordinate system `[0..width, 0..height]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PixelBBox {
+    /// First column of the box.
     pub min_col: u32,
+    /// First row of the box.
     pub min_row: u32,
+    /// Last column of the box.
     pub max_col: u32,
+    /// Last row of the box.
     pub max_row: u32,
 }
 
@@ -48,11 +58,17 @@ impl PixelBBox {
 /// Sub-image crop window (slice) for sequential processing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SliceWindow {
+    /// Zero-based index of the slice.
     pub slice_index: usize,
+    /// Number of slices.
     pub total_slices: usize,
+    /// Column of the slice's left edge.
     pub col_offset: u32,
+    /// Row of the slice's top edge.
     pub row_offset: u32,
+    /// Width in pixels.
     pub width: u32,
+    /// Height in pixels.
     pub height: u32,
 }
 
@@ -60,15 +76,23 @@ pub struct SliceWindow {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AoiOrthoClipResult {
+    /// Path of the clipped image.
     pub clipped_image_path: String,
+    /// MIME type of the file.
     pub mime_type: String,
     /// WGS84 `[min_lon, min_lat, max_lon, max_lat]` of the clipped image.
     pub bounds: [f64; 4],
+    /// Width in pixels.
     pub width: u32,
+    /// Height in pixels.
     pub height: u32,
+    /// Ground sample distance in metres per pixel.
     pub gsd_m: f64,
+    /// Latitude of the clip's centre.
     pub center_lat: f64,
+    /// Longitude of the clip's centre.
     pub center_lon: f64,
+    /// Whether the clip was scaled down to fit the size limit.
     pub was_downscaled: bool,
 }
 

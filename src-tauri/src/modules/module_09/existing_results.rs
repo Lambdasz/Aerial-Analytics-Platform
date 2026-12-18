@@ -101,9 +101,13 @@ pub enum SourceKind {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MetricSummaryItem {
+    /// Metric name.
     pub key: String,
+    /// Metric value, if numeric.
     pub value: Option<f64>,
+    /// Text value, for non-numeric indicators.
     pub text_value: Option<String>,
+    /// Unit, if known.
     pub unit: Option<String>,
 }
 
@@ -111,21 +115,30 @@ pub struct MetricSummaryItem {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchingPluginResult {
+    /// Result id.
     pub id: String,
+    /// Id of the plugin that produced the value.
     pub plugin_id: String,
+    /// Id of the analysed image.
     pub image_id: String,
+    /// Name of the source (plugin or file).
     pub source_name: String,
+    /// Kind of source.
     pub source_kind: SourceKind,
+    /// Creation time (RFC 3339 text).
     pub created_at: String,
+    /// Id of the plugin run that produced the value.
     pub execution_id: Option<String>,
     /// Whole-run metrics, for display only (never stored per plot).
     pub metrics_summary: Vec<MetricSummaryItem>,
+    /// Plots the result overlaps.
     pub matching_plot_ids: Vec<String>,
 }
 
 /// The vegetation mask artifact of a stored run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MaskArtifact {
+    /// Path of the file.
     pub file_path: String,
     /// The north-up box the plugin mapped the mask onto, when it reported one.
     pub bounds: Option<[f64; 4]>,
@@ -143,7 +156,9 @@ pub struct MaskPlacement {
 /// Mask pixels whose centres fall inside a plot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MaskSampleCounts {
+    /// Number of pixels sampled.
     pub sampled_pixels: usize,
+    /// Number of sampled pixels inside the mask.
     pub foreground_pixels: usize,
 }
 

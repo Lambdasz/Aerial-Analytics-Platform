@@ -54,18 +54,27 @@ const PLOT_TABLE_DDL: &str = "CREATE TABLE IF NOT EXISTS plot (
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PlotRecord {
+    /// Plot id.
     pub id: String,
+    /// Owning project id.
     pub project_id: Option<String>,
+    /// Owning flight session id.
     pub session_id: Option<String>,
+    /// Plot name.
     pub name: String,
     /// GeoJSON `geometry` object of type `Polygon` (WGS 84, lon/lat order).
     pub geometry: Value,
     /// Map Explorer AOI this plot was created from, when it was not drawn here.
     pub source_aoi_id: Option<String>,
+    /// Area in square metres.
     pub area_m2: f64,
+    /// Area in hectares.
     pub area_ha: f64,
+    /// Geodesic perimeter in metres.
     pub perimeter_m: f64,
+    /// Creation time (RFC 3339 text).
     pub created_at: String,
+    /// Last update time (RFC 3339 text).
     pub updated_at: String,
 }
 

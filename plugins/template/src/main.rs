@@ -1,3 +1,6 @@
+//! Starter plugin for the Aerial Analytics Platform. It returns sample metrics
+//! so a new plugin can be built from a working implementation of the plugin contract.
+
 use serde_json::{json, Value as JsonValue};
 use serde_yaml::Value as YamlValue;
 use std::fs;
@@ -5,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-const USAGE: &str = "Usage:\n  main --healthcheck\n  main --input <payload.yaml> --output <result.yaml>";
+const USAGE: &str =
+    "Usage:\n  main --healthcheck\n  main --input <payload.yaml> --output <result.yaml>";
 
 fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     args.iter()
@@ -70,8 +74,7 @@ fn run_analysis(input: &Path, output: &Path) -> ExitCode {
         .and_then(|text| {
             serde_yaml::from_str::<YamlValue>(&text)
                 .map_err(|error| format!("could not parse payload YAML: {error}"))
-        })
-    {
+        }) {
         Ok(payload) => payload,
         Err(error) => {
             eprintln!("{error}");

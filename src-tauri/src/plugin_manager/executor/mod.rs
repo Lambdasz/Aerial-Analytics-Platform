@@ -67,11 +67,15 @@ pub use types_and_gating::{
 /// Internal record stored per active or completed job.
 #[derive(Debug, Clone)]
 pub struct JobRecord {
+    /// Primary key of the import job.
     pub job_id: String,
+    /// Id of the plugin that produced the value.
     pub plugin_id: String,
+    /// Current status of the job.
     pub status: JobStatusDto,
     /// Populated once job reaches `Completed` state.
     pub result: Option<StandardJobResultDto>,
+    /// Time the job started (RFC 3339).
     pub started_at: String,
     /// Async abort handle to cancel Tokio supervisor task.
     pub abort_handle: Option<tokio::task::AbortHandle>,
@@ -87,6 +91,7 @@ pub struct JobRecord {
 /// re-attach after a page navigation.
 #[derive(Debug, Default)]
 pub struct ActiveJobTracker {
+    /// Jobs by id.
     pub jobs: HashMap<String, JobRecord>,
 }
 

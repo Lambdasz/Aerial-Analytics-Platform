@@ -13,25 +13,39 @@ fn default_schema_version() -> u32 {
 /// Real drone photo metadata extracted from aerial photo EXIF or Module 1's `image` table.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PhotoMetadata {
+    /// Photo id.
     pub id: String,
+    /// Owning flight session id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// Id of the analysed image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_id: Option<String>,
+    /// Version of the stored record layout.
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
+    /// File name.
     pub file_name: String,
+    /// Latitude in decimal degrees.
     pub latitude: f64,
+    /// Longitude in decimal degrees.
     pub longitude: f64,
+    /// Altitude above ground in metres.
     pub altitude_agl: f64,
+    /// Camera heading in degrees clockwise from north.
     pub heading_deg: f64,
+    /// Path of the thumbnail.
     pub thumbnail_path: String,
+    /// Path of the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_path: Option<String>,
+    /// File size in bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_size: Option<u64>,
+    /// Width in pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u32>,
+    /// Height in pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
     /// Ground sample distance (m/px) estimated by Module 1 at import; the
@@ -47,6 +61,7 @@ pub struct PhotoMetadata {
     /// `image_bounds` / `metadata.bounds`. Derived on read, never stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub footprint_bounds: Option<[f64; 4]>,
+    /// Creation time (RFC 3339 text).
     pub created_at: String,
 }
 

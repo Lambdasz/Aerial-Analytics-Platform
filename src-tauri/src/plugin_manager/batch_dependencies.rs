@@ -30,8 +30,11 @@ pub(crate) struct VerifiedArtifactRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BatchDependencyIssueKind {
+    /// The consuming plugin runs before the plugin it depends on.
     WrongOrder,
+    /// The upstream output is not stored for some images.
     MissingUpstreamArtifact,
+    /// The upstream plugin is not installed or not enabled.
     ProducerUnavailable,
 }
 
@@ -39,13 +42,21 @@ pub enum BatchDependencyIssueKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BatchDependencyIssue {
+    /// Id of the plugin that needs the output.
     pub consumer_id: String,
+    /// Name of the plugin that needs the output.
     pub consumer_name: String,
+    /// Id of the plugin that produces the output.
     pub producer_id: String,
+    /// Name of the plugin that produces the output.
     pub producer_name: String,
+    /// Name of the output.
     pub artifact: String,
+    /// What is wrong.
     pub kind: BatchDependencyIssueKind,
+    /// Number of images missing the output.
     pub missing_image_count: usize,
+    /// Number of images in the batch.
     pub total_image_count: usize,
 }
 
@@ -53,10 +64,15 @@ pub struct BatchDependencyIssue {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredDependencyStatus {
+    /// Id of the plugin that needs the output.
     pub consumer_id: String,
+    /// Id of the plugin that produces the output.
     pub producer_id: String,
+    /// Name of the output.
     pub artifact: String,
+    /// Number of images that already have the output stored.
     pub ready_image_count: usize,
+    /// Number of images in the batch.
     pub total_image_count: usize,
 }
 
@@ -64,11 +80,17 @@ pub struct StoredDependencyStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BatchPreflightReport {
+    /// Whether the batch can start as planned.
     pub ready: bool,
+    /// Number of images that can be analysed.
     pub analysable_image_count: usize,
+    /// Number of DNG files left out because they have no JPEG sibling.
     pub skipped_dngs: usize,
+    /// Outputs that are already stored for every image.
     pub stored_ready: Vec<StoredDependencyStatus>,
+    /// Problems that block or weaken the batch.
     pub issues: Vec<BatchDependencyIssue>,
+    /// Plugins to add so that every dependency is met.
     pub suggested_plugin_ids: Vec<String>,
 }
 

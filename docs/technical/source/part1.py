@@ -159,7 +159,7 @@ def chapter_technology():
         ["Execution", "Tokio (process, time, sync, fs), rayon, libc", "Plugin subprocesses, blur "
          "worker threads, cooperative cancellation"],
         ["Plugins", "Rust binaries; Python only for model bridges", "Analysis, one crate per plugin"],
-        ["Testing", "cargo test (579 tests), Vitest 5 (7 files)", "Rust unit, doc and command tests; "
+        ["Testing", "cargo test (803 tests), Vitest 5 (23 files)", "Rust unit, doc and command tests; "
          "pure TypeScript helpers"],
         ["Quality", "ESLint 9, Clippy (-D warnings), Prettier 3, rustfmt, Husky 9, commitlint 20",
          "Four pre-commit gates, Conventional Commits"],
@@ -264,9 +264,9 @@ def chapter_repository():
 
     story += [H2("The tree")]
     story += [P(
-        "Two source roots matter: " + cin("src/") + " for the interface (44,178 lines of "
-        "TypeScript and TSX) and " + cin("src-tauri/src/") + " for the core (59,265 lines "
-        "of Rust). The plugin crates under " + cin("plugins/") + " add 20,559 lines of "
+        "Two source roots matter: " + cin("src/") + " for the interface (55,656 lines of "
+        "TypeScript and TSX) and " + cin("src-tauri/src/") + " for the core (85,990 lines "
+        "of Rust). The plugin crates under " + cin("plugins/") + " add 5,740 lines of "
         "Rust and are separate compilation units.")]
     story += [mk.code([
         "src/                     React interface",

@@ -49,9 +49,12 @@ const INDICATOR_TABLE_DDL: &str = "CREATE TABLE IF NOT EXISTS plot_indicator (
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct IndicatorInput {
+    /// Indicator name.
     pub key: String,
+    /// Unit, if known.
     #[serde(default)]
     pub unit: Option<String>,
+    /// Raw value.
     pub value: Value,
 }
 
@@ -59,13 +62,21 @@ pub struct IndicatorInput {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct IndicatorRecord {
+    /// Id of the plot.
     pub plot_id: String,
+    /// Id of the plugin that produced the value.
     pub plugin_id: String,
+    /// Id of the plugin run that produced the value.
     pub execution_id: Option<String>,
+    /// Indicator name.
     pub indicator: String,
+    /// Unit, if known.
     pub unit: Option<String>,
+    /// Numeric value, if the raw value is a number.
     pub value: Option<f64>,
+    /// Text value, for non-numeric indicators.
     pub text_value: Option<String>,
+    /// Creation time (RFC 3339 text).
     pub created_at: String,
 }
 

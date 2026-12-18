@@ -5,6 +5,7 @@
 
 pub mod background_task;
 pub mod drone_profile;
+/// Matching of imported files against images already in the library.
 pub mod duplicate_match;
 pub mod image;
 pub mod photo_frame;

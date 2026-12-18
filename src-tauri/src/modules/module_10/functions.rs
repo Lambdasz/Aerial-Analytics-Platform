@@ -8,26 +8,39 @@
 
 use serde::Serialize;
 
+/// A spatial result layer in the format Module 3 publishes.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SpatialResultPayload {
+    /// Layer id.
     pub layer_id: String,
+    /// Layer name.
     pub layer_name: String,
+    /// How the layer is drawn.
     pub display_preference: DisplayPreference,
+    /// The features of the layer.
     pub spatial_results: Vec<SpatialResultItem>,
 }
 
+/// Display style of a published layer.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DisplayPreference {
+    /// Geometry kind, for example `polygon`.
     #[serde(rename = "type")]
     pub display_type: String,
+    /// Colour (CSS colour), if set.
     pub color: Option<String>,
+    /// Marker icon, if set.
     pub icon: Option<String>,
 }
 
+/// One feature of a published layer.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SpatialResultItem {
+    /// Where the feature came from.
     pub source: String,
+    /// GeoJSON geometry.
     pub geometry: serde_json::Value,
+    /// Feature properties.
     pub properties: serde_json::Value,
 }
 
@@ -49,10 +62,14 @@ pub fn get_change_area_result(
     }
 }
 
+/// Temporal change result in the shape the dashboard reads.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TemporalChangeResult {
+    /// Vegetation coverage change, as JSON.
     pub vegetation_coverage_change: serde_json::Value,
+    /// Land-cover transitions, as JSON.
     pub land_cover_transition: serde_json::Value,
+    /// Change in tree count.
     pub tree_count_delta: i32,
 }
 

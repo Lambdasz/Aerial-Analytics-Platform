@@ -4,7 +4,7 @@
 //! derive from the camera timestamps of images in each session.
 //!
 //! [`image_from_metadata`] builds a record without touching the database.
-//! [`insert_image`] writes it and [`get_images_by_session`] reads it back.
+//! `insert_image` writes it and [`get_images_by_session`] reads it back.
 
 use chrono::{NaiveDateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row};

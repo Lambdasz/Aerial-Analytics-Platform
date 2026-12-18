@@ -19,6 +19,8 @@
 //!
 //! Everything here is pure: no I/O, no global state.
 
+#![warn(missing_docs)]
+
 pub mod bounds;
 pub mod footprint;
 pub mod geojson;

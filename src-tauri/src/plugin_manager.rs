@@ -62,9 +62,11 @@
 pub mod assets;
 pub mod batch;
 pub mod batch_dependencies;
+/// Error types returned by plugin manager operations.
 pub mod error;
 pub mod executor;
 pub mod lifecycle;
+/// Plugin manifest, contract and state models.
 pub mod models;
 pub mod payload;
 pub mod registry;

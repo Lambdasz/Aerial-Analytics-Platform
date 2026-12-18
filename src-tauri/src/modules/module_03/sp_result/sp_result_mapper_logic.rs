@@ -123,8 +123,11 @@ pub fn rows_to_layer_payload(
 /// Compact metadata extracted purely from the `sp_result.extra` JSON column.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SummaryExtraMeta {
+    /// Name of the area the result belongs to, if any.
     pub aoi_name: Option<String>,
+    /// Id of the plugin run that produced the result, if any.
     pub plugin_execution_id: Option<String>,
+    /// Number of metrics stored with the result.
     pub metrics_count: usize,
 }
 

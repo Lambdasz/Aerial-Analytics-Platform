@@ -79,11 +79,22 @@ pub enum JobStatusDto {
     /// Queued, not yet spawned.
     Queued,
     /// Subprocess is running; streaming progress.
-    Running { progress_pct: u8, stage: String },
+    Running {
+        /// Progress in percent.
+        progress_pct: u8,
+        /// Current stage reported by the plugin.
+        stage: String,
+    },
     /// Subprocess exited successfully; result is ready.
-    Completed { execution_time_ms: u64 },
+    Completed {
+        /// Run time in milliseconds.
+        execution_time_ms: u64,
+    },
     /// Subprocess exited with an error or produced invalid output.
-    Failed { error: String },
+    Failed {
+        /// Error message.
+        error: String,
+    },
     /// Job was killed by `abort_plugin_job`.
     Aborted,
 }
@@ -91,11 +102,14 @@ pub enum JobStatusDto {
 /// Automatic retention policy selectable from the Plugin Manager UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum RetentionPolicy {
+    /// Delete runs older than 7 days.
     #[default]
     #[serde(rename = "7_days")]
     Days7,
+    /// Delete runs older than 30 days.
     #[serde(rename = "30_days")]
     Days30,
+    /// Never delete runs.
     #[serde(rename = "never")]
     Never,
 }
@@ -118,8 +132,11 @@ pub enum RetentionSource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RetentionConfigStatus {
+    /// The setting was read.
     Ok,
+    /// No setting is stored yet.
     Missing,
+    /// The stored setting could not be read.
     Corrupt,
 }
 
@@ -139,7 +156,9 @@ pub struct RetentionSettingsDto {
 /// Dry-run summary of unreferenced run folders eligible for manual deletion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunCleanupPreviewDto {
+    /// Number of run folders that would be deleted.
     pub candidate_count: usize,
+    /// Total size of those folders in bytes.
     pub total_bytes: u64,
 }
 

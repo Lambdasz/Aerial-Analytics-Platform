@@ -86,9 +86,13 @@ pub enum OrthoImportError {
     /// Image dimensions, resolution, or file size exceed safety limits.
     #[error("Exceeds safety limit: {message}")]
     MelebihiBatas {
+        /// Width in pixels.
         width: u32,
+        /// Height in pixels.
         height: u32,
+        /// Largest allowed width or height, in pixels.
         max_dimension: u32,
+        /// Readable explanation of which limit was exceeded.
         message: String,
     },
 

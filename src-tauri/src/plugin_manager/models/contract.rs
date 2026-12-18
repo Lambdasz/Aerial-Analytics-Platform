@@ -10,18 +10,27 @@ use std::collections::BTreeMap;
 /// Corresponds to the `metadata` block in `plugin.yaml` conforming to `plugin.schema.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PluginMetadata {
+    /// Plugin id.
     pub id: String,
+    /// Display name.
     pub name: String,
+    /// Plugin version.
     pub version: String,
+    /// Author, if given.
     #[serde(default)]
     pub author: Option<String>,
+    /// Licence, if given.
     #[serde(default)]
     pub license: Option<String>,
+    /// Free-text description.
     pub description: String,
+    /// Category, if given.
     #[serde(default)]
     pub category: Option<String>,
+    /// Search tags.
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Lowest app version the plugin supports, if given.
     #[serde(default)]
     pub min_core_version: Option<String>,
 }
@@ -31,13 +40,18 @@ pub struct PluginMetadata {
 /// Declares whether the plugin executes via Python virtualenv, native compiled binary, or WebAssembly.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PluginRuntime {
+    /// Runtime kind: `python`, `binary` or `wasm`.
     #[serde(rename = "type")]
     pub runtime_type: String, // "python" | "binary" | "wasm"
+    /// Program or script to run.
     pub entrypoint: String,
+    /// Lowest Python version needed, if Python.
     #[serde(default)]
     pub min_python_version: Option<String>,
+    /// Requirements file, if Python.
     #[serde(default)]
     pub dependencies_file: Option<String>,
+    /// Command-line flag that runs the health check, if any.
     #[serde(default)]
     pub healthcheck_flag: Option<String>,
 }
@@ -72,8 +86,10 @@ pub struct PluginAsset {
 /// Hardware GPU acceleration configuration and requirements for the plugin.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PluginGpuConfig {
+    /// GPU use: `none`, `optional` or `required`.
     #[serde(default = "default_gpu_support")]
     pub support: String, // "none" | "optional" | "required"
+    /// Required GPU driver, if any.
     #[serde(default)]
     pub driver: Option<String>,
 }
@@ -85,12 +101,16 @@ fn default_gpu_support() -> String {
 /// Subprocess execution constraints including timeouts and concurrency limits.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PluginExecutionConfig {
+    /// Longest allowed run, in seconds.
     #[serde(default = "default_timeout")]
     pub timeout_seconds: u64,
+    /// Whether the plugin accepts an output folder argument.
     #[serde(default = "default_provides_output_dir")]
     pub provides_output_dir_arg: bool,
+    /// `sequential` or `parallel`.
     #[serde(default = "default_concurrency")]
     pub concurrency: String, // "sequential" | "parallel"
+    /// GPU settings, if any.
     #[serde(default)]
     pub gpu: Option<PluginGpuConfig>,
 }
@@ -129,11 +149,16 @@ pub struct PluginArtifactConsumption {
 /// Canonical plugin manifest model strictly validated against `plugin.schema.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PluginManifest {
+    /// JSON Schema URL of the manifest, if given.
     #[serde(default, rename = "$schema")]
     pub schema: Option<String>,
+    /// Manifest format version.
     pub manifest_version: u32,
+    /// Plugin metadata.
     pub metadata: PluginMetadata,
+    /// How the plugin is run.
     pub runtime: PluginRuntime,
+    /// Run limits, if given.
     #[serde(default)]
     pub execution: Option<PluginExecutionConfig>,
     /// Files downloaded on request instead of shipped with the plugin.
@@ -148,20 +173,31 @@ pub struct PluginManifest {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct UnifiedPluginContract {
+    /// JSON Schema URL of the manifest, if given.
     #[serde(default, rename = "$schema")]
     pub schema: Option<String>,
+    /// Manifest format version.
     pub manifest_version: u32,
+    /// Plugin metadata.
     pub metadata: PluginMetadata,
+    /// How the plugin is run.
     pub runtime: PluginRuntime,
+    /// Run limits, if given.
     #[serde(default)]
     pub execution: Option<PluginExecutionConfig>,
+    /// Parameter schema.
     pub parameters: serde_json::Value,
+    /// Input requirements.
     pub inputs: serde_json::Value,
+    /// Output description.
     pub outputs: serde_json::Value,
+    /// Example runs, if given.
     #[serde(default)]
     pub examples: Option<serde_json::Value>,
+    /// Files the plugin needs to download.
     #[serde(default)]
     pub assets: Vec<PluginAsset>,
+    /// Outputs of other plugins this plugin reads.
     #[serde(default)]
     pub consumes: Vec<PluginArtifactConsumption>,
 }

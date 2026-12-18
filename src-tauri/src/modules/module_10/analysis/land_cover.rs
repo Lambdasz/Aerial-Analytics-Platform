@@ -13,9 +13,13 @@ use crate::modules::module_10::errors::TemporalChangeError;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LandCoverChange {
+    /// Location the classes belong to.
     pub location_id: String,
+    /// Land-cover class before.
     pub before: String,
+    /// Land-cover class after.
     pub after: String,
+    /// Whether the class changed.
     pub changed: bool,
 }
 
@@ -48,9 +52,13 @@ pub fn changed_areas(results: &[LandCoverChange]) -> Vec<&LandCoverChange> {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LandCoverSummary {
+    /// Number of locations compared.
     pub total_locations: usize,
+    /// Number of locations whose class changed.
     pub changed_count: usize,
+    /// Number of locations whose class stayed the same.
     pub unchanged_count: usize,
+    /// Count of each `before -> after` class transition.
     pub transitions: BTreeMap<String, usize>,
 }
 

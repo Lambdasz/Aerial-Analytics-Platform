@@ -15,6 +15,7 @@ use super::super::models::{
 /// In-memory storage for discovered and validated plugin bundles.
 #[derive(Debug, Default, Clone)]
 pub struct PluginRegistry {
+    /// Registered plugins by id.
     pub plugins: HashMap<String, PluginBundle>,
 }
 

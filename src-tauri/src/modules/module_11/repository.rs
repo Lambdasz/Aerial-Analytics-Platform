@@ -178,10 +178,12 @@ pub struct DashboardRepository<'conn> {
 }
 
 impl<'conn> DashboardRepository<'conn> {
+    /// Creates a repository over an open connection.
     pub fn new(conn: &'conn Connection) -> Self {
         DashboardRepository { conn }
     }
 
+    /// Counts the project's sessions.
     pub fn count_sessions(&self, project_id: &str) -> Result<usize, Module11Error> {
         with_orm_for(self.conn, |orm| {
             let count = session::table
@@ -192,6 +194,7 @@ impl<'conn> DashboardRepository<'conn> {
         })
     }
 
+    /// Counts the project's images.
     pub fn count_images(&self, project_id: &str) -> Result<usize, Module11Error> {
         with_orm_for(self.conn, |orm| {
             let count = image::table
@@ -203,6 +206,7 @@ impl<'conn> DashboardRepository<'conn> {
         })
     }
 
+    /// Counts the project's images with GPS coordinates.
     pub fn count_geotagged_images(&self, project_id: &str) -> Result<usize, Module11Error> {
         with_orm_for(self.conn, |orm| {
             let count = image::table
@@ -216,6 +220,7 @@ impl<'conn> DashboardRepository<'conn> {
         })
     }
 
+    /// Counts the stored plugin results for the project's images.
     pub fn count_plugin_results(&self, project_id: &str) -> Result<usize, Module11Error> {
         with_orm_for(self.conn, |orm| {
             let count = session::table
@@ -230,6 +235,7 @@ impl<'conn> DashboardRepository<'conn> {
         })
     }
 
+    /// Counts the plugin runs on the project's plots.
     pub fn count_plot_plugin_runs(&self, project_id: &str) -> Result<usize, Module11Error> {
         with_orm_for(self.conn, |orm| {
             let runs = plot_indicator::table
@@ -261,6 +267,7 @@ impl<'conn> DashboardRepository<'conn> {
         })
     }
 
+    /// Aggregates the stored indicator values per indicator.
     pub fn list_indicator_aggregates(
         &self,
         project_id: &str,
@@ -309,6 +316,7 @@ impl<'conn> DashboardRepository<'conn> {
             .collect())
     }
 
+    /// Counts the stored results per plugin.
     pub fn list_plugin_usage(&self, project_id: &str) -> Result<Vec<UsageCount>, Module11Error> {
         let rows = with_orm_for(self.conn, |orm| {
             Ok(session::table
@@ -336,6 +344,7 @@ impl<'conn> DashboardRepository<'conn> {
             .collect())
     }
 
+    /// Counts the plot runs per plugin.
     pub fn list_plot_plugin_usage(
         &self,
         project_id: &str,

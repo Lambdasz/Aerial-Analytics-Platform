@@ -14,16 +14,23 @@ fn default_schema_version() -> u32 {
 /// Representation of a field inspection annotation on the map.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AnnotationFeature {
+    /// Annotation id.
     #[serde(alias = "annotation_id")]
     pub id: String,
+    /// Owning project id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
+    /// Owning flight session id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// Version of the stored record layout.
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
+    /// Text of the note.
     pub text: String,
+    /// Where the note sits on the map.
     pub geometry: SpatialGeometry,
+    /// Creation time (RFC 3339 text).
     pub created_at: String,
     /// Authoritative backend-computed geodesic area (m²), populated for Polygon geometries.
     #[serde(default, skip_serializing_if = "Option::is_none")]

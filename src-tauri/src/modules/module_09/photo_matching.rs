@@ -21,7 +21,7 @@
 //! # Functional Core / Imperative Shell
 //!
 //! Clipping, areas, distances and ranking are pure and work in metres on a
-//! local frame centred on the photo. Only [`match_plot_photos`] reads the
+//! local frame centred on the photo. Only `match_plot_photos` reads the
 //! database: plots through [`with_orm`], photos through Module 1's
 //! [`SessionStore`]. Follows NFR-9.1.6–9.1.7 (`REQUIREMENTS.md`).
 
@@ -66,12 +66,15 @@ pub enum MatchMethod {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchedPhoto {
+    /// Id of the analysed image.
     pub image_id: String,
+    /// File name.
     pub file_name: String,
     /// Share of the plot's area inside the photo footprint, 0–100.
     pub coverage_pct: f64,
     /// Ground gap between the plot and the footprint (0 when they overlap).
     pub distance_m: f64,
+    /// How the photo was matched.
     pub method: MatchMethod,
 }
 
@@ -80,14 +83,18 @@ pub struct MatchedPhoto {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PlotPhotoMatch {
+    /// Id of the plot.
     pub plot_id: String,
+    /// Best matching photo, if any.
     pub photo: Option<MatchedPhoto>,
 }
 
 /// A session photo that can be matched: its footprint and frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PhotoCandidate {
+    /// Id of the analysed image.
     pub image_id: String,
+    /// File name.
     pub file_name: String,
     /// Unrotated north-up footprint `[min_lon, min_lat, max_lon, max_lat]`.
     pub bounds: [f64; 4],

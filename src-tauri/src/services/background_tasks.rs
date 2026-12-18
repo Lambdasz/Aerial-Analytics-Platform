@@ -40,7 +40,9 @@ pub struct BackgroundTasks {
 
 /// What a caller needs to run a freshly registered task.
 pub struct StartedTask {
+    /// Snapshot of the task as registered.
     pub snapshot: TaskSnapshot,
+    /// Set to `true` to ask the task to stop.
     pub cancel: Arc<AtomicBool>,
 }
 
