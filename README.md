@@ -33,6 +33,7 @@ The Aerial Analytics Platform is designed to process and analyze RGB aerial imag
 * [Download](#download)
 * [Development](#development)
 * [Contributing](#contributing)
+* [Privacy](#privacy)
 * [Security](#security)
 * [Copyright & License](#copyright--license)
 <!-- TOC -->
@@ -94,25 +95,24 @@ as `.zip` files.
 
 ### Linux (Flatpak)
 
-On Linux (x86_64 and ARM64), install from
-[Flathub](https://flathub.org/apps/io.github.Lambdasz.Aerial-Analytics-Platform). The first line adds
-Flathub if it is not set up yet:
+On Linux (x86_64 and ARM64), from
+[Flathub](https://flathub.org/apps/io.github.Lambdasz.Aerial-Analytics-Platform):
 
 ```bash
+# add Flathub once, if it is not set up yet
 flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install flathub io.github.Lambdasz.Aerial-Analytics-Platform
-flatpak update io.github.Lambdasz.Aerial-Analytics-Platform
-flatpak uninstall io.github.Lambdasz.Aerial-Analytics-Platform
-```
 
-Add `--delete-data` to `flatpak uninstall` to also remove everything the app stored.
-The Flatpak reads photos from your Pictures and Downloads folders and from removable drives
-(`/media`, `/run/media`), and keeps its data under
-`~/.var/app/io.github.Lambdasz.Aerial-Analytics-Platform/`.
+flatpak install flathub io.github.Lambdasz.Aerial-Analytics-Platform
+flatpak run io.github.Lambdasz.Aerial-Analytics-Platform
+flatpak update io.github.Lambdasz.Aerial-Analytics-Platform
+
+# uninstall; --delete-data also removes everything the app stored
+flatpak uninstall --delete-data io.github.Lambdasz.Aerial-Analytics-Platform
+```
 
 ### Windows (winget)
 
-On Windows 10 and 11, install with the Windows Package Manager:
+On Windows 10 and 11:
 
 ```powershell
 winget install Lambdasz.AerialAnalyticsPlatform
@@ -128,45 +128,22 @@ The installer is not code-signed, so Windows SmartScreen may warn on the first r
 With [Homebrew](https://brew.sh), from the project's own tap:
 
 ```bash
+# trust the tap once
+brew trust lambdasz/tap
+
 brew install --cask lambdasz/tap/aerial-analytics-platform
 brew upgrade --cask aerial-analytics-platform
 brew uninstall --cask aerial-analytics-platform
 ```
 
-Recent Homebrew versions ask you to trust the tap first (`brew trust lambdasz/tap`). The app is not
-notarized, so macOS blocks the first launch until you choose **Open Anyway** under System Settings →
-Privacy & Security.
+The app is not notarized, so macOS blocks the first launch until you choose **Open Anyway** under
+System Settings → Privacy & Security.
 
-### Installers
-
-Installers for every release are on the
-[Releases page](https://github.com/Lambdasz/Aerial-Analytics-Platform/releases/latest):
-
-- **Linux**: `.deb` (Debian, Ubuntu and derivatives) or `.AppImage` (most other distributions).
-- **Windows**: the `-setup.exe` installer. It is not code-signed, so Windows SmartScreen warns on the
-  first run.
-- **macOS**: the universal `.dmg` (Apple silicon and Intel). It is not notarized,
-  so macOS blocks the first launch until you allow it under System Settings → Privacy & Security.
+### Plugins
 
 The app ships without analysis plugins. Plugin `.zip` files are attached to releases (so far for
 Linux x86_64 only) and installed from the **Plugin Manager**; a plugin that needs model weights
-downloads them there when you confirm. A plugin zip only runs on the operating system and processor
-named in its file name.
-
-To build the app yourself, see [Development](#development).
-
-### Where the app keeps your data
-
-The desktop app stores everything in the OS app-data directory, not in the repository:
-
-| Data                                    | Default location              | Override           |
-| --------------------------------------- | ----------------------------- | ------------------ |
-| SQLite database                         | `<app-data-dir>/aerial.db`    | `AAP_DB_PATH`      |
-| Imported images (copied from originals) | `<app-data-dir>/library/`     | `AAP_LIBRARY_ROOT` |
-| Map Explorer files (orthos, photos)     | `<app-data-dir>/map_storage/` | `AAP_STORAGE_DIR`  |
-| Plugin run outputs (masks, overlays)    | `<app-data-dir>/plugin_runs/` | none               |
-
-Dashboard exports go to the path picked in the Save As dialog, or to your Downloads folder. Plugin run folders that no saved result uses are removed after 7 days.
+downloads them there when you confirm.
 
 ## Development
 
@@ -181,26 +158,18 @@ npm run tauri dev   # first run builds the Rust dependencies and takes a while
 ```
 
 The [Development Guide](docs/development.md) covers the tech stack, every script, tests, CI and the
-project structure. [CONTRIBUTING.md](CONTRIBUTING.md) covers branches, commits, review and releases.
-
-### Dependencies
-
-> [!WARNING]
-> **STOP!** If you do really want to do something with this project dependencies, you MUST:
->
-> 1. Identify what dependencies you want to add. Check if they are compatible with current tech stack.
-> 2. Notify [Project Lead](https://github.com/muhammadzaini213) or [Module 1 Lead](https://github.com/andinaufal120) that you want to add dependencies.
-> 3. `git pull`, and create a new branch (e.g. `chore/add-react-router`, `chore/bump-eslint`) from `main`.
-> 4. Update/add dependencies (commands in the [Development Guide](docs/development.md#dealing-with-dependencies)), commit, push, and open a Pull Request (PR) against `main` immediately.
-> 5. Notify [Project Lead](https://github.com/muhammadzaini213) or [Module 1 Lead](https://github.com/andinaufal120) that you have completed your work and one of them will merge your PR onto main.
-> 6. Checkout to another local branch (such as `main`), and run `git pull` immediately.
->
-> Dependency-related branches are intended to be **very short-lived** (i.e. must be merged and deleted under 1 day after creating the branch). Chaos forces us to put dependencies guideline under the root README instead on CONTRIBUTING.md.
+project structure. [CONTRIBUTING.md](CONTRIBUTING.md) covers branches, commits, review, releases and the rules for
+adding or updating dependencies.
 
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before working on development. Use the
 [issue templates](.github/ISSUE_TEMPLATE) to report bugs or request features.
+
+## Privacy
+
+The app has no account and no telemetry. See [PRIVACY.md](PRIVACY.md) for what it stores, where,
+and when it goes online.
 
 ## Security
 

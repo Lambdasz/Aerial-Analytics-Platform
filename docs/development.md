@@ -103,7 +103,7 @@ Dashboard exports go to the path picked in the Save As dialog, or to your Downlo
 
 ## Dealing with Dependencies
 
-Read the rules in [README.md § Dependencies](../README.md#dependencies) first.
+Read the rules in [CONTRIBUTING.md § Dependencies](../CONTRIBUTING.md#dependencies) first.
 
 To **ADD NEW** Node dependencies, run:
 
