@@ -8,7 +8,7 @@
   <developer id="io.github.lambdasz">
     <name>Lambdasz</name>
   </developer>
-  <url type="homepage">https://github.com/Lambdasz/Aerial-Analytics-Platform</url>
+  <url type="homepage">https://lambdasz.github.io/Aerial-Analytics-Platform/</url>
   <url type="vcs-browser">https://github.com/Lambdasz/Aerial-Analytics-Platform</url>
   <url type="bugtracker">https://github.com/Lambdasz/Aerial-Analytics-Platform/issues</url>
   <url type="help">https://github.com/Lambdasz/Aerial-Analytics-Platform/issues</url>
@@ -25,8 +25,24 @@
   </description>
   <screenshots>
     <screenshot type="default">
-      <caption>The screenshot of the App, featured map explorer</caption>
-      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.9.5/packaging/linux/screenshots/map-explorer.png</image>
+      <caption>Map Explorer</caption>
+      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.9/packaging/linux/screenshots/map-explorer-plots.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Flight Session Management</caption>
+      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.9/packaging/linux/screenshots/flight-session.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Plugin Manager</caption>
+      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.9/packaging/linux/screenshots/plugin-manager.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>App Dashboard</caption>
+      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.9/packaging/linux/screenshots/dashboard.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Report Preview</caption>
+      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.9/packaging/linux/screenshots/dashboard.png</image>
     </screenshot>
   </screenshots>
   <launchable type="desktop-id">io.github.Lambdasz.Aerial-Analytics-Platform.desktop</launchable>
