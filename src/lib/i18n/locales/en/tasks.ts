@@ -19,6 +19,9 @@ export const tasks = {
 
   "tasks.title.blurScoring": "Scoring image quality",
   "tasks.title.assetDownload": "Downloading model for {name}",
+  "tasks.title.pluginRun": "Analysis · {name}",
+  "tasks.title.pluginBatch_one": "Batch analysis ({count} plugin)",
+  "tasks.title.pluginBatch_other": "Batch analysis ({count} plugins)",
   "tasks.title.exportCsv": "CSV export (plugin results)",
   "tasks.title.exportGeojson": "GeoJSON export (plots)",
   "tasks.title.exportJson": "JSON export (dashboard summary)",
