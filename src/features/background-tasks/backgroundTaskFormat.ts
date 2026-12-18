@@ -28,12 +28,25 @@ const EXPORT_TITLE_KEYS: Readonly<Record<string, MessageKey>> = {
   "Ekspor HTML (Laporan)": "tasks.title.exportHtml",
 };
 
+/**
+ * Titles the Rust side gives plugin batches (`plugin_manager/batch.rs`): one
+ * plugin carries its own (untranslated) name, several carry the count.
+ */
+const BATCH_ONE_PLUGIN = /^Analisis · (.+)$/;
+const BATCH_PLUGINS = /^Analisis batch \((\d+) plugin\)$/;
+
 /** The task title in the UI language. */
 export function taskTitle(task: Pick<TaskSnapshot, "kind" | "title">, t: TFunction): string {
   if (task.kind === "blur_scoring") return t("tasks.title.blurScoring");
   // The Rust side sends the plugin's own name, which is not translated.
   if (task.kind === "plugin_asset_download")
     return t("tasks.title.assetDownload", { name: task.title });
+  if (task.kind === "plugin_batch") {
+    const one = BATCH_ONE_PLUGIN.exec(task.title);
+    if (one) return t("tasks.title.pluginRun", { name: one[1] });
+    const many = BATCH_PLUGINS.exec(task.title);
+    if (many) return t("tasks.title.pluginBatch", { count: Number(many[1]) });
+  }
   const key = EXPORT_TITLE_KEYS[task.title];
   return key ? t(key) : task.title;
 }
