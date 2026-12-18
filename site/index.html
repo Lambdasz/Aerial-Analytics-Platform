@@ -79,7 +79,7 @@
             </p>
 
             <div class="cta-row">
-              <a class="btn" href="#install">Install from Flathub</a>
+              <a class="btn" href="#install">Install</a>
               <a class="btn btn--line" href="#workflow">Explore workflow</a>
             </div>
 
@@ -461,29 +461,25 @@ inputs:
       <section class="section--band" id="install">
         <div class="container split">
           <div class="split-copy">
-            <h2>Install on Linux from Flathub</h2>
-            <p class="lead">One command installs the app on any Linux distribution with Flatpak.</p>
+            <h2>Install on Linux, Windows, or macOS</h2>
+            <p class="lead">One command with the package manager your system already has.</p>
             <ul class="spec-list">
-              <li>Built from source on Flathub for x86_64.</li>
-              <li>Reads photos from Pictures, Downloads, and removable drives.</li>
+              <li>Linux (x86_64 and ARM64): Flatpak.</li>
+              <li>Windows 10 and 11: winget.</li>
+              <li>macOS (Apple silicon and Intel): Homebrew.</li>
               <li>
-                Keeps its data in
-                <code>~/.var/app/io.github.Lambdasz.Aerial-Analytics-Platform/</code>.
+                The Windows and macOS installers are not signed yet: allow the first launch with
+                <strong>Run anyway</strong> (SmartScreen) or <strong>Open Anyway</strong> (Privacy
+                &amp; Security).
               </li>
             </ul>
 
             <div class="cta-row">
               <a
-                class="btn"
-                href="https://flathub.org/apps/io.github.Lambdasz.Aerial-Analytics-Platform"
-              >
-                Get it on Flathub
-              </a>
-              <a
                 class="btn btn--line"
                 href="https://github.com/Lambdasz/Aerial-Analytics-Platform/releases/latest"
               >
-                Other installers
+                All installers
               </a>
             </div>
           </div>
@@ -491,50 +487,19 @@ inputs:
           <div class="code-well">
             <div class="code-head">
               <span>terminal</span>
-              <span>bash</span>
+              <span>flatpak · winget · brew</span>
             </div>
-            <pre><code># add Flathub once, if it is not set up yet
+            <pre><code># Linux
 flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-
 flatpak install flathub io.github.Lambdasz.Aerial-Analytics-Platform
-flatpak run io.github.Lambdasz.Aerial-Analytics-Platform
+flatpak update
 
-flatpak update         # update every installed Flatpak
-
-# uninstall; add --delete-data to remove stored data too
-flatpak uninstall io.github.Lambdasz.Aerial-Analytics-Platform</code></pre>
-          </div>
-        </div>
-      </section>
-
-      <section class="section section--rule" id="install-windows-macos">
-        <div class="container split">
-          <div class="split-copy">
-            <h2>Install on Windows and macOS</h2>
-            <p class="lead">
-              The same release installers, through the package manager you already use.
-            </p>
-            <ul class="spec-list">
-              <li>Windows 10 and 11: winget, the Windows Package Manager.</li>
-              <li>macOS (Apple silicon and Intel): Homebrew, from the project's own tap.</li>
-              <li>
-                Neither installer is signed yet: allow the first launch with
-                <strong>Run anyway</strong> (SmartScreen) or <strong>Open Anyway</strong> (Privacy
-                &amp; Security).
-              </li>
-            </ul>
-          </div>
-
-          <div class="code-well">
-            <div class="code-head">
-              <span>terminal</span>
-              <span>winget · brew</span>
-            </div>
-            <pre><code># Windows
+# Windows
 winget install Lambdasz.AerialAnalyticsPlatform
 winget upgrade Lambdasz.AerialAnalyticsPlatform
 
 # macOS
+brew trust lambdasz/tap
 brew install --cask lambdasz/tap/aerial-analytics-platform
 brew upgrade --cask aerial-analytics-platform</code></pre>
           </div>
