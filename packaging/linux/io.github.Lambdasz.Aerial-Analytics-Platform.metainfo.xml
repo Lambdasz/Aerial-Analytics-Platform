@@ -52,6 +52,11 @@
     <binary>aerial-analytics-platform</binary>
   </provides>
   <releases>
+    <release version="2.12.8" date="2026-12-18">
+      <description>
+        <p>remove unverified modules</p>
+      </description>
+    </release>
     <release version="2.11.3" date="2026-12-14">
       <description>
         <p>Release v2.11.3</p>
