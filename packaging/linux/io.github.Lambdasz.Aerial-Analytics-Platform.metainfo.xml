@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.Lambdasz.Aerial-Analytics-Platform</id>
   <name>Aerial Analytics Platform</name>
-  <summary>An linux app to analyze photos from drones</summary>
+  <summary>An desktop app to analyze photos from drones</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <developer id="io.github.lambdasz">
@@ -16,7 +16,7 @@
     <p>Aerial Analytics Platform can import RGB photos such as JPGS and DNGs that are captured by drones. If metadata are not the same as the app provides, user can copy YAML that provided by app and then they can send it to LLM so the LLM would help to align the metadatas from various drone vendors (if its just a different naming).
     </p>
 
-    <p>This desktop linux app could analyze images that has been imported using a plugins. For the starter plugins could be checked at github.com/Lambdasz/ repositories. Donwload the zip in the release, and assign it to the plugin menu on the application.</p>
+    <p>This desktop linux app could analyze images that has been imported using a plugins. For the starter plugins could be checked at github.com/Lambdasz/ repositories. Download the zip in the release, and assign it to the plugin menu on the application.</p>
 
     <p>The result of the application are shown in map explorer, export the results, data and provides other features such as AOI analysis if user needs to analyze only a specific area.</p>
     
@@ -26,23 +26,23 @@
   <screenshots>
     <screenshot type="default">
       <caption>Map Explorer</caption>
-      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.9/packaging/linux/screenshots/map-explorer-plots.png</image>
+      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.11/packaging/linux/screenshots/map-explorer-plots.png</image>
     </screenshot>
     <screenshot>
       <caption>Flight Session Management</caption>
-      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.9/packaging/linux/screenshots/flight-session.png</image>
+      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.11/packaging/linux/screenshots/flight-session.png</image>
     </screenshot>
     <screenshot>
       <caption>Plugin Manager</caption>
-      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.9/packaging/linux/screenshots/plugin-manager.png</image>
+      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.11/packaging/linux/screenshots/plugin-manager.png</image>
     </screenshot>
     <screenshot>
       <caption>App Dashboard</caption>
-      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.9/packaging/linux/screenshots/dashboard.png</image>
+      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.11/packaging/linux/screenshots/dashboard.png</image>
     </screenshot>
     <screenshot>
       <caption>Report Preview</caption>
-      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.9/packaging/linux/screenshots/report-preview.png</image>
+      <image>https://raw.githubusercontent.com/Lambdasz/Aerial-Analytics-Platform/v2.12.11/packaging/linux/screenshots/report-preview.png</image>
     </screenshot>
   </screenshots>
   <launchable type="desktop-id">io.github.Lambdasz.Aerial-Analytics-Platform.desktop</launchable>
@@ -68,6 +68,11 @@
     <binary>aerial-analytics-platform</binary>
   </provides>
   <releases>
+    <release version="2.12.11" date="2026-12-19">
+      <description>
+        <p>Restyling the application to lambdasz color pattern</p>
+      </description>
+    </release>
     <release version="2.12.10" date="2026-12-19">
       <description>
         <p>Add new application screenshot and logo</p>
