@@ -313,7 +313,7 @@
 
 .shot-frame {
   position: relative;
-  aspect-ratio: 3 / 2;
+  aspect-ratio: 16 / 10;
   border-radius: var(--radius-card);
   overflow: hidden;
   background: var(--color-paper-2);
