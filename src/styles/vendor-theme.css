@@ -41,6 +41,11 @@ body {
   background-color: var(--bg);
 }
 
+/* Native checkboxes, radios and range inputs (not Blueprint's) */
+:root {
+  accent-color: var(--accent);
+}
+
 .bp6-dialog,
 .bp6-dark .bp6-dialog,
 .bp6-drawer,
@@ -137,6 +142,240 @@ textarea::placeholder,
 
 .bp6-overlay-backdrop {
   background-color: var(--backdrop);
+}
+
+/* Blueprint writes its intent colours (callouts, tabs, menus, links, progress)
+ * as literal blues, greens, oranges and reds instead of variables. These rules
+ * map them to our tokens; each token has a light and a dark value. */
+
+.bp6-callout:not(.bp6-minimal),
+.bp6-dark .bp6-callout:not(.bp6-minimal) {
+  background-color: var(--surface-muted);
+}
+
+.bp6-callout[class*="bp6-icon-"]::before,
+.bp6-dark .bp6-callout[class*="bp6-icon-"]::before,
+.bp6-callout.bp6-callout-icon > .bp6-icon:first-child,
+.bp6-dark .bp6-callout.bp6-callout-icon > .bp6-icon:first-child {
+  color: var(--text-muted);
+}
+
+.bp6-callout.bp6-intent-primary,
+.bp6-dark .bp6-callout.bp6-intent-primary,
+.bp6-callout.bp6-intent-primary[class*="bp6-icon-"]::before,
+.bp6-dark .bp6-callout.bp6-intent-primary[class*="bp6-icon-"]::before,
+.bp6-callout.bp6-intent-primary > .bp6-icon:first-child,
+.bp6-dark .bp6-callout.bp6-intent-primary > .bp6-icon:first-child,
+.bp6-callout.bp6-intent-primary .bp6-heading,
+.bp6-dark .bp6-callout.bp6-intent-primary .bp6-heading,
+.bp6-icon.bp6-intent-primary,
+.bp6-dark .bp6-icon.bp6-intent-primary,
+.bp6-icon-standard.bp6-intent-primary,
+.bp6-dark .bp6-icon-standard.bp6-intent-primary,
+.bp6-icon-large.bp6-intent-primary,
+.bp6-dark .bp6-icon-large.bp6-intent-primary {
+  color: var(--accent-text);
+}
+
+.bp6-callout.bp6-intent-primary:not(.bp6-minimal),
+.bp6-dark .bp6-callout.bp6-intent-primary:not(.bp6-minimal) {
+  background-color: var(--accent-tint);
+}
+
+.bp6-progress-bar.bp6-intent-primary .bp6-progress-meter,
+.bp6-dark .bp6-progress-bar.bp6-intent-primary .bp6-progress-meter,
+.bp6-slider-progress.bp6-intent-primary,
+.bp6-dark .bp6-slider-progress.bp6-intent-primary {
+  background-color: var(--accent);
+}
+
+.bp6-spinner.bp6-intent-primary .bp6-spinner-head,
+.bp6-dark .bp6-spinner.bp6-intent-primary .bp6-spinner-head {
+  stroke: var(--accent);
+}
+
+.bp6-callout.bp6-intent-success,
+.bp6-dark .bp6-callout.bp6-intent-success,
+.bp6-callout.bp6-intent-success[class*="bp6-icon-"]::before,
+.bp6-dark .bp6-callout.bp6-intent-success[class*="bp6-icon-"]::before,
+.bp6-callout.bp6-intent-success > .bp6-icon:first-child,
+.bp6-dark .bp6-callout.bp6-intent-success > .bp6-icon:first-child,
+.bp6-callout.bp6-intent-success .bp6-heading,
+.bp6-dark .bp6-callout.bp6-intent-success .bp6-heading,
+.bp6-icon.bp6-intent-success,
+.bp6-dark .bp6-icon.bp6-intent-success,
+.bp6-icon-standard.bp6-intent-success,
+.bp6-dark .bp6-icon-standard.bp6-intent-success,
+.bp6-icon-large.bp6-intent-success,
+.bp6-dark .bp6-icon-large.bp6-intent-success {
+  color: var(--success-text);
+}
+
+.bp6-callout.bp6-intent-success:not(.bp6-minimal),
+.bp6-dark .bp6-callout.bp6-intent-success:not(.bp6-minimal) {
+  background-color: var(--success-tint);
+}
+
+.bp6-progress-bar.bp6-intent-success .bp6-progress-meter,
+.bp6-dark .bp6-progress-bar.bp6-intent-success .bp6-progress-meter,
+.bp6-slider-progress.bp6-intent-success,
+.bp6-dark .bp6-slider-progress.bp6-intent-success {
+  background-color: var(--success);
+}
+
+.bp6-spinner.bp6-intent-success .bp6-spinner-head,
+.bp6-dark .bp6-spinner.bp6-intent-success .bp6-spinner-head {
+  stroke: var(--success);
+}
+
+.bp6-callout.bp6-intent-warning,
+.bp6-dark .bp6-callout.bp6-intent-warning,
+.bp6-callout.bp6-intent-warning[class*="bp6-icon-"]::before,
+.bp6-dark .bp6-callout.bp6-intent-warning[class*="bp6-icon-"]::before,
+.bp6-callout.bp6-intent-warning > .bp6-icon:first-child,
+.bp6-dark .bp6-callout.bp6-intent-warning > .bp6-icon:first-child,
+.bp6-callout.bp6-intent-warning .bp6-heading,
+.bp6-dark .bp6-callout.bp6-intent-warning .bp6-heading,
+.bp6-icon.bp6-intent-warning,
+.bp6-dark .bp6-icon.bp6-intent-warning,
+.bp6-icon-standard.bp6-intent-warning,
+.bp6-dark .bp6-icon-standard.bp6-intent-warning,
+.bp6-icon-large.bp6-intent-warning,
+.bp6-dark .bp6-icon-large.bp6-intent-warning {
+  color: var(--warning-text);
+}
+
+.bp6-callout.bp6-intent-warning:not(.bp6-minimal),
+.bp6-dark .bp6-callout.bp6-intent-warning:not(.bp6-minimal) {
+  background-color: var(--warning-tint);
+}
+
+.bp6-progress-bar.bp6-intent-warning .bp6-progress-meter,
+.bp6-dark .bp6-progress-bar.bp6-intent-warning .bp6-progress-meter,
+.bp6-slider-progress.bp6-intent-warning,
+.bp6-dark .bp6-slider-progress.bp6-intent-warning {
+  background-color: var(--warning);
+}
+
+.bp6-spinner.bp6-intent-warning .bp6-spinner-head,
+.bp6-dark .bp6-spinner.bp6-intent-warning .bp6-spinner-head {
+  stroke: var(--warning);
+}
+
+.bp6-callout.bp6-intent-danger,
+.bp6-dark .bp6-callout.bp6-intent-danger,
+.bp6-callout.bp6-intent-danger[class*="bp6-icon-"]::before,
+.bp6-dark .bp6-callout.bp6-intent-danger[class*="bp6-icon-"]::before,
+.bp6-callout.bp6-intent-danger > .bp6-icon:first-child,
+.bp6-dark .bp6-callout.bp6-intent-danger > .bp6-icon:first-child,
+.bp6-callout.bp6-intent-danger .bp6-heading,
+.bp6-dark .bp6-callout.bp6-intent-danger .bp6-heading,
+.bp6-icon.bp6-intent-danger,
+.bp6-dark .bp6-icon.bp6-intent-danger,
+.bp6-icon-standard.bp6-intent-danger,
+.bp6-dark .bp6-icon-standard.bp6-intent-danger,
+.bp6-icon-large.bp6-intent-danger,
+.bp6-dark .bp6-icon-large.bp6-intent-danger {
+  color: var(--danger-text);
+}
+
+.bp6-callout.bp6-intent-danger:not(.bp6-minimal),
+.bp6-dark .bp6-callout.bp6-intent-danger:not(.bp6-minimal) {
+  background-color: var(--danger-tint);
+}
+
+.bp6-progress-bar.bp6-intent-danger .bp6-progress-meter,
+.bp6-dark .bp6-progress-bar.bp6-intent-danger .bp6-progress-meter,
+.bp6-slider-progress.bp6-intent-danger,
+.bp6-dark .bp6-slider-progress.bp6-intent-danger {
+  background-color: var(--danger);
+}
+
+.bp6-spinner.bp6-intent-danger .bp6-spinner-head,
+.bp6-dark .bp6-spinner.bp6-intent-danger .bp6-spinner-head {
+  stroke: var(--danger);
+}
+
+a,
+.bp6-dark a,
+a:hover,
+.bp6-dark a:hover,
+.bp6-link.bp6-intent-primary,
+.bp6-dark .bp6-link.bp6-intent-primary {
+  color: var(--accent-text);
+}
+
+.bp6-tab[aria-selected="true"],
+.bp6-dark .bp6-tab[aria-selected="true"],
+.bp6-tab:not([aria-disabled="true"]):hover,
+.bp6-dark .bp6-tab:not([aria-disabled="true"]):hover {
+  color: var(--accent-text);
+}
+
+.bp6-tab[aria-selected="true"],
+.bp6-dark .bp6-tab[aria-selected="true"] {
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+
+.bp6-tab-indicator-wrapper .bp6-tab-indicator,
+.bp6-dark .bp6-tab-indicator-wrapper .bp6-tab-indicator,
+.bp6-tab-indicator,
+.bp6-dark .bp6-tab-indicator {
+  background-color: var(--accent);
+}
+
+.bp6-tabs.bp6-vertical > .bp6-tab-list .bp6-tab[aria-selected="true"],
+.bp6-dark .bp6-tabs.bp6-vertical > .bp6-tab-list .bp6-tab[aria-selected="true"],
+.bp6-tabs.bp6-vertical > .bp6-tab-list .bp6-tab-indicator-wrapper .bp6-tab-indicator,
+.bp6-dark .bp6-tabs.bp6-vertical > .bp6-tab-list .bp6-tab-indicator-wrapper .bp6-tab-indicator {
+  background-color: var(--accent-tint);
+}
+
+.bp6-menu-item.bp6-active,
+.bp6-dark .bp6-menu-item.bp6-active,
+.bp6-menu-item.bp6-intent-primary:active,
+.bp6-dark .bp6-menu-item.bp6-intent-primary:active,
+.bp6-menu-item.bp6-intent-primary.bp6-active,
+.bp6-dark .bp6-menu-item.bp6-intent-primary.bp6-active {
+  background-color: var(--accent-tint);
+  color: var(--accent-text);
+}
+
+.bp6-menu-item.bp6-active::before,
+.bp6-dark .bp6-menu-item.bp6-active::before,
+.bp6-menu-item.bp6-active .bp6-menu-item-icon,
+.bp6-dark .bp6-menu-item.bp6-active .bp6-menu-item-icon,
+.bp6-menu-item.bp6-active .bp6-menu-item-selected-icon,
+.bp6-dark .bp6-menu-item.bp6-active .bp6-menu-item-selected-icon,
+.bp6-menu-item.bp6-active .bp6-submenu-icon,
+.bp6-dark .bp6-menu-item.bp6-active .bp6-submenu-icon,
+.bp6-menu-item.bp6-intent-primary,
+.bp6-dark .bp6-menu-item.bp6-intent-primary {
+  color: var(--accent-text);
+}
+
+.bp6-menu-item.bp6-intent-primary:hover,
+.bp6-dark .bp6-menu-item.bp6-intent-primary:hover {
+  background-color: var(--accent-tint);
+}
+
+.bp6-toast.bp6-intent-primary,
+.bp6-dark .bp6-toast.bp6-intent-primary {
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.bp6-toast.bp6-intent-primary .bp6-button,
+.bp6-dark .bp6-toast.bp6-intent-primary .bp6-button {
+  background-color: var(--accent) !important;
+  color: var(--accent-contrast) !important;
+}
+
+.bp6-toast.bp6-intent-primary .bp6-button:hover,
+.bp6-dark .bp6-toast.bp6-intent-primary .bp6-button:hover,
+.bp6-toast.bp6-intent-primary .bp6-button:active,
+.bp6-dark .bp6-toast.bp6-intent-primary .bp6-button:active {
+  background-color: var(--accent-hover) !important;
 }
 
 /* Leaflet controls and popups */
