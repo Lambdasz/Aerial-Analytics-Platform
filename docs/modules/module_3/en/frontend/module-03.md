@@ -33,7 +33,7 @@ The root page component for Module 03 is [`MapPage.tsx`](file:///d:/project/Aeri
 - **Role**: Declarative coordinator of all active Leaflet map layers.
 - **Layer Types Handled**:
   - **TileLayer**: Offline or local slippy tiles generated from orthomosaics (`map_storage/images/{id}/tiles/{z}/{x}/{y}.png`).
-  - **GeoJSON**: Vector layers for spatial classification results (vegetation clusters, landcover boundaries).
+  - **GeoJSON**: Vector layers for spatial classification results (vegetation masks, coverage zones).
   - **Polygon**: Area of Interest boundary overlays with interactive selection and highlighting.
   - **Markers**: Geotagged drone photo locations and user-created spatial annotations.
 - **Performance Optimization**: Uses declarative rendering rather than direct imperative DOM mutations to prevent memory leaks during rapid layer toggling.
@@ -80,7 +80,7 @@ The root page component for Module 03 is [`MapPage.tsx`](file:///d:/project/Aeri
 - **Features**:
   - Hierarchical tree structure grouping results by layer, category, or confidence threshold.
   - Selection of individual features triggers map camera panning (`flyTo`) and opens property inspectors.
-  - Displays classification metrics (tree count, crown diameter, NDVI vegetation health indices).
+  - Displays classification metrics (vegetation coverage, zone shares, vegetation indices).
 
 ### `EditSpResultModal.tsx`
 

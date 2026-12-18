@@ -24,7 +24,7 @@ body:
       description: Which part of the project does this relate to?
       options:
         - "Foundation (image management / projects / plugin architecture)"
-        - "Analysis (vegetation, land cover, tree counting, coverage, condition, temporal)"
+        - "Analysis (vegetation detection, vegetation coverage, plots)"
         - "Visualization & reporting"
         - "Tooling / DX"
         - Other

@@ -6,7 +6,7 @@ Dokumen ini menjelaskan secara teknis dan mendalam mengenai kontrak data `Spatia
 
 ## 1. Konsep & Arsitektur Spatial Result
 
-`Spatial Result` merupakan model data standar platform untuk merepresentasikan seluruh luaran analitik geospasial yang dihasilkan oleh plugin pemrosesan citra drone (seperti deteksi vegetasi, segmentasi tutupan lahan, deteksi pohon individu, dan jalur inspeksi) ke antarmuka peta interaktif Leaflet.
+`Spatial Result` merupakan model data standar platform untuk merepresentasikan seluruh luaran analitik geospasial yang dihasilkan oleh plugin pemrosesan citra drone (seperti deteksi vegetasi, zonasi tutupan vegetasi, dan jalur inspeksi) ke antarmuka peta interaktif Leaflet.
 
 ### Peran Spatial Result dalam Pipeline Sistem
 

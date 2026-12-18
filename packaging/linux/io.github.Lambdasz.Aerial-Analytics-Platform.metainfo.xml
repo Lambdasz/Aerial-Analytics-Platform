@@ -18,7 +18,7 @@
 
     <p>This desktop linux app could analyze images that has been imported using a plugins. For the starter plugins could be checked at github.com/Lambdasz/ repositories. Donwload the zip in the release, and assign it to the plugin menu on the application.</p>
 
-    <p>The result of the application are shown in map explorer, export the results, data and provides other features such as AOI analysis and Temporal Analysis if user needs to analyze only a specific time or areas.</p>
+    <p>The result of the application are shown in map explorer, export the results, data and provides other features such as AOI analysis if user needs to analyze only a specific area.</p>
     
     <p>This app could read photos from Pictures folder and from other removable medias. For the export its saves to Downloads.</p>
         

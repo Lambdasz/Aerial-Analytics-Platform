@@ -65,27 +65,11 @@ Screenshots use six photographs of Aukerman Park, Ohio, from the public OpenDron
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/images/screenshots/vegetation-condition.webp" alt="A photo with its condition-class map and yellowing and browning masks">
-      <p><b>Vegetation condition</b> (Module 6). Vigour and stress classes, yellowing and browning, from RGB colour alone.</p>
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/images/screenshots/tree-detection.webp" alt="Drone photo with a box drawn around each detected tree crown">
-      <p><b>Tree detection and counting</b> (Module 7). DeepForest finds individual crowns and reports the count and density.</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/images/screenshots/temporal-change.webp" alt="Map of vegetation gain and loss areas between two flight sessions">
-      <p><b>Temporal change</b> (Module 10). Compare two flights and outline where vegetation was gained or lost.</p>
-    </td>
-    <td width="50%" valign="top">
       <img src="docs/images/screenshots/dashboard.webp" alt="Analytics summary with session, image, plot and plugin counts and a plot comparison chart">
       <p><b>Dashboard</b> (Module 11). Project totals, plot comparison, charts and a searchable result explorer.</p>
     </td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">
-      <img src="docs/images/screenshots/html-report.webp" alt="Export preview of the printable HTML report" width="600">
+    <td width="50%" valign="top">
+      <img src="docs/images/screenshots/html-report.webp" alt="Export preview of the printable HTML report">
       <p><b>Exports and reports</b> (Module 11). CSV, GeoJSON, JSON, or a print-ready HTML report.</p>
     </td>
   </tr>
@@ -93,16 +77,8 @@ Screenshots use six photographs of Aukerman Park, Ohio, from the public OpenDron
 
 ## Modules
 
-The platform is split into eleven modules. Modules 4–8 are analysis plugins, installed separately
+The release includes the modules below. Modules 4 and 5 are analysis plugins, installed separately
 as `.zip` files.
-
-> [!WARNING]
-> Vegetation Condition (6), Tree Detection (7), Land Cover (8) and Temporal Change (10) were flagged
-> in the project review (December 2026) and are not part of the published release. Treat their
-> results as unverified until the problems are fixed. Known problems:
-> [Vegetation Condition](https://github.com/Lambdasz/Aerial-Plugin-Vegetation-Condition-Analysis/issues/3),
-> [Tree Detection](https://github.com/Lambdasz/Aerial-Plugin-Tree-Detection/issues/3) and
-> [Temporal Change](https://github.com/Lambdasz/Aerial-Analytics-Platform/issues/342).
 
 | #   | Module                                 | What it does                                                         |
 | --- | -------------------------------------- | -------------------------------------------------------------------- |
@@ -111,14 +87,48 @@ as `.zip` files.
 | 3   | Aerial Image Map Explorer              | Map with photos, orthomosaics, AOIs, annotations and plugin results  |
 | 4   | RGB Vegetation Detection               | Vegetation masks from RGB photos (plugin)                            |
 | 5   | Vegetation Coverage Analytics          | Coverage and zonation (plugin)                                       |
-| 6   | RGB Vegetation Condition Analysis      | Visible vegetation condition from RGB colour (plugin)                |
-| 7   | Tree Detection & Counting              | Tree detection with a DeepForest ONNX model (plugin)                 |
-| 8   | RGB Land-Cover Classification          | Land-cover segmentation with an ONNX model (plugin)                  |
 | 9   | Area & Plot Analytics                  | Plots, geodesic area and per-plot indicators (Plots tab in Module 3) |
-| 10  | Simple Temporal Change Analysis        | Compare two flights over the same area                               |
 | 11  | Aerial Analytics Dashboard & Reporting | Dashboard, exports and a printable HTML report                       |
 
 ## Download
+
+### Flatpak (Flathub)
+
+<a href="https://flathub.org/apps/io.github.Lambdasz.Aerial-Analytics-Platform"><img width="200" alt="Get it on Flathub" src="https://flathub.org/api/badge?locale=en"></a>
+
+On Linux (x86_64) the app is on
+[Flathub](https://flathub.org/apps/io.github.Lambdasz.Aerial-Analytics-Platform). If Flathub is not
+set up yet, add it first:
+
+```bash
+flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+```
+
+Install and run:
+
+```bash
+flatpak install flathub io.github.Lambdasz.Aerial-Analytics-Platform
+flatpak run io.github.Lambdasz.Aerial-Analytics-Platform
+```
+
+Update (only this app, or every installed Flatpak):
+
+```bash
+flatpak update io.github.Lambdasz.Aerial-Analytics-Platform
+flatpak update
+```
+
+Uninstall (add `--delete-data` to also remove everything the app stored):
+
+```bash
+flatpak uninstall io.github.Lambdasz.Aerial-Analytics-Platform
+```
+
+The Flatpak reads photos from your Pictures and Downloads folders and from removable drives
+(`/media`, `/run/media`), and keeps its data under
+`~/.var/app/io.github.Lambdasz.Aerial-Analytics-Platform/`.
+
+### Installers
 
 Installers for every release are on the
 [Releases page](https://github.com/Lambdasz/Aerial-Analytics-Platform/releases/latest):

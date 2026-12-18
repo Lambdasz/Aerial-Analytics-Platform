@@ -33,7 +33,7 @@ Komponen halaman tingkat akar untuk Modul 03 adalah [`MapPage.tsx`](file:///d:/p
 - **Peran**: Koordinator deklaratif untuk seluruh layer peta Leaflet yang sedang aktif.
 - **Tipe Layer yang Ditangani**:
   - **TileLayer**: Tile slippy lokal atau offline yang dihasilkan dari ortomosaik (`map_storage/images/{id}/tiles/{z}/{x}/{y}.png`).
-  - **GeoJSON**: Layer vektor untuk hasil klasifikasi spasial (klaster vegetasi, batas tutupan lahan).
+  - **GeoJSON**: Layer vektor untuk hasil klasifikasi spasial (mask vegetasi, zona tutupan).
   - **Polygon**: Lapisan batas Area of Interest dengan interaksi pemilihan dan penyorotan aktif.
   - **Markers**: Lokasi foto drone ber-geotag dan anotasi spasial buatan pengguna.
 - **Optimasi Performa**: Menggunakan rendering deklaratif alih-alih mutasi DOM imperatif langsung untuk mencegah kebocoran memori saat pengalihan layer cepat.
@@ -80,7 +80,7 @@ Komponen halaman tingkat akar untuk Modul 03 adalah [`MapPage.tsx`](file:///d:/p
 - **Fitur**:
   - Struktur pohon hierarkis yang mengelompokkan hasil berdasarkan layer, kategori, atau ambang keyakinan.
   - Pemilihan fitur individual memicu pergeseran kamera peta (`flyTo`) dan membuka inspektor properti.
-  - Menampilkan metrik klasifikasi (jumlah pohon, diameter tajuk, indeks kesehatan vegetasi NDVI).
+  - Menampilkan metrik klasifikasi (tutupan vegetasi, porsi zona, indeks vegetasi).
 
 ### `EditSpResultModal.tsx`
 

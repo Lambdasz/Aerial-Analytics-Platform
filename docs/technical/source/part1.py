@@ -59,7 +59,7 @@ def chapter_intro():
     story += [H2("The project in one page")]
     story += [P(
         "The project fixes three things: the product requirements, the technology "
-        "constraint, and eleven modules with their possible features. They are reproduced here "
+        "constraint, and the modules with their possible features. They are reproduced here "
         "because the rest of this document is organised around them.")]
     story += [H3("Main task")]
     story += mk.bullets([
@@ -84,35 +84,35 @@ def chapter_intro():
         ["Verifiable outcomes",
          "Copy-on-import keeps every analysed file; results are persisted per image inside one SQLite "
          "database; each export records the parameters and the plugin that produced it; tests "
-         "exercise the pure cores and the command implementations against a temporary database.", "3, 4, 19"],
+         "exercise the pure cores and the command implementations against a temporary database.", "3, 4, 15"],
         ["Functional thinking",
          "Blocking I/O sits in <i>shell</i> modules; decisions are pure functions that return plans "
          "and are unit-tested without a filesystem; commands stay thin; plugins receive a payload "
-         "and return a value.", "3, 5, 19"],
+         "and return a value.", "3, 5, 15"],
         ["Open-source readiness",
          "GPL-3.0 licence, CONTRIBUTING and SECURITY policies, Conventional Commits enforced by a hook, "
          "four formatting and lint gates, cross-platform CI, no credentials in the tree, and a "
-         "plugin contract that a stranger can implement without reading the core.", "3, 5, 19"],
+         "plugin contract that a stranger can implement without reading the core.", "3, 5, 15"],
     ], [22, 60, 8])]
 
     story += [H2("How this document is organised")]
     story += [P(
         "The document has three parts. Part I describes the platform as a system: its technology, its "
         "repository, its architecture, its data model and its plugin contract. Part II takes the "
-        "eleven modules one at a time and states, for each, what the code actually does, "
+        "seven modules of the release one at a time and states, for each, what the code actually does, "
         "which files own it, which data it reads and writes, and where it stops. Part III covers "
         "verification, known limitations and the reference appendices.")]
     story += [mk.table([
         ["Part", "Chapters", "Contents"],
         ["Foundations", "1–6", "Requirements, technology, repository and layering, data model, plugin "
          "system, frontend architecture"],
-        ["Modules", "7–17", "Modules 1 to 11, one chapter each"],
-        ["Verification", "18–19", "Cross-module data flow, tests, quality gates, open issues"],
+        ["Modules", "7–13", "Modules 1 to 5, 9 and 11, one chapter each"],
+        ["Verification", "14–15", "Cross-module data flow, tests, quality gates, open issues"],
         ["Appendices", "A–D", "Command reference, schema reference, file locations, glossary"],
     ], [16, 12, 62])]
     story += [P(
-        "Part II keeps the module numbering: chapter 7 is Module 1, chapter 17 is Module 11, and "
-        "section numbers inside a chapter restart at each chapter opener (section 7.3 is the third "
+        "Part II keeps the module order: chapters 7 to 11 are Modules 1 to 5, chapter 12 is Module 9 "
+        "and chapter 13 is Module 11, and section numbers inside a chapter restart at each chapter opener (section 7.3 is the third "
         "section of the Module 1 chapter). The appendix tables use the module numbers, never "
         "chapter numbers, when naming a module.")]
 
@@ -126,7 +126,7 @@ def chapter_intro():
         "Numbers with units are written out: 1280 px, 7 days, 60°. A range uses the word <i>to</i>.",
         "Cross-references are by chapter and section number: “see section 5.4”, never “see above”.",
         "A sentence that says <i>implemented</i> means a registered command and a stored table exist; "
-        "a sentence that says <i>tested</i> means a test asserts it. Chapter 19 lists the places "
+        "a sentence that says <i>tested</i> means a test asserts it. Chapter 15 lists the places "
         "where the two differ.",
     ])
     return story
@@ -181,11 +181,8 @@ def chapter_technology():
         "typed queries pay for themselves: Module 1's routine reads and all of Module 3's "
         "persistence, including its WAL-mode connection.")]
     story += [P(
-        "Python enters only through plugins. Module 7 needs a deep-learning model that has no "
-        "practical Rust equivalent, so its Rust binary starts " +
-        cin("bridge/deepforest_bridge.py") + " for inference and treats the bridge as an "
-        "implementation detail. Module 8's earlier Python implementation survives as training and "
-        "ONNX-export tooling next to the shipped Rust binary. No core code path imports Python.")]
+        "Python enters only through plugins: a plugin may declare a Python runtime in its manifest "
+        "when a model needs it. No core code path imports Python.")]
     story += [P(
         "Blueprint.js carries light computation as the design intends: table sorting, dialog state, form "
         "handling and toast bookkeeping live in the interface, while anything that touches a file, "
@@ -207,8 +204,7 @@ def chapter_technology():
          "queued JPEGs, with a cancel flag checked between images"],
         ["Startup threads", cin("lib.rs::run"), "Library orphan sweep and stale plugin-run "
          "sweep, both off the startup path"],
-        ["Plugin process", "Module 2 executor", "One child per job, plus its own children (the "
-         "DeepForest bridge in Module 7)"],
+        ["Plugin process", "Module 2 executor", "One child per job, plus any children it starts"],
     ], [18, 30, 52])]
     story += [P(
         "A plugin that crashes or hangs cannot take the window with it: the supervisor owns the "
@@ -255,7 +251,7 @@ def chapter_technology():
         cin("--no-bundle") + " on Ubuntu. The build matrix runs only after "
         "both lint jobs pass. Plugin crates and Vitest are not built in CI, so a plugin or a pure "
         "TypeScript helper can be committed broken; running them is the developer's own "
-        "responsibility, and section 19.3 treats that as a gap rather than a feature.")]
+        "responsibility, and section 15.3 treats that as a gap rather than a feature.")]
     return story
 
 
@@ -531,7 +527,7 @@ def chapter_data():
     ])]
     story += [P(
         "Metrics are JSON rather than columns because a plugin's vocabulary is its own: coverage, "
-        "tree count, class shares and condition shares have nothing in common except that they are "
+        "zone shares and colour statistics have nothing in common except that they are "
         "numbers with names. Storing them as JSON keeps the core schema stable while the plugin "
         "surface grows, and the reporting layer reads the keys it understands.")]
     story += [P(

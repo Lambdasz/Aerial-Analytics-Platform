@@ -41,7 +41,7 @@ Setiap mutasi yang dipicu pengguna mengikuti aliran data searah yang ketat untuk
 
 ## 2. Spatial Result Layer Rendering Pipeline
 
-Hasil analisis spasial (klaster vegetasi, segmentasi tutupan lahan) diingesti, diformat, dan dikonversi menjadi lapisan overlay Leaflet:
+Hasil analisis spasial (mask vegetasi, zonasi tutupan vegetasi) diingesti, diformat, dan dikonversi menjadi lapisan overlay Leaflet:
 
 ```text
 [ Penyimpanan Disk: map_storage/spatial_results/ ]

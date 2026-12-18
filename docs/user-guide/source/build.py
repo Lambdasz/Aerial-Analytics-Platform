@@ -366,8 +366,8 @@ story += [Spacer(1, 150 * mm),
           Spacer(1, 6),
           P("This edition describes the desktop application as of commit ad31d04, which gives the application an English "
             "interface with Indonesian as an alternative. Edition 1.4 shows the English interface throughout: every "
-            "screenshot and screen label has been updated, and section 2.5 explains how to switch to Indonesian. As in "
-            "edition 1.3, each of the eleven modules has a chapter of its own.", "imprint"),
+            "screenshot and screen label has been updated, and section 2.5 explains how to switch to Indonesian. Each "
+            "module in the release has a chapter of its own.", "imprint"),
           Spacer(1, 6),
           P("Screenshots were taken from the running application using six photographs of Aukerman Park, Ohio, from the "
             "public OpenDroneMap <i>odm_data_aukerman</i> dataset (Sony DSC-WX220). Map data © OpenStreetMap contributors.", "imprint"),
@@ -384,18 +384,18 @@ story += [Paragraph("Contents", ParagraphStyle("ct", fontName="Display", fontSiz
 
 # ---- Chapter: Introduction ---------------------------------------------------------
 story += chapter("1", "Introduction",
-    "What the Aerial Analytics Platform does, how its eleven modules fit together, and the conventions used in this guide.",
+    "What the Aerial Analytics Platform does, how its modules fit together, and the conventions used in this guide.",
     "Before you begin")
 story += [
     H2("What the platform does"),
     P("The Aerial Analytics Platform is a desktop application for processing and analysing RGB aerial imagery taken "
       "with ordinary drones. You collect photographs into <i>projects</i> and <i>flight sessions</i>, run "
-      "<i>analysis plugins</i> on them, inspect the results on a map, measure named field <i>plots</i>, compare two "
-      "flight dates, and finally export a report. All analysis is provided by plugins, so new methods can be added "
+      "<i>analysis plugins</i> on them, inspect the results on a map, measure named field <i>plots</i>, "
+      "and finally export a report. All analysis is provided by plugins, so new methods can be added "
       "without changing the application itself."),
     H2("How this guide is organised"),
-    P("The platform is built from eleven modules, and from chapter 3 onwards this guide gives each module a chapter "
-      "of its own. Modules 1, 2, 3, 9, 10 and 11 are pages of the application; modules 4 to 8 are analysis plugins "
+    P("The release contains seven modules, and from chapter 3 onwards this guide gives each module a chapter "
+      "of its own. Modules 1, 2, 3, 9 and 11 are pages of the application; modules 4 and 5 are analysis plugins "
       "that you run from the Plugin System or the Map Explorer. Read chapters 3 to 5 first; the others can be read "
       "in any order."),
     table([["Module", "Name", "Where you use it", "Chapter"],
@@ -404,17 +404,13 @@ story += [
            ["3", "Aerial Image Map Explorer", "Map Explorer page", "5"],
            ["4", "RGB Vegetation Detection", "Plugin", "6"],
            ["5", "Vegetation Coverage Analytics", "Plugin", "7"],
-           ["6", "RGB Vegetation Condition Analysis", "Plugin", "8"],
-           ["7", "Tree Detection &amp; Counting", "Plugin (needs Python packages)", "9"],
-           ["8", "RGB Land-Cover Classification", "Plugin (needs a model file)", "10"],
-           ["9", "Area &amp; Plot Analytics", "Map Explorer, Plots tab", "11"],
-           ["10", "Simple Temporal Change Analysis", "Temporal Change page", "12"],
-           ["11", "Aerial Analytics Dashboard &amp; Reporting", "Dashboard &amp; Reporting page", "13"]],
+           ["9", "Area &amp; Plot Analytics", "Map Explorer, Plots tab", "8"],
+           ["11", "Aerial Analytics Dashboard &amp; Reporting", "Dashboard &amp; Reporting page", "9"]],
           [10, 42, 40, 12]),
     H2("A typical project"),
     P("Most work moves through the modules in the same order: import photographs (module 1), run plugins on them "
-      "(modules 2 and 4 to 8), look at the results on the map (module 3), measure plots (module 9), compare two "
-      "flights (module 10), and export a report (module 11)."),
+      "(modules 2, 4 and 5), look at the results on the map (module 3), measure plots (module 9), and export a "
+      "report (module 11)."),
     H2("Conventions"),
     P("The application starts in English and can be switched to Indonesian (section 2.5). This guide shows the English "
       "interface, and every label you see on screen is printed in a bold sans-serif face, for example "
@@ -436,8 +432,6 @@ story += [
     *bullets([
         "The system libraries required by Tauri 2 for your operating system (see the Tauri prerequisites guide).",
         "Rust with its package manager, cargo, and Node.js version 24 or later with npm.",
-        "For Tree Detection (module 7): Python 3.12 and about 2 GB of disk space for its packages. See chapter 9.",
-        "For Land-Cover Classification (module 8): the trained model file. See chapter 10.",
     ]),
     H2("Installing from source"),
     *steps(["Clone the repository and change into its folder:"]),
@@ -449,8 +443,7 @@ story += [
     code(["cargo build --release --manifest-path plugins/rgb-vegetation-detection/Cargo.toml",
           "mkdir -p plugins/rgb-vegetation-detection/bin",
           "cp plugins/rgb-vegetation-detection/target/release/main plugins/rgb-vegetation-detection/bin/main"]),
-    P("Do the same for " + code_inline("vegetation_coverage_analytics") + ", " + code_inline("vegetation_condition_analysis")
-      + " and " + code_inline("tree_detection") + ". The land-cover plugin is built differently; see chapter 10. "
+    P("Do the same for " + code_inline("vegetation_coverage_analytics") + ". "
       "The file name each plugin expects is given as " + code_inline("entrypoint") + " in its " + code_inline("plugin.yaml") + "."),
     *steps(start=4, items=["Start the application. On the first run cargo downloads and compiles the Rust packages, which can take several minutes:"]),
     code(["npm run tauri dev"]),
@@ -482,7 +475,7 @@ story += [
     figure("lang_picker.png", "The language picker in the top bar.", width=0.62, crop=(700, 0, 1180, 120)),
     P("The application remembers the choice the next time it starts. Dates and numbers follow the chosen language, "
       "for example 4 Dec 2026 and 1,234.5 in English, 4 Des 2026 and 1.234,5 in Indonesian, and the HTML report of "
-      "chapter 13 is written in the chosen language."),
+      "chapter 9 is written in the chosen language."),
     note("note", "Some texts are not translated. Plugin names, parameter names and their descriptions come from each "
          "plugin's own " + code_inline("plugin.yaml") + " and stay in English. Names you enter yourself, such as projects, "
          "sessions, areas and plots, are shown as you typed them. Most error messages from the application are translated, "
@@ -542,7 +535,7 @@ story += [
       "format, time, GPS and camera — are present; maps and area measurements depend on them."),
     figure("06_metadata.png", "The metadata of a single photograph.", width=0.6, crop=(340, 46, 860, 754)),
     note("warn", "Photographs without GPS coordinates can still be analysed by most plugins, but they cannot be placed on "
-         "the map, no area measurements (square metres, hectares) are produced for them, and Tree Detection refuses them."),
+         "the map, and no area measurements (square metres, hectares) are produced for them."),
 ]
 
 # ---- Module 2 ------------------------------------------------------------------------------
@@ -550,7 +543,7 @@ story += chapter("4", "The Plugin System",
     "Plugins carry out the actual analysis. This chapter shows how to check that they can run, change their defaults, and run one on a photograph.",
     "Module 2 · Plugin System & Extension Manager")
 story += [
-    H2F("The Plugin Manager", figure("10_plugin_manager.png", "The Plugin Manager with all five analysis plugins healthy.",
+    H2F("The Plugin Manager", figure("10_plugin_manager.png", "The Plugin Manager with the analysis plugins healthy.",
            marks=[(430, 270), (532, 352), (1002, 152), (787, 598), (829, 598), (1013, 500)],
            legend=["Summary: plugins installed and enabled, runtime types, and how many are healthy.",
                    "Search, and filter by category or by status.",
@@ -561,15 +554,11 @@ story += [
     KeepTogether([H2("Available plugins"), table([["Plugin", "Module", "Measures", "Chapter"],
            ["RGB Vegetation Detection", "4", "Vegetation mask and green statistics", "6"],
            ["Vegetation Coverage Analytics", "5", "Coverage percentage, area, coverage classes and grid", "7"],
-           ["RGB Vegetation Condition Analysis", "6", "Vigour and stress classes, yellowing and browning", "8"],
-           ["Tree Detection &amp; Counting", "7", "Individual trees, tree count and density", "9"],
-           ["RGB Land-Cover Classification", "8", "Vegetation, bare soil, water, built-up and other", "10"],
-           ["Tree Canopy Density (Demo)", "—", "Fixed sample values; disabled by default", "—"],
            ["Template Analysis Plugin", "—", "Starting point for plugin authors; disabled by default", "—"]], [32, 10, 50, 10])]),
     H2("Checking that a plugin can run"),
     P("Click the pulse icon, or " + ui("Run Healthcheck") + " in the details panel. A plugin reports <i>healthy</i> only "
-      "when its default configuration can actually run. If something is missing — the Python packages of Tree Detection, "
-      "or the model file of Land-Cover Classification — the panel states what it is and how to provide it."),
+      "when its default configuration can actually run. If something is missing, the panel states what it is and how "
+      "to provide it."),
     figure("11_plugin_healthy.png", "The details panel after a successful health check, with the actions for the selected plugin.", width=0.85),
     note("note", "Demonstration plugins return sample values rather than real measurements, and therefore start "
          "disabled. Switch one on only to try out the analysis pipeline."),
@@ -611,7 +600,7 @@ story += [
       "raster and vector layers. With many results published, switch off the layers you do not need, so that the one "
       "you are reading is not hidden underneath. The " + ui("Analysis Results") + " tab lists the saved results with a thumbnail: the target "
       "icon flies the map to a result, the pencil renames it or edits its fields, and the bin deletes it."),
-    figure("17_map_results.png", "Saved analysis results, here from land-cover, temporal-change and vegetation-detection runs.", width=0.85),
+    figure("17_map_results.png", "Saved analysis results, here from vegetation-detection and coverage runs.", width=0.85),
     H2("Drawing an area of interest"),
     *steps(["Open the " + ui("AOI") + " tab and click " + ui("Create Area Boundary (AOI)") + ".",
             "Enter an " + ui("Area name") + " and, optionally, an " + ui("Area type") + "; then click " + ui("Draw Polygon on Map") + ".",
@@ -642,8 +631,7 @@ story += [
     P("For every pixel the plugin computes a vegetation index from the red, green and blue values, and marks the pixel as "
       "vegetation when the index is above the threshold you choose. The result is a black-and-white "
       "<i>vegetation mask</i>, a coloured overlay, and statistics about the green colour of the vegetated pixels. Other "
-      "modules build on this mask: Coverage Analytics (chapter 7) can read it, and Temporal Change (chapter 12) uses "
-      "it to find where vegetation was gained or lost."),
+      "modules build on this mask: Coverage Analytics (chapter 7) can read it."),
     CondPageBreak(75 * mm), H2("Parameters"),
     figure("14_run_parameters.png", "The two parameters of Vegetation Detection.", width=0.7, crop=(320, 240, 880, 560)),
     table([["Parameter", "Default", "Meaning"],
@@ -688,7 +676,7 @@ story += [
            [ui("Zonation Grid Size"), "4", "The image is divided into this many rows and columns (1 to 32)."],
            [ui("Low Coverage Limit"), "20", "Coverage at or below this percentage is <i>low</i>. Must not exceed the medium limit."],
            [ui("Medium Coverage Limit"), "50", "Coverage at or below this percentage (and above the low limit) is <i>medium</i>; anything higher is <i>high</i>."],
-           [ui("Plots (JSON)"), "empty", "Optional plot outlines for per-plot coverage. Plots are easier to analyse from the Plots tab (chapter 11), which fills this in for you."]], [30, 12, 58]),
+           [ui("Plots (JSON)"), "empty", "Optional plot outlines for per-plot coverage. Plots are easier to analyse from the Plots tab (chapter 8), which fills this in for you."]], [30, 12, 58]),
     CondPageBreak(120 * mm), H2("Reading the result"),
     table([["Output", "What it is"],
            [ui("Vegetation Coverage"), "Share of the evaluated pixels that are vegetation, in percent."],
@@ -700,175 +688,8 @@ story += [
     P("On the park photograph of figure 6.2, for example, the plugin reports a coverage of 96.4% and classifies it as high."),
 ]
 
-# ---- Module 6 ------------------------------------------------------------------------------
-story += chapter("8", "Vegetation Condition",
-    "Grades the visible condition of the canopy from its colour: vigorous, moderately stressed or severely stressed, and where it is yellowing or browning.",
-    "Module 6 · RGB Vegetation Condition Analysis")
-story += [
-    H2("What it does"),
-    P("The plugin first isolates the canopy — the vegetated pixels — and then looks at their colour. The VARI index "
-      "measures how intensely green each pixel is and sorts the canopy into three condition classes. Separately, pixels "
-      "whose hue lies in the yellow range are counted as <i>yellowing</i> (chlorosis), and pixels that are distinctly "
-      "red-brown as <i>browning</i> (necrosis or dry foliage). The results are given for the whole image, for a grid of "
-      "zones, and for plots."),
-    CondPageBreak(75 * mm), H2("Parameters"),
-    P("The parameters fall into four groups. The defaults suit typical summer drone photographs; change them only "
-      "after comparing the masks with the photograph."),
-    table([["Group", "Parameters", "Meaning"],
-           ["Canopy", ui("Canopy Mask Source") + " (auto, module4, file), " + ui("ExG Canopy Threshold") + ", "
-            + ui("Minimum / Maximum Brightness"), "How the canopy is found. Pixels darker than the minimum are treated as "
-            "shadow and brighter than the maximum as glare; the minimum must be below the maximum."],
-           ["Condition", ui("Vigorous VARI Threshold") + " (0.25), " + ui("Moderate VARI Threshold") + " (0.05)",
-            "Canopy at or above the vigorous value is <i>vigorous</i>; between the two, <i>moderate stress</i>; below the moderate "
-            "value, <i>severe stress</i>. The moderate value must not exceed the vigorous value."],
-           ["Yellowing", ui("Yellowing Hue Min / Max") + " (50°–75°), " + ui("Yellowing Saturation Min") + " (0.2)",
-            "The hue window and minimum colour strength for a pixel to count as yellowing. The minimum hue must not exceed the maximum."],
-           ["Browning", ui("Browning RBVI Threshold") + " (0.15), " + ui("Browning R/G Ratio") + " (0.9)",
-            "How much redder than blue, and than green, a pixel must be to count as browning."],
-           ["Zones and plots", ui("Condition Grid Size") + " (4), " + ui("Plots (JSON)"), "As in Coverage Analytics."]], [16, 38, 46]),
-    figure("m6_params2.png", "The yellowing and browning parameters. The help text under each field states its ordering rule.", width=0.7, crop=(320, 112, 880, 726)),
-    note("caution", "If two related values are in the wrong order — for example a minimum brightness above the maximum, "
-         "or a yellowing hue minimum above its maximum — the run stops with a message that names both parameters. "
-         "Correct one of the two values and run again."),
-    CondPageBreak(75 * mm), H2("Reading the result"),
-    figure("m6_result.png", "Condition classes (green vigorous, ochre moderate stress, red severe stress), yellowing and browning masks for the park photograph.", width=0.95),
-    table([["Output", "What it is"],
-           [ui("Canopy Coverage"), "Share of the image identified as canopy."],
-           [ui("Vigorous / Moderate Stress / Severe Stress Canopy"), "Share of the canopy in each condition class, in percent."],
-           [ui("Dominant Condition"), "The class with the largest share."],
-           [ui("Yellowing (Chlorosis)") + ", " + ui("Browning (Necrosis)"), "Share of the canopy that is yellowing or browning."],
-           [ui("Mean VARI") + ", " + ui("Mean Red / Green / Blue") + ", " + ui("Mean Hue") + ", " + ui("Mean Saturation"), "Colour statistics of the canopy."],
-           [ui("Healthiest Plot") + ", " + ui("Most Stressed Plot"), "When plots were given."],
-           ["Layers", "Condition Class Map, Yellowing Mask, Browning Mask, Condition Zonation Grid and, with plots, Per-Plot Condition."]], [40, 60]),
-    P("For the photograph in figure 8.2 the plugin reports 9.3% vigorous, 84.4% moderately stressed and 6.3% severely "
-      "stressed canopy, with 21.2% yellowing and 13.7% browning. Most of the yellowing and browning lies on the mown "
-      "meadow and the dry path, not in the tree crowns, which is why the masks should always be read together with the photograph."),
-]
-
-# ---- Module 7 ------------------------------------------------------------------------------
-story += chapter("9", "Tree Detection and Counting",
-    "Finds individual tree crowns with the DeepForest detector, counts them, and places each tree on the map.",
-    "Module 7 · Tree Detection & Counting")
-story += [
-    H2("What it does"),
-    P("The plugin passes the photograph to DeepForest, a neural network trained to recognise tree crowns from above. "
-      "Each detected crown has a box and a confidence score. Detections below the confidence threshold are dropped, "
-      "overlapping boxes are merged, and each remaining tree is converted to a map coordinate. The plugin then reports "
-      "the tree count and the tree density, and draws the boxes over the photograph."),
-    CondPageBreak(75 * mm), H2("Preparing the plugin"),
-    P("The plugin program is written in Rust, but DeepForest itself runs in Python. The Python packages are installed "
-      "once, into a folder named " + code_inline(".venv") + " inside the plugin, which the plugin finds automatically."),
-    *steps(["Build the plugin as described in chapter 2 (" + code_inline("tree_detection") + ", program " + code_inline("bin/main") + ")."]),
-    *steps(start=2, items=["Create the Python environment. Python 3.12 is recommended; very new Python versions may not yet have the packages DeepForest needs."]),
-    code(["cd plugins/tree_detection", "python3.12 -m venv .venv"]),
-    *steps(start=3, items=["On a computer without an NVIDIA graphics card, install the smaller CPU-only edition of PyTorch first. Then install the plugin's packages:"]),
-    code([".venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu",
-          ".venv/bin/pip install -r requirements.txt"]),
-    P("On Windows, use " + code_inline(".venv\\Scripts\\pip") + " instead of " + code_inline(".venv/bin/pip") + "."),
-    *steps(start=4, items=["In the Plugin System, run the health check for " + ui("Tree Detection &amp; Counting") + ". It reports "
-           + ui("HEALTHY") + " once Python, numpy, torch and deepforest are all found."]),
-    note("note", "The first real run downloads the released DeepForest model from the Hugging Face model "
-         "hub, so the computer must be online once. Later runs use the stored copy."),
-    CondPageBreak(75 * mm), H2("Parameters"),
-    figure("m7_params.png", "The Tree Detection parameters, opened from an area of interest.", width=0.7, crop=(320, 72, 880, 742)),
-    table([["Parameter", "Default", "Meaning"],
-           [ui("Confidence Threshold"), "0.2", "Detections with a lower confidence are discarded. Raise it to keep only clear crowns; lower it to find more, at the cost of false detections."],
-           [ui("Density Unit"), "per_ha", "Trees per hectare or per square metre."],
-           [ui("Detection Model"), "deepforest", "Leave on " + ui("deepforest") + ". " + ui("stub") + " returns no trees and only tests the pipeline."],
-           [ui("Model Checkpoint"), "empty", "Path to your own fine-tuned DeepForest model (.pt). Leave empty to use the released model."],
-           [ui("Duplicate Overlap (IoU)"), "0.35", "Boxes that overlap more than this are treated as the same tree."],
-           [ui("Ground Sampling Distance (cm/px)"), "2", "Used only when the photograph's metadata does not give the pixel size. The photograph is rescaled to the 10 cm per pixel resolution the model was trained on."]], [30, 12, 58]),
-    note("warn", "Tree Detection needs the photograph's GPS position. Photographs without GPS are refused with the "
-         "message that the metadata must contain gps with valid lat and lon."),
-    CondPageBreak(75 * mm), H2("Running time"),
-    P("DeepForest examines the photograph tile by tile, at several scales and also mirrored, so that crowns of different "
-      "sizes are found. This takes time. A supported NVIDIA graphics card speeds it up greatly; on the "
-      "processor alone it is slow. On the computer used for this guide, without a graphics card, an "
-      "800 × 800 pixel section took 11 minutes, so a full 18-megapixel drone photograph would take several hours."),
-    P("The application stops any plugin that runs longer than its time limit, which for Tree Detection is 5 minutes. "
-      "On a computer without a graphics card a run therefore ends with " + ui("Execution timed out after 300 seconds") + "."),
-    figure("m7_timeout.png", "A run stopped by the time limit.", width=0.7, crop=(320, 72, 880, 250)),
-    P("To give the plugin more time, open " + code_inline("plugins/tree_detection/plugin.yaml") + " in a text editor, change "
-      "the value under " + code_inline("execution") + ", then click " + ui("Reload Plugins") + " in the Plugin System:"),
-    code(["execution:", "  timeout_seconds: 3600     # one hour instead of five minutes"]),
-    note("tip", "Running the plugin on an area of interest does not make it faster when the source is a photograph: the "
-         "whole photograph is analysed and trees outside the area are only removed afterwards (" + ui("Trees Outside AOI") + "). "
-         "To shorten runs on a computer without a graphics card, analyse a smaller copy of the photograph, or use a computer with a graphics card."),
-    CondPageBreak(75 * mm), H2("Reading the result"),
-    figure("m7_overlay.png", "The detection overlay produced by the plugin: one box per tree, with its confidence. The header gives the count and the average confidence.", width=0.95),
-    table([["Output", "What it is"],
-           [ui("Tree Count"), "Number of trees kept after filtering."],
-           [ui("Average Confidence"), "Mean confidence of the kept detections."],
-           [ui("Removed (Low Confidence)"), "Detections dropped by the confidence threshold."],
-           [ui("Trees Outside AOI"), "Detections dropped because they lay outside the area of interest."],
-           [ui("Analysis Area") + ", " + ui("Tree Density"), "The area analysed and the trees per hectare (or per square metre)."],
-           ["Detection Visualization Overlay (layer)", "The photograph with the boxes, as in the figure above."],
-           ["Detected Trees (layer)", "One map marker per tree, which can be inspected in the Map Explorer."]], [36, 64]),
-    P("In figure 9.3 the plugin found 65 trees. The boxes sit on individual crowns and the open meadow is left empty, but "
-      "where crowns merge into a continuous canopy, as at the bottom left, some trees are missed. Treat the count as an "
-      "estimate and check it against the overlay."),
-]
-
-# ---- Module 8 ------------------------------------------------------------------------------
-story += chapter("10", "Land-Cover Classification",
-    "Labels every pixel of a photograph as vegetation, bare soil, water, built-up or other, using a trained DeepLabV3+ model.",
-    "Module 8 · RGB Land-Cover Classification")
-story += [
-    H2("What it does"),
-    P("The plugin divides the photograph into tiles of 512 pixels, passes each tile through a DeepLabV3+ segmentation "
-      "model, and blends the tiles back together into one classified map. Every pixel receives one of five classes — "
-      + ui("vegetation") + ", " + ui("bare_soil") + ", " + ui("water") + ", " + ui("built_up") + " and " + ui("other")
-      + " — or stays <i>unclassified</i> when the model is not confident enough. The plugin reports the share and area of "
-      "each class, and can compare the composition of several plots."),
-    CondPageBreak(75 * mm), H2("Preparing the plugin"),
-    P("Unlike the other plugins, this one needs a trained model file, and its program must be built with the model "
-      "runtime switched on."),
-    *steps(["Place the model file " + code_inline("deeplabv3plus_resnet101.onnx") + " in " + code_inline("plugins/rgb-landcover-classification/models/")
-            + ". The repository already contains the matching description file " + code_inline("deeplabv3plus_resnet101.onnx.json") + "."]),
-    *steps(start=2, items=["Build the plugin with the " + code_inline("onnx") + " feature and copy the program into " + code_inline("bin") + ":"]),
-    code(["cargo build --release --features onnx \\", "    --manifest-path plugins/rgb-landcover-classification/Cargo.toml",
-          "mkdir -p plugins/rgb-landcover-classification/bin",
-          "cp plugins/rgb-landcover-classification/target/release/rgb-landcover-classification \\",
-          "   plugins/rgb-landcover-classification/bin/"]),
-    *steps(start=3, items=["Run the health check. It reports " + ui("HEALTHY") + " once the model file is found and the model runtime is available."]),
-    note("note", "The build downloads the ONNX Runtime library. On Linux this step needs the OpenSSL development files "
-         "(package " + code_inline("libssl-dev") + " on Debian and Ubuntu). If they are installed somewhere else, for example "
-         "with Homebrew, point the build at them with " + code_inline("OPENSSL_DIR") + ", e.g. "
-         + code_inline("OPENSSL_DIR=/home/linuxbrew/.linuxbrew/opt/openssl@3") + "."),
-    CondPageBreak(75 * mm), H2("Parameters"),
-    figure("m8_params.png", "The first Land-Cover parameters.", width=0.7, crop=(320, 72, 880, 790)),
-    table([["Parameter", "Default", "Meaning"],
-           [ui("DeepLabV3+ Backbone") + ", " + ui("Model Weights"), "resnet101, models/…onnx", "Which model to use. Leave as they are unless you have trained another model."],
-           [ui("Minimum Confidence"), "0.5", "Pixels where the model is less sure than this are left unclassified."],
-           [ui("GSD (m/px)"), "0", "Pixel size in metres. 0 works it out from the photograph's altitude; it is needed for the areas in square metres."],
-           [ui("Custom Classes (JSON)"), "empty", "Optional names and colours for the five classes, for projects that use other categories."],
-           [ui("Comparison Plots (GeoJSON)"), "empty", "Optional plot outlines for a per-plot comparison."],
-           [ui("Inference Tile Size") + ", " + ui("Tile Overlap"), "512, 64", "Tile size and overlap. The defaults match the model."],
-           [ui("Auto-Grid Rows / Columns"), "0", "Divide the image into a grid of sub-areas when no plots are given."],
-           [ui("Per-Pixel Spectral Refinement"), "on", "Corrects the model's output with colour indices, for example to suppress water wrongly detected in shadows."],
-           [ui("Image WGS84 Bounds Override"), "empty", "Corner coordinates for an image without GPS, so that the result can be placed on the map."]], [30, 18, 52]),
-    CondPageBreak(75 * mm), H2("Running and reading the result"),
-    P("Run the plugin from the Plugin System or from an area of interest as usual. On a computer without a graphics card "
-      "a full drone photograph takes about a minute; the progress bar shows the current stage."),
-    figure("m8_result.png", "Part of the Metrics Summary of a land-cover run.", width=0.36, crop=(910, 196, 1120, 760)),
-    table([["Output", "What it is"],
-           [ui("Vegetation %") + ", " + ui("Bare Soil %") + ", " + ui("Water %") + ", " + ui("Built-up %") + ", " + ui("Other %"), "Share of the photograph in each class."],
-           ["… " + ui("Area"), "The same in square metres, when the pixel size is known."],
-           [ui("Unclassified"), "Share of pixels below the minimum confidence."],
-           [ui("Pixels Analyzed") + ", " + ui("Ground Sampling Distance"), "Size of the analysis and the pixel size used."],
-           ["Land-Cover Mask (layer)", "The classified map, coloured by class: green vegetation, brown bare soil, blue water, dark grey built-up, light grey other, black unclassified."],
-           ["Class Boundaries (layer)", "Outlines of the class areas, which can be switched on separately."],
-           ["Per-Class and Plot tables", "Detailed statistics, saved with the run and shown on the dashboard."]], [36, 64]),
-    figure("m8_mask.png", "The park photograph and its land-cover mask.", width=0.95),
-    note("caution", "Check the mask against the photograph before using the numbers. With the model supplied for this "
-         "edition, the park photograph — almost entirely grass and trees — came out as 7% vegetation, 16% bare soil, "
-         "53% other and 24% unclassified. The model was trained on imagery at a coarser scale than these low-altitude "
-         "photographs, so at full resolution it does not recognise the vegetation. Results will improve with a model "
-         "trained on photographs like your own, or with images closer to the training scale."),
-]
-
 # ---- Module 9 ------------------------------------------------------------------------------
-story += chapter("11", "Measuring Plots",
+story += chapter("8", "Measuring Plots",
     "Plots are named field boundaries that collect indicators from the plugins, so that areas can be compared side by side.",
     "Module 9 · Area & Plot Analytics")
 story += [
@@ -886,87 +707,26 @@ story += [
             "Select one or more plots and click " + ui("Analyse") + ". Choose the image source and the plugins; each plot is "
             "analysed as its own area, and plots outside the photograph are skipped.",
             "The plot cards then list their latest indicators, and the comparison panel ranks the plots."]),
-    P("Every plugin of chapters 6 to 10 can be run for plots. Coverage, condition, tree count and land-cover indicators "
-      "then appear side by side, so that, for example, the plot with the most yellowing or the highest tree density is easy to find."),
+    P("Both plugins of chapters 6 and 7 can be run for plots. Their indicators then appear side by side, so that, "
+      "for example, the plot with the lowest vegetation coverage is easy to find."),
     note("tip", "Plot indicators are also used by the dashboard's " + ui("Plot comparison") + " chart and table."),
 ]
 
-# ---- Chapter: Temporal --------------------------------------------------------------------
-C = (290, 64, 1172, 800)  # main content area of a 1200x800 screenshot
-story += chapter("12", "Comparing Flight Dates",
-    "Measure how vegetation changed between two flight sessions of the same project, find where it changed, and keep a record of each comparison.",
-    "Module 10 · Simple Temporal Change Analysis")
-story += [
-    H2("Comparing two sessions"),
-    *steps(["Open " + ui("Temporal Change") + ". Under " + ui("Active Project") + ", choose the project.",
-            "In " + ui("Before &amp; After Comparison") + ", choose the " + ui("Baseline Session (Before)") + " and the "
-            + ui("Target Session (After)") + ".",
-            "Choose a " + ui("Significance Threshold") + ", from " + ui("5 pp (Sensitive)") + " to " + ui("25 pp (Major only)")
-            + "; " + ui("15 pp (Standard)") + " is the default. A change smaller than the threshold is reported as below it.",
-            "Click " + ui("Analyze Change") + "."]),
-    figure("25_temporal.png", "The Temporal Change page with a comparison of two sessions.", width=0.85, crop=(292, 88, 1168, 712)),
-    P("The page compares the first two sessions as soon as it opens, so a result is usually already shown. The badges at "
-      "the top right of the panel give the distance between the two photographs being compared and the number of days "
-      "between them. If the photographs are far apart, a " + ui("Spatial Footprint Mismatch") + " warning appears: check "
-      "that both sessions cover the same area before trusting the numbers."),
-    note("note", "Each session is represented by its latest photograph. When both sessions were flown on the same day, the "
-      "span is 0 days and the result shows the difference between two places rather than a change over time."),
-    CondPageBreak(75 * mm), H2("Reading the result"),
-    P("Four cards summarise the comparison:"),
-    *bullets([ui("Vegetation Coverage") + ": the change in percentage points (pp), with the cover before and after. "
-              "The source line states whether the cover came from a stored plugin result or from the built-in "
-              + ui("ExG Canopy Index") + ".",
-              ui("Change Magnitude") + ": the size of the change, graded " + ui("Low") + ", " + ui("Medium") + " or " + ui("High") + ".",
-              ui("Land Cover Changes") + ": class transitions, available once Land-Cover Classification (chapter 10) has been run on both photographs.",
-              ui("Tree Count Changes") + ": the change in tree count, available once Tree Detection (chapter 9) has been run on both "
-              "photographs. Until then the card says which result is missing and links to the Plugin System."]),
-    P(ui("Before &amp; After Visual Inspection") + " shows the two photographs. With " + ui("Split Slider") + ", drag the "
-      "divider to reveal one over the other; " + ui("Side by Side") + " shows them next to each other."),
-    figure("26_temporal_result.png", "Before &amp; After Visual Inspection with the split slider.", width=0.8, crop=(318, 298, 1144, 738)),
-    H2("Plots and zones"),
-    P(ui("Change Analysis &amp; Zone Breakdown") + " lists the change for the whole footprint and for every plot that has "
-      "indicators in both sessions, with the direction, the severity and whether it passes the significance threshold. "
-      "Plots measured in only one of the sessions are named in a note beneath the table."),
-    figure("26b_temporal_zones.png", "The zone breakdown.", width=0.85, crop=(292, 430, 1168, 744)),
-    H2("Finding the affected areas"),
-    *steps(["Under " + ui("Affected Areas &amp; Spatial Layer") + ", choose the " + ui("Minimum Polygon Area") + ", from "
-            + ui("5 m² (Fine detail)") + " to " + ui("50 m² (Large zones)") + ". Smaller patches are ignored.",
-            "Click " + ui("Detect Affected Areas") + ". The two vegetation masks are compared and the areas of gain and loss are outlined."]),
-    figure("26c_temporal_areas.png", "Areas of vegetation loss (red) and gain (green) over the satellite basemap.", width=0.8, crop=(292, 64, 1168, 706)),
-    P("The cards give the total gain and loss area and the share of the footprint that changed. The result is also "
-      "published as a map layer; " + ui("Open in Map Explorer") + " shows it there. The buttons above the map switch "
-      "between the before and after photograph, the basemap alone, and satellite or street maps."),
-    H2("History and export"),
-    P("Every comparison is saved in " + ui("Analysis Results &amp; History") + ", which the Dashboard also reads. "
-      + ui("Export Current Report") + ", or the export icon on a row, saves a comparison as a JSON file. "
-      + ui("Open Dashboard &amp; Reporting") + " opens the dashboard."),
-    figure("26d_temporal_history.png", "The comparison history.", width=0.85, crop=(292, 297, 1168, 698)),
-    note("note", "The comparison run automatically when the page opens is saved as well, so the same pair of sessions can appear "
-      "more than once in the history."),
-    H2("Observation periods"),
-    P("Choose a session under " + ui("Session Inspector") + " at the top of the page. " + ui("Observation Periods")
-      + " groups its photographs by capture date, with the time, position and size of each. " + ui("Intra-Session Date Span")
-      + " compares the dates within that session; a session flown on a single day shows " + ui("Single-date flight session")
-      + " instead. When the project has three or more sessions, " + ui("Multi-Date Trajectory") + " shows the change from each session to the next."),
-    figure("27_temporal_periods.png", "Observation periods of a single-date session.", width=0.85, crop=(292, 418, 1168, 744)),
-]
-
 # ---- Chapter: Dashboard ---------------------------------------------------------------------
-story += chapter("13", "Dashboard and Reports",
+story += chapter("9", "Dashboard and Reports",
     "The dashboard summarises a project, and its results can be exported as CSV, GeoJSON, JSON or a printable HTML report.",
     "Module 11 · Dashboard & Reporting")
 story += [
     H2F("The analytics summary", figure("28_dashboard.png", "The analytics summary.",
-           marks=[(430, 255), (960, 222), (1143, 222), (1005, 288), (655, 378), (1135, 384)],
+           marks=[(430, 255), (960, 222), (1005, 288), (655, 378), (1135, 384)],
            legend=["Sessions, images (with the number that carry GPS) and plots (with their total area).",
                    ui("Plugin results") + ", divided into image results and plot runs.",
-                   ui("Latest comparison") + ".",
                    "Choose the plots and the indicator to compare.",
                    "Bar chart; the highest value is shown in green.",
                    "All indicators side by side for the selected plots."])),
     H2("Charts"),
     P("Below the summary are charts of the images per session (with and without GPS), the share of geotagged images, "
-      "the runs per plugin, the average of each indicator, and the history of temporal comparisons."),
+      "the runs per plugin and the average of each indicator."),
     figure("29_dashboard_charts.png", "Dashboard charts.", width=0.85),
     H2("The result explorer"),
     P("The " + ui("Plugin result explorer") + " lists every stored measurement for every image and plot, "
@@ -983,16 +743,10 @@ story += [
 ]
 
 # ---- Chapter: Troubleshooting ----------------------------------------------------------------
-story += chapter("14", "Troubleshooting",
+story += chapter("10", "Troubleshooting",
     "Messages you may meet, what they mean, and what to do about them.", "Reference")
 story += [table([["Message or symptom", "Meaning", "What to do"],
     ["A plugin reports <i>unhealthy</i>", "Its default configuration cannot run: a package, a model file or a build option is missing.", "Follow the instructions in the details panel, then run the health check again."],
-    ["Tree Detection is <i>unhealthy</i>", "The Python packages are not installed in the plugin's .venv folder.", "Install them as described in section 9.2."],
-    ["Land-Cover Classification is <i>unhealthy</i>", "The model file is missing, or the plugin was built without the onnx feature.", "Place the model and rebuild as described in section 10.2."],
-    ["“Execution timed out after 300 seconds”", "The plugin ran longer than its time limit; usual for Tree Detection without a graphics card.", "Raise timeout_seconds in the plugin's plugin.yaml and reload the plugins (section 9.4)."],
-    ["Tree Detection: “metadata must contain gps”", "The photograph has no GPS position.", "Use photographs with GPS."],
-    ["Building Land-Cover fails at openssl-sys", "The OpenSSL development files are missing.", "Install libssl-dev, or set OPENSSL_DIR (section 10.2)."],
-    ["Land-cover percentages look wrong", "The model was trained on imagery unlike yours.", "Check the mask against the photograph; use a model trained on similar photographs."],
     ["“Needs check” in the area menu", "The plugin's last health check failed.", "Check the plugin in the Plugin System."],
     ["A photograph is rejected as damaged", "Its picture data is incomplete, for example after an interrupted copy.", "Copy the original again from the drone's memory card and import it."],
     ["A photograph is skipped as a duplicate", "An identical file is already in the project.", "Nothing; the existing copy is used."],
@@ -1001,8 +755,6 @@ story += [table([["Message or symptom", "Meaning", "What to do"],
     ["A result does not appear on the map", "The photograph has no GPS coordinates.", "Use photographs with GPS, or enter corner coordinates when importing an orthomosaic."],
     ["Area measurements are missing", "The ground sample distance could not be determined.", "Enter it in the plugin's GSD parameter, where available."],
     ["A run fails with “must not exceed” or “must be below”", "Two related parameters are in the wrong order, for example a minimum above its maximum.", "Correct one of the two values; the help text under each field states the rule."],
-    ["“Single-date flight session”", "The session contains photographs from one date only.", "Compare two sessions, or add photographs from another date."],
-    ["“Spatial Footprint Mismatch”", "The two photographs being compared are far apart.", "Choose sessions that cover the same area."],
     ["A demonstration plugin cannot be run", "Demonstration plugins start disabled.", "Switch it on in the Plugin Manager if you wish to try it."]],
     [30, 38, 38])]
 
@@ -1012,7 +764,7 @@ story += chapter("A", "Indonesian Screen Labels",
     "Appendix")
 story += [table([["English label", "Indonesian label", "Where it appears"],
       ["Image &amp; Project Manager, Plugin System, Map Explorer", "Manajer Gambar &amp; Proyek, Sistem Plugin, Penjelajah Peta", "Sidebar"],
-      ["Temporal Change, Dashboard &amp; Reporting", "Perubahan Temporal, Dasbor &amp; Laporan", "Sidebar"],
+      ["Dashboard &amp; Reporting", "Dasbor &amp; Laporan", "Sidebar"],
       ["Language, English", "Bahasa, Bahasa Indonesia", "Top bar"],
       ["Choose project, New project", "Pilih proyek, Proyek baru", "Top bar"],
       ["Background Tasks", "Tugas Latar Belakang", "Sidebar"],
@@ -1027,7 +779,7 @@ story += [table([["English label", "Indonesian label", "Where it appears"],
       ["Draw Polygon on Map, Analyze", "Gambar Poligon di Peta, Analisis", "Map Explorer"],
       ["Needs check", "Perlu Cek", "Area analysis menu"],
       ["Analytics summary, Plugin results", "Ringkasan analitik, Hasil plugin", "Dashboard"],
-      ["Plot comparison, Latest comparison", "Perbandingan plot, Perbandingan terakhir", "Dashboard"],
+      ["Plot comparison", "Perbandingan plot", "Dashboard"],
       ["Plugin result explorer", "Penjelajah hasil plugin", "Dashboard"],
       ["Save As..., Download", "Simpan Sebagai..., Unduh", "Export preview"],
       ["Cancel, Close, Save", "Batal, Tutup, Simpan", "Dialogs"],
