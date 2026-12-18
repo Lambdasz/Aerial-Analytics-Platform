@@ -6,7 +6,7 @@ package-lock.json
 storage
 map_storage
 .venv*
-plugins/plugin_state.yaml
+plugins
 # Verbatim GPL-3.0 text: never reflow legal text with Prettier
 LICENSE
 

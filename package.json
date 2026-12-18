@@ -18,8 +18,6 @@
     "prepare": "husky",
     "commitlint": "commitlint --edit",
     "test:unit": "vitest run",
-    "plugins:build": "node scripts/plugins.mjs build",
-    "plugins:pack": "node scripts/plugins.mjs pack",
     "version:bump": "node scripts/bump-version.mjs"
   },
   "dependencies": {

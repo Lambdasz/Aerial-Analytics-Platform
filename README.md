@@ -141,9 +141,15 @@ System Settings → Privacy & Security.
 
 ### Plugins
 
-The app ships without analysis plugins. Plugin `.zip` files are attached to releases (so far for
-Linux x86_64 only) and installed from the **Plugin Manager**; a plugin that needs model weights
-downloads them there when you confirm.
+The app ships without analysis plugins. Each plugin lives in its own repository, which attaches
+its `.zip` files to its releases; install one from the **Plugin Manager**. A plugin that needs
+model weights downloads them there when you confirm.
+
+| Plugin                       | Repository                                                                                                             |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| RGB Vegetation Detection (4) | [Aerial-Plugin-RGB-Vegetation-Detection](https://github.com/Lambdasz/Aerial-Plugin-RGB-Vegetation-Detection)           |
+| Vegetation Coverage (5)      | [Aerial-Plugin-Vegetation-Coverage-Analytics](https://github.com/Lambdasz/Aerial-Plugin-Vegetation-Coverage-Analytics) |
+| Starter for a new plugin     | [Aerial-Plugin-Template](https://github.com/Lambdasz/Aerial-Plugin-Template)                                           |
 
 ## Development
 

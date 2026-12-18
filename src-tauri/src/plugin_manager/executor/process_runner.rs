@@ -99,8 +99,8 @@ fn process_group_of(_pid: u32) -> Option<u32> {
 pub(crate) fn missing_binary_message(bin_path: &Path) -> String {
     format!(
         "Plugin binary not found: {bin_path:?}. A plugin installed from a .zip \
-         must contain its binary for this system ({os}/{arch}). When packaging from \
-         a source checkout, run `npm run plugins:build` before `npm run plugins:pack`.",
+         must contain its binary for this system ({os}/{arch}); install the zip built \
+         for this system from the plugin's releases.",
         os = std::env::consts::OS,
         arch = std::env::consts::ARCH,
     )

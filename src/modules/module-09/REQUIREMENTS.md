@@ -484,7 +484,7 @@ rg -n -g '*.ts' -g '*.tsx' '\belse\b|^\s*let\s|\bfor\s*\(|\.push\(' src/modules/
 - **Kondisi sekarang:**
   - **Sumber orthomosaic:** citra dipotong mengikuti batas plot (`clip_orthomosaic_for_plot`), digabung oleh `aggregate_slice_metrics`, dan plot di luar citra ditolak (`ClipperError::OutOfBounds`). ✅
   - **Sumber session image:** `AnalysePlotsDialog.tsx` mengirim **seluruh foto** ke plugin dengan `aoi = polygon plot`.
-  - Plugin M4 (`resolve_bounds` di `plugins/rgb-vegetation-detection`), M5, dan M6 memakai geometri AOI sebagai **letak seluruh foto**, bukan sebagai batas potong.
+  - Plugin M4 (`resolve_bounds` di repositori `Aerial-Plugin-RGB-Vegetation-Detection`), M5, dan M6 memakai geometri AOI sebagai **letak seluruh foto**, bukan sebagai batas potong.
   - Tidak ada pengecekan apakah plot berada di atas footprint foto.
 - **Dampak:** semua plot bisa mendapat nilai yang hampir sama, sehingga perbandingan dan ranking tidak bermakna; overlay di peta ikut melar mengikuti bentuk plot.
 - **Pilihan:** (a) Modul 9 mengecek irisan plot dengan footprint citra sebelum menjalankan plugin; (b) M4–M6 mengubah plugin agar AOI dipakai untuk memotong; (c) sementara analisis per plot hanya dari orthomosaic.

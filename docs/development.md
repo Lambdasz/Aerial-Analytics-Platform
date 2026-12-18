@@ -147,8 +147,6 @@ cargo update
 | Fix Rust formatting issues      | `npm run format:rust`                             |
 | Run frontend unit tests         | `npm run test:unit`                               |
 | Run backend tests               | `cargo test --manifest-path src-tauri/Cargo.toml` |
-| Build every Rust plugin         | `npm run plugins:build`                           |
-| Pack installable plugin zips    | `npm run plugins:pack`                            |
 | Bump the app version            | `npm run version:bump -- <x.y.z\|patch\|minor>`   |
 | Generate Rust docs              | see below                                         |
 
@@ -165,14 +163,23 @@ cargo test --manifest-path src-tauri/Cargo.toml <test_name_filter>
 > [!NOTE]
 > Vitest is not part of the pre-commit hook or CI. Run `npm run test:unit` yourself when you change code that has a `*.test.ts` next to it.
 
-Each plugin under `plugins/` is its own crate, tested with
-`cargo test --manifest-path plugins/<dir>/Cargo.toml`. Build every plugin and copy each binary to the
-path in its `plugin.yaml` `runtime.entrypoint` with `npm run plugins:build`.
+### Plugins
 
-The released app ships without plugins. Users install them as `.zip` files from the Plugin Manager:
-`npm run plugins:build && npm run plugins:pack` writes one installable archive per plugin to
-`plugins/dist/<id>-<version>-<os>-<arch>.zip`. Model weights are not bundled; the plugin lists them
-under `assets:` and the user confirms the download in the Plugin Manager.
+No plugins live in this repository. Each one has its own repository (`Lambdasz/Aerial-Plugin-*`)
+with a **Build** workflow that tests it and, for a `v*` tag, attaches
+`<id>-<version>-<os>-<arch>.zip` for Linux, macOS and Windows to its release. The released app
+ships without plugins; users install the zips from the Plugin Manager. Model weights are not
+bundled; the plugin lists them under `assets:` and the user confirms the download in the Plugin
+Manager.
+
+To try a plugin while developing the app, install its zip from the Plugin Manager in
+`npm run tauri dev`. To work on a plugin, clone its repository; a new plugin starts from
+[Aerial-Plugin-Template](https://github.com/Lambdasz/Aerial-Plugin-Template). Plugins depend on
+`crates/aap-geo` through a git dependency pinned to a commit of this repository.
+
+`src-tauri/tests/fixtures/plugin-manifests/` holds copies of the Module 4, Module 5 and template
+manifests. The core's tests check that they still pass the manifest validator and the schema; copy a
+manifest there again when a plugin's contract changes.
 
 ### Generating Rust Documentation
 
@@ -200,7 +207,7 @@ Every push and pull request targeting `main` runs the [CI workflow](../.github/w
   (`npm run tauri build -- --no-bundle`) succeed on `ubuntu-24.04`.
 - **Build (Windows)**: the same build on `windows-latest`. It is informational and does not block a merge.
 
-Plugin crates under `plugins/` and the Vitest suite are not built or tested in CI.
+The Vitest suite is not run in CI. Plugins are built and tested by their own repositories' CI.
 
 The build jobs only run once both lint jobs pass. The CI workflow does not publish anything; releases
 are built by the **Release** workflow when a `v*` tag is pushed (see
@@ -242,10 +249,6 @@ are built by the **Release** workflow when a `v*` tag is pushed (see
 ├── LICENSE                       # GNU GPL v3.0 License
 ├── package.json                  # Node.js dependencies and scripts
 ├── package-lock.json             # Locked versions of npm dependencies
-├── plugins/                      # Analytical plugins (Module 2: Extension System), one plugin.yaml each
-│   ├── rgb-vegetation-detection/ # Vegetation detection plugin (Rust binary)
-│   ├── vegetation_coverage_analytics/ # Vegetation coverage + zonation plugin (Rust)
-│   └── template/                 # Canonical starter template for new plugins (Rust binary)
 ├── public/                       # Static assets served directly
 │   ├── tauri.svg
 │   └── vite.svg
@@ -253,8 +256,7 @@ are built by the **Release** workflow when a `v*` tag is pushed (see
 ├── packaging/                    # Linux desktop entry, AppStream metainfo and Flatpak packaging
 ├── scripts/                      # Repository tooling
 │   ├── bump-version.mjs          # Bumps every version field (`version:bump`)
-│   ├── gen_projection_golden.py  # Generates golden data for projection tests
-│   └── plugins.mjs               # Builds and packs every plugin (`plugins:build`, `plugins:pack`)
+│   └── gen_projection_golden.py  # Generates golden data for projection tests
 ├── schemas/                      # YAML schemas for plugin contracts
 │   ├── plugin.schema.yaml        # plugin.yaml manifest schema
 │   ├── execution_payload.schema.yaml

@@ -38,7 +38,7 @@ issue.
 - The capability/ACL configuration (`src-tauri/capabilities/default.json`) and how it's applied.
 - The plugin boundary (plugin `.zip` installation, subprocess execution, model weight downloads) and
   whether a failing or malicious plugin can affect the stability or security of the core app.
-- The plugins in this repository's `plugins/` directory.
+- The plugins published by the project in their own repositories (`Lambdasz/Aerial-Plugin-*`).
 - Handling of user-supplied imagery, project files, and any other untrusted input.
 
 **Out of scope:**
