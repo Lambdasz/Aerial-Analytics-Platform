@@ -4,10 +4,10 @@ manifest_version: 1
 metadata:
   id: "template-analysis-plugin"
   name: "Template Analysis Plugin"
-  version: "1.2.0"
+  version: "1.3.0"
   author: "Lambdasz"
   license: "GPL-3.0"
-  description: "Canonical Rust binary starter template for analytical plugins in the Aerial Analytics Platform. Returns sample metrics; disabled by default."
+  description: "Starter template for Aerial Analytics Platform plugins. Validates the request, reads the image and its ground footprint, and returns sample metrics; disabled by default."
   category: "vegetation"
   tags:
     - rgb
@@ -72,6 +72,21 @@ outputs:
       type: "integer"
       unit: "items"
       description: "Sample count controlled by example_boolean; replace with a real analysis count."
+    - key: "image_width_px"
+      label: "Image Width"
+      type: "integer"
+      unit: "px"
+      description: "Width of the analysed image."
+    - key: "image_height_px"
+      label: "Image Height"
+      type: "integer"
+      unit: "px"
+      description: "Height of the analysed image."
+    - key: "ground_area_m2"
+      label: "Ground Area"
+      type: "float"
+      unit: "m²"
+      description: "Ground area the image covers, from its bounds (image_bounds, AOI, metadata.bounds, or GPS + GSD). Missing when the bounds are unknown."
   artifacts: []
 
 execution:
@@ -110,5 +125,7 @@ examples:
     metrics:
       primary_metric: 50.0
       count_metric: 128
+      image_width_px: 4000
+      image_height_px: 3000
     artifacts: {}
     error: null

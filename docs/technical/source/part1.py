@@ -227,7 +227,6 @@ def chapter_technology():
         ["Distributable build", cin("npm run tauri build")],
         ["Frontend unit tests", cin("npm run test:unit")],
         ["Backend tests", cin("cargo test --manifest-path src-tauri/Cargo.toml")],
-        ["Plugin crate tests", cin("cargo test --manifest-path plugins/<dir>/Cargo.toml")],
         ["Rust API documentation", cin("cargo doc --manifest-path src-tauri/Cargo.toml "
                                                   "--document-private-items --open")],
     ], [26, 74])]
@@ -266,8 +265,9 @@ def chapter_repository():
     story += [P(
         "Two source roots matter: " + cin("src/") + " for the interface (55,656 lines of "
         "TypeScript and TSX) and " + cin("src-tauri/src/") + " for the core (85,990 lines "
-        "of Rust). The plugin crates under " + cin("plugins/") + " add 5,740 lines of "
-        "Rust and are separate compilation units.")]
+        "of Rust). The analysis plugins are not here: each lives in its own repository "
+        "(" + cin("Lambdasz/Aerial-Plugin-*") + ") and depends on " + cin("crates/aap-geo") +
+        " through a git dependency pinned to a commit of this one.")]
     story += [mk.code([
         "src/                     React interface",
         "  shell/                 AppShell, Sidebar, module registry, language switcher",
@@ -286,7 +286,6 @@ def chapter_repository():
         "  models/                Serde types that cross the IPC boundary",
         "  services/              Background task registry",
         "  map_controller.rs      One-line facade: pub use modules::module_03::*",
-        "plugins/                 One crate per plugin, each with plugin.yaml and src/",
         "schemas/                 YAML schemas for manifests, payloads and results",
         "docs/                    Module 3 documentation (en/ and id/), user guide, this reference",
     ])]
@@ -664,7 +663,7 @@ def chapter_plugins():
         "The core validates the request against the manifest. The five RGB plugins go further and "
         "repeat the check inside their own binary, against a " + cin("plugin.yaml") +
         " embedded at build time, because a plugin may also be invoked by hand or by a future caller. "
-        "Each of their crates carries an identical " + cin("src/contract_check.rs") +
+        "Each of their repositories carries an identical " + cin("src/contract_check.rs") +
         " and its " + cin("testdata") + " fixtures.")]
     story += [P(
         "The same duplication protects against damaged input. A JPEG whose picture is incomplete is "
@@ -672,8 +671,9 @@ def chapter_plugins():
         "progressive file must have delivered every coefficient to full precision by the end marker, "
         "so data cut short and given a fresh end marker fails. Lossless, hierarchical and "
         "arithmetic-coded files are refused outright rather than misread. The check is the same code "
-        "as " + cin("module_01/jpeg_integrity.rs") + ", and a test (" +
-        cin("plugin_copies_match_this_check") + ", run by CI) fails if the copies drift.")]
+        "as " + cin("module_01/jpeg_integrity.rs") + ". Since the plugins moved to their own "
+        "repositories nothing compares the copies automatically, so a change to the check is made in "
+        "every copy at once.")]
 
     story += [H2("Lifecycle and state")]
     story += [P(
@@ -716,8 +716,9 @@ def chapter_plugins():
 
     story += [H2("Writing a new plugin")]
     story += mk.steps([
-        "Copy " + cin("plugins/template/") + ". It is the canonical starter: a Python "
-        "plugin with a complete manifest, a healthcheck and a sample result.",
+        "Create a repository from " + cin("Lambdasz/Aerial-Plugin-Template") + ". It is the "
+        "canonical starter: a Rust plugin with a complete manifest, a healthcheck, the shared "
+        "contract check, " + cin("aap-geo") + " and a Build workflow that releases the zips.",
         "Set " + cin("metadata.id") + " to a kebab-case identifier; the directory name need "
         "not match, but the id must be unique because every result row is keyed by it.",
         "Declare the parameters you accept, with types, defaults and ranges. If the plugin ingests an "
@@ -725,8 +726,9 @@ def chapter_plugins():
         "Implement " + cin("--healthcheck") + " honestly, and the two-argument invocation "
         "to read the payload and write the result.",
         "Write artefacts into the output directory given by the payload, not next to the source image.",
-        "Add unit tests for the pure parts and a CLI test for the contract; then build and copy the "
-        "binary to the path in " + cin("runtime.entrypoint") + ".",
+        "Add unit tests for the pure parts and a CLI test for the contract; push a " + cin("v*") +
+        " tag that matches the manifest version, and the workflow attaches one zip per platform to "
+        "the release.",
         "Document the plugin's README with its build step and its parameters — a plugin that cannot be "
         "rebuilt by a stranger is not open-source ready.",
     ])

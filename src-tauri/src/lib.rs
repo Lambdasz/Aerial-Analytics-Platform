@@ -418,8 +418,8 @@
 //! - [`plugin_manager::lifecycle`] — ZIP installation, `plugin_state.yaml` persistence, and pure planners.
 //! - Single writable plugin root — both `.zip` installs and `plugin_state.yaml` live
 //!   in `<app-data-dir>/plugins/` ([`init_plugin_registry_from_dir`]) across both debug
-//!   and release builds; all plugins are user-installed via `.zip` packages
-//!   (`npm run plugins:pack` creates installable zips from `plugins/`).
+//!   and release builds; all plugins are user-installed via `.zip` packages,
+//!   released from each plugin's own repository (`Lambdasz/Aerial-Plugin-*`).
 //! - [`plugin_manager::assets`] — model weights and other large files a plugin lists under
 //!   `assets:` (https URL, SHA-256, size): downloaded only after the user confirms, as a
 //!   `PluginAssetDownload` background task, into `<app-data-dir>/plugin_assets/<id>/`,
@@ -517,27 +517,9 @@
 //! threshold. Footprints fall back to an assumed 60° HFOV when the app sends no
 //! GSD, so artefacts are georeferenced.
 //!
-//! ### Plugin Contract
-//!
-//! | Item | Value |
-//! |------|-------|
-//! | Architecture | Rust binary plugin (`plugins/rgb-vegetation-detection/`) |
-//! | Interface | `plugin.yaml` |
-//! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
-//! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, result YAML file on disk |
-//!
-//! Entrypoint:
-//!
-//! ```rust,ignore
-//! fn main() -> ExitCode { /* --healthcheck | --input / --output */ }
-//! ```
-//!
-//! **Status**: Implemented (`rgb-vegetation-detection`). ExG/ExR/VARI with
-//! configurable threshold, mask + overlay artefacts, unit tests. The build
-//! step copying `target/release/main` to `bin/` is documented in the plugin
-//! README.
+//! **Status**: Not in this repository. The plugin (`rgb-vegetation-detection`) lives in
+//! [`Lambdasz/Aerial-Plugin-RGB-Vegetation-Detection`](https://github.com/Lambdasz/Aerial-Plugin-RGB-Vegetation-Detection)
+//! and is installed as a plugin zip from the Plugin Manager.
 //!
 //! ---
 //!
@@ -547,27 +529,10 @@
 //! vegetated area (needs a GSD), low/medium/high classification, an N×N
 //! zonation layer, and per-plot coverage with average/highest/lowest ranking.
 //!
-//! ### Plugin Contract
-//!
-//! | Item | Value |
-//! |------|-------|
-//! | Architecture | Rust binary plugin (`plugins/vegetation_coverage_analytics/`) |
-//! | Interface | `plugin.yaml` |
-//! | Entrypoint | `bin/main` built from `src/main.rs` |
-//! | CLI | `--healthcheck` or `--input <payload.yaml> --output <result.yaml>` |
-//! | Execution | isolated subprocess via the Module 2 supervisor |
-//! | Progress | completion line on stdout, YAML result and GeoJSON/PNG artefacts on disk |
-//!
-//! Entrypoint:
-//!
-//! ```rust,ignore
-//! fn main() -> ExitCode { /* --healthcheck | --input / --output */ }
-//! ```
-//!
-//! **Status**: Implemented (`vegetation-coverage-analytics`): modular functional
-//! architecture (`types`, `indices`, `coverage`, `geo`, `zonation`, `plots`, `pipeline`),
-//! mask source `auto` (ExG/ExR/VARI, default) or `file` (Module 4 mask), zonation GeoJSON, plot
-//! comparison, unit tests. Artefacts carry WGS 84 bounds for the map.
+//! **Status**: Not in this repository. The plugin (`vegetation-coverage-analytics`) lives in
+//! [`Lambdasz/Aerial-Plugin-Vegetation-Coverage-Analytics`](https://github.com/Lambdasz/Aerial-Plugin-Vegetation-Coverage-Analytics)
+//! and is installed as a plugin zip from the Plugin Manager. It reuses the Module 4 plugin's
+//! vegetation mask (`consumes` in its `plugin.yaml`).
 //!
 //! ---
 //!

@@ -256,9 +256,8 @@ def chapter_module1():
         "The import planner, the pairing rules, the integrity checker and the schema migration are "
         "covered by unit tests; the command surface is exercised by " +
         cin("commands/e2e_tests.rs") + ", which drives the " + cin("*_impl") + " functions against a "
-        "temporary directory and a real SQLite file, with no Tauri runtime. The drift test " +
-        cin("plugin_copies_match_this_check") + " fails CI if the JPEG checker in the plugins diverges "
-        "from the core copy.")]
+        "temporary directory and a real SQLite file, with no Tauri runtime. The plugins keep their "
+        "own copy of the JPEG checker, which has to be changed together with the core's.")]
     return story
 
 
@@ -517,7 +516,7 @@ def chapter_module4():
 
     story += [H2("Contract and artefacts")]
     story += mk.bullets([
-        "Crate: " + cin("plugins/rgb-vegetation-detection/") + ", a Rust binary plugin with " +
+        "Repository: " + cin("Lambdasz/Aerial-Plugin-RGB-Vegetation-Detection") + ", a Rust binary plugin with " +
         cin("bin/main") + " as its entrypoint.",
         "Artefacts: the binary mask (PNG), the tinted overlay (PNG) and, when bounds are known, a "
         "GeoJSON footprint.",

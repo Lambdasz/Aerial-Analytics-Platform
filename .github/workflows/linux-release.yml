@@ -36,8 +36,8 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      # The app ships without plugins; users install plugin zips from the
-      # Plugin Manager (`npm run plugins:pack` builds them from this repo).
+      # The app ships without plugins; users install plugin zips, released
+      # from each plugin's own repository, from the Plugin Manager.
       - name: Build Debian and AppImage bundles
         run: npm run tauri build -- --bundles deb,appimage
 

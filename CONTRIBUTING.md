@@ -104,12 +104,12 @@ npm run format:rust
 Frontend unit tests use Vitest: run `npm run test:unit`, or one file with
 `npx vitest run src/modules/module-09/plotAnalytics.test.ts`. Rust tests use
 `cargo test --manifest-path src-tauri/Cargo.toml` and
-`cargo test --manifest-path crates/aap-geo/Cargo.toml`; a Rust plugin is tested with
-`cargo test --manifest-path plugins/<dir>/Cargo.toml`.
+`cargo test --manifest-path crates/aap-geo/Cargo.toml`. Plugins are tested in their own
+repositories.
 
 These four checks, plus `cargo test` for `src-tauri` and `crates/aap-geo`, and a Vite/Tauri build on
 Ubuntu, are enforced in CI (`.github/workflows/ci.yml`) on every push and pull request to `main`.
-Vitest and the plugin crates are not run by CI, so run them yourself when you touch tested code.
+Vitest is not run by CI, so run it yourself when you touch tested code.
 Bypassing the pre-commit hook (e.g. with `--no-verify`) only skips the local check; the PR will still
 fail CI if the gates don't pass.
 
@@ -151,11 +151,12 @@ belongs within that layout — keep both docs up to date as the layout evolves.
   functional programming is a stated project goal.
 - **New UI** → start inside `src/features/<feature>/`. Promote a component/hook to the shared
   `src/components/`, `src/hooks/`, `src/lib/`, or `src/types/` only once a second feature needs it.
-- **Analysis plugins live in `plugins/`**, each one its own crate with a `plugin.yaml`. The manager
-  that discovers, installs and runs them is `src-tauri/src/plugin_manager/`. Separate repositories
-  under the Lambdasz organisation mirror each plugin's source and publish its release `.zip`. A
-  failing plugin MUST NOT crash the core app, so all plugin execution MUST stay behind that
-  boundary.
+- **Analysis plugins live in their own repositories** (`Lambdasz/Aerial-Plugin-*`), never in this
+  one. Start a new plugin from
+  [Aerial-Plugin-Template](https://github.com/Lambdasz/Aerial-Plugin-Template); its README walks
+  through it. The manager that discovers, installs and runs plugins is
+  `src-tauri/src/plugin_manager/`. A failing plugin MUST NOT crash the core app, so all plugin
+  execution MUST stay behind that boundary.
 
 ## Keeping Docs in Sync
 
@@ -193,8 +194,7 @@ same without committing.
 After the bump PR is merged, push a `v<version>` tag. The **Release** workflow
 (`.github/workflows/linux-release.yml`) builds the `.deb`, `.AppImage`, the Windows installer and a universal macOS `.dmg` and
 attaches them to the GitHub Release; it fails if the tag does not match the app version. Plugin zips
-are built separately (`npm run plugins:pack`, or the manual **Build plugin zips** workflows for
-macOS and Windows).
+are released from each plugin's own repository.
 
 ## Reporting Bugs & Requesting Features
 

@@ -6,6 +6,11 @@
 //! new end marker) is rejected as `ImportError::DamagedImage`
 //! without a second read. Decoders would otherwise fill the missing area with
 //! grey and the plugins would measure that padding as if it were imagery.
+//!
+//! The RGB plugins (Modules 4 and 5, and the plugin template) build in their
+//! own repositories and carry this check verbatim in `src/contract_check.rs`,
+//! with the same `testdata/` fixtures. Change those copies together with
+//! this file.
 
 /// Checks that a JPEG holds a complete picture. Pure.
 ///
@@ -887,47 +892,6 @@ mod tests {
         assert!(check_jpeg(&data)
             .unwrap_err()
             .contains("cannot be verified"));
-    }
-
-    #[test]
-    fn plugin_copies_match_this_check() {
-        // The RGB plugins build on their own, so each carries a copy of this
-        // check in `src/contract_check.rs`. CI only tests this crate, so the
-        // copies are pinned here: identical to each other, containing this
-        // file's check verbatim, with the same fixtures.
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
-        let here = include_str!("jpeg_integrity.rs");
-        let start = here
-            .find("/// Checks that a JPEG holds a complete picture. Pure.")
-            .unwrap();
-        let end = here.find("\n#[cfg(test)]").unwrap();
-        let check = &here[start..end];
-        let plugins = ["rgb-vegetation-detection", "vegetation_coverage_analytics"];
-        let read = |path: std::path::PathBuf| {
-            std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-        };
-        let first = read(root.join(plugins[0]).join("src/contract_check.rs"));
-        for plugin in plugins {
-            let copy = read(root.join(plugin).join("src/contract_check.rs"));
-            assert!(
-                copy == first,
-                "{plugin}/src/contract_check.rs differs from {}",
-                plugins[0]
-            );
-            let text = String::from_utf8(copy).unwrap();
-            assert!(
-                text.contains(check),
-                "{plugin}/src/contract_check.rs does not contain jpeg_integrity.rs's check"
-            );
-            for (name, bytes) in [
-                ("progressive_half_green.jpg", PROGRESSIVE_HALF_GREEN),
-                ("progressive_restart_odd.jpg", PROGRESSIVE_RESTART_ODD),
-                ("sequential_restart.jpg", SEQUENTIAL_RESTART),
-            ] {
-                let fixture = read(root.join(plugin).join("testdata").join(name));
-                assert!(fixture == bytes, "{plugin}/testdata/{name} differs");
-            }
-        }
     }
 
     #[test]

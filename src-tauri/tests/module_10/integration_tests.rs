@@ -125,10 +125,11 @@ async fn auto_orchestrates_registered_plugins_reuses_cache_and_applies_min_area_
         ensure_plugins_for_session_pair, get_temporal_plugin_status_impl,
     };
 
-    let plugins_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("repo root")
-        .join("plugins");
+    // The plugins live in their own repositories; these are copies of their
+    // manifests, without binaries, so the run below stops after discovery
+    // unless real plugin folders are copied in.
+    let plugins_dir =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugin-manifests");
 
     let env = create_test_env();
     {
@@ -186,8 +187,8 @@ async fn auto_orchestrates_registered_plugins_reuses_cache_and_applies_min_area_
     assert!(m4.installed && m4.enabled);
     assert!(m5.installed && m5.enabled);
     if !m4.binary_present || !m5.binary_present {
-        // In CI environments where built-in plugin binaries are not compiled before `cargo test`,
-        // verifying auto-discovery of installed/enabled manifests is sufficient.
+        // The fixtures carry manifests only, so verifying auto-discovery of
+        // installed/enabled manifests is what this test can do here.
         return;
     }
     assert!(m4.ready);

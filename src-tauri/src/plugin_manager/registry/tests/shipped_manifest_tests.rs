@@ -1,5 +1,7 @@
-//! Keeps the shipped plugin manifests in line with `schemas/plugin.schema.yaml`
-//! where the runtime validator is more lenient than the schema.
+//! Keeps the published plugin manifests in line with `schemas/plugin.schema.yaml`
+//! where the runtime validator is more lenient than the schema. The plugins
+//! live in their own repositories; `src-tauri/tests/fixtures/plugin-manifests/`
+//! holds copies of their `plugin.yaml`.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -11,6 +13,10 @@ fn repo_root() -> PathBuf {
         .parent()
         .expect("src-tauri has a parent")
         .to_path_buf()
+}
+
+fn manifests_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugin-manifests")
 }
 
 fn yaml(path: &Path) -> Value {
@@ -32,7 +38,7 @@ fn shipped_layer_hints_use_schema_layer_types() {
         .collect();
 
     let mut checked = 0;
-    for entry in std::fs::read_dir(root.join("plugins")).expect("plugins dir") {
+    for entry in std::fs::read_dir(manifests_dir()).expect("plugin manifest fixtures") {
         let manifest_path = entry.expect("dir entry").path().join("plugin.yaml");
         if !manifest_path.is_file() {
             continue;
@@ -64,11 +70,10 @@ fn shipped_layer_hints_use_schema_layer_types() {
 fn shipped_manifests_validate_and_vegetation_consumers_declare_module4() {
     use super::super::parse_and_validate_plugin_yaml;
 
-    let root = repo_root();
     let mut validated = 0usize;
     let mut found_consumers = std::collections::BTreeSet::new();
 
-    for entry in std::fs::read_dir(root.join("plugins")).expect("plugins dir") {
+    for entry in std::fs::read_dir(manifests_dir()).expect("plugin manifest fixtures") {
         let manifest_path = entry.expect("dir entry").path().join("plugin.yaml");
         if !manifest_path.is_file() {
             continue;

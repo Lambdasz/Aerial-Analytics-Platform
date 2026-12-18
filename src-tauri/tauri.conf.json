@@ -4,7 +4,7 @@
   "version": "2.12.11",
   "identifier": "com.lambdasz.aerial-analytics-platform",
   "build": {
-    "beforeDevCommand": "node scripts/plugins.mjs build --if-missing && npm run dev",
+    "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"

@@ -438,16 +438,11 @@ story += [
     code(["git clone https://github.com/Lambdasz/Aerial-Analytics-Platform.git", "cd Aerial-Analytics-Platform"]),
     *steps(start=2, items=["Install the locked dependencies. Use " + code_inline("npm ci") + ", not " + code_inline("npm install") + ":"]),
     code(["npm ci"]),
-    *steps(start=3, items=["Build each analysis plugin and copy its program into the plugin's " + code_inline("bin")
-           + " folder. For example, for Vegetation Detection:"]),
-    code(["cargo build --release --manifest-path plugins/rgb-vegetation-detection/Cargo.toml",
-          "mkdir -p plugins/rgb-vegetation-detection/bin",
-          "cp plugins/rgb-vegetation-detection/target/release/main plugins/rgb-vegetation-detection/bin/main"]),
-    P("Do the same for " + code_inline("vegetation_coverage_analytics") + ". "
-      "The file name each plugin expects is given as " + code_inline("entrypoint") + " in its " + code_inline("plugin.yaml") + "."),
-    *steps(start=4, items=["Start the application. On the first run cargo downloads and compiles the Rust packages, which can take several minutes:"]),
+    *steps(start=3, items=["Start the application. On the first run cargo downloads and compiles the Rust packages, which can take several minutes:"]),
     code(["npm run tauri dev"]),
-    P("To produce an installable application instead, run " + code_inline("npm run tauri build") + "."),
+    P("To produce an installable application instead, run " + code_inline("npm run tauri build") + ". "
+      "The analysis plugins are not part of this repository: install their zips from the Plugin Manager, "
+      "with Install Plugin (section 4.1), downloaded from the releases of each plugin's own repository."),
     note("tip", code_inline("npm run dev") + " starts only the web interface without the Rust back end. Pages open, but "
          "nothing can be loaded or saved; use " + code_inline("npm run tauri dev") + " for real work."),
     H2("Where your data is stored"),

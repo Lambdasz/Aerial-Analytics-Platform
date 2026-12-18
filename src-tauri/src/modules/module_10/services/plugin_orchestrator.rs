@@ -244,7 +244,7 @@ fn evaluate_plugin_readiness(
     } else if !binary_present {
         (
             false,
-            Some("Plugin binary is missing. Run `npm run plugins:build` to compile built-in plugins.".to_string()),
+            Some("Plugin binary is missing. Reinstall the plugin zip built for this system from the Plugin Manager.".to_string()),
         )
     } else if !missing_assets.is_empty() {
         (

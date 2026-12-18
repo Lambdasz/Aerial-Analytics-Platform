@@ -223,9 +223,9 @@ def chapter_flow():
          "Plugin manager", cin("plugin_image_result, plugin_state.yaml")],
         ["3 Map explorer", "9", cin("module_03"), "The map itself", cin("aoi, annotation, layer, "
          "photo, sp_result")],
-        ["4 Vegetation detection", "10", cin("plugins/rgb-vegetation-detection"), "Map and plot "
+        ["4 Vegetation detection", "10", cin("Aerial-Plugin-RGB-Vegetation-Detection"), "Map and plot "
          "runs", "A published result row"],
-        ["5 Coverage analytics", "11", cin("plugins/vegetation_coverage_analytics"), "Same", "Same"],
+        ["5 Coverage analytics", "11", cin("Aerial-Plugin-Vegetation-Coverage-Analytics"), "Same", "Same"],
         ["9 Area & plot analytics", "12", cin("module_09") + ", " + cin("commands/plots"),
          "Plots tab", cin("plot, plot_indicator")],
         ["11 Dashboard & reporting", "13", cin("module_11") + ", " + cin("commands/dashboard"),
@@ -485,7 +485,7 @@ def appendices():
         [cin("<app-data>/map_storage/"), "directory", "Map files, " + cin(".app.lock") + ", " +
          cin("exports/")],
         [cin("<app-data>/plugin_runs/"), "directory", "Run folders, named " + cin("exec_<date>_<id>")],
-        [cin("plugins/plugin_state.yaml"), "file", "Enabled flags and parameter overrides"],
+        [cin("<app-data>/plugins/plugin_state.yaml"), "file", "Enabled flags and parameter overrides"],
         [cin("schemas/plugin.schema.yaml"), "file", "Manifest contract"],
         [cin("schemas/execution_payload.schema.yaml"), "file", "What a plugin receives"],
         [cin("schemas/execution_result.schema.yaml"), "file", "What a plugin must return"],
