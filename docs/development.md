@@ -185,6 +185,8 @@ cargo doc --manifest-path src-tauri/Cargo.toml --document-private-items --open
 - `--document-private-items` includes private functions, structs, and modules (useful during development).
 - Output is written to `src-tauri/target/doc/aerial_analytics_platform_lib/index.html`.
 - CI does not build or publish rustdoc — this is a local-only tool.
+- Every public item needs a `///` doc comment. `src-tauri` and `crates/aap-geo` set `#![warn(missing_docs)]` and CI runs Clippy on them with `-D warnings`, so a missing comment fails the build.
+- `cargo doc --manifest-path src-tauri/Cargo.toml --no-deps` should print no warnings. Name a private item in backticks rather than as an intra-doc link.
 
 ## Continuous Integration
 

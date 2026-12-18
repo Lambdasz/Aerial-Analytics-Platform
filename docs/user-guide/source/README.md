@@ -18,10 +18,26 @@ python3 -m venv /tmp/aap-guide-venv
 
 ## Current state
 
-The committed PDF is edition 1.3. This source already carries the edition 1.4 cover and imprint:
-the series line, the current commit, the GPL-3.0 licence and the edition number.
+The committed PDF is edition 1.4 (version 2.12.8, commit `db426d0`), in the English interface
+throughout. It covers the batch Run Plugin dialog, background tasks, areas of interest, plots
+and the export preview. Drone profiles and plot promotion still have no section of their own.
 
-The screenshot set is not in the repository, so edition 1.4 cannot be rebuilt yet. It also needs
-the new sections for drone profiles, background tasks, plot promotion and the export preview,
-written against the shots taken from the running app. The figure names in `build.py` are the list
-of files the build expects.
+## Taking the screenshots
+
+The screenshot set is not in the repository. It was taken headless, with no screen or clicks
+from a person:
+
+- `Xvfb :99 -screen 0 1200x800x24`, then `npx vite --port 1420` and the debug build of the app
+  with `DISPLAY=:99`.
+- Point `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` at a scratch folder, so the app
+  starts with an empty database and never touches your own data.
+- Run the app inside `dbus-run-session` with its own `xdg-desktop-portal` and
+  `xdg-desktop-portal-gtk`, so the file dialogs open on `:99` and not on your desktop.
+- Drive the app with XTEST input (for example python-xlib) and capture with
+  `import -display :99 -window root <name>.png`.
+- The photographs are six JPEGs from the OpenDroneMap `odm_data_aukerman` dataset
+  (DSC00229–DSC00235, without DSC00231). `m4_result.png` is composed from DSC00235 and the
+  vegetation mask the RGB plugin wrote for it (ExG, threshold 0.10).
+
+The figure names in `build.py` are the list of files the build expects. Figures with numbered
+markers or crops use pixel positions in the 1200×800 shots, so check them when the layout changes.

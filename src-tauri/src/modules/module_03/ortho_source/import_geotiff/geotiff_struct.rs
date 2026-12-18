@@ -7,20 +7,30 @@ use super::super::ortho_metadata_struct::TiffTechnicalDetails;
 /// Summary of a GeoTIFF file header after initial validation.
 #[derive(Debug, Clone)]
 pub struct GeoTiffHeaderSummary {
+    /// Width in pixels.
     pub width: u32,
+    /// Height in pixels.
     pub height: u32,
+    /// Bits per sample.
     pub bit_depth: u32,
+    /// Name of the compression scheme.
     pub compression_name: String,
+    /// Whether the image has an alpha band.
     pub has_alpha: bool,
+    /// Value that marks missing data, if set.
     pub nodata_value: Option<f64>,
+    /// Whether 0 is drawn as white.
     pub is_min_is_white: bool,
 }
 
 /// Georeferencing information extracted from GeoTIFF tags.
 #[derive(Debug, Clone)]
 pub struct GeoTiffGeoreference {
+    /// EPSG code of the coordinate system.
     pub crs_code: u32,
+    /// Name of the coordinate system.
     pub crs_string: String,
+    /// Corners of the image: `[[south, west], [north, east]]`.
     pub bounds: [[f64; 2]; 2],
 }
 

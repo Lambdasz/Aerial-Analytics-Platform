@@ -4,7 +4,7 @@
 //! All functions here are deterministic and touch neither SQLite nor the filesystem:
 //! - [`normalize_scope_query`]: normalizes raw IPC query arguments.
 //! - [`resolve_persisted_scope`]: preserves `(project_id, session_id)` ownership on edit.
-//! - [`should_include_scoped_entity`]: determines whether a single entity row matches the active scope.
+//! - `should_include_scoped_entity`: determines whether a single entity row matches the active scope.
 //! - [`filter_scoped_entities`]: lazily filters an entity collection using iterator combinators.
 
 use std::collections::HashSet;

@@ -12,10 +12,15 @@ use crate::modules::module_10::analysis::tree_count::TreeCountChange;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangeVisualization {
+    /// Path of the "before" image.
     pub before_image_path: String,
+    /// Path of the "after" image.
     pub after_image_path: String,
+    /// Land-cover changes per location.
     pub land_cover: Vec<LandCoverChange>,
+    /// Tree count changes per location.
     pub tree_count: Vec<TreeCountChange>,
+    /// Vegetation coverage change, if measured.
     pub vegetation: Option<VegetationCoverageChange>,
 }
 
@@ -40,8 +45,11 @@ pub fn build_change_visualization(
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AnalysisSummary {
+    /// One readable line per land-cover change.
     pub land_cover_changes: Vec<String>,
+    /// One readable line per tree count change.
     pub tree_count_changes: Vec<String>,
+    /// Readable line for the vegetation coverage change, if measured.
     pub vegetation_change: Option<String>,
 }
 

@@ -18,29 +18,53 @@ use crate::modules::module_03::orm_schema::{import_job, ortho_image};
 #[diesel(table_name = ortho_image)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct OrthoImageRow {
+    /// Image id.
     pub id: String,
+    /// Owning project id.
     pub project_id: Option<String>,
+    /// Owning flight session id.
     pub session_id: Option<String>,
+    /// Version of the stored record layout.
     pub schema_version: i32,
+    /// File name.
     pub filename: String,
+    /// Category of the image.
     pub category: String,
+    /// File extension.
     pub extension: String,
+    /// Path of the file.
     pub file_path: String,
+    /// Path of the generated thumbnail.
     pub thumbnail_url: Option<String>,
+    /// Size in bytes.
     pub size_bytes: i64,
+    /// Size of the display copy in bytes.
     pub display_size_bytes: Option<i64>,
+    /// Width in pixels.
     pub width: Option<i64>,
+    /// Height in pixels.
     pub height: Option<i64>,
+    /// Width of the display copy in pixels.
     pub display_width: Option<i64>,
+    /// Height of the display copy in pixels.
     pub display_height: Option<i64>,
+    /// Southern bound in degrees latitude.
     pub bounds_south: Option<f64>,
+    /// Western bound in degrees longitude.
     pub bounds_west: Option<f64>,
+    /// Northern bound in degrees latitude.
     pub bounds_north: Option<f64>,
+    /// Eastern bound in degrees longitude.
     pub bounds_east: Option<f64>,
+    /// Width divided by height.
     pub aspect_ratio: Option<f64>,
+    /// Import warnings, as JSON.
     pub warnings: Option<String>,
+    /// Technical metadata read from the file (JSON).
     pub technical_metadata: Option<String>,
+    /// Import time (RFC 3339 text).
     pub imported_at: String,
+    /// Last update time (RFC 3339 text).
     pub updated_at: Option<String>,
 }
 
@@ -49,14 +73,23 @@ pub struct OrthoImageRow {
 #[diesel(table_name = import_job)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct ImportJobRow {
+    /// Primary key of the import job.
     pub job_id: String,
+    /// Job status.
     pub status: String,
+    /// Current stage of the import.
     pub stage: String,
+    /// Progress from 0 to 100.
     pub progress_percent: f64,
+    /// Readable progress message.
     pub message: String,
+    /// Error message, if the job failed.
     pub error: Option<String>,
+    /// Id of the imported image once the job has finished.
     pub result_image_id: Option<String>,
+    /// Creation time (RFC 3339 text).
     pub created_at: String,
+    /// Last update time (RFC 3339 text).
     pub updated_at: String,
 }
 

@@ -52,17 +52,29 @@ const MODULE10_PLUGIN_SPECS: [(&str, &str); 4] = [
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TemporalPluginItemStatus {
+    /// Plugin id.
     pub plugin_id: String,
+    /// Plugin name.
     pub name: String,
+    /// What the plugin contributes to the comparison.
     pub role: String,
+    /// Whether the plugin is installed.
     pub installed: bool,
+    /// Whether the plugin is enabled.
     pub enabled: bool,
+    /// Whether the plugin's program file exists.
     pub binary_present: bool,
+    /// Result of the last health check.
     pub health_status: String,
+    /// Model files the plugin still needs to download.
     pub missing_assets: Vec<String>,
+    /// Whether the plugin can run now.
     pub ready: bool,
+    /// Whether a result for the baseline image is already stored.
     pub cached_before: bool,
+    /// Whether a result for the comparison image is already stored.
     pub cached_after: bool,
+    /// Why the plugin is not ready, if it is not.
     pub reason: Option<String>,
 }
 
@@ -70,16 +82,22 @@ pub struct TemporalPluginItemStatus {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TemporalPluginStatusReport {
+    /// Status of each upstream plugin.
     pub plugins: Vec<TemporalPluginItemStatus>,
+    /// Baseline image the status refers to, if any.
     pub before_image_id: Option<String>,
+    /// Comparison image the status refers to, if any.
     pub after_image_id: Option<String>,
 }
 
 /// Summary of one auto-orchestration pass over a session pair.
 #[derive(Debug, Clone, Default)]
 pub struct OrchestrationSummary {
+    /// Plugins that were run.
     pub executed: Vec<String>,
+    /// Plugins whose stored results were reused.
     pub reused: Vec<String>,
+    /// Plugins that were skipped, with the reason.
     pub skipped: Vec<(String, String)>,
 }
 

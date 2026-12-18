@@ -26,14 +26,19 @@ pub struct ExecutionTarget {
 /// Matches the `execution_payload.schema.yaml` canonical schema.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExecutionPayload {
+    /// Id of the plugin run that produced the value.
     pub execution_id: String,
+    /// Owning flight session id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
     /// Absolute path to the sandboxed output directory.
     pub output_dir: String,
+    /// What the run analyses.
     pub target: ExecutionTarget,
+    /// Area of interest as GeoJSON, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub aoi: Option<serde_json::Value>,
+    /// Run parameters by name.
     pub parameters: HashMap<String, serde_json::Value>,
 }
 

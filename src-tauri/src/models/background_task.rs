@@ -29,6 +29,7 @@ pub enum TaskKind {
 pub enum TaskState {
     /// Registered, not started yet.
     Queued,
+    /// Started and still working.
     Running,
     /// Finished and everything worked.
     Done,
@@ -52,14 +53,21 @@ impl TaskState {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskSnapshot {
+    /// Task id.
     pub id: String,
+    /// What kind of work the task does.
     pub kind: TaskKind,
+    /// Title shown in the task list.
     pub title: String,
+    /// Owning flight session id.
     pub session_id: String,
+    /// Session name.
     pub session_name: String,
+    /// Current state.
     pub state: TaskState,
     /// Items finished so far.
     pub done: usize,
+    /// Number of steps in the task.
     pub total: usize,
     /// Finished items that produced no result (for blur scoring: too small or
     /// undecodable).

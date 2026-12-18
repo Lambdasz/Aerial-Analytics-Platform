@@ -51,7 +51,10 @@ pub fn asset_statuses(plugin_id: &str, assets: &[PluginAsset]) -> Vec<AssetStatu
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DownloadOutcome {
     /// Every missing asset is now on disk and verified.
-    Done { files: usize },
+    Done {
+        /// Number of files downloaded.
+        files: usize,
+    },
     /// The user cancelled; the partial file was removed.
     Cancelled,
 }

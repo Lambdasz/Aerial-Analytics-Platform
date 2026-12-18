@@ -762,6 +762,8 @@
 //! when the underlying modules have no data (e.g. a project with a single
 //! observation date produces no temporal comparison).
 
+#![warn(missing_docs)]
+
 mod commands;
 pub mod map_controller;
 pub mod modules;
@@ -993,6 +995,7 @@ pub(crate) fn run_library_sweep(
     import_io::cleanup_orphaned_copies_older_than(&referenced, &known_scopes, root, min_age)
 }
 
+/// Builds the Tauri application, registers every command and runs it until the window closes.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()

@@ -70,8 +70,11 @@ const SOF_OFFSET_COMPONENTS: usize = 9;
 pub enum JpegHeaderProbe {
     /// SOF marker found (`(is_progressive, width, height)`).
     Found {
+        /// Whether the JPEG is progressive.
         is_progressive: bool,
+        /// Width in pixels.
         width: u32,
+        /// Height in pixels.
         height: u32,
     },
     /// Initial 128 KB buffer did not contain an SOF marker (requires dimension fallback).

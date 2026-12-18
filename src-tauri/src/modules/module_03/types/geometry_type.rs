@@ -9,7 +9,19 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(tag = "type")]
 pub enum SpatialGeometry {
-    Point { coordinates: Vec<f64> },
-    Polygon { coordinates: Vec<Vec<Vec<f64>>> },
-    LineString { coordinates: Vec<Vec<f64>> },
+    /// A single position.
+    Point {
+        /// `[longitude, latitude]`.
+        coordinates: Vec<f64>,
+    },
+    /// An area with an outer ring and optional holes.
+    Polygon {
+        /// Rings of `[longitude, latitude]` positions.
+        coordinates: Vec<Vec<Vec<f64>>>,
+    },
+    /// A line through several positions.
+    LineString {
+        /// `[longitude, latitude]` positions in order.
+        coordinates: Vec<Vec<f64>>,
+    },
 }

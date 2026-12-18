@@ -58,7 +58,9 @@ type ArtifactKey = (String, String);
 /// An artifact file a producer wrote.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArtifactFile {
+    /// Path of the file.
     pub file_path: String,
+    /// File format.
     pub format: String,
 }
 
@@ -67,7 +69,9 @@ pub struct ArtifactFile {
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProducedRun {
+    /// Id of the plugin that produced the value.
     pub plugin_id: String,
+    /// Outputs of the run, as JSON.
     #[serde(default)]
     pub artifacts: Value,
 }
@@ -86,9 +90,13 @@ pub enum ArtifactOrigin {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChainInput {
+    /// Id of the plugin that produced the output.
     pub producer_id: String,
+    /// Name of the output.
     pub artifact: String,
+    /// Path of the file.
     pub file_path: String,
+    /// Where the output came from.
     pub origin: ArtifactOrigin,
 }
 
@@ -102,16 +110,23 @@ pub struct ChainInput {
 pub enum MaskChainStep {
     /// Run the consumer with these extra parameters (empty without rules).
     Ready {
+        /// Extra parameters for the consumer.
         parameters: Map<String, Value>,
+        /// Upstream outputs the parameters point to.
         inputs: Vec<ChainInput>,
     },
     /// Run this producer on the whole photo first, then ask again.
     RunProducer {
+        /// Id of the plugin to run.
         producer_id: String,
+        /// Name of the output it must produce.
         artifact: String,
     },
     /// The consumer cannot run on this photo.
-    Blocked { reason: String },
+    Blocked {
+        /// Why it cannot run.
+        reason: String,
+    },
 }
 
 /// Everything a rule can be resolved from, already checked on disk.

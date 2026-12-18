@@ -20,6 +20,7 @@ use super::orm_schema::{
 // ── Enum Formatting Impls ────────────────────────────────────────────────────
 
 impl SqliteType {
+    /// SQL keyword for the column type.
     pub const fn as_sql(self) -> &'static str {
         match self {
             Self::Text => "TEXT",
@@ -30,6 +31,7 @@ impl SqliteType {
 }
 
 impl OnDelete {
+    /// SQL clause for the delete action.
     pub const fn as_sql(self) -> &'static str {
         match self {
             Self::Cascade => "CASCADE",
@@ -39,6 +41,7 @@ impl OnDelete {
 }
 
 impl SqlDefault {
+    /// `DEFAULT` clause for the value.
     pub fn to_sql(self) -> String {
         match self {
             Self::Integer(v) => format!("DEFAULT {v}"),
@@ -185,6 +188,7 @@ impl<C> Col<C> {
 }
 
 impl<T: DieselTableName> TableDef<T> {
+    /// Starts an empty table definition for a Diesel table.
     pub fn new(_table: T) -> Self {
         Self {
             columns: Vec::new(),
@@ -217,6 +221,7 @@ impl<T: DieselTableName> TableDef<T> {
 }
 
 impl<T: DieselTableName> IndexDef<T> {
+    /// Starts an index definition with the given name on a Diesel table.
     pub fn new(name: &'static str, _table: T) -> Self {
         Self {
             name,

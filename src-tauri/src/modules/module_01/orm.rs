@@ -35,6 +35,7 @@ pub struct SessionStore {
 }
 
 impl SessionStore {
+    /// Creates a store backed by the SQLite file at `path`.
     pub fn new(path: PathBuf) -> Self {
         Self {
             path,

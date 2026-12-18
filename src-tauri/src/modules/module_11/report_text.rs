@@ -12,8 +12,10 @@
 /// Language of the generated report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ReportLang {
+    /// English.
     #[default]
     En,
+    /// Indonesian.
     Id,
 }
 
@@ -41,62 +43,117 @@ impl ReportLang {
 pub struct ReportText {
     /// `lang` attribute of the `<html>` element.
     pub html_lang: &'static str,
+    /// Report text (English: "Aerial Analytics Report").
     pub title_prefix: &'static str,
+    /// Report text (English: "Project").
     pub project: &'static str,
+    /// Report text (English: "generated").
     pub generated: &'static str,
+    /// Report text (English: "summary of stored results").
     pub stored_summary: &'static str,
+    /// Summary card label (English: "Sessions").
     pub card_sessions: &'static str,
+    /// Summary card label (English: "Images").
     pub card_images: &'static str,
+    /// Summary card label (English: "with GPS coordinates").
     pub card_geotagged: &'static str,
+    /// Summary card label (English: "Plots").
     pub card_plots: &'static str,
+    /// Summary card label (English: "Plugin results").
     pub card_plugin_results: &'static str,
+    /// Summary card label (English: "images").
     pub card_images_short: &'static str,
+    /// Summary card label (English: "plots").
     pub card_plots_short: &'static str,
+    /// Summary card label (English: "Latest comparison").
     pub card_latest_comparison: &'static str,
+    /// Placeholder shown when there is no data (English: "no comparison yet").
     pub no_comparison: &'static str,
+    /// Section heading (English: "Plot boundary map").
     pub section_plot_map: &'static str,
+    /// Section heading (English: "Indicator aggregates").
     pub section_aggregates: &'static str,
+    /// Section heading (English: "Plots and their indicators").
     pub section_plot_indicators: &'static str,
+    /// Section heading (English: "Plugin usage").
     pub section_plugin_usage: &'static str,
+    /// Section heading (English: "Temporal comparisons").
     pub section_comparisons: &'static str,
+    /// Section heading (English: "Plugin results").
     pub section_results: &'static str,
+    /// Section heading (English: "Image metadata and quality").
     pub section_image_metadata: &'static str,
+    /// Table column heading (English: "Indicator").
     pub col_indicator: &'static str,
+    /// Table column heading (English: "Unit").
     pub col_unit: &'static str,
+    /// Table column heading (English: "Plot").
     pub col_plot: &'static str,
+    /// Table column heading (English: "Min").
     pub col_min: &'static str,
+    /// Table column heading (English: "Mean").
     pub col_mean: &'static str,
+    /// Table column heading (English: "Max").
     pub col_max: &'static str,
+    /// Table column heading (English: "Plugin").
     pub col_plugin: &'static str,
+    /// Table column heading (English: "Value").
     pub col_value: &'static str,
+    /// Table column heading (English: "Recorded").
     pub col_recorded: &'static str,
+    /// Table column heading (English: "Images").
     pub col_images: &'static str,
+    /// Table column heading (English: "Last run").
     pub col_last_run: &'static str,
+    /// Table column heading (English: "Period").
     pub col_period: &'static str,
+    /// Table column heading (English: "Interval").
     pub col_interval: &'static str,
+    /// Table column heading (English: "Coverage").
     pub col_coverage: &'static str,
+    /// Table column heading (English: "Delta").
     pub col_delta: &'static str,
+    /// Table column heading (English: "Level").
     pub col_level: &'static str,
+    /// Table column heading (English: "Metric").
     pub col_metric: &'static str,
+    /// Table column heading (English: "Target").
     pub col_target: &'static str,
+    /// Table column heading (English: "Session").
     pub col_session: &'static str,
+    /// Table column heading (English: "Image").
     pub col_image: &'static str,
+    /// Table column heading (English: "GPS (lat, lon)").
     pub col_gps: &'static str,
+    /// Table column heading (English: "Altitude (m)").
     pub col_altitude: &'static str,
+    /// Table column heading (English: "GSD (m/px)").
     pub col_gsd: &'static str,
+    /// Table column heading (English: "Sharpness").
     pub col_sharpness: &'static str,
+    /// Table column heading (English: "Exposure").
     pub col_exposure: &'static str,
+    /// Image quality label (English: "sharp").
     pub quality_sharp: &'static str,
+    /// Image quality label (English: "blurry").
     pub quality_blurry: &'static str,
+    /// Placeholder shown when there is no data (English: "No imported images yet.").
     pub no_images_data: &'static str,
+    /// Placeholder shown when there is no data (English: "No indicator data yet.").
     pub no_indicator_data: &'static str,
+    /// Placeholder shown when there is no data (English: "No plot boundaries to map yet.").
     pub no_plot_boundaries: &'static str,
+    /// Report text (English: "Plot boundary map").
     pub plot_map_label: &'static str,
     /// Suffix after the interval number, e.g. `31 days`.
     pub days: &'static str,
+    /// Change level label (English: "low").
     pub level_low: &'static str,
+    /// Change level label (English: "medium").
     pub level_medium: &'static str,
+    /// Change level label (English: "high").
     pub level_high: &'static str,
+    /// Footer line naming the application and the modules the data comes from.
     pub footer: &'static str,
 }
 
@@ -113,6 +170,7 @@ impl ReportText {
     }
 }
 
+/// English report wording.
 pub static EN: ReportText = ReportText {
     html_lang: "en",
     title_prefix: "Aerial Analytics Report",
@@ -174,6 +232,7 @@ pub static EN: ReportText = ReportText {
              sessions, Module 4-8 plugin results, Module 9 plots, and Module 10 comparisons.",
 };
 
+/// Indonesian report wording.
 pub static ID: ReportText = ReportText {
     html_lang: "id",
     title_prefix: "Laporan Aerial Analytics",

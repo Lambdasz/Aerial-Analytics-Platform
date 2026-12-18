@@ -51,15 +51,28 @@ use crate::services::background_tasks::BackgroundTasks;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum BatchTargetScope {
-    Project { project_id: Uuid },
-    Session { session_id: Uuid },
-    Image { image_id: Uuid },
+    /// Every analysable image of a project.
+    Project {
+        /// Project id.
+        project_id: Uuid,
+    },
+    /// Every analysable image of a session.
+    Session {
+        /// Session id.
+        session_id: Uuid,
+    },
+    /// One image.
+    Image {
+        /// Image id.
+        image_id: Uuid,
+    },
 }
 
 /// Request payload accepted by `start_plugin_batch`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartPluginBatchRequest {
+    /// Which images the batch covers.
     pub scope: BatchTargetScope,
     /// Optional subset of enabled plugin IDs. When `None` or empty, all enabled
     /// plugins in the registry are selected.
@@ -70,43 +83,66 @@ pub struct StartPluginBatchRequest {
 /// One flight session and its stored images fed into [`plan_batch_work`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlannedSessionImages {
+    /// Owning flight session id.
     pub session_id: Uuid,
+    /// Session name.
     pub session_name: String,
+    /// Images of the session.
     pub images: Vec<Image>,
 }
 
 /// Lightweight plugin descriptor resolved for a batch plan.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlannedPlugin {
+    /// Plugin id.
     pub id: String,
+    /// Plugin name.
     pub name: String,
+    /// Outputs of other plugins this plugin reads.
     pub consumes: Vec<PluginArtifactConsumption>,
 }
 
 /// Single `(image, plugin)` execution step in a [`BatchPlan`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct BatchWorkItem {
+    /// Owning flight session id.
     pub session_id: Uuid,
+    /// Session name.
     pub session_name: String,
+    /// Id of the analysed image.
     pub image_id: Uuid,
+    /// Path of the image.
     pub image_path: String,
+    /// File name.
     pub file_name: String,
+    /// MIME type of the file.
     pub mime_type: String,
+    /// Id of the plugin that produced the value.
     pub plugin_id: String,
+    /// Plugin name.
     pub plugin_name: String,
+    /// Camera footprint of the photo, if it can be computed.
     pub photo_frame: Option<PhotoFrame>,
+    /// Outputs of other plugins this run reads.
     pub consumes: Vec<PluginArtifactConsumption>,
 }
 
 /// Pure, fully expanded execution plan produced by [`plan_batch_work`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct BatchPlan {
+    /// Stable key of the scope, used to find an earlier batch.
     pub scope_key: String,
+    /// Readable name of the scope.
     pub scope_label: String,
+    /// Title shown for the batch.
     pub title: String,
+    /// One work item per plugin and image.
     pub items: Vec<BatchWorkItem>,
+    /// Number of DNG files left out because they have no JPEG sibling.
     pub skipped_dngs: usize,
+    /// Number of images that can be analysed.
     pub analysable_image_count: usize,
+    /// Number of plugins in the batch.
     pub plugin_count: usize,
     pub(crate) stored_artifacts: HashMap<(Uuid, String, String), VerifiedArtifactRef>,
 }

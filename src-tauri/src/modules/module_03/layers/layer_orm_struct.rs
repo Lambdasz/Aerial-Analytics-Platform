@@ -10,17 +10,29 @@ use crate::modules::module_03::orm_schema::layer;
 #[diesel(table_name = layer)]
 #[diesel(check_for_backend(diesel::sqlite::Sqlite))]
 pub struct LayerRow {
+    /// Layer id.
     pub id: String,
+    /// Owning project id.
     pub project_id: Option<String>,
+    /// Owning flight session id.
     pub session_id: Option<String>,
+    /// Layer name.
     pub name: String,
+    /// Layer group shown in the layer panel.
     pub category: String,
+    /// 1 when the layer is shown.
     pub is_visible: i32,
+    /// Opacity from 0 to 1.
     pub opacity: f64,
+    /// Drawing order; higher values are drawn on top.
     pub z_index: i64,
+    /// Kind of record the layer comes from, if any.
     pub source_type: Option<String>,
+    /// Id of the record the layer comes from, if any.
     pub source_id: Option<String>,
+    /// Creation time (RFC 3339 text).
     pub created_at: String,
+    /// Last update time (RFC 3339 text).
     pub updated_at: String,
 }
 

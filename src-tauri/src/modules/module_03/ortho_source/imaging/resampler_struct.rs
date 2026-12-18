@@ -5,8 +5,11 @@ use std::collections::VecDeque;
 /// Image format channel configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelCount {
+    /// One channel.
     Gray = 1,
+    /// Three channels.
     Rgb = 3,
+    /// Four channels.
     Rgba = 4,
 }
 
@@ -20,13 +23,16 @@ impl ChannelCount {
 /// Horizontal contribution of an input pixel to a given output pixel.
 #[derive(Debug, Clone, Copy)]
 pub struct HorizContribution {
+    /// Source column.
     pub in_x: usize,
+    /// Weight of that column.
     pub weight: f64,
 }
 
 /// Horizontal mapping for a single output column.
 #[derive(Debug, Clone)]
 pub struct ColMapping {
+    /// Source columns that make up one output column.
     pub contributions: Vec<HorizContribution>,
 }
 
@@ -63,8 +69,11 @@ pub(super) struct VerticalRowWindow {
 /// Final resampled image output.
 #[derive(Debug, Clone)]
 pub struct ResampledImage {
+    /// Width in pixels.
     pub width: u32,
+    /// Height in pixels.
     pub height: u32,
+    /// Pixel bytes, row by row.
     pub data: Vec<u8>,
 }
 

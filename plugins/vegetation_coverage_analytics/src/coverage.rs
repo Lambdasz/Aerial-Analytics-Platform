@@ -80,8 +80,11 @@ pub fn classify_coverage(
 /// GeoJSON style properties (fill hex, fill opacity, stroke hex) for a coverage class.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClassificationStyle {
+    /// Fill colour.
     pub fill: &'static str,
+    /// Fill opacity from 0 to 1.
     pub fill_opacity: f64,
+    /// Outline colour.
     pub stroke: &'static str,
 }
 

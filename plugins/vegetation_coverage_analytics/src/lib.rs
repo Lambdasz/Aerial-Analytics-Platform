@@ -21,6 +21,8 @@
 //! - `plots`: Per-plot masking, indicators, and ranking.
 //! - `pipeline`: Async I/O edges, payload parsing, and output writing.
 
+#![warn(missing_docs)]
+
 pub mod contract_check;
 pub mod coverage;
 pub mod geo;

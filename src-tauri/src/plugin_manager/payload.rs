@@ -19,10 +19,15 @@ use std::path::{Path, PathBuf};
 /// Retained as a compatibility contract for Module 1 (`commands::import`, `modules::module_01`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ImageMetadata {
+    /// Path of the image.
     pub path: String,
+    /// Whether the image has GPS coordinates.
     pub has_gps: bool,
+    /// Width in pixels.
     pub width: u32,
+    /// Height in pixels.
     pub height: u32,
+    /// Image format.
     pub format: String,
 }
 
@@ -64,23 +69,31 @@ impl From<ImageMetadata> for crate::plugin_manager::models::ExecutionTarget {
 /// Area of Interest (AOI) geospatial geometry definition (RFC 7946 GeoJSON).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Aoi {
+    /// Area of interest as GeoJSON.
     pub geojson: serde_json::Value,
 }
 
 /// Execution input payload written to `payload.yaml` for plugin execution.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ExecutionPayload {
+    /// Id of the plugin that produced the value.
     pub plugin_id: String,
+    /// The image to analyse.
     pub image: ImageMetadata,
+    /// Area of interest, if any.
     pub aoi: Option<Aoi>,
+    /// Run parameters.
     pub parameters: serde_json::Value,
+    /// Folder the plugin writes its outputs to.
     pub output_dir: String,
 }
 
 /// Input constraints and requirements defined by the plugin for pre-flight verification.
 #[derive(Debug, Deserialize)]
 pub struct InputsRequirement {
+    /// Whether GPS is required.
     pub require_gps: Option<bool>,
+    /// Allowed image formats, if restricted.
     pub allowed_formats: Option<Vec<String>>,
 }
 
