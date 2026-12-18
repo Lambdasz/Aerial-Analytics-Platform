@@ -99,7 +99,7 @@ def use_case_diagram():
         d.text((85, 405), "Analyst", fill=NAVY, font=_font(27, True))
         cases = ["Organise projects, images and sessions", "Explore images, AOIs and plots on the map",
                  "Configure and execute analysis plugins", "Review and publish analysis results",
-                 "Compare dates and export dashboard outputs"]
+                 "Review the dashboard and export outputs"]
         ys = [150, 230, 310, 390, 470]
         for y, label in zip(ys, cases):
             d.ellipse((550, y, 1330, y + 58), fill="#f3f0e8", outline=NAVY, width=3)
@@ -119,7 +119,7 @@ def data_flow_diagram():
             ("Project context", "Project · session · AOI / plot"),
             ("Plugin job", "Module 2 validates and supervises"),
             ("Published result", "Metrics in SQLite · files by path"),
-            ("Analysis views", "Plots · temporal comparison · dashboard"),
+            ("Analysis views", "Plots · dashboard"),
         ]
         x0, gap, bw = 30, 25, 270
         y = 110

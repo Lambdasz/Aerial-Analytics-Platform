@@ -41,7 +41,7 @@ Every user-initiated mutation follows a strict unidirectional data flow to prese
 
 ## 2. Spatial Result Layer Rendering Pipeline
 
-Spatial analysis results (vegetation clusters, landcover segmentation) are ingested, formatted, and converted into Leaflet overlays:
+Spatial analysis results (vegetation masks, coverage zonation) are ingested, formatted, and converted into Leaflet overlays:
 
 ```text
 [ Disk Storage: map_storage/spatial_results/ ]

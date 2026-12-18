@@ -8,7 +8,7 @@
 
 ## 1. Executive Summary & Objective
 
-**Module 2 (Plugin Architecture & Extension Manager)** provides the extensibility engine for the Aerial Analytics Platform. The platform ingests, processes, and analyzes RGB aerial drone imagery. Analytical capabilities (vegetation detection, tree canopy density, land-cover classification) operate as autonomous, decoupled plugins rather than hardcoded core features.
+**Module 2 (Plugin Architecture & Extension Manager)** provides the extensibility engine for the Aerial Analytics Platform. The platform ingests, processes, and analyzes RGB aerial drone imagery. Analytical capabilities (vegetation detection, vegetation coverage) operate as autonomous, decoupled plugins rather than hardcoded core features.
 
 ### Core Architectural Mandates
 
@@ -37,7 +37,7 @@
                          ▼                                                                                   ▼
           ┌──────────────────────────────┐                                                    ┌──────────────────────────────┐
           │   Python Plugin Subprocess   │                                                    │   Native Binary Subprocess   │
-          │   (e.g., rgb-vegetation-exg) │                                                    │   (e.g., tree-detection)     │
+          │   (e.g., rgb-vegetation-exg) │                                                    │   (e.g., vegetation-coverage)│
           │   - Isolated memory space    │                                                    │   - High performance C++/Rust│
           │   - Sandboxed file outputs   │                                                    │   - Strict signal handling   │
           └──────────────────────────────┘                                                    └──────────────────────────────┘
@@ -65,10 +65,10 @@ Module 2 provides standard services to all surrounding platform modules:
 | **`get_installed_plugins`**              | Module 2 Registry     | **Module 1, 3, 11**              | `Vec<PluginSummaryDto>` (Status, Enabled, Metadata)                                                                             |
 | **`query_compatible_plugins`**           | Module 1, 3, 10       | **Module 1, 3, 10**              | **Input**: `TargetDescriptorDto`<br>**Output**: Compatible `Vec<PluginSummaryDto>`                                              |
 | **`get_plugin_details`**                 | Module 2 Registry     | **Module 1, 3, 11**              | Full resolved contract: `Manifest`, `Parameters`, `Inputs`, `Outputs`                                                           |
-| **`start_plugin_job`**                   | Module 1, 3, 9, 10    | **Module 4–8** (Plugins)         | **Input**: `StartJobRequestDto`<br>**Output**: `JobHandleDto` (`job_id`)                                                        |
+| **`start_plugin_job`**                   | Module 1, 3, 9, 10    | **Module 4–5** (Plugins)         | **Input**: `StartJobRequestDto`<br>**Output**: `JobHandleDto` (`job_id`)                                                        |
 | **`abort_plugin_job`**                   | Module 3, 11 (UI)     | OS Child Subprocess              | **Input**: `job_id: String`<br>**Output**: `Result<(), CommandError>`                                                           |
 | **`get_job_status`**                     | Module 2 Supervisor   | **Module 1, 3, 11**              | `JobStatusDto` (`Queued`, `Running`, `Completed`, `Failed`, `Aborted`)                                                          |
-| **`get_job_result`**                     | Module 2 Result Store | **Module 3, 5, 6, 7, 9, 10, 11** | Full `StandardJobResultDto`:<br>• **Scalar Metrics** (coverage %, tree count)<br>• **Artifact Descriptors** (PNG mask, GeoJSON) |
+| **`get_job_result`**                     | Module 2 Result Store | **Module 3, 5, 9, 10, 11**       | Full `StandardJobResultDto`:<br>• **Scalar Metrics** (coverage %, zone shares)<br>• **Artifact Descriptors** (PNG mask, GeoJSON) |
 | **`emit_job_progress`** _(Event Stream)_ | Subprocess (Stdout)   | **Module 3, 11** (Task Monitor)  | Tauri Event: `app.emit("plugin://progress", JobProgress)`                                                                       |
 
 ---

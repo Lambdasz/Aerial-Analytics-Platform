@@ -36,16 +36,12 @@ def chapter_frontend():
         [cin("image-project-manager"), cin("Module01Page"), "Module 1"],
         [cin("plugin-system"), cin("Module02Page"), "Module 2"],
         [cin("map-explorer"), cin("Module03Page"), "Module 3 (and Module 9 as its Plots tab)"],
-        [cin("temporal-change"), cin("Module10Page"), "Module 10"],
         [cin("dashboard-reporting"), cin("Module11Page"), "Module 11"],
-        [cin("examples"), cin("shell/example"), "Placeholder page, labelled Module 7 in the registry"],
     ], [26, 28, 46])]
     story += [P(
-        "Two registries therefore exist and they differ. Module 9 has no sidebar entry because its "
-        "official surface is the <b>Plots</b> tab inside the Map Explorer; Module 7 has a sidebar "
-        "entry that is an example page, not a tree-detection screen, because Module 7 is a plugin "
-        "whose output is inspected on the map and in the dashboard: chapter 13 covers the plugin, "
-        "which never needed a screen of its own.")]
+        "Module 9 has no sidebar entry because its official surface is the <b>Plots</b> tab inside "
+        "the Map Explorer. The analysis plugins (Modules 4 and 5) have no page either: their output "
+        "is inspected on the map and in the dashboard.")]
 
     story += [H2("Module 3: an atomic-design tree")]
     story += [P(
@@ -516,8 +512,8 @@ def chapter_module4():
          "defaults are what make a first run possible without tuning"],
     ], [24, 30, 46])]
     story += [P(
-        "The parameter set is deliberately the smallest of the five analysis plugins. Everything "
-        "downstream — coverage, condition, temporal comparison — consumes this plugin's mask or its "
+        "The parameter set is deliberately the smaller of the two analysis plugins. Everything "
+        "downstream — coverage and plot indicators — consumes this plugin's mask or its "
         "coverage figure, so changing the threshold changes all of them, and a run records the "
         "parameters that produced it.")]
 
@@ -536,11 +532,10 @@ def chapter_module4():
     ])
     story += [H2("Status and limits")]
     story += mk.bullets([
-        "Implemented, unit-tested, and used as the reference plugin for the contract — Modules 5, 6, "
-        "9 and 10 all read its masks.",
+        "Implemented, unit-tested, and used as the reference plugin for the contract — Modules 5 "
+        "and 9 both read its masks.",
         "A single global threshold cannot be right for a frame that mixes deep shadow and open sun; "
-        "that is a property of RGB thresholds, not of this implementation, and it is the reason "
-        "Module 6 reports condition classes rather than a single coverage number.",
+        "that is a property of RGB thresholds, not of this implementation.",
         "The 60° fallback is an assumption. A run whose footprint was derived that way should be read "
         "as approximate in area terms.",
     ])
@@ -613,85 +608,5 @@ def chapter_module5():
         "The zonation grid is regular in pixel space; on a large frame with strong perspective the "
         "cells are not equal in ground area, which is acceptable for a relative map and not for a "
         "survey.",
-    ])
-    return story
-
-
-def chapter_module6():
-    story = mk.chapter(
-        "12", "RGB Vegetation Condition Analysis",
-        "Greenness, colour statistics, three condition classes, and the yellowing and browning masks "
-        "that make stress visible without a multispectral sensor.",
-        "Module 6 · RGB vegetation condition analysis")
-
-    story += [H2("What it does")]
-    story += [P(
-        "Coverage says how much vegetation there is. Condition asks how it looks. The plugin computes "
-        "VARI greenness over the vegetated pixels, describes their colour in RGB and HSL, sorts them "
-        "into three vigour classes, and produces two tinted RGBA masks — one for chlorosis "
-        "(yellowing) and one for necrosis (browning) — plus a grid zonation and a ranked per-plot "
-        "summary.")]
-    story += [P(
-        "The honest framing matters here. These classes are <i>visible</i> condition derived from "
-        "colour; they are not a chlorophyll measurement, a water-stress index or a diagnosis. The "
-        "plugin's own report text and this chapter say so, because a user who reads <i>severe</i> as "
-        "an agronomic verdict will act on the wrong information.")]
-
-    story += [H2("How the classes are formed")]
-    story += mk.steps([
-        "Select the vegetation pixels: from a Module 4 mask (" + cin("module4") + " mode), from a "
-        "mask file (" + cin("file") + "), or by the plugin's own ExG threshold (" + cin("auto") +
-        ").",
-        "Filter by brightness so that near-black shadow and blown highlights do not vote on colour.",
-        "Compute VARI greenness per pixel and collect RGB and HSL statistics over the selected set.",
-        "Split the set at two greenness thresholds into vigorous, moderate and severe classes.",
-        "Mark yellowing pixels by hue window and minimum saturation, and browning pixels by a red-blue "
-        "vegetation index and a red-to-green ratio.",
-        "Aggregate everything — class shares, mask areas, grid cells, per-plot values — into one "
-        "result.",
-    ])
-
-    story += [H2("Parameters")]
-    story += [mk.table([
-        ["Parameter", "Meaning"],
-        [cin("mask_source"), cin("auto") + ", " + cin("module4") + " or " + cin("file")],
-        [cin("module4_method"), "Index used to re-derive the mask from Module 4's method"],
-        [cin("module4_threshold"), "Threshold for that re-derivation"],
-        [cin("mask_path"), "Mask file when the source is " + cin("file")],
-        [cin("exg_threshold"), "ExG cut point for the " + cin("auto") + " mask"],
-        [cin("min_brightness") + ", " + cin("max_brightness"), "Brightness window for included "
-         "pixels"],
-        [cin("threshold_vigorous"), "Upper greenness cut: above it, vigorous"],
-        [cin("threshold_moderate"), "Lower greenness cut: below it, severe"],
-        [cin("yellowing_hue_min") + ", " + cin("yellowing_hue_max"), "Hue window for yellowing"],
-        [cin("yellowing_sat_min"), "Minimum saturation for a yellowing vote"],
-        [cin("browning_min_rbvi"), "Red-blue vegetation index floor for browning"],
-        [cin("browning_r_g_ratio"), "Red-to-green ratio floor for browning"],
-    ], [28, 72])]
-    story += [P(
-        "Fourteen parameters is the largest surface of the five analysis plugins, and the reason is "
-        "that two visual judgements (greenness and discolouration) each need a colour-space window. "
-        "The defaults are calibrated on the public Aukerman Park imagery used for the project's "
-        "figures; a different sensor or season needs a new calibration, and that is a documented "
-        "task, not a bug report.")]
-
-    story += [H2("Outputs and architecture")]
-    story += [P(
-        "Outputs are class shares for the whole frame and per grid cell, a condition zonation GeoJSON "
-        "layer, two RGBA masks, and a per-plot table with a ranking. The crate is organised as a "
-        "non-mutating MVC — " + cin("models") + ", " + cin("utils") + ", " + cin("domain") + ", " +
-        cin("views") + ", " + cin("controllers") + " and external " + cin("tests/") + " — with fixed "
-        "arity of at most two parameters per function, which is the crate's own statement of the "
-        "functional requirement.")]
-    story += [H2("Status and limits")]
-    story += mk.bullets([
-        "Implemented and unit-tested; integrates directly with Module 4 in " + cin("module4") +
-        " mode, which is the intended production path.",
-        "Yellowing and browning are colour heuristics. A dry road and a senescent lawn share hue; the "
-        "brightness window and the ratio floors reduce the confusion but do not remove it, and no "
-        "claim of species-level or disease-level diagnosis is made.",
-        "The class boundaries are fixed constants per run. Comparing two seasons with the same "
-        "constants is correct; comparing two runs with different constants is not, and the stored run "
-        "parameters are what make that checkable.",
     ])
     return story

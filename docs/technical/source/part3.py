@@ -13,163 +13,9 @@ def cin(t):
     return _raw(t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
 
 
-def chapter_module7():
-    story = mk.chapter(
-        "13", "Tree Detection and Counting",
-        "Individual crowns from aerial photography, counted with confidence, located on the map and "
-        "expressed as density — the one plugin that needs a trained model.",
-        "Module 7 · Tree detection and counting")
-
-    story += [H2("What it does")]
-    story += [P(
-        "The plugin detects individual trees or tree crowns, counts them, filters the list by "
-        "confidence, returns each detection's location, and derives a density. It supports counting "
-        "inside a plot by intersecting detections with a boundary, and it produces an overlay image "
-        "with a box drawn around every accepted crown so a user can inspect what was found before "
-        "trusting the number.")]
-    story += [P(
-        "Nothing in Module 7 is approximate geometry: the detections come from DeepForest, a "
-        "pre-trained RetinaNet model for airborne tree crowns. The plugin can also run a "
-        "<i>stub</i> detector that returns a fixed result, which exists so the pipeline, the "
-        "interface and the reporting can be developed and demonstrated without a model present — and "
-        "which is reported as a stub, never as a detection.")]
-
-    story += [H2("How the model is reached")]
-    story += [P(
-        "The plugin is a Rust binary. DeepForest is Python. The binary therefore starts " +
-        cin("bridge/deepforest_bridge.py") + " as its own child process for inference and treats it "
-        "as an implementation detail of the detector: the bridge reads the image path and the "
-        "confidence threshold, runs the model, and writes detections back as JSON. The platform's "
-        "supervisor never sees the bridge; it sees one plugin process and its progress lines, which "
-        "is exactly the isolation the design asks for.")]
-    story += [mk.table([
-        ["Item", "Value"],
-        ["Crate", cin("plugins/tree_detection/")],
-        ["Entrypoint", cin("bin/main") + " built from " + cin("src/main.rs")],
-        ["Detectors", cin("deepforest") + " (pre-trained, optional fine-tuned checkpoint), " +
-         cin("stub")],
-        ["Bridge", cin("bridge/deepforest_bridge.py") + ", started as a child process"],
-        ["Python needs", "The plugin's own " + cin("requirements.txt") + "; without it only the stub "
-         "runs"],
-        ["Health check", "Reports unhealthy when DeepForest is not importable, naming the missing "
-         "piece"],
-    ], [18, 82])]
-
-    story += [H2("Parameters")]
-    story += [mk.table([
-        ["Parameter", "Meaning"],
-        [cin("detector"), cin("deepforest") + " or " + cin("stub")],
-        [cin("confidence_threshold"), "Predictions below this score are dropped before counting"],
-        [cin("iou_threshold"), "Overlap threshold used when predictions are merged"],
-        [cin("model_path"), "Optional fine-tuned checkpoint; empty uses the pre-trained model"],
-        [cin("gsd_cm"), "Ground sample distance in centimetres per pixel, needed for density"],
-        [cin("density_unit"), "Area unit for density, for example per hectare"],
-    ], [24, 76])]
-    story += [P(
-        "Confidence filtering is the parameter that changes a number most. A low threshold finds "
-        "small crowns and also finds bushes, shadows and roof corners; a high one misses the trees "
-        "the analyst cares about. Because a run stores its threshold, two counts are comparable only "
-        "when the threshold matches, and the dashboard does not compare across thresholds on its "
-        "own.")]
-
-    story += [H2("Outputs")]
-    story += mk.bullets([
-        "A count, and the same count per plot when plots are supplied.",
-        "A detection list with pixel and geographic coordinates and a confidence each.",
-        "Density, when a GSD and a density unit are given; absent otherwise.",
-        "A PNG overlay with crown boxes, used by the result view and by exports.",
-    ])
-    story += [H2("Status and limits")]
-    story += mk.bullets([
-        "All eight features are implemented in Rust around the detector interface.",
-        "The pre-trained model is general-purpose. It was not trained on the project's study area, "
-        "and no accuracy figure is claimed here; a defensible count needs a labelled sample and a "
-        "stated precision and recall.",
-        "Detection review is inspection, not correction: the overlay can be examined and a detection "
-        "list exported, but there is no editing of individual detections in the interface.",
-        "The bridge makes the plugin the slowest of the five; it is also the only one whose health "
-        "depends on a Python environment rather than on a file.",
-    ])
-    return story
-
-
-def chapter_module8():
-    story = mk.chapter(
-        "14", "RGB Land-Cover Classification",
-        "Five classes from visible colour with a segmentation model behind an optional build feature: "
-        "the most ambitious plugin and the least finished.",
-        "Module 8 · RGB land-cover classification")
-
-    story += [H2("What it does")]
-    story += [P(
-        "The plugin classifies visible land cover into vegetation, bare soil, water, built area and an "
-        "other class, then reports the area and share of each, with per-plot composition and boundary "
-        "vectors the map can draw. It is the only analysis plugin whose core is a segmentation model "
-        "rather than an index, and therefore the only one whose usefulness depends on trained weights.")]
-    story += [H2("How it is built")]
-    story += [mk.table([
-        ["Item", "Value"],
-        ["Crate", cin("plugins/rgb-landcover-classification/")],
-        ["Structure", "Functional core in " + cin("src/lib.rs") + ", imperative shell in " +
-         cin("src/main.rs")],
-        ["Model", "DeepLabV3+ through ONNX Runtime (" + cin("ort") + "), behind the optional " +
-         cin("onnx") + " cargo feature"],
-        ["Entrypoint", cin("bin/rgb-landcover-classification")],
-        ["CLI", cin("--healthcheck") + ", " + cin("--validate-parameters <yaml>") + ", " +
-         cin("--input") + " / " + cin("--output")],
-        ["Earlier work", cin("main.py") + ", " + cin("train.py") + ", " + cin("export_onnx.py") +
-         " — the Python implementation and the training and export tooling"],
-    ], [18, 82])]
-    story += [P(
-        "Inference is tiled rather than whole-frame, because a 4000-pixel orthophoto does not fit a "
-        "model's input in one pass and because a tiled result can be streamed. " + cin("tile_size") +
-        " and " + cin("tile_overlap") + " control the grid, and the overlap exists so that a class "
-        "boundary falling on a tile edge is still classified from both sides. The output is stitched "
-        "back into one mask, optionally refined by spectral rules, then measured.")]
-
-    story += [H2("Parameters")]
-    story += [mk.table([
-        ["Parameter", "Meaning"],
-        [cin("backbone"), "Model backbone name, as the exporter recorded it"],
-        [cin("weights_path"), "Path to the " + cin(".onnx") + " weights"],
-        [cin("min_confidence"), "Per-pixel acceptance threshold for a class"],
-        [cin("gsd_m_per_px"), "Ground sample distance, used for class areas"],
-        [cin("classes_json"), "Class definitions: names, colours, and any project-specific labels"],
-        [cin("plots_json"), "Plot boundaries to evaluate composition against"],
-        [cin("tile_size") + ", " + cin("tile_overlap"), "Tiling geometry"],
-        [cin("grid_rows") + ", " + cin("grid_cols"), "Zonation grid for the class map"],
-        [cin("spectral_refinement"), "Whether an index rule may correct ambiguous pixels"],
-        [cin("image_bounds"), "Geographic bounds, injected by the platform rather than typed by the "
-         "user"],
-    ], [26, 74])]
-    story += [P(
-        "Custom class definitions provide the project-defined categories. They are data, "
-        "not code: a class set is a JSON document, so two projects can classify the same imagery into "
-        "different vocabularies without a rebuild — provided the model has a head for those classes, "
-        "which is the honest constraint behind the feature.")]
-
-    story += [H2("Status and limits")]
-    story += [P(
-        "Everything around the model is implemented: tiled inference, AOI masking, GSD resolution, "
-        "per-class statistics, boundary vectors and per-plot analysis. The weights are <b>not "
-        "trained</b>. Without them, and without a build carrying " + cin("--features onnx") + ", the "
-        "binary writes a structured failure and " + cin("--healthcheck") + " answers unhealthy with "
-        "the reason. The plugin therefore appears in the manager, validates its parameters, and "
-        "declines to produce analysis — which is the correct behaviour for an unfinished model and "
-        "the reason section 5.3 insists health checks tell the truth.")]
-    story += mk.bullets([
-        "The training and ONNX-export tooling is in the crate, so the remaining work is data, not "
-        "architecture.",
-        "Area figures inherit the accuracy of the GSD; shares do not, which is why both are reported.",
-        "Spectral refinement can only correct pixels the model was unsure about; it is not an "
-        "independent classifier.",
-    ])
-    return story
-
-
 def chapter_module9():
     story = mk.chapter(
-        "15", "Area and Plot Analytics",
+        "12", "Area and Plot Analytics",
         "Named boundaries, geodesic measurement, one indicator table, and the comparison and ranking "
         "that turn plugin runs into a decision.",
         "Module 9 · Area and plot analytics")
@@ -254,89 +100,9 @@ def chapter_module9():
     return story
 
 
-def chapter_module10():
-    story = mk.chapter(
-        "16", "Simple Temporal Change Analysis",
-        "Two dates, one comparison: what changed in coverage and land cover, where the change sits, "
-        "and a stored record that a report can cite.",
-        "Module 10 · Simple temporal change analysis")
-
-    story += [H2("What it does")]
-    story += [P(
-        "The module groups a session's images by acquisition date, compares two periods, and reports "
-        "coverage change, land-cover change, tree-count change, a change magnitude and the regions "
-        "where the change is significant. It does this without recomputing what plugins already "
-        "measured: the coverage figures and masks published by Modules 4 to 8 and the indicators "
-        "stored by Module 9 are read first, and the built-in ExG rule is a fallback rather than the "
-        "default.")]
-    story += [P(
-        "That choice is the architectural point of the module. A temporal comparison is only as good "
-        "as its two inputs, and re-deriving them would silently disagree with the numbers already "
-        "shown in the dashboard.")]
-
-    story += [H2("Structure")]
-    story += mk.bullets([
-        cin("modules/module_10/analysis/") + " — the pure functions behind items 10.1 to "
-        "10.7: observation periods, before/after pairing, coverage change, land-cover and tree-count "
-        "comparison, magnitude, significant areas.",
-        cin("modules/module_10/coverage.rs") + " — ExG coverage from an image file, the fallback when "
-        "no stored result exists.",
-        cin("modules/module_10/spatial_change.rs") + " — mask difference, resampling to a common grid, "
-        "connected change regions and their GeoJSON.",
-        cin("modules/module_10/aggregator.rs") + " — adapters that pull stored Module 2, 5, 7, 8 and 9 "
-        "metrics into the comparison's inputs.",
-        cin("modules/module_10/comparisons.rs") + " — the " + cin("temporal_comparison") + " and " +
-        cin("temporal_comparison_detail") + " tables.",
-        cin("modules/module_10/visualization.rs") + " — summary lines and the payload the interface "
-        "renders, including the wording of the temporal summary.",
-    ])
-    story += [P(
-        "The page in the interface (" + cin("src/modules/module-10/") + ") selects two sessions or "
-        "two periods, shows the comparison, and offers to publish the change regions as a Map "
-        "Explorer layer. The layer is a Module 3 layer like any other, which means change can be "
-        "inspected next to the imagery that produced it instead of in a separate view.")]
-
-    story += [H2("Commands")]
-    story += [mk.table([
-        ["Command", "Purpose"],
-        [cin("get_observation_periods"), "Group a session's images by acquisition date"],
-        [cin("get_vegetation_change"), "Compare the two latest periods inside one session"],
-        [cin("compare_sessions"), "Full cross-session comparison, persisted to history"],
-        [cin("compare_project_timeline"), "Sequential comparison across all dated sessions"],
-        [cin("get_land_cover_changes"), "Per-location land-cover comparison"],
-        [cin("get_tree_count_changes"), "Per-location tree-count comparison"],
-        [cin("get_change_magnitudes"), "Magnitude per location"],
-        [cin("get_significant_change_areas"), "Thresholded areas per location"],
-        [cin("detect_change_areas"), "Spatial gain/loss regions, published as a map layer"],
-        [cin("get_change_summary"), "Stored comparisons for a project (dashboard input)"],
-        [cin("export_comparison_json"), "Write a stored comparison to " +
-         cin("map_storage/exports/")],
-    ], [34, 66])]
-
-    story += [H2("What a comparison stores")]
-    story += [P(
-        "A " + cin("temporal_comparison") + " row records the two sessions, the two periods, the "
-        "parameters of the comparison and a summary payload; its detail rows hold the per-location "
-        "figures. Storing the result rather than only showing it is what lets Module 11 present a "
-        "temporal summary, and lets a report be regenerated a week later with the same numbers.")]
-    story += [H2("Status and limits")]
-    story += mk.bullets([
-        "Implemented end to end: stored outputs of Modules 1, 2, 5, 7, 8 and 9 in, comparison records "
-        "and a map layer out.",
-        "Two periods are required. A project with one observation date produces no comparison, and "
-        "the dashboard shows an empty card rather than a zero.",
-        "Registration between two flights is a resampling onto a common grid, not an orthorectified "
-        "alignment. A comparison across very different flight lines carries a positional error that "
-        "this module does not model.",
-        "Change regions are connected components above a magnitude threshold; their boundaries are "
-        "pixel edges, not surveyed lines.",
-    ])
-    return story
-
-
 def chapter_module11():
     story = mk.chapter(
-        "17", "Dashboard and Reporting",
+        "13", "Dashboard and Reporting",
         "Read-only presentation: one screen that summarises what the other modules stored, and four "
         "ways to take the numbers out of the application.",
         "Module 11 · Dashboard and reporting")
@@ -344,7 +110,7 @@ def chapter_module11():
     story += [H2("What it does")]
     story += [P(
         "Module 11 recomputes nothing. It reads the project, its sessions and images, the plots and "
-        "their indicators, the plugin results and the latest temporal comparison, and presents them as "
+        "their indicators and the plugin results, and presents them as "
         "summary cards, per-session statistics, charts, a plot comparison, a searchable result "
         "explorer and an export preview. The discipline matters: a dashboard that recomputes will "
         "eventually disagree with the analysis it is meant to summarise.")]
@@ -368,9 +134,8 @@ def chapter_module11():
         "and a quick download.",
     ])
     story += [P(
-        "Every figure is empty rather than zero when the underlying module has no data. A project "
-        "with one observation date has no temporal comparison; a project with no plots has no plot "
-        "area. Showing a zero would be a fabricated measurement, and the interface avoids it.")]
+        "Every figure is empty rather than zero when the underlying module has no data: a project "
+        "with no plots has no plot area. Showing a zero would be a fabricated measurement, and the interface avoids it.")]
 
     story += [H2("Exports and reports")]
     story += [mk.table([
@@ -438,13 +203,13 @@ def chapter_module11():
 
 def chapter_flow():
     story = mk.chapter(
-        "18", "How the Numbers Travel",
+        "14", "How the Numbers Travel",
         "One table per module and the path a measurement takes from a pixel to a number in a report.",
         "Cross-module data flow")
 
     story += [P(
-        "The eleven modules are not a pipeline in the strict sense; they are a graph with one database "
-        "at its centre. Table 18.1 is the map of that graph: for each module, the chapter that "
+        "The modules are not a pipeline in the strict sense; they are a graph with one database "
+        "at its centre. Table 14.1 is the map of that graph: for each module, the chapter that "
         "documents it, where its logic lives, what the user touches, and the table it owns or writes.")]
     story += [H2("System use cases"), P(
         "The diagram summarises the platform boundary and the principal analyst interactions. "
@@ -461,15 +226,9 @@ def chapter_flow():
         ["4 Vegetation detection", "10", cin("plugins/rgb-vegetation-detection"), "Map and plot "
          "runs", "A published result row"],
         ["5 Coverage analytics", "11", cin("plugins/vegetation_coverage_analytics"), "Same", "Same"],
-        ["6 Condition analysis", "12", cin("plugins/vegetation_condition_analysis"), "Same", "Same"],
-        ["7 Tree detection", "13", cin("plugins/tree_detection"), "Same", "Same"],
-        ["8 Land-cover classification", "14", cin("plugins/rgb-landcover-classification"), "Same",
-         "Same"],
-        ["9 Area & plot analytics", "15", cin("module_09") + ", " + cin("commands/plots"),
+        ["9 Area & plot analytics", "12", cin("module_09") + ", " + cin("commands/plots"),
          "Plots tab", cin("plot, plot_indicator")],
-        ["10 Temporal change", "16", cin("module_10") + ", " + cin("commands/temporal"),
-         "Temporal page", cin("temporal_comparison")],
-        ["11 Dashboard & reporting", "17", cin("module_11") + ", " + cin("commands/dashboard"),
+        ["11 Dashboard & reporting", "13", cin("module_11") + ", " + cin("commands/dashboard"),
          "Dashboard", "Reads everything; writes exports"],
     ], [24, 6, 28, 15, 27])]
 
@@ -490,9 +249,7 @@ def chapter_flow():
         cin("plugin_image_result") + ", keyed by image and plugin.",
         "For a plot analysis, Module 9 stores the per-plot metric into " + cin("plot_indicator") + " "
         "and republishes the plots layer so the map shows the new value.",
-        "Module 10 reads the published metrics for two dates, compares them, and stores a " +
-        cin("temporal_comparison") + " with its detail rows.",
-        "Module 11 reads the comparison, the indicators and the results table, and presents them; an "
+        "Module 11 reads the indicators and the results table, and presents them; an "
         "export or the HTML report captures them as they were at that moment.",
     ])
     story += [P(
@@ -506,7 +263,7 @@ def chapter_flow():
 
 def chapter_verification():
     story = mk.chapter(
-        "19", "Verification, Reproach and Gaps",
+        "15", "Verification, Reproach and Gaps",
         "What the test suite actually covers, how a claim in this document can be checked, and where "
         "the implementation is thinner than the plan.",
         "Quality")
@@ -562,13 +319,11 @@ def chapter_verification():
     story += [H2("Gaps, stated plainly")]
     story += [P(
         "The project aims to be verifiable, functionally built and ready for open "
-        "source. The first two are argued in chapters 3 and 19; the third has a list of things that a "
+        "source. The first two are argued in chapters 3 and 15; the third has a list of things that a "
         "maintainer would want before publishing a release. They are listed here rather than hidden "
         "in an issue tracker.")]
     story += [mk.table([
         ["Gap", "Where", "Consequence"],
-        ["Module 8 weights are untrained", cin("plugins/rgb-landcover-classification"),
-         "The plugin validates and reports unhealthy; no land-cover analysis can be produced"],
         ["Plot analysis from one image is disabled", "Module 9 (ISU-9.4)",
          "The supported path is the orthomosaic; a single-photo plot is refused"],
         ["Plugin crates and Vitest are outside CI", ".github/workflows/ci.yml",
@@ -599,15 +354,15 @@ def chapter_verification():
     story += [P(
         "The chain has a weak link that is stated rather than hidden: the link is only as strong as "
         "the plugin that produced it. The platform proves that a run happened, with which inputs and "
-        "which parameters; it does not prove that the index threshold was the right one, or that the "
-        "crown count is accurate. That second kind of proof needs a labelled sample, a stated "
+        "which parameters; it does not prove that the index threshold was the right one for the "
+        "imagery. That second kind of proof needs a labelled sample, a stated "
         "precision and recall, and a note on the imagery the model was evaluated on. The project has "
         "the plumbing for it — a stored result per image, an export that carries the parameters, and "
-        "a plugin contract that names its metrics — but not the evaluation itself, and chapter 19's "
+        "a plugin contract that names its metrics — but not the evaluation itself, and chapter 15's "
         "table says so in the row that no reviewer would otherwise find.")]
     story += [P(
-        "What remains, then, is a short and concrete list rather than a vague promise. Train the "
-        "Module 8 weights and record the evaluation. Add a labelled sample for Module 7. Bring the "
+        "What remains, then, is a short and concrete list rather than a vague promise. Add a "
+        "labelled sample for the vegetation plugins and record the evaluation. Bring the "
         "plugin crates and the Vitest suite into CI. Migrate the two legacy shims and retire them. "
         "Each of those is a change in one place, with an existing test pattern to follow, which is the "
         "practical form of the word <i>maintainable</i> in a project of this size.")]
@@ -751,7 +506,6 @@ def appendices():
         ["Analysis ready", "An image a plugin may analyse: a JPEG, or a DNG with a same-stem JPEG "
          "sibling"],
         ["Artifact", "A file a plugin wrote into its run folder: mask, overlay, GeoJSON, preview"],
-        ["Bridge", "A Python child process a Rust plugin starts for model inference (Module 7)"],
         ["Coverage", "The share of an area classified as vegetation, and its area when a GSD is known"],
         ["Demo plugin", "A plugin tagged " + cin("demo") + "; discovered disabled because its output "
          "is fixed sample data"],

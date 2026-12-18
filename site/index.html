@@ -56,6 +56,7 @@
           <a href="#layers">Layers</a>
           <a href="#modules">Modules</a>
           <a href="#plugins">Plugins</a>
+          <a href="#install">Install</a>
           <a href="#build">Build</a>
         </nav>
 
@@ -78,20 +79,18 @@
             </p>
 
             <div class="cta-row">
-              <a class="btn" href="https://github.com/Lambdasz/Aerial-Analytics-Platform">
-                Download source
-              </a>
+              <a class="btn" href="#install">Install from Flathub</a>
               <a class="btn btn--line" href="#workflow">Explore workflow</a>
             </div>
 
             <dl class="facts ticks">
               <div class="fact">
-                <dt>Modules planned</dt>
-                <dd class="num">11</dd>
+                <dt>Modules in release</dt>
+                <dd class="num">7</dd>
               </div>
               <div class="fact">
                 <dt>Available plugins</dt>
-                <dd class="num">6</dd>
+                <dd class="num">2</dd>
               </div>
               <div class="fact">
                 <dt>Plugin runtimes</dt>
@@ -228,8 +227,7 @@
           <div class="cloud-copy">
             <h2>Toggle every measured canopy layer</h2>
             <p class="lead">
-              Separate bare terrain, structures, canopy density, and detected tree crowns inside one
-              spatial model.
+              Separate bare terrain, structures, and canopy density inside one spatial model.
             </p>
             <ul class="layer-toggles">
               <li class="layer-row">
@@ -291,17 +289,17 @@
               </li>
               <li class="layer-row">
                 <div class="layer-meta">
-                  <span class="layer-name">Detected crowns</span>
-                  <span class="layer-desc">Targets in active AOI</span>
+                  <span class="layer-name">Dense canopy</span>
+                  <span class="layer-desc">Highest excess-green in active AOI</span>
                 </div>
                 <div class="layer-ctrl">
-                  <span class="layer-count num">142 <span class="u">crowns</span></span>
+                  <span class="layer-count num">1.4 <span class="u">k</span></span>
                   <label class="layer-switch">
                     <input
                       type="checkbox"
                       role="switch"
                       checked
-                      aria-label="Toggle detected crowns highlight"
+                      aria-label="Toggle dense canopy highlight"
                       data-layer="found"
                     />
                     <span class="layer-track" aria-hidden="true"></span>
@@ -317,7 +315,7 @@
               width="960"
               height="600"
               role="img"
-              aria-label="Oblique terrain point cloud with sweeping scan plane and lime highlights for detected tree crowns."
+              aria-label="Oblique terrain point cloud with sweeping scan plane and lime highlights for dense canopy."
             ></canvas>
             <div class="cloud-bar">
               <figcaption>Aukerman Park elevation sweep, live point preview</figcaption>
@@ -328,158 +326,71 @@
       </section>
 
       <section class="section" id="modules">
-        <div class="container" data-switch>
+        <div class="container">
           <div class="section-head">
-            <h2>Screens and plugin outputs</h2>
-            <div class="seg" role="tablist" aria-label="Module capture views">
-              <button
-                type="button"
-                role="tab"
-                id="tab-screens"
-                aria-selected="true"
-                aria-controls="panel-screens"
-              >
-                App screens
-              </button>
-              <button
-                type="button"
-                role="tab"
-                id="tab-outputs"
-                aria-selected="false"
-                aria-controls="panel-outputs"
-                tabindex="-1"
-              >
-                Plugin outputs
-              </button>
-            </div>
+            <h2>Module screens</h2>
           </div>
 
-          <div role="tabpanel" id="panel-screens" aria-labelledby="tab-screens">
-            <div class="module-grid">
-              <figure class="module-card">
-                <div
-                  class="shot-frame ticks"
-                  data-slot="mod-02"
-                  data-kind="product"
-                  data-alt="Plugin manager table"
-                >
-                  <img
-                    src="./assets/shots/plugin-manager.webp"
-                    width="1200"
-                    height="800"
-                    alt="Plugin Manager listing installed plugins with health checks and parameter forms."
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </div>
-                <h3>Module 02: Plugin manager</h3>
-                <p>Health checks, enable toggles, and YAML parameter forms.</p>
-              </figure>
+          <div class="module-grid">
+            <figure class="module-card">
+              <div
+                class="shot-frame ticks"
+                data-slot="mod-02"
+                data-kind="product"
+                data-alt="Plugin manager table"
+              >
+                <img
+                  src="./assets/shots/plugin-manager.webp"
+                  width="1200"
+                  height="800"
+                  alt="Plugin Manager listing installed plugins with health checks and parameter forms."
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+              <h3>Module 02: Plugin manager</h3>
+              <p>Health checks, enable toggles, and YAML parameter forms.</p>
+            </figure>
 
-              <figure class="module-card">
-                <div
-                  class="shot-frame ticks"
-                  data-slot="mod-09"
-                  data-kind="product"
-                  data-alt="Plot analytics sidebar"
-                >
-                  <img
-                    src="./assets/shots/plot-analytics.webp"
-                    width="1200"
-                    height="800"
-                    alt="Plots tab showing geodesic areas, perimeters, and cross-plugin indicators."
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </div>
-                <h3>Module 09: Plot analytics</h3>
-                <p>Geodesic area measurements and multi-plugin indicator ranking.</p>
-              </figure>
+            <figure class="module-card">
+              <div
+                class="shot-frame ticks"
+                data-slot="mod-09"
+                data-kind="product"
+                data-alt="Plot analytics sidebar"
+              >
+                <img
+                  src="./assets/shots/plot-analytics.webp"
+                  width="1200"
+                  height="800"
+                  alt="Plots tab showing geodesic areas, perimeters, and cross-plugin indicators."
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+              <h3>Module 09: Plot analytics</h3>
+              <p>Geodesic area measurements and multi-plugin indicator ranking.</p>
+            </figure>
 
-              <figure class="module-card">
-                <div
-                  class="shot-frame ticks"
-                  data-slot="mod-10"
-                  data-kind="product"
-                  data-alt="Temporal change comparison map"
-                >
-                  <img
-                    src="./assets/shots/temporal-change.webp"
-                    width="1200"
-                    height="800"
-                    alt="Map highlighting vegetation gain and loss polygons between two flight dates."
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </div>
-                <h3>Module 10: Temporal change</h3>
-                <p>Compares two flight dates to map vegetation gain and loss.</p>
-              </figure>
-            </div>
-          </div>
-
-          <div role="tabpanel" id="panel-outputs" aria-labelledby="tab-outputs" hidden>
-            <div class="module-grid">
-              <figure class="module-card">
-                <div
-                  class="shot-frame ticks"
-                  data-slot="out-07"
-                  data-kind="product"
-                  data-alt="Tree detection crown overlay"
-                >
-                  <img
-                    src="./assets/shots/tree-detection.webp"
-                    width="1100"
-                    height="825"
-                    alt="Drone photograph overlaid with bounding boxes around detected tree crowns."
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </div>
-                <h3>Module 07: Tree detection</h3>
-                <p>DeepForest crown bounding boxes, total count, and stem density.</p>
-              </figure>
-
-              <figure class="module-card">
-                <div
-                  class="shot-frame ticks"
-                  data-slot="out-06"
-                  data-kind="product"
-                  data-alt="Vegetation condition classification masks"
-                >
-                  <img
-                    src="./assets/shots/vegetation-condition.webp"
-                    width="1162"
-                    height="950"
-                    alt="Original aerial photo beside vigour, yellowing, and browning condition masks."
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </div>
-                <h3>Module 06: Condition analysis</h3>
-                <p>Vigour, chlorosis, and necrosis masks derived from RGB alone.</p>
-              </figure>
-
-              <figure class="module-card">
-                <div
-                  class="shot-frame ticks"
-                  data-slot="out-11"
-                  data-kind="product"
-                  data-alt="Printable HTML report preview"
-                >
-                  <img
-                    src="./assets/shots/html-report.webp"
-                    width="1200"
-                    height="800"
-                    alt="Self-contained printable HTML export preview generated by Module 11."
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </div>
-                <h3>Module 11: HTML report</h3>
-                <p>Self-contained bilingual export rendered directly from SQLite.</p>
-              </figure>
-            </div>
+            <figure class="module-card">
+              <div
+                class="shot-frame ticks"
+                data-slot="out-11"
+                data-kind="product"
+                data-alt="Printable HTML report preview"
+              >
+                <img
+                  src="./assets/shots/html-report.webp"
+                  width="1200"
+                  height="800"
+                  alt="Self-contained printable HTML export preview generated by Module 11."
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+              <h3>Module 11: HTML report</h3>
+              <p>Self-contained bilingual export rendered directly from SQLite.</p>
+            </figure>
           </div>
         </div>
       </section>
@@ -505,24 +416,9 @@
                 </a>
               </li>
               <li>
-                <a href="https://github.com/Lambdasz/Aerial-Plugin-RGB-Landcover-Classification">
-                  RGB land-cover classification
-                </a>
-              </li>
-              <li>
                 <a href="https://github.com/Lambdasz/Aerial-Plugin-Vegetation-Coverage-Analytics">
                   Vegetation coverage and zonation
                 </a>
-              </li>
-              <li>
-                <a href="https://github.com/Lambdasz/Aerial-Plugin-Vegetation-Condition-Analysis">
-                  Vegetation condition analysis
-                </a>
-              </li>
-              <li>
-                <a href="https://github.com/Lambdasz/Aerial-Plugin-Tree-Detection"
-                  >Tree detection and counting</a
-                >
               </li>
               <li>
                 <a href="https://github.com/Lambdasz/Aerial-Plugin-Template"
@@ -562,7 +458,56 @@ inputs:
         </div>
       </section>
 
-      <section class="section--band" id="build">
+      <section class="section--band" id="install">
+        <div class="container split">
+          <div class="split-copy">
+            <h2>Install on Linux from Flathub</h2>
+            <p class="lead">One command installs the app on any Linux distribution with Flatpak.</p>
+            <ul class="spec-list">
+              <li>Built from source on Flathub for x86_64.</li>
+              <li>Reads photos from Pictures, Downloads, and removable drives.</li>
+              <li>
+                Keeps its data in
+                <code>~/.var/app/io.github.Lambdasz.Aerial-Analytics-Platform/</code>.
+              </li>
+            </ul>
+
+            <div class="cta-row">
+              <a
+                class="btn"
+                href="https://flathub.org/apps/io.github.Lambdasz.Aerial-Analytics-Platform"
+              >
+                Get it on Flathub
+              </a>
+              <a
+                class="btn btn--line"
+                href="https://github.com/Lambdasz/Aerial-Analytics-Platform/releases/latest"
+              >
+                Other installers
+              </a>
+            </div>
+          </div>
+
+          <div class="code-well">
+            <div class="code-head">
+              <span>terminal</span>
+              <span>bash</span>
+            </div>
+            <pre><code># add Flathub once, if it is not set up yet
+flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+flatpak install flathub io.github.Lambdasz.Aerial-Analytics-Platform
+flatpak run io.github.Lambdasz.Aerial-Analytics-Platform
+
+flatpak update         # update every installed Flatpak
+
+# uninstall; add --delete-data to remove stored data too
+flatpak uninstall io.github.Lambdasz.Aerial-Analytics-Platform</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section--rule" id="build">
         <div class="container split">
           <div class="split-copy">
             <h2>Build the desktop workbench locally</h2>

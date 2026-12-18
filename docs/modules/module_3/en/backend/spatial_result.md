@@ -6,7 +6,7 @@ This document provides a comprehensive technical guide to the `Spatial Result` d
 
 ## 1. Concept & Architecture of Spatial Results
 
-`Spatial Result` is the platform's standardized domain data model for representing geospatial analytic outputs produced by drone image processing plugins (such as vegetation index calculation, land-cover classification, individual tree canopy detection, and inspection routes) on the interactive Leaflet map interface.
+`Spatial Result` is the platform's standardized domain data model for representing geospatial analytic outputs produced by drone image processing plugins (such as vegetation index calculation, vegetation coverage zonation, and inspection routes) on the interactive Leaflet map interface.
 
 ### Pipeline Role
 

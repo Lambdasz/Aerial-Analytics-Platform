@@ -1,6 +1,6 @@
 # Module 03 — Aerial Image Map Explorer
 
-Module 03 provides the interactive geospatial map viewer, orthomosaic raster tile rendering, Area of Interest (AOI) polygon management, spatial analysis inspection (vegetation detection, landcover classification), and disk-backed single-instance storage subsystem.
+Module 03 provides the interactive geospatial map viewer, orthomosaic raster tile rendering, Area of Interest (AOI) polygon management, spatial analysis inspection (vegetation detection, vegetation coverage), and disk-backed single-instance storage subsystem.
 
 ---
 
