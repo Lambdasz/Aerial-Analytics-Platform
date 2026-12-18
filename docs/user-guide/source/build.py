@@ -172,7 +172,7 @@ class Marker(Flowable):
 
 
 # ---- Screenshots ------------------------------------------------------------------
-MARK_FONT = ImageFont.truetype(L + "Lato-Bold.ttf", 21)
+MARK_FONT = ImageFont.truetype(L + "Lato-Bold.ttf", 27)
 
 
 def annotate(name, marks, crop=None):
@@ -182,11 +182,11 @@ def annotate(name, marks, crop=None):
         marks = [(x - crop[0], y - crop[1]) for x, y in marks]
     d = ImageDraw.Draw(img)
     for i, (x, y) in enumerate(marks, 1):
-        r = 15
-        d.ellipse((x - r - 2.5, y - r - 2.5, x + r + 2.5, y + r + 2.5), fill="white")
+        r = 19
+        d.ellipse((x - r - 3, y - r - 3, x + r + 3, y + r + 3), fill="white")
         d.ellipse((x - r, y - r, x + r, y + r), fill=ACCENT_HEX)
         tw = d.textlength(str(i), font=MARK_FONT)
-        d.text((x - tw / 2, y - 13), str(i), fill="white", font=MARK_FONT)
+        d.text((x - tw / 2, y - 17), str(i), fill="white", font=MARK_FONT)
     out = WORK / f"ann_{name}"
     img.save(out)
     return out
@@ -278,7 +278,7 @@ def draw_cover(c, doc):
     c.drawString(INNER, y - 35 * mm, "with a plugin-based desktop application")
     c.setStrokeColor(WARM); c.setLineWidth(1.6); c.line(INNER, y - 42 * mm, INNER + 28 * mm, y - 42 * mm)
     c.setFillColor(MUTED); c.setFont("Sans", 9)
-    c.drawString(INNER, 20 * mm, "Edition 1.4  ·  December 2026")
+    c.drawString(INNER, 20 * mm, "Edition 1.5  ·  December 2026")
     c.drawRightString(PAGE_W - OUTER, 20 * mm, "github.com/Lambdasz/Aerial-Analytics-Platform")
 
 
@@ -362,12 +362,12 @@ story += [Spacer(1, 70 * mm), Paragraph("Aerial Analytics Platform", ParagraphSt
           PageBreak()]
 # imprint
 story += [Spacer(1, 150 * mm),
-          P("<b>Aerial Analytics Platform — User Guide</b><br/>Edition 1.4, December 2026", "imprint"),
+          P("<b>Aerial Analytics Platform — User Guide</b><br/>Edition 1.5, December 2026", "imprint"),
           Spacer(1, 6),
-          P("This edition describes the desktop application as of commit db426d0 (version 2.12.8), which gives the application an English "
-            "interface with Indonesian as an alternative. Edition 1.4 shows the English interface throughout: every "
-            "screenshot and screen label has been updated, and section 2.5 explains how to switch to Indonesian. Each "
-            "module in the release has a chapter of its own.", "imprint"),
+          P("This edition describes the desktop application as of version 2.12.11, which has an English interface with "
+            "Indonesian as an alternative, and a light and a dark colour theme. Edition 1.5 retakes every screenshot at "
+            "1536 × 960 in the new colour scheme, and section 2.6 explains the theme picker. Each module in the release "
+            "has a chapter of its own.", "imprint"),
           Spacer(1, 6),
           P("Screenshots were taken from the running application using six photographs of Aukerman Park, Ohio, from the "
             "public OpenDroneMap <i>odm_data_aukerman</i> dataset (Sony DSC-WX220). Map data © OpenStreetMap contributors.", "imprint"),
@@ -462,17 +462,18 @@ story += [
     P("On Linux, &lt;app-data&gt; is " + code_inline("~/.local/share/com.lambdasz.aerial-analytics-platform") + ". Plugin run "
       "folders that no saved result refers to are removed automatically after seven days.", "small"),
     H2F("The main window", figure("03_project_overview.png", "The main window with a project selected.",
-           marks=[(215, 205), (1063, 70), (818, 32), (215, 622), (1063, 128)],
+           marks=[(225, 204), (1422, 72), (1222, 72), (1115, 72), (190, 620), (1398, 128)],
            legend=["<b>Sidebar.</b> One entry per page of the application, from " + ui("Image &amp; Project Manager") + " to " + ui("Dashboard &amp; Reporting") + ".",
                    "<b>Project picker.</b> Every page works on the project chosen here.",
                    "<b>Language picker.</b> Switches the interface between English and Indonesian.",
+                   "<b>Theme picker.</b> Light, dark, or following the system setting.",
                    "<b>Background tasks.</b> Long jobs, such as blur scoring of new photographs and exports, report progress here.",
                    "<b>Page actions</b>, here " + ui("New session") + "."])),
     H2("Changing the interface language"),
     *steps(["Click the language picker in the top bar, next to the project picker. It shows the current language, " + ui("English") + ".",
             "Choose " + ui("Bahasa Indonesia") + ". The interface changes at once, without restarting, and keeps the page you were on.",
             "To return to English, choose " + ui("English") + " in the same picker."]),
-    figure("lang_picker.png", "The language picker in the top bar.", width=0.62, crop=(700, 0, 1180, 120)),
+    figure("lang_picker.png", "The language picker in the top bar.", width=0.62, crop=(1040, 0, 1520, 120)),
     P("The application remembers the choice the next time it starts. Dates and numbers follow the chosen language, "
       "for example 4 Dec 2026 and 1,234.5 in English, 4 Des 2026 and 1.234,5 in Indonesian, and the HTML report of "
       "chapter 9 is written in the chosen language."),
@@ -480,6 +481,13 @@ story += [
          "plugin's own " + code_inline("plugin.yaml") + " and stay in English. Names you enter yourself, such as projects, "
          "sessions, areas and plots, are shown as you typed them. Most error messages from the application are translated, "
          "but an unusual one may appear in English."),
+    H2("Light and dark mode"),
+    *steps(["Click the theme picker in the top bar, to the left of the language picker. It shows the current choice, " + ui("System") + ".",
+            "Choose " + ui("Light") + " or " + ui("Dark") + ". The colours change at once. " + ui("System") + " follows the light or dark setting of your desktop and changes with it."]),
+    figure("theme_picker.png", "The theme picker in the top bar.", width=0.62, crop=(1040, 0, 1520, 130)),
+    figure("dark_mode.png", "The Flight Sessions page in dark mode.", width=0.85),
+    P("The application remembers the choice the next time it starts. The screenshots in this guide use the light theme. "
+      "Map layers, photographs and the colours of analysis results look the same in both themes."),
 ]
 
 # ---- Module 1 ------------------------------------------------------------------------------
@@ -500,12 +508,12 @@ story += [
             "Enter a name in " + ui("Flight session name") + ", such as “Block A, morning flight”. If you leave the field "
             "empty, the session is named after the current date and time.",
             "Click " + ui("Create session") + "."]),
-    figure("08_new_session.png", "The New session dialog.", width=0.72, crop=(330, 254, 870, 546)),
+    figure("08_new_session.png", "The New session dialog.", width=0.72, crop=(488, 324, 1048, 636)),
     H2("Working with session cards"),
     P("Each session appears as a card in the " + ui("Session List") + ". Use the search field, the "
       + ui("Active") + " / " + ui("Archived") + " / " + ui("All") + " filter and the sort menu to find a session."),
     figure("04_session_cards.png", "Session cards show status, dates, the number of images and progress.",
-           marks=[(440, 329), (638, 329), (600, 556), (500, 608), (365, 715), (698, 715)],
+           marks=[(440, 356), (610, 356), (560, 584), (540, 635), (350, 768), (690, 768)],
            legend=["Status: active or archived.",
                    "Menu with " + ui("Rename") + ", " + ui("Archive") + " and " + ui("Delete session") + ".",
                    "Number of photographs in the session.",
@@ -517,7 +525,7 @@ story += [
             "Drop files onto the area marked " + ui("Upload images / folder") + ", click it to select files, or choose "
             + ui("or choose a folder") + ". Folders are searched including their subfolders.",
             "Click " + ui("Add images") + " at the bottom of the dialog. The photographs are copied into the library and their metadata is read."]),
-    figure("07_add_images.png", "The import dialog accepts JPEG and DNG files, or whole folders.", width=0.74, crop=(320, 189, 880, 612)),
+    figure("07_add_images.png", "The import dialog accepts JPEG and DNG files, or whole folders.", width=0.74, crop=(468, 249, 1068, 712)),
     P("Keep the following in mind when importing:"),
     *bullets([
         "JPEG (.jpg, .jpeg) and DNG files are supported. A DNG file is paired with the JPEG of the same name, and analysis uses the JPEG.",
@@ -533,7 +541,7 @@ story += [
     figure("05_session_detail.png", "A session with its photographs and their telemetry.", width=0.92),
     P("Click a file name to see all of its metadata. The green banner confirms that the required fields — size, "
       "format, time, GPS and camera — are present; maps and area measurements depend on them."),
-    figure("06_metadata.png", "The metadata of a single photograph.", width=0.6, crop=(340, 46, 860, 754)),
+    figure("06_metadata.png", "The metadata of a single photograph.", width=0.6, crop=(488, 50, 1048, 910)),
     note("warn", "Photographs without GPS coordinates can still be analysed by most plugins, but they cannot be placed on "
          "the map, and no area measurements (square metres, hectares) are produced for them."),
 ]
@@ -544,7 +552,7 @@ story += chapter("4", "The Plugin System",
     "Module 2 · Plugin System & Extension Manager")
 story += [
     H2F("The Plugin Manager", figure("10_plugin_manager.png", "The Plugin Manager with the analysis plugins healthy.",
-           marks=[(521, 228), (316, 299), (812, 108), (745, 485), (848, 485), (1020, 350)],
+           marks=[(605, 228), (305, 299), (1212, 104), (1024, 470), (1062, 470), (1420, 350)],
            legend=["Summary: plugins installed and enabled, runtime types, and how many are healthy.",
                    "Search, and filter by category or by status.",
                    ui("Install Plugin") + " adds a plugin from a .zip archive; " + ui("Reload Plugins") + " rescans the plugins folder.",
@@ -568,10 +576,10 @@ story += [
             "Choose the " + ui("Analysis Scope") + " — " + ui("Entire Project") + ", " + ui("Single Session") + " or "
             + ui("Single Image") + " — and then the project, the session and, for a single image, the photograph.",
             "Click " + ui("Run Analysis") + ". The runs continue in the background, with their progress under " + ui("Background Tasks") + "."]),
-    figure("13_run_select_image.png", "Choosing the plugins, the scope and the image.", width=0.7, crop=(300, 46, 900, 754)),
+    figure("13_run_select_image.png", "Choosing the plugins, the scope and the image.", width=0.7, crop=(448, 48, 1088, 912)),
     P("When the runs finish, the task under " + ui("Background Tasks") + " reports how many analyses finished and how long "
       "they took. The results are published to the Map Explorer and saved for the dashboard."),
-    figure("15_run_result.png", "A finished batch under Background Tasks.", width=0.36, crop=(0, 450, 258, 740)),
+    figure("15_run_result.png", "A finished batch under Background Tasks.", width=0.36, crop=(0, 600, 260, 900)),
     P("To change the parameters of a single run, tick one plugin, choose " + ui("Single Image") + " and click "
       + ui("Configure Parameters &amp; Run...") + ". Adjust the parameters — each is explained beneath its field — and click "
       + ui("Execute Analysis") + ". A progress bar shows the current stage, and " + ui("Abort Job") + " stops it; afterwards the "
@@ -583,7 +591,7 @@ story += [
       "for every later run, and " + ui("Reset to Factory Defaults") + " restores the plugin's own values. "
       + ui("Inspect Contract &amp; Schemas") + " shows what the plugin declares about itself in its " + code_inline("plugin.yaml")
       + ": name, version, the inputs it accepts, its parameters and the outputs it produces."),
-    figure("contract.png", "The contract viewer for a plugin.", width=0.8, crop=(210, 74, 990, 726)),
+    figure("contract.png", "The contract viewer for a plugin.", width=0.8, crop=(364, 140, 1180, 830)),
 ]
 
 # ---- Module 3 ------------------------------------------------------------------------------
@@ -592,7 +600,7 @@ story += chapter("5", "Exploring Results on the Map",
     "Module 3 · Aerial Image Map Explorer")
 story += [
     H2F("The map and its layers", figure("16_map_layers.png", "The Map Explorer with published analysis layers over OpenStreetMap.",
-           marks=[(450, 190), (586, 406), (365, 488), (1110, 592), (1110, 700), (748, 727), (990, 757)],
+           marks=[(450, 190), (587, 630), (530, 678), (1450, 752), (1450, 860), (750, 890), (1330, 916)],
            legend=["Tabs: " + ui("Layers") + ", " + ui("AOI") + ", " + ui("Analysis Results") + ", " + ui("Plots") + " and " + ui("Gallery") + ".",
                    "Show or hide a layer.",
                    "Layer opacity.",
@@ -610,7 +618,7 @@ story += [
             "Enter an " + ui("Area name") + " and, optionally, an " + ui("Area type") + "; then click " + ui("Draw Polygon on Map") + ".",
             "Click the corners of the area on the map, and click the first corner again to close the shape.",
             "Check the area and perimeter shown under " + ui("Polygon ready to save") + ", then click " + ui("Save AOI") + ". " + ui("Redraw") + " starts the outline again."]),
-    figure("20_aoi_ready.png", "A closed outline, ready to be saved, with its area and perimeter.", width=0.7, crop=(360, 185, 840, 616)),
+    figure("20_aoi_ready.png", "A closed outline, ready to be saved, with its area and perimeter.", width=0.7, crop=(508, 245, 1028, 716)),
     figure("21_aoi_saved.png", "The saved areas of interest in the list, each with its area and perimeter, and on the map.", width=0.85),
     H2("Analysing an area of interest"),
     P("Click " + ui("Analyze") + " on a saved area. The menu suggests the photograph or orthomosaic that covers the area "
@@ -637,7 +645,7 @@ story += [
       "<i>vegetation mask</i>, a coloured overlay, and statistics about the green colour of the vegetated pixels. Other "
       "modules build on this mask: Coverage Analytics (chapter 7) can read it."),
     CondPageBreak(75 * mm), H2("Parameters"),
-    figure("14_run_parameters.png", "The two parameters of Vegetation Detection.", width=0.7, crop=(320, 195, 880, 605)),
+    figure("14_run_parameters.png", "The two parameters of Vegetation Detection.", width=0.7, crop=(468, 255, 1068, 705)),
     table([["Parameter", "Default", "Meaning"],
            [ui("Vegetation Index Method"), "ExG", "<b>ExG</b> (Excess Green, 2G − R − B) suits most drone photographs. <b>ExR</b> "
             "(green minus 1.4 × red) separates plants from reddish soil. <b>VARI</b> is less sensitive to haze and lighting."],
@@ -671,7 +679,7 @@ story += [
               "with the same index and threshold options as Vegetation Detection.",
               ui("file") + ": the plugin reads a mask made earlier by Vegetation Detection. Enter the full path of that "
               "mask (the file " + code_inline("…_vegetation_mask.png") + " in the run's folder) in " + ui("Vegetation Mask File") + "."]),
-    figure("m5_params.png", "The first parameters of Coverage Analytics, opened with Configure Defaults.", width=0.7, crop=(320, 74, 880, 726)),
+    figure("m5_params.png", "The first parameters of Coverage Analytics, opened with Configure Defaults.", width=0.7, crop=(466, 140, 1064, 830)),
     CondPageBreak(120 * mm), H2("Parameters"),
     table([["Parameter", "Default", "Meaning"],
            [ui("Vegetation Index Method") + ", " + ui("Detection Threshold"), "ExG, 0.1", "As in Vegetation Detection; used only when the mask source is auto."],
@@ -698,7 +706,7 @@ story += chapter("8", "Measuring Plots",
     "Module 9 · Area & Plot Analytics")
 story += [
     H2F("The Plots tab", figure("23_plots.png", "The Plots tab with three plots and the comparison panel.",
-           marks=[(268, 270), (632, 270), (268, 308), (632, 308), (614, 356), (610, 679)],
+           marks=[(270, 269), (628, 269), (270, 308), (628, 308), (564, 356), (600, 680)],
            legend=[ui("From AOI") + " converts saved areas of interest into plots.",
                    ui("Import GeoJSON") + " loads plot boundaries from a file.",
                    ui("Analyse") + " runs plugins for the selected plots.",
@@ -721,7 +729,7 @@ story += chapter("9", "Dashboard and Reports",
     "Module 11 · Dashboard & Reporting")
 story += [
     H2F("The analytics summary", figure("28_dashboard.png", "The analytics summary.",
-           marks=[(462, 220), (960, 222), (944, 290), (655, 378), (1160, 356)],
+           marks=[(529, 166), (1021, 166), (1122, 313), (790, 380), (1460, 356)],
            legend=["Sessions, images (with the number that carry GPS) and plots (with their total area).",
                    ui("Plugin results") + ", divided into image results and plot runs.",
                    "Choose the plots and the indicator to compare.",
