@@ -1,6 +1,6 @@
 /* Hallmark · shape: Feature Stack · genre: modern-minimal · theme: Vantage (by request) · job: try · draw: a7200c
  * hero: Settled · nav: floating pill · footer: letter close · imagery: product captures 8 · signature: terrain point-cloud sweep and corner ticks · vantage: terrain/steel
- * axes: dark/grotesk-sans/herb-green (dark roast paper, herb-butter green and terracotta from the Lambdaz mark) · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
+ * axes: dark+light/grotesk-sans/herb-green (dark roast or cream paper, herb-butter green and terracotta from the Lambdaz mark) · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R4 V5 · weakest: R, kept real captures and interactive point cloud by grouping secondary shots in a two-tab switcher */
 
 :root {
@@ -87,4 +87,32 @@
   --tracking-display: -0.035em;
   --display-weight: 300;
   --control-height: 48px;
+}
+
+/* Day mode: the same mark in daylight. Cream paper, roast ink, the herb
+ * butter darkened to olive so it reads on light paper. The script in the
+ * page head sets data-theme from the saved choice or the system setting. */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --color-paper: #f4efe8;
+  --color-paper-2: #ebe3d8;
+  --color-paper-3: #e2d8cb;
+  --color-ink: #221610;
+  --color-ink-2: #47372d;
+  --color-muted: #6f5b4d;
+  --color-rule: #e0d5c8;
+  --color-rule-2: #cbbcab;
+  --color-tick: #b85a30;
+  --color-accent: #4f6b1a;
+  --color-accent-hi: #3f5614;
+  --color-accent-ink: #ffffff;
+  --color-focus: #4f6b1a;
+  --point-lo: #c4ab95;
+  --point-mid: #9a6f52;
+  --point-hi: #3b2418;
+  --point-sweep: #5f7f20;
+  --color-slot: #e2d8cb;
+  --color-error: #b8412a;
+  --color-success: #2e7d4f;
 }
