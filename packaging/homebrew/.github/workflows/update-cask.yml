@@ -1,0 +1,40 @@
+name: Update cask
+
+# Moves the cask to the newest release of Lambdasz/Aerial-Analytics-Platform once
+# its .dmg is uploaded.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bump to the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: Lambdasz/Aerial-Analytics-Platform
+          CASK: Casks/aerial-analytics-platform.rb
+        run: |
+          set -euo pipefail
+          tag=$(gh release view -R "$REPO" --json tagName --jq .tagName)
+          version=${tag#v}
+          current=$(sed -n 's/^  version "\(.*\)"$/\1/p' "$CASK")
+          if [ "$version" = "$current" ]; then echo "Already at $current"; exit 0; fi
+          dmg="aerial-analytics-platform_${version}_universal.dmg"
+          if ! gh release download "$tag" -R "$REPO" -p "$dmg"; then
+            echo "$dmg is not uploaded yet"; exit 0
+          fi
+          sha=$(sha256sum "$dmg" | cut -d' ' -f1)
+          rm "$dmg"
+          sed -i "s/^  version \".*\"$/  version \"$version\"/; s/^  sha256 \".*\"$/  sha256 \"$sha\"/" "$CASK"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "aerial-analytics-platform $version"
+          git push

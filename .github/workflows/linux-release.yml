@@ -194,3 +194,22 @@ jobs:
             dist/linux-release/*.AppImage
             dist/windows-release/*.exe
             dist/macos-release/*.dmg
+
+  # Opens the winget-pkgs PR for a new version. Needs a winget-pkgs fork owned by
+  # Lambdasz and a WINGET_TOKEN secret (classic PAT, public_repo); it skips when the
+  # secret is missing. The first version is submitted by hand (packaging/winget/).
+  publish-winget:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: publish-release
+    runs-on: ubuntu-24.04
+    env:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - name: Open the winget-pkgs pull request
+        if: env.WINGET_TOKEN != ''
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: Lambdasz.AerialAnalyticsPlatform
+          installers-regex: '_x64-setup\.exe$'
+          release-notes-url: https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+          token: ${{ env.WINGET_TOKEN }}
