@@ -22,8 +22,8 @@ export const GeomTypePill: React.FC<GeomTypePillProps> = ({ geomType, translateL
   return (
     <span
       style={{
-        background: "#e2e8f0",
-        color: "#334155",
+        background: "var(--surface-hover)",
+        color: "var(--text-body)",
         padding: "2px 8px",
         borderRadius: "6px",
         fontSize: "10px",

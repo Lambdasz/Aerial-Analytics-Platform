@@ -27,8 +27,8 @@ export const TactileToggle: React.FC<TactileToggleProps> = ({
         fontWeight: 600,
         fontSize: "11px",
         padding: "4px 12px",
-        background: isChecked ? "#0f172a" : "#f1f5f9",
-        color: isChecked ? "#ffffff" : "#64748b",
+        background: isChecked ? "var(--surface-inverse)" : "var(--surface-chip)",
+        color: isChecked ? "var(--text-inverse)" : "var(--text-muted)",
         boxShadow: "none",
         outline: "none",
       }}

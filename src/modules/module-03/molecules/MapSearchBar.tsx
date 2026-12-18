@@ -14,16 +14,16 @@ export const MapSearchBar: React.FC<{ onMenuClick?: () => void }> = ({ onMenuCli
         width: "100%",
         padding: "8px 14px",
         borderRadius: "999px",
-        background: "rgba(255, 255, 255, 0.85)",
+        background: "var(--surface)",
         backdropFilter: "blur(12px)",
         WebkitBackdropFilter: "blur(12px)",
         boxShadow: isFocused
-          ? "0 8px 24px -4px rgba(0, 102, 204, 0.16), 0 2px 6px rgba(0, 0, 0, 0.04)"
+          ? "0 8px 24px -4px var(--focus-ring), 0 2px 6px rgba(0, 0, 0, 0.04)"
           : "0 4px 16px -2px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.04)",
         display: "flex",
         alignItems: "center",
         fontFamily: "var(--font-sf-pro-text)",
-        border: "1px solid rgba(255, 255, 255, 0.6)",
+        border: "1px solid var(--border)",
         transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
       }}
     >
@@ -42,7 +42,7 @@ export const MapSearchBar: React.FC<{ onMenuClick?: () => void }> = ({ onMenuCli
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          color: "var(--color-slate)",
+          color: "var(--text-muted)",
           padding: "4px",
           outline: "none",
         }}
@@ -64,7 +64,7 @@ export const MapSearchBar: React.FC<{ onMenuClick?: () => void }> = ({ onMenuCli
           fontSize: "15px",
           width: "100%",
           padding: "0 14px",
-          color: "var(--color-ink)",
+          color: "var(--text)",
           fontFamily: "var(--font-sf-pro-text)",
           fontWeight: 400,
         }}

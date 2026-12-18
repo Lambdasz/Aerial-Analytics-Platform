@@ -45,7 +45,14 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
 
   if (!currentFeature) {
     return (
-      <div style={{ color: "#64748b", fontStyle: "italic", fontSize: "12px", padding: "10px" }}>
+      <div
+        style={{
+          color: "var(--text-muted)",
+          fontStyle: "italic",
+          fontSize: "12px",
+          padding: "10px",
+        }}
+      >
         {t("m03.fve.noFeatures")}
       </div>
     );
@@ -69,7 +76,7 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
             style={{
               fontSize: "11px",
               fontWeight: 600,
-              color: "#475569",
+              color: "var(--text-body)",
               display: "block",
               marginBottom: 2,
             }}
@@ -86,8 +93,8 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
               fontSize: "13px",
               borderRadius: "10px",
               border: "none",
-              background: "#f8fafc",
-              color: "#0f172a",
+              background: "var(--surface-muted)",
+              color: "var(--text)",
               outline: "none",
               cursor: "pointer",
               marginTop: "4px",
@@ -119,7 +126,7 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
                 disabled={page === 0}
                 onClick={() => setPage((p) => Math.max(0, p - 1))}
               />
-              <span style={{ fontSize: "11px", color: "#64748b", padding: "0 4px" }}>
+              <span style={{ fontSize: "11px", color: "var(--text-muted)", padding: "0 4px" }}>
                 {t("m03.fve.page", { page: page + 1, total: totalPages })}
               </span>
               <Button
@@ -161,18 +168,20 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                  <span style={{ fontWeight: 600, fontSize: "12px", color: "#475569" }}>
+                  <span style={{ fontWeight: 600, fontSize: "12px", color: "var(--text-body)" }}>
                     {f.label}
                   </span>
-                  {f.unit && <span style={{ color: "#64748b", fontSize: "11px" }}>({f.unit})</span>}
+                  {f.unit && (
+                    <span style={{ color: "var(--text-muted)", fontSize: "11px" }}>({f.unit})</span>
+                  )}
                   {isFieldEdited && (
                     <span
                       style={{
                         fontSize: "9px",
                         padding: "1px 6px",
                         borderRadius: "4px",
-                        background: "#f1f5f9",
-                        color: "#475569",
+                        background: "var(--surface-chip)",
+                        color: "var(--text-body)",
                         fontWeight: 600,
                       }}
                     >
@@ -185,8 +194,8 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
                         fontSize: "9px",
                         padding: "1px 6px",
                         borderRadius: "4px",
-                        background: "#f1f5f9",
-                        color: "#94a3b8",
+                        background: "var(--surface-chip)",
+                        color: "var(--text-subtle)",
                         fontWeight: 600,
                       }}
                     >
@@ -197,7 +206,7 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
                 <span
                   style={{
                     fontSize: "10px",
-                    color: "#94a3b8",
+                    color: "var(--text-subtle)",
                     fontFamily: "monospace",
                   }}
                 >
@@ -223,8 +232,8 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
                     fontSize: "13px",
                     borderRadius: "10px",
                     border: "none",
-                    background: "#f8fafc",
-                    color: "#0f172a",
+                    background: "var(--surface-muted)",
+                    color: "var(--text)",
                     outline: "none",
                     cursor: "pointer",
                     boxSizing: "border-box",
@@ -257,10 +266,10 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
                     width: "100%",
                     padding: "9px 12px",
                     fontSize: "13px",
-                    background: "#f8fafc",
-                    border: valError ? "1px solid #ef4444" : "none",
+                    background: "var(--surface-muted)",
+                    border: valError ? "1px solid var(--danger)" : "none",
                     borderRadius: "10px",
-                    color: "#0f172a",
+                    color: "var(--text)",
                     outline: "none",
                     boxSizing: "border-box",
                   }}
@@ -284,10 +293,10 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
                     width: "100%",
                     padding: "9px 12px",
                     fontSize: "13px",
-                    background: "#f8fafc",
-                    border: valError ? "1px solid #ef4444" : "none",
+                    background: "var(--surface-muted)",
+                    border: valError ? "1px solid var(--danger)" : "none",
                     borderRadius: "10px",
-                    color: "#0f172a",
+                    color: "var(--text)",
                     outline: "none",
                     boxSizing: "border-box",
                   }}
@@ -295,7 +304,7 @@ export const FeatureValuesEditor: React.FC<FeatureValuesEditorProps> = ({
               )}
 
               {valError && (
-                <div style={{ fontSize: "11px", color: "#dc2626", marginTop: "3px" }}>
+                <div style={{ fontSize: "11px", color: "var(--danger-text)", marginTop: "3px" }}>
                   {valError}
                 </div>
               )}

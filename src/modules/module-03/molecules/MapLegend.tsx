@@ -32,7 +32,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ layers }) => {
         style={{
           fontSize: "16px",
           fontWeight: 700,
-          color: "var(--color-ink)",
+          color: "var(--text)",
           marginBottom: "20px",
           letterSpacing: "-0.3px",
         }}
@@ -47,12 +47,12 @@ export const MapLegend: React.FC<MapLegendProps> = ({ layers }) => {
               style={{
                 fontSize: "11px",
                 fontWeight: 600,
-                color: "var(--color-slate)",
+                color: "var(--text-muted)",
                 textTransform: "uppercase",
                 letterSpacing: "0.5px",
                 marginBottom: "10px",
                 paddingBottom: "4px",
-                borderBottom: "1px solid var(--color-hairline-silver)",
+                borderBottom: "1px solid var(--border)",
               }}
             >
               {t("m03.legend.sector", { sector: sector || t("m03.ctx.general") })}
@@ -95,7 +95,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ layers }) => {
                               alignItems: "center",
                               gap: "6px",
                               fontSize: "11px",
-                              color: "var(--color-slate)",
+                              color: "var(--text-muted)",
                             }}
                           >
                             <span

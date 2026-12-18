@@ -30,7 +30,7 @@ export const AnnotationShapeSelector: React.FC<AnnotationShapeSelectorProps> = (
         style={{
           fontSize: "12px",
           fontWeight: 600,
-          color: "#64748b",
+          color: "var(--text-muted)",
           marginBottom: "6px",
           display: "flex",
           alignItems: "center",
@@ -44,7 +44,7 @@ export const AnnotationShapeSelector: React.FC<AnnotationShapeSelectorProps> = (
         style={{
           display: "flex",
           gap: "3px",
-          background: "#f1f5f9",
+          background: "var(--surface-chip)",
           padding: "3px",
           borderRadius: "8px",
         }}
@@ -66,9 +66,9 @@ export const AnnotationShapeSelector: React.FC<AnnotationShapeSelectorProps> = (
                 borderRadius: "6px",
                 border: "none",
                 outline: "none",
-                background: isActive ? "#ffffff" : "transparent",
+                background: isActive ? "var(--surface)" : "transparent",
                 boxShadow: isActive ? "0 1px 3px rgba(0, 0, 0, 0.08)" : "none",
-                color: isActive ? "#0f172a" : "#64748b",
+                color: isActive ? "var(--text)" : "var(--text-muted)",
                 fontWeight: isActive ? 600 : 500,
                 fontSize: "11px",
                 cursor: disabled ? "not-allowed" : "pointer",

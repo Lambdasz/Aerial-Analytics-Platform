@@ -58,8 +58,8 @@ export const AnnotationMapPickControl: React.FC<AnnotationMapPickControlProps> =
           disabled={disabled}
           style={{
             borderRadius: "10px",
-            background: isPickingLocation ? "#f1f5f9" : "#0f172a",
-            color: isPickingLocation ? "#0f172a" : "#ffffff",
+            background: isPickingLocation ? "var(--surface-chip)" : "var(--surface-inverse)",
+            color: isPickingLocation ? "var(--text)" : "var(--text-inverse)",
             fontWeight: 600,
             padding: "8px 14px",
             fontSize: "12px",
@@ -72,21 +72,21 @@ export const AnnotationMapPickControl: React.FC<AnnotationMapPickControlProps> =
         <div
           style={{
             marginTop: "8px",
-            background: "#f8fafc",
+            background: "var(--surface-muted)",
             borderRadius: "10px",
             padding: "10px 12px",
             display: "flex",
             alignItems: "flex-start",
             gap: "8px",
             fontSize: "12px",
-            color: "#475569",
+            color: "var(--text-body)",
             lineHeight: 1.45,
           }}
         >
           <Icon
             icon="info-sign"
             size={14}
-            color="#64748b"
+            color="var(--text-muted)"
             style={{ marginTop: "2px", flexShrink: 0 }}
           />
           <div>
@@ -123,11 +123,11 @@ export const AnnotationMapPickControl: React.FC<AnnotationMapPickControlProps> =
           style={{
             marginTop: "8px",
             padding: "8px 12px",
-            background: "#f0fdf4",
+            background: "var(--success-tint)",
             border: "none",
             borderRadius: "10px",
             fontSize: "12px",
-            color: "#166534",
+            color: "var(--success-text)",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
@@ -146,12 +146,12 @@ export const AnnotationMapPickControl: React.FC<AnnotationMapPickControlProps> =
               <Icon
                 icon="cross"
                 size={13}
-                style={{ cursor: "pointer", color: "#166534" }}
+                style={{ cursor: "pointer", color: "var(--success-text)" }}
                 onClick={onClearGeometry}
               />
             </Tooltip>
             <Tooltip content={t("m03.ann.shapeReadyTip")} placement="top">
-              <Icon icon="tick-circle" color="#16a34a" size={14} />
+              <Icon icon="tick-circle" color="var(--success-text)" size={14} />
             </Tooltip>
           </div>
         </div>

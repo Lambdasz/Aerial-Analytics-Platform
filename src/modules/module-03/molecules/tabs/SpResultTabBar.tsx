@@ -30,7 +30,7 @@ export const SpResultTabBar: React.FC<SpResultTabBarProps> = ({
     <div
       style={{
         display: "flex",
-        background: "#f1f5f9",
+        background: "var(--surface-chip)",
         padding: "3px",
         borderRadius: "8px",
         gap: "3px",
@@ -49,8 +49,8 @@ export const SpResultTabBar: React.FC<SpResultTabBarProps> = ({
               padding: "8px 10px",
               fontSize: "12px",
               fontWeight: isActive ? 600 : 500,
-              color: isActive ? "#0f172a" : "#64748b",
-              background: isActive ? "#ffffff" : "transparent",
+              color: isActive ? "var(--text)" : "var(--text-muted)",
+              background: isActive ? "var(--surface)" : "transparent",
               border: "none",
               outline: "none",
               borderRadius: "6px",

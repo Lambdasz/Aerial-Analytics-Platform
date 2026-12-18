@@ -44,10 +44,10 @@ export const AnnotationCardItem: React.FC<AnnotationCardItemProps> = ({
     <div
       style={{
         padding: "14px 16px",
-        background: "#ffffff",
+        background: "var(--surface)",
         borderRadius: "16px",
         boxShadow: isEditing
-          ? "0 4px 20px -2px rgba(15, 23, 42, 0.12), 0 0 0 1.5px #0f172a"
+          ? "0 4px 20px -2px rgba(15, 23, 42, 0.12), 0 0 0 1.5px var(--text)"
           : "0 2px 12px -2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.02)",
         border: "none",
         boxSizing: "border-box",
@@ -75,7 +75,7 @@ export const AnnotationCardItem: React.FC<AnnotationCardItemProps> = ({
               style={{
                 fontWeight: 600,
                 fontSize: "13px",
-                color: "var(--color-ink)",
+                color: "var(--text)",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
                 whiteSpace: "nowrap",
@@ -89,7 +89,7 @@ export const AnnotationCardItem: React.FC<AnnotationCardItemProps> = ({
           <div
             style={{
               fontSize: "11px",
-              color: "var(--color-slate)",
+              color: "var(--text-muted)",
               fontFamily: "monospace",
             }}
           >
@@ -104,7 +104,7 @@ export const AnnotationCardItem: React.FC<AnnotationCardItemProps> = ({
                 minimal
                 small
                 icon="locate"
-                style={{ color: "#64748b", borderRadius: "6px" }}
+                style={{ color: "var(--text-muted)", borderRadius: "6px" }}
                 onClick={() => onFocus(annotation)}
               />
             </Tooltip>
@@ -115,8 +115,8 @@ export const AnnotationCardItem: React.FC<AnnotationCardItemProps> = ({
               small
               icon="edit"
               style={{
-                color: isEditing ? "#0f172a" : "#64748b",
-                background: isEditing ? "#f1f5f9" : "transparent",
+                color: isEditing ? "var(--text)" : "var(--text-muted)",
+                background: isEditing ? "var(--surface-chip)" : "transparent",
                 borderRadius: "6px",
               }}
               onClick={() => onEdit(annotation)}
@@ -127,7 +127,7 @@ export const AnnotationCardItem: React.FC<AnnotationCardItemProps> = ({
               minimal
               small
               icon="trash"
-              style={{ color: "#64748b", borderRadius: "6px" }}
+              style={{ color: "var(--text-muted)", borderRadius: "6px" }}
               onClick={() => onDelete(targetId)}
             />
           </Tooltip>

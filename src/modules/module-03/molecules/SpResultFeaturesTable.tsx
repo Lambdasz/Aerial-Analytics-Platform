@@ -53,7 +53,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
           <div
             style={{
               display: "inline-flex",
-              background: "#f1f5f9",
+              background: "var(--surface-chip)",
               padding: "3px",
               borderRadius: "8px",
               gap: "2px",
@@ -68,8 +68,8 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                 padding: "4px 10px",
                 fontSize: "12px",
                 fontWeight: activeMode === "single" ? 600 : 500,
-                color: activeMode === "single" ? "#0f172a" : "#64748b",
-                background: activeMode === "single" ? "#ffffff" : "transparent",
+                color: activeMode === "single" ? "var(--text)" : "var(--text-muted)",
+                background: activeMode === "single" ? "var(--surface)" : "transparent",
                 boxShadow: activeMode === "single" ? "0 1px 2px rgba(0, 0, 0, 0.08)" : "none",
                 cursor: "pointer",
               }}
@@ -85,8 +85,8 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                 padding: "4px 10px",
                 fontSize: "12px",
                 fontWeight: activeMode === "table" ? 600 : 500,
-                color: activeMode === "table" ? "#0f172a" : "#64748b",
-                background: activeMode === "table" ? "#ffffff" : "transparent",
+                color: activeMode === "table" ? "var(--text)" : "var(--text-muted)",
+                background: activeMode === "table" ? "var(--surface)" : "transparent",
                 boxShadow: activeMode === "table" ? "0 1px 2px rgba(0, 0, 0, 0.08)" : "none",
                 cursor: "pointer",
               }}
@@ -105,7 +105,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                 title={t("m03.sp.detail.prevFeature")}
                 onClick={() => onSelectIndex(safeIndex - 1)}
               />
-              <span style={{ fontSize: "12px", fontWeight: 600, color: "#334155" }}>
+              <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-body)" }}>
                 {t("m03.sp.featureOf", { n: safeIndex + 1, total: features.length })}
               </span>
               <Button
@@ -124,10 +124,10 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
       {activeMode === "single" && activeFeature ? (
         <div
           style={{
-            border: "1px solid #e2e8f0",
+            border: "1px solid var(--border)",
             borderRadius: "12px",
             overflow: "hidden",
-            background: "#ffffff",
+            background: "var(--surface)",
           }}
         >
           {/* Active feature sub-header */}
@@ -138,8 +138,8 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
               justifyContent: "space-between",
               gap: "8px",
               padding: "10px 14px",
-              background: "#f8fafc",
-              borderBottom: "1px solid #e2e8f0",
+              background: "var(--surface-muted)",
+              borderBottom: "1px solid var(--border)",
             }}
           >
             <div style={{ minWidth: 0 }}>
@@ -147,7 +147,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                 style={{
                   fontSize: "13px",
                   fontWeight: 600,
-                  color: "#0f172a",
+                  color: "var(--text)",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
@@ -156,7 +156,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                 {getFeatureDisplayName(activeFeature, safeIndex)}
               </div>
               {activeFeature.source && (
-                <div style={{ fontSize: "11px", color: "#64748b", marginTop: "1px" }}>
+                <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "1px" }}>
                   {t("m03.sp.detail.source")}: {activeFeature.source}
                 </div>
               )}
@@ -181,7 +181,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                 padding: "16px",
                 textAlign: "center",
                 fontSize: "12px",
-                color: "#94a3b8",
+                color: "var(--text-subtle)",
                 fontStyle: "italic",
               }}
             >
@@ -190,14 +190,16 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
           ) : (
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
               <thead>
-                <tr style={{ borderBottom: "1px solid #e2e8f0", background: "#fcfdff" }}>
+                <tr
+                  style={{ borderBottom: "1px solid var(--border)", background: "var(--surface)" }}
+                >
                   <th
                     style={{
                       textAlign: "left",
                       padding: "8px 14px",
                       fontSize: "11px",
                       fontWeight: 600,
-                      color: "#64748b",
+                      color: "var(--text-muted)",
                       textTransform: "uppercase",
                       letterSpacing: "0.4px",
                     }}
@@ -210,7 +212,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                       padding: "8px 14px",
                       fontSize: "11px",
                       fontWeight: 600,
-                      color: "#64748b",
+                      color: "var(--text-muted)",
                       textTransform: "uppercase",
                       letterSpacing: "0.4px",
                     }}
@@ -230,7 +232,8 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                     <tr
                       key={field.key}
                       style={{
-                        borderBottom: idx === fields.length - 1 ? "none" : "1px solid #f1f5f9",
+                        borderBottom:
+                          idx === fields.length - 1 ? "none" : "1px solid var(--border)",
                         opacity: isHidden ? 0.72 : 1,
                       }}
                     >
@@ -243,14 +246,16 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                             flexWrap: "wrap",
                           }}
                         >
-                          <span style={{ fontWeight: 600, color: "#1e293b" }}>{field.label}</span>
+                          <span style={{ fontWeight: 600, color: "var(--text)" }}>
+                            {field.label}
+                          </span>
                           {field.custom && (
                             <span
                               style={{
                                 fontSize: "10px",
                                 fontWeight: 600,
-                                color: "#0369a1",
-                                background: "#e0f2fe",
+                                color: "var(--accent-text)",
+                                background: "var(--accent-tint)",
                                 padding: "1px 5px",
                                 borderRadius: "4px",
                               }}
@@ -263,8 +268,8 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                               style={{
                                 fontSize: "10px",
                                 fontWeight: 600,
-                                color: "#b45309",
-                                background: "#fef3c7",
+                                color: "var(--warning-text)",
+                                background: "var(--warning-tint)",
                                 padding: "1px 5px",
                                 borderRadius: "4px",
                               }}
@@ -277,8 +282,8 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                               style={{
                                 fontSize: "10px",
                                 fontWeight: 600,
-                                color: "#475569",
-                                background: "#e2e8f0",
+                                color: "var(--text-body)",
+                                background: "var(--surface-hover)",
                                 padding: "1px 5px",
                                 borderRadius: "4px",
                               }}
@@ -291,7 +296,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                           style={{
                             fontSize: "10px",
                             fontFamily: "monospace",
-                            color: "#94a3b8",
+                            color: "var(--text-subtle)",
                             marginTop: "2px",
                           }}
                         >
@@ -303,7 +308,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                           padding: "8px 14px",
                           textAlign: "right",
                           fontWeight: 600,
-                          color: "#0f172a",
+                          color: "var(--text)",
                           verticalAlign: "middle",
                           wordBreak: "break-word",
                         }}
@@ -321,23 +326,25 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
         /* All Features Table Mode (scrollable) */
         <div
           style={{
-            border: "1px solid #e2e8f0",
+            border: "1px solid var(--border)",
             borderRadius: "12px",
             overflow: "auto",
             maxHeight: "300px",
-            background: "#ffffff",
+            background: "var(--surface)",
           }}
         >
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
-            <thead style={{ position: "sticky", top: 0, zIndex: 1, background: "#f8fafc" }}>
-              <tr style={{ borderBottom: "1px solid #e2e8f0" }}>
+            <thead
+              style={{ position: "sticky", top: 0, zIndex: 1, background: "var(--surface-muted)" }}
+            >
+              <tr style={{ borderBottom: "1px solid var(--border)" }}>
                 <th
                   style={{
                     textAlign: "left",
                     padding: "8px 10px",
                     fontSize: "11px",
                     fontWeight: 600,
-                    color: "#64748b",
+                    color: "var(--text-muted)",
                     whiteSpace: "nowrap",
                   }}
                 >
@@ -349,7 +356,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                     padding: "8px 10px",
                     fontSize: "11px",
                     fontWeight: 600,
-                    color: "#64748b",
+                    color: "var(--text-muted)",
                     whiteSpace: "nowrap",
                   }}
                 >
@@ -363,7 +370,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                       padding: "8px 10px",
                       fontSize: "11px",
                       fontWeight: 600,
-                      color: "#64748b",
+                      color: "var(--text-muted)",
                       whiteSpace: "nowrap",
                     }}
                   >
@@ -377,7 +384,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                       padding: "8px 10px",
                       fontSize: "11px",
                       fontWeight: 600,
-                      color: "#64748b",
+                      color: "var(--text-muted)",
                       whiteSpace: "nowrap",
                     }}
                   >
@@ -397,19 +404,22 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                       setViewMode("single");
                     }}
                     style={{
-                      borderBottom: idx === features.length - 1 ? "none" : "1px solid #f1f5f9",
-                      background: isSelected ? "#f0f9ff" : "#ffffff",
+                      borderBottom:
+                        idx === features.length - 1 ? "none" : "1px solid var(--border)",
+                      background: isSelected ? "var(--accent-tint)" : "var(--surface)",
                       cursor: "pointer",
                     }}
                   >
-                    <td style={{ padding: "8px 10px", color: "#64748b", fontWeight: 500 }}>
+                    <td
+                      style={{ padding: "8px 10px", color: "var(--text-muted)", fontWeight: 500 }}
+                    >
                       {idx + 1}
                     </td>
                     <td
                       style={{
                         padding: "8px 10px",
                         fontWeight: 600,
-                        color: "#0f172a",
+                        color: "var(--text)",
                         whiteSpace: "nowrap",
                       }}
                     >
@@ -421,7 +431,7 @@ export const SpResultFeaturesTable: React.FC<SpResultFeaturesTableProps> = ({
                         style={{
                           padding: "8px 10px",
                           textAlign: "right",
-                          color: "#1e293b",
+                          color: "var(--text)",
                           whiteSpace: "nowrap",
                         }}
                       >

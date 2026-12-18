@@ -60,20 +60,22 @@ export const AoiToolbar: React.FC<AoiToolbarProps> = ({
           alignItems: "center",
           gap: "8px",
           paddingBottom: "8px",
-          borderBottom: "1px solid rgba(16, 22, 26, 0.08)",
+          borderBottom: "1px solid var(--border)",
         }}
       >
         <div>
-          <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+          <div style={{ fontSize: "14px", fontWeight: 700, color: "var(--text)" }}>
             {t("m03.aoi.title")}
           </div>
           {createScopeLabel && (
-            <div style={{ fontSize: "10.5px", color: "#64748b", marginTop: "2px" }}>
+            <div style={{ fontSize: "10.5px", color: "var(--text-muted)", marginTop: "2px" }}>
               {createScopeLabel}
             </div>
           )}
         </div>
-        <span style={{ fontSize: "11px", color: "#64748b", fontWeight: 500, flexShrink: 0 }}>
+        <span
+          style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 500, flexShrink: 0 }}
+        >
           {t("m03.aoi.savedCount", { count: savedAois.length })}
         </span>
       </div>
@@ -89,8 +91,8 @@ export const AoiToolbar: React.FC<AoiToolbarProps> = ({
           padding: "10px 16px",
           fontSize: "13px",
           fontWeight: 600,
-          background: "#0f172a",
-          color: "#ffffff",
+          background: "var(--surface-inverse)",
+          color: "var(--text-inverse)",
           borderRadius: "12px",
           boxShadow: "0 2px 8px rgba(15, 23, 42, 0.12)",
           outline: "none",

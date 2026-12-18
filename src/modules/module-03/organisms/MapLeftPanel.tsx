@@ -137,8 +137,8 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
         style={{
           width: "380px",
           height: "100%",
-          background: "linear-gradient(180deg, #f8fafc 0%, #ffffff 100%)",
-          borderRight: "1px solid rgba(0, 0, 0, 0.06)",
+          background: "linear-gradient(180deg, var(--surface-muted) 0%, var(--surface) 100%)",
+          borderRight: "1px solid var(--border)",
           display: "flex",
           flexDirection: "column",
           paddingTop: "70px" /* Spacer for Search Bar */,
@@ -161,11 +161,11 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
             style={{
               display: "flex",
               gap: "4px",
-              background: "rgba(241, 245, 249, 0.8)",
+              background: "var(--surface-muted)",
               padding: "4px",
               borderRadius: "999px",
               margin: "10px 0 14px 0",
-              border: "1px solid rgba(226, 232, 240, 0.8)",
+              border: "1px solid var(--border)",
             }}
           >
             {[
@@ -193,8 +193,8 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
                   borderRadius: "999px",
                   fontSize: "12px",
                   fontWeight: activeTab === tab.id ? 600 : 500,
-                  color: activeTab === tab.id ? "#0f172a" : "#64748b",
-                  background: activeTab === tab.id ? "#ffffff" : "transparent",
+                  color: activeTab === tab.id ? "var(--text)" : "var(--text-muted)",
+                  background: activeTab === tab.id ? "var(--surface)" : "transparent",
                   boxShadow:
                     activeTab === tab.id
                       ? "0 2px 8px -1px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04)"
@@ -217,8 +217,8 @@ export const MapLeftPanel: React.FC<MapLeftPanelProps> = ({
             flex: 1,
             position: "relative",
             overflow: "hidden",
-            color: "var(--color-ink)",
-            background: "var(--color-studio-mist)",
+            color: "var(--text)",
+            background: "var(--surface-muted)",
           }}
         >
           <div

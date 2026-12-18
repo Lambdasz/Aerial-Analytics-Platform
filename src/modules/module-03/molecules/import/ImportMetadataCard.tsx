@@ -40,7 +40,7 @@ export const ImportMetadataCard: React.FC<ImportMetadataCardProps> = ({
         alignItems: "center",
         justifyContent: "space-between",
         padding: "12px 14px",
-        background: "#f8fafc",
+        background: "var(--surface-muted)",
         borderRadius: "12px",
         boxSizing: "border-box",
       }}
@@ -50,7 +50,7 @@ export const ImportMetadataCard: React.FC<ImportMetadataCardProps> = ({
           style={{
             fontWeight: 600,
             fontSize: "13px",
-            color: "#0f172a",
+            color: "var(--text)",
             whiteSpace: "nowrap",
             overflow: "hidden",
             textOverflow: "ellipsis",
@@ -113,8 +113,8 @@ export const ImportMetadataCard: React.FC<ImportMetadataCardProps> = ({
         title={t("m03.imp.replaceFile")}
         style={{
           borderRadius: "8px",
-          background: "#e2e8f0",
-          color: "#334155",
+          background: "var(--surface-hover)",
+          color: "var(--text-body)",
           fontWeight: 600,
           fontSize: "11px",
         }}

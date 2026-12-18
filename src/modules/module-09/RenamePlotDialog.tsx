@@ -41,7 +41,7 @@ export function RenamePlotDialog({
       isOpen={plot !== null}
       onClose={onClose}
       title={t("m09.rename.title")}
-      style={{ width: 420, borderRadius: 16, background: "#ffffff" }}
+      style={{ width: 420, borderRadius: 16, background: "var(--surface)" }}
     >
       <div className="bp6-dialog-body" style={{ padding: "16px 20px" }}>
         <InputGroup
@@ -53,11 +53,13 @@ export function RenamePlotDialog({
           placeholder={t("m09.rename.placeholder")}
         />
         {isEmpty && (
-          <div style={{ marginTop: 6, fontSize: 11, color: "#b42318" }}>
+          <div style={{ marginTop: 6, fontSize: 11, color: "var(--danger-text)" }}>
             {t("m09.rename.empty")}
           </div>
         )}
-        {error && <div style={{ marginTop: 6, fontSize: 11, color: "#b42318" }}>{error}</div>}
+        {error && (
+          <div style={{ marginTop: 6, fontSize: 11, color: "var(--danger-text)" }}>{error}</div>
+        )}
       </div>
       <div className="bp6-dialog-footer">
         <div className="bp6-dialog-footer-actions">
@@ -65,7 +67,12 @@ export function RenamePlotDialog({
             minimal
             text={t("common.cancel")}
             onClick={onClose}
-            style={{ borderRadius: 10, background: "#f1f5f9", color: "#475569", fontWeight: 600 }}
+            style={{
+              borderRadius: 10,
+              background: "var(--surface-chip)",
+              color: "var(--text-body)",
+              fontWeight: 600,
+            }}
           />
           <Button
             minimal
@@ -75,8 +82,8 @@ export function RenamePlotDialog({
             onClick={() => plot !== null && save(plot)}
             style={{
               borderRadius: 10,
-              background: isEmpty ? "#f1f5f9" : "#0f172a",
-              color: isEmpty ? "#94a3b8" : "#ffffff",
+              background: isEmpty ? "var(--surface-chip)" : "var(--surface-inverse)",
+              color: isEmpty ? "var(--text-subtle)" : "var(--text-inverse)",
               fontWeight: 600,
             }}
           />

@@ -13,8 +13,8 @@ const MATCH_LABELS: Record<PhotoMatchMethod, MessageKey> = {
 
 /** Colour of an automatic match: a covered plot reads as fine, a nearest one as a warning. */
 const MATCH_COLOURS: Record<PhotoMatchMethod, string> = {
-  overlap: "#475569",
-  nearest: "#b45309",
+  overlap: "var(--text-body)",
+  nearest: "var(--warning-text)",
 };
 
 /**
@@ -87,9 +87,9 @@ export function PlotPhotoMatches({
           style={{
             maxHeight: 180,
             overflowY: "auto",
-            border: "1px solid #e2e8f0",
+            border: "1px solid var(--border)",
             borderRadius: 8,
-            background: "#f8fafc",
+            background: "var(--surface-muted)",
             fontSize: 12,
           }}
         >
@@ -102,7 +102,7 @@ export function PlotPhotoMatches({
                 gap: 8,
                 alignItems: "center",
                 padding: "6px 10px",
-                borderBottom: "1px solid #e2e8f0",
+                borderBottom: "1px solid var(--border)",
               }}
             >
               <strong style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{plot.name}</strong>

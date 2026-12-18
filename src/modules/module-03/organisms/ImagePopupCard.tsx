@@ -60,7 +60,7 @@ export const ImagePopupCard: React.FC<ImagePopupCardProps> = ({ image }) => {
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            background: "rgba(143,153,168,0.12)",
+            background: "var(--overlay-3)",
           }}
         >
           <Icon icon={thumbFailed ? "media" : "cloud-download"} size={20} />
@@ -70,7 +70,7 @@ export const ImagePopupCard: React.FC<ImagePopupCardProps> = ({ image }) => {
         style={{
           fontSize: "14px",
           fontWeight: 600,
-          color: "var(--color-ink)",
+          color: "var(--text)",
           marginBottom: "8px",
         }}
       >
@@ -107,9 +107,13 @@ export const ImagePopupCard: React.FC<ImagePopupCardProps> = ({ image }) => {
             borderRadius: "8px",
             fontSize: "11px",
             lineHeight: 1.4,
-            background: gsdWarning === "gps_altitude_msl" ? "#fef3c7" : "#fffbeb",
-            border: gsdWarning === "gps_altitude_msl" ? "1px solid #f59e0b" : "1px solid #fde68a",
-            color: "#92400e",
+            background:
+              gsdWarning === "gps_altitude_msl" ? "var(--warning-tint)" : "var(--warning-tint)",
+            border:
+              gsdWarning === "gps_altitude_msl"
+                ? "1px solid var(--warning)"
+                : "1px solid var(--warning-border)",
+            color: "var(--warning-text)",
           }}
         >
           {t(gsdWarning === "gps_altitude_msl" ? "m03.gsd.warnMsl" : "m03.gsd.warnHfov")}
@@ -121,13 +125,13 @@ export const ImagePopupCard: React.FC<ImagePopupCardProps> = ({ image }) => {
           marginTop: "6px",
           fontSize: "10.5px",
           lineHeight: 1.35,
-          color: "#64748b",
+          color: "var(--text-muted)",
         }}
       >
         {t("m03.popup.estimateNote")}
       </div>
 
-      <div style={{ margin: "12px 0", borderBottom: "1px solid var(--color-hairline-silver)" }} />
+      <div style={{ margin: "12px 0", borderBottom: "1px solid var(--border)" }} />
 
       <div className="popup-actions">
         <div

@@ -1,24 +1,10 @@
 /* Project picker: header pill, 340px popover, and the "Pilih proyek" and "Proyek baru" dialogs.
    All classes use the m1-pp- prefix. Font family is intentionally not set here. */
 
-/* Tokens are declared on both the inline picker and the portaled dialogs (rendered in body). */
-.m1-pp,
-.m1-dialog-portal {
-  --m1-pp-primary: #1d4ed8;
-  --m1-pp-tint: #e6edff;
-  --m1-pp-text: #111827;
-  --m1-pp-muted: #5b6472;
-  --m1-pp-border: #e3e7ee;
-  --m1-pp-border-strong: #d5dbe5;
-  --m1-pp-danger: #b91c1c;
-  --m1-pp-danger-tint: #fee2e2;
-  --m1-pp-surface: #ffffff;
-}
-
 .m1-pp {
   position: relative;
   display: inline-block;
-  color: var(--m1-pp-text);
+  color: var(--text);
 }
 
 .m1-pp-sr-only {
@@ -41,17 +27,17 @@
   min-height: 44px;
   max-width: 100%;
   padding: 0 14px 0 6px;
-  border: 1px solid var(--m1-pp-border-strong);
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  background: var(--m1-pp-surface);
-  color: var(--m1-pp-text);
+  background: var(--surface);
+  color: var(--text);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .m1-pp-pill:hover {
-  background: #f8faff;
+  background: var(--surface);
 }
 
 .m1-pp-pill:focus-visible,
@@ -62,7 +48,7 @@
 .m1-pp-name:focus-visible,
 .m1-pp-sort:focus-visible,
 .m1-pp-input:focus-visible {
-  outline: 3px solid rgba(29, 78, 216, 0.35);
+  outline: 3px solid var(--accent-tint-strong);
   outline-offset: 2px;
 }
 
@@ -73,8 +59,8 @@
   width: 30px;
   height: 30px;
   border-radius: 999px;
-  background: var(--m1-pp-tint);
-  color: var(--m1-pp-primary);
+  background: var(--accent-tint);
+  color: var(--accent-text);
 }
 
 .m1-pp-pill__label {
@@ -94,15 +80,15 @@
   width: 340px;
   max-width: calc(100vw - 32px);
   padding: 12px;
-  border: 1px solid var(--m1-pp-border);
+  border: 1px solid var(--border);
   border-radius: 16px;
-  background: var(--m1-pp-surface);
+  background: var(--surface);
   box-shadow: 0 12px 32px rgba(17, 24, 39, 0.14);
 }
 
 .m1-pp-popover__heading {
   margin: 4px 8px 8px;
-  color: var(--m1-pp-muted);
+  color: var(--text-muted);
   font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
@@ -129,17 +115,17 @@
   border: 0;
   border-radius: 12px;
   background: transparent;
-  color: var(--m1-pp-text);
+  color: var(--text);
   text-align: left;
   cursor: pointer;
 }
 
 .m1-pp-popover__item:hover {
-  background: #f4f6fa;
+  background: var(--surface-muted);
 }
 
 .m1-pp-popover__item--selected {
-  background: var(--m1-pp-tint);
+  background: var(--accent-tint);
 }
 
 .m1-pp-popover__item-text {
@@ -157,7 +143,7 @@
 }
 
 .m1-pp-popover__meta {
-  color: var(--m1-pp-muted);
+  color: var(--text-muted);
   font-size: 12px;
   font-weight: 500;
 }
@@ -169,7 +155,7 @@
   gap: 8px;
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px solid var(--m1-pp-border);
+  border-top: 1px solid var(--border);
 }
 
 .m1-pp-check {
@@ -180,13 +166,13 @@
   width: 24px;
   height: 24px;
   border-radius: 999px;
-  background: var(--m1-pp-primary);
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 
 .m1-pp-state {
   margin: 12px 8px;
-  color: var(--m1-pp-muted);
+  color: var(--text-muted);
   font-size: 13px;
   font-weight: 500;
 }
@@ -218,36 +204,36 @@
 }
 
 .m1-pp-btn--primary {
-  background: var(--m1-pp-primary);
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 
 .m1-pp-btn--primary:hover:not(:disabled) {
-  background: #1e40af;
+  background: var(--accent-hover);
 }
 
 .m1-pp-btn--outline {
-  border-color: var(--m1-pp-border-strong);
-  background: var(--m1-pp-surface);
-  color: var(--m1-pp-text);
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .m1-pp-btn--outline:hover:not(:disabled) {
-  background: #f4f6fa;
+  background: var(--surface-muted);
 }
 
 .m1-pp-btn--ghost {
   background: transparent;
-  color: var(--m1-pp-primary);
+  color: var(--accent-text);
 }
 
 .m1-pp-btn--ghost:hover:not(:disabled) {
-  background: var(--m1-pp-tint);
+  background: var(--accent-tint);
 }
 
 .m1-pp-btn--danger {
-  background: var(--m1-pp-danger);
-  color: #ffffff;
+  background: var(--danger);
+  color: var(--danger-contrast);
 }
 
 .m1-pp-icon-btn {
@@ -260,22 +246,22 @@
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--m1-pp-muted);
+  color: var(--text-muted);
   cursor: pointer;
 }
 
 .m1-pp-icon-btn:hover {
-  background: #f4f6fa;
-  color: var(--m1-pp-text);
+  background: var(--surface-muted);
+  color: var(--text);
 }
 
 .m1-pp-icon-btn--danger:hover {
-  background: var(--m1-pp-danger-tint);
-  color: var(--m1-pp-danger);
+  background: var(--danger-tint);
+  color: var(--danger-text);
 }
 
 .m1-pp-star--on {
-  color: #b45309;
+  color: var(--warning-text);
 }
 
 /* Dialogs (Blueprint Dialog, portaled). Global dialog chrome lives in Module01Page.css. */
@@ -292,20 +278,20 @@
   width: 100%;
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--m1-pp-border-strong);
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  background: var(--m1-pp-surface);
-  color: var(--m1-pp-text);
+  background: var(--surface);
+  color: var(--text);
   font-size: 14px;
   box-sizing: border-box;
 }
 
 .m1-pp-input::placeholder {
-  color: #8a93a3;
+  color: var(--text-muted);
 }
 
 .m1-pp-input:disabled {
-  background: #f4f6fa;
+  background: var(--surface-muted);
 }
 
 .m1-pp-toolbar {
@@ -327,9 +313,9 @@
   align-self: flex-start;
   gap: 4px;
   padding: 4px;
-  border: 1px solid var(--m1-pp-border);
+  border: 1px solid var(--border);
   border-radius: 999px;
-  background: #f4f6fa;
+  background: var(--surface-muted);
 }
 
 .m1-pp-tab {
@@ -338,15 +324,15 @@
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--m1-pp-muted);
+  color: var(--text-muted);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .m1-pp-tab--active {
-  background: var(--m1-pp-surface);
-  color: var(--m1-pp-primary);
+  background: var(--surface);
+  color: var(--accent-text);
   box-shadow: 0 1px 2px rgba(17, 24, 39, 0.08);
 }
 
@@ -354,7 +340,7 @@
   flex: 1;
   min-height: 160px;
   overflow: auto;
-  border: 1px solid var(--m1-pp-border);
+  border: 1px solid var(--border);
   border-radius: 12px;
 }
 
@@ -369,17 +355,17 @@
   top: 0;
   z-index: 1;
   padding: 10px 12px;
-  background: #f8faff;
-  color: var(--m1-pp-muted);
+  background: var(--surface);
+  color: var(--text-muted);
   font-size: 12px;
   font-weight: 700;
   text-align: left;
-  border-bottom: 1px solid var(--m1-pp-border);
+  border-bottom: 1px solid var(--border);
 }
 
 .m1-pp-table td {
   padding: 6px 12px;
-  border-bottom: 1px solid var(--m1-pp-border);
+  border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
 
@@ -393,11 +379,11 @@
 }
 
 .m1-pp-table tbody tr:hover {
-  background: #fafbfd;
+  background: var(--surface);
 }
 
 .m1-pp-row--selected {
-  background: var(--m1-pp-tint);
+  background: var(--accent-tint);
 }
 
 .m1-pp-sort {
@@ -421,7 +407,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--m1-pp-text);
+  color: var(--text);
   text-align: left;
   cursor: pointer;
 }
@@ -435,14 +421,14 @@
 }
 
 .m1-pp-name__id {
-  color: var(--m1-pp-muted);
+  color: var(--text-muted);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
 }
 
 .m1-pp-date {
-  color: var(--m1-pp-muted);
+  color: var(--text-muted);
   font-size: 13px;
   white-space: nowrap;
 }
@@ -477,9 +463,9 @@
 .m1-pp-btn--outline:disabled,
 .m1-pp-btn--danger:disabled {
   opacity: 1;
-  background: #edf0f5;
-  border-color: #dde2ea;
-  box-shadow: inset 0 0 0 1px #dde2ea;
-  color: #8a93a3;
+  background: var(--surface-chip);
+  border-color: var(--border);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-muted);
   cursor: not-allowed;
 }

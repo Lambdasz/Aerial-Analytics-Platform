@@ -243,8 +243,8 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
         marginBottom: 16,
         padding: "14px 16px",
         borderRadius: 12,
-        border: "1px solid var(--color-hairline-silver, #d6d6d6)",
-        background: "var(--color-gallery-white, #ffffff)",
+        border: "1px solid var(--border)",
+        background: "var(--surface)",
       }}
     >
       {/* 1. Header */}
@@ -273,7 +273,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
             style={{
               fontFamily: MONO_FONT_FAMILY,
               fontSize: 11,
-              color: "var(--color-slate, #707070)",
+              color: "var(--text-muted)",
             }}
           >
             {formatExecutionTime(result.execution_time_ms)}
@@ -287,7 +287,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
             small
             title={t("plugins.result.clear")}
             onClick={onClear}
-            style={{ color: "var(--color-slate, #707070)" }}
+            style={{ color: "var(--text-muted)" }}
           />
         )}
       </div>
@@ -315,7 +315,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
               marginBottom: 8,
               fontSize: 10,
               fontFamily: MONO_FONT_FAMILY,
-              color: "var(--color-slate, #707070)",
+              color: "var(--text-muted)",
               letterSpacing: "0.08em",
               textTransform: "uppercase",
               fontWeight: 600,
@@ -343,8 +343,8 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
                   style={{
                     padding: "8px 10px",
                     borderRadius: 8,
-                    background: "var(--color-studio-mist, #f5f5f7)",
-                    border: "1px solid var(--color-hairline-silver, #e5e5ea)",
+                    background: "var(--surface-muted)",
+                    border: "1px solid var(--border)",
                     display: "flex",
                     flexDirection: "column",
                     justifyContent: "center",
@@ -355,7 +355,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
                   <span
                     style={{
                       fontSize: 10,
-                      color: "var(--color-slate, #707070)",
+                      color: "var(--text-muted)",
                       fontWeight: 500,
                       marginBottom: 2,
                       whiteSpace: "nowrap",
@@ -370,7 +370,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
                       fontFamily: MONO_FONT_FAMILY,
                       fontSize: 12,
                       fontWeight: 600,
-                      color: "var(--color-ink, #1d1d1f)",
+                      color: "var(--text)",
                       whiteSpace: "nowrap",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
@@ -386,7 +386,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
                       <span
                         style={{
                           fontSize: 10,
-                          color: "var(--color-slate, #707070)",
+                          color: "var(--text-muted)",
                           fontWeight: 400,
                         }}
                       >
@@ -412,7 +412,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
               marginBottom: 8,
               fontSize: 10,
               fontFamily: MONO_FONT_FAMILY,
-              color: "var(--color-slate, #707070)",
+              color: "var(--text-muted)",
               letterSpacing: "0.08em",
               textTransform: "uppercase",
               fontWeight: 600,
@@ -441,8 +441,8 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
                     gap: 8,
                     padding: "6px 10px",
                     borderRadius: 8,
-                    background: "var(--color-studio-mist, #f5f5f7)",
-                    border: "1px solid var(--color-hairline-silver, #e5e5ea)",
+                    background: "var(--surface-muted)",
+                    border: "1px solid var(--border)",
                     fontSize: 11,
                   }}
                 >
@@ -458,13 +458,13 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
                     <Icon
                       icon={formatUpper.includes("GEOJSON") ? "polygon-filter" : "media"}
                       size={13}
-                      style={{ color: "var(--color-apple-blue, #0066cc)", flexShrink: 0 }}
+                      style={{ color: "var(--accent)", flexShrink: 0 }}
                     />
                     <div style={{ minWidth: 0 }}>
                       <div
                         style={{
                           fontWeight: 600,
-                          color: "var(--color-ink, #1d1d1f)",
+                          color: "var(--text)",
                           whiteSpace: "nowrap",
                           overflow: "hidden",
                           textOverflow: "ellipsis",
@@ -475,7 +475,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
                       <div
                         style={{
                           fontSize: 10,
-                          color: "var(--color-slate, #707070)",
+                          color: "var(--text-muted)",
                           fontFamily: MONO_FONT_FAMILY,
                           whiteSpace: "nowrap",
                           overflow: "hidden",
@@ -514,7 +514,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
       <div
         style={{
           marginTop: 10,
-          borderTop: "1px solid var(--color-hairline-silver, #e5e5ea)",
+          borderTop: "1px solid var(--border)",
           paddingTop: 8,
         }}
       >
@@ -530,7 +530,7 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
             small
             icon={isRawYamlOpen ? "chevron-down" : "chevron-right"}
             text={isRawYamlOpen ? t("plugins.result.hideRaw") : t("plugins.result.showRaw")}
-            style={{ fontSize: 11, color: "var(--color-slate, #707070)", padding: 0 }}
+            style={{ fontSize: 11, color: "var(--text-muted)", padding: 0 }}
             onClick={() => setIsRawYamlOpen(!isRawYamlOpen)}
           />
 
@@ -554,13 +554,13 @@ export const PluginResultCard: React.FC<PluginResultCardProps> = ({
               padding: "8px 10px",
               fontSize: "0.74em",
               fontFamily: MONO_FONT_FAMILY,
-              background: "var(--color-studio-mist, #f5f5f7)",
+              background: "var(--surface-muted)",
               borderRadius: 6,
               maxHeight: 180,
               overflow: "auto",
               whiteSpace: "pre-wrap",
               wordBreak: "break-all",
-              border: "1px solid var(--color-hairline-silver, #e5e5ea)",
+              border: "1px solid var(--border)",
             }}
           >
             {formatRawYaml(result)}

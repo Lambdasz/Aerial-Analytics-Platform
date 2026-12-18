@@ -36,7 +36,7 @@ export const AnnotationManualCoordInputs: React.FC<AnnotationManualCoordInputsPr
             <div
               style={{
                 flex: 1,
-                background: "#f8fafc",
+                background: "var(--surface-muted)",
                 borderRadius: "10px",
                 padding: "6px 10px",
               }}
@@ -45,7 +45,7 @@ export const AnnotationManualCoordInputs: React.FC<AnnotationManualCoordInputsPr
                 style={{
                   fontSize: "10px",
                   fontWeight: 600,
-                  color: "var(--color-slate)",
+                  color: "var(--text-muted)",
                   marginBottom: "2px",
                 }}
               >
@@ -63,7 +63,7 @@ export const AnnotationManualCoordInputs: React.FC<AnnotationManualCoordInputsPr
                   border: "none",
                   outline: "none",
                   background: "transparent",
-                  color: "var(--color-ink)",
+                  color: "var(--text)",
                   fontSize: "13px",
                   fontFamily: "monospace",
                 }}
@@ -73,7 +73,7 @@ export const AnnotationManualCoordInputs: React.FC<AnnotationManualCoordInputsPr
             <div
               style={{
                 flex: 1,
-                background: "#f8fafc",
+                background: "var(--surface-muted)",
                 borderRadius: "10px",
                 padding: "6px 10px",
               }}
@@ -82,7 +82,7 @@ export const AnnotationManualCoordInputs: React.FC<AnnotationManualCoordInputsPr
                 style={{
                   fontSize: "10px",
                   fontWeight: 600,
-                  color: "var(--color-slate)",
+                  color: "var(--text-muted)",
                   marginBottom: "2px",
                 }}
               >
@@ -100,14 +100,14 @@ export const AnnotationManualCoordInputs: React.FC<AnnotationManualCoordInputsPr
                   border: "none",
                   outline: "none",
                   background: "transparent",
-                  color: "var(--color-ink)",
+                  color: "var(--text)",
                   fontSize: "13px",
                   fontFamily: "monospace",
                 }}
               />
             </div>
           </div>
-          <div style={{ fontSize: "11px", color: "var(--color-slate)", marginTop: "4px" }}>
+          <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
             {t("m03.ann.manual.pointHint")}
           </div>
         </div>
@@ -115,7 +115,7 @@ export const AnnotationManualCoordInputs: React.FC<AnnotationManualCoordInputsPr
         <div>
           <div
             style={{
-              background: "#f8fafc",
+              background: "var(--surface-muted)",
               borderRadius: "10px",
               padding: "8px 10px",
             }}
@@ -124,7 +124,7 @@ export const AnnotationManualCoordInputs: React.FC<AnnotationManualCoordInputsPr
               style={{
                 fontSize: "10px",
                 fontWeight: 600,
-                color: "var(--color-slate)",
+                color: "var(--text-muted)",
                 marginBottom: "4px",
               }}
             >
@@ -145,7 +145,7 @@ export const AnnotationManualCoordInputs: React.FC<AnnotationManualCoordInputsPr
                 border: "none",
                 outline: "none",
                 background: "transparent",
-                color: "var(--color-ink)",
+                color: "var(--text)",
                 fontSize: "12px",
                 fontFamily: "monospace",
                 resize: "vertical",
@@ -155,7 +155,7 @@ export const AnnotationManualCoordInputs: React.FC<AnnotationManualCoordInputsPr
           <div
             style={{
               fontSize: "11px",
-              color: hasGeometry ? "#d97706" : "var(--color-slate)",
+              color: hasGeometry ? "var(--warning-text)" : "var(--text-muted)",
               marginTop: "4px",
               fontWeight: hasGeometry ? 600 : 400,
             }}

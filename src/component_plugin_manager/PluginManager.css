@@ -4,8 +4,8 @@ main.plugin-shell {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  background: var(--color-studio-mist, #f5f5f7);
-  color: var(--color-ink, #1d1d1f);
+  background: var(--surface-muted);
+  color: var(--text);
   font-family:
     "Plus Jakarta Sans",
     system-ui,
@@ -29,7 +29,7 @@ main.plugin-shell {
 .plugin-shell .eyebrow,
 .plugin-shell .stats-grid span {
   margin: 0;
-  color: var(--color-slate, #707070);
+  color: var(--text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   font-size: 10px;
   letter-spacing: 0.08em;
@@ -88,7 +88,7 @@ main.plugin-shell {
 .plugin-shell .panel-heading p,
 .plugin-shell .details-copy {
   margin: 0;
-  color: var(--color-slate, #707070);
+  color: var(--text-muted);
   font-size: 12px;
 }
 
@@ -103,9 +103,9 @@ main.plugin-shell {
 .plugin-shell .stats-grid > div,
 .plugin-shell .plugin-panel,
 .plugin-shell .details-panel {
-  border: 1px solid var(--color-hairline-silver, #d6d6d6);
+  border: 1px solid var(--border);
   border-radius: 14px;
-  background: var(--color-gallery-white, #ffffff);
+  background: var(--surface);
   min-width: 0;
 }
 
@@ -235,11 +235,11 @@ main.plugin-shell {
 .plugin-shell .panel-heading input {
   width: 150px;
   padding: 8px 10px;
-  border: 1px solid var(--color-hairline-silver, #d6d6d6);
+  border: 1px solid var(--border);
   border-radius: 999px;
   outline: 0;
-  color: var(--color-ink, #1d1d1f);
-  background: var(--color-gallery-white, #ffffff);
+  color: var(--text);
+  background: var(--surface);
   font-size: 11px;
 }
 
@@ -259,18 +259,18 @@ main.plugin-shell {
 }
 
 .plugin-shell .version {
-  color: var(--color-apple-blue, #0066cc);
+  color: var(--accent-text);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   font-size: 11px;
   overflow-wrap: anywhere;
 }
 
 .plugin-shell .status-ready {
-  color: var(--color-apple-blue, #0066cc);
+  color: var(--accent-text);
 }
 
 .plugin-shell .status-disabled {
-  color: #b42318;
+  color: var(--danger-text);
 }
 
 .plugin-shell .details-copy {
@@ -373,7 +373,7 @@ main.plugin-shell {
   gap: 12px;
   margin-bottom: 16px;
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--color-hairline-silver, #d6d6d6);
+  border-bottom: 1px solid var(--border);
 }
 
 .contract-toolbar-left {
@@ -387,7 +387,7 @@ main.plugin-shell {
 .contract-toolbar-label {
   font-size: 13px;
   font-weight: 600;
-  color: var(--color-ink, #1d1d1f);
+  color: var(--text);
 }
 
 .contract-group-select select {
@@ -406,7 +406,7 @@ main.plugin-shell {
   justify-content: space-between;
   gap: 20px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #edf0f2;
+  border-bottom: 1px solid var(--border);
 }
 
 .contract-prop-row:last-child {
@@ -423,7 +423,7 @@ main.plugin-shell {
 .contract-prop-label {
   font-size: 13px;
   font-weight: 600;
-  color: var(--color-ink, #1d1d1f);
+  color: var(--text);
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -439,8 +439,8 @@ main.plugin-shell {
 .contract-prop-key {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   font-size: 11px;
-  color: var(--color-slate, #707070);
-  background: rgba(0, 0, 0, 0.05);
+  color: var(--text-muted);
+  background: var(--overlay-2);
   padding: 1px 5px;
   border-radius: 3px;
   max-width: 100%;
@@ -463,7 +463,7 @@ main.plugin-shell {
 
 .contract-prop-description {
   font-size: 12px;
-  color: var(--color-slate, #707070);
+  color: var(--text-muted);
   line-height: 1.45;
   margin-top: 5px;
   overflow-wrap: anywhere;
@@ -488,11 +488,11 @@ main.plugin-shell {
 .contract-subgroup-title {
   margin: 0 0 12px;
   padding-bottom: 6px;
-  border-bottom: 1px dashed var(--color-hairline-silver, #d6d6d6);
+  border-bottom: 1px dashed var(--border);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  color: var(--color-ink, #1d1d1f);
+  color: var(--text);
   text-transform: uppercase;
 }
 
@@ -501,10 +501,10 @@ main.plugin-shell {
   max-height: 440px;
   overflow: auto;
   padding: 14px;
-  border: 1px solid var(--color-hairline-silver, #d6d6d6);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--color-paper-frost, #fafafc);
-  color: var(--color-ink, #1d1d1f);
+  background: var(--surface-muted);
+  color: var(--text);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   font-size: 12px;
   line-height: 1.5;
@@ -512,9 +512,9 @@ main.plugin-shell {
 
 .contract-inspector-dialog input.bp6-input[readonly],
 .contract-inspector-dialog .bp6-html-select select:disabled {
-  background-color: #fafbfc !important;
-  color: var(--color-ink, #1d1d1f) !important;
-  border-color: #d3d8de !important;
+  background-color: var(--surface-muted) !important;
+  color: var(--text) !important;
+  border-color: var(--border-strong) !important;
   cursor: default !important;
   opacity: 0.95 !important;
 }
@@ -527,7 +527,7 @@ main.plugin-shell {
 }
 
 .plugin-result-card:hover {
-  border-color: #c7c7cc !important;
+  border-color: var(--border-strong) !important;
 }
 
 .result-metric-tile {
@@ -535,7 +535,7 @@ main.plugin-shell {
 }
 
 .result-metric-tile:hover {
-  background-color: #ebebef !important;
+  background-color: var(--surface-hover) !important;
 }
 
 /* Batch Plugin Ordered Checklist */
@@ -546,9 +546,9 @@ main.plugin-shell {
   max-height: 240px;
   overflow-y: auto;
   padding: 6px;
-  border: 1px solid var(--color-hairline-silver, #d6d6d6);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--color-paper-frost, #fafafc);
+  background: var(--surface-muted);
 }
 
 .batch-plugin-row {
@@ -556,9 +556,9 @@ main.plugin-shell {
   align-items: flex-start;
   gap: 8px;
   padding: 8px 10px;
-  border: 1px solid #e1e5eb;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: #ffffff;
+  background: var(--surface);
   transition:
     box-shadow 0.14s ease,
     border-color 0.14s ease;
@@ -568,13 +568,13 @@ main.plugin-shell {
   position: relative;
   z-index: 3;
   opacity: 0.94;
-  border-color: #137cbd;
+  border-color: var(--accent);
   box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.25);
 }
 
 .batch-plugin-row.has-warning {
-  border-color: #d9822b;
-  background: #fffdf8;
+  border-color: var(--warning);
+  background: var(--surface);
 }
 
 .batch-plugin-handle {
@@ -588,15 +588,15 @@ main.plugin-shell {
   border: none;
   border-radius: 4px;
   background: transparent;
-  color: #8a9ba8;
+  color: var(--text-subtle);
   cursor: grab;
   touch-action: none;
 }
 
 .batch-plugin-handle:hover,
 .batch-plugin-handle:focus-visible {
-  color: #182026;
-  background: rgba(19, 124, 189, 0.08);
+  color: var(--text);
+  background: var(--accent-tint);
 }
 
 .batch-plugin-row.is-dragging .batch-plugin-handle {
@@ -620,13 +620,13 @@ main.plugin-shell {
   font-weight: 600;
   font-size: 13px;
   line-height: 1.35;
-  color: var(--color-ink, #1d1d1f);
+  color: var(--text);
   overflow-wrap: anywhere;
 }
 
 .batch-plugin-version {
   font-size: 12px;
-  color: var(--color-slate, #707070);
+  color: var(--text-muted);
 }
 
 .batch-plugin-meta {
@@ -637,15 +637,15 @@ main.plugin-shell {
 }
 
 .batch-plugin-meta.is-ok {
-  color: #137cbd;
+  color: var(--accent-text);
 }
 
 .batch-plugin-meta.is-warn {
-  color: #a85400;
+  color: var(--warning-text);
 }
 
 .batch-plugin-meta.is-muted {
-  color: var(--color-slate, #707070);
+  color: var(--text-muted);
 }
 
 .batch-plugin-actions {
@@ -667,5 +667,5 @@ main.plugin-shell {
   top: -4px;
   height: 3px;
   border-radius: 2px;
-  background: var(--color-apple-blue, #007aff);
+  background: var(--accent);
 }

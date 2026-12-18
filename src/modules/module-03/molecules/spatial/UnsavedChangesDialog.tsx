@@ -36,8 +36,8 @@ export const UnsavedChangesDialog: React.FC<UnsavedChangesDialogProps> = ({
             minimal
             style={{
               borderRadius: "8px",
-              background: "#f1f5f9",
-              color: "#475569",
+              background: "var(--surface-chip)",
+              color: "var(--text-body)",
               fontWeight: 600,
             }}
             onClick={onCancel}
@@ -47,8 +47,8 @@ export const UnsavedChangesDialog: React.FC<UnsavedChangesDialogProps> = ({
             minimal
             style={{
               borderRadius: "8px",
-              background: "#ef4444",
-              color: "#ffffff",
+              background: "var(--danger)",
+              color: "var(--text-inverse)",
               fontWeight: 600,
             }}
             onClick={onConfirmDiscard}

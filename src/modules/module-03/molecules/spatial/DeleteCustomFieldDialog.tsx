@@ -30,7 +30,7 @@ export const DeleteCustomFieldDialog: React.FC<DeleteCustomFieldDialogProps> = (
             values={{ label: <strong>{field?.label}</strong>, key: <code>{field?.key}</code> }}
           />
         </p>
-        <p style={{ fontSize: "12px", color: "#64748b" }}>{t("m03.df.warning")}</p>
+        <p style={{ fontSize: "12px", color: "var(--text-muted)" }}>{t("m03.df.warning")}</p>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "16px" }}>
           <Button
             minimal
@@ -38,8 +38,8 @@ export const DeleteCustomFieldDialog: React.FC<DeleteCustomFieldDialogProps> = (
             onClick={onClose}
             style={{
               borderRadius: "8px",
-              background: "#f1f5f9",
-              color: "#475569",
+              background: "var(--surface-chip)",
+              color: "var(--text-body)",
               fontWeight: 600,
               padding: "6px 14px",
             }}
@@ -49,8 +49,8 @@ export const DeleteCustomFieldDialog: React.FC<DeleteCustomFieldDialogProps> = (
             text={t("m03.df.delete")}
             style={{
               borderRadius: "8px",
-              background: "#ef4444",
-              color: "#ffffff",
+              background: "var(--danger)",
+              color: "var(--text-inverse)",
               fontWeight: 600,
               padding: "6px 16px",
             }}

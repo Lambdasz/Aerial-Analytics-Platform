@@ -44,9 +44,9 @@ export const SpResultValuesTab: React.FC<SpResultValuesTabProps> = ({
           style={{
             textAlign: "center",
             padding: "40px 20px",
-            color: "#64748b",
+            color: "var(--text-muted)",
             fontSize: "13px",
-            background: "#f8fafc",
+            background: "var(--surface-muted)",
             borderRadius: "12px",
           }}
         >

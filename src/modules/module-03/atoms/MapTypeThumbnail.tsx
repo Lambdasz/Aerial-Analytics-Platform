@@ -51,17 +51,17 @@ export const MapTypeThumbnail: React.FC<Props> = ({
         alignItems: "flex-end",
         justifyContent: "center",
         cursor: "pointer",
-        backgroundColor: "var(--color-control-gray)",
+        backgroundColor: "var(--surface-chip)",
         outline: "none",
       }}
       className="apple-button-hover"
     >
       <div
         style={{
-          background: "rgba(255, 255, 255, 0.85)",
+          background: "var(--surface)",
           backdropFilter: "blur(4px)",
           WebkitBackdropFilter: "blur(4px)",
-          color: "var(--color-ink)",
+          color: "var(--text)",
           width: "100%",
           textAlign: "center",
           fontSize: "11px",

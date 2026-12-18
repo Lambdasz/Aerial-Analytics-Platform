@@ -17,7 +17,7 @@ function wrapPopupCard(
   const maxWidth = options.maxWidth ?? 330;
   return `
     <div style="
-      background: #ffffff;
+      background: var(--surface);
       border-radius: 16px;
       padding: 16px 18px;
       min-width: ${minWidth}px;
@@ -41,7 +41,7 @@ function renderPopupHeader(
 ): string {
   return `
     <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding-right: 22px;">
-      <span style="display: inline-flex; align-items: center; gap: 5px; background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 600; padding: 3px 9px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap; flex-shrink: 0;">
+      <span style="display: inline-flex; align-items: center; gap: 5px; background: var(--surface-chip); color: var(--text-body); font-size: 10px; font-weight: 600; padding: 3px 9px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap; flex-shrink: 0;">
         <span style="width: 6px; height: 6px; border-radius: 50%; background: ${dotColor}; flex-shrink: 0;"></span>
         ${badgeText}
       </span>
@@ -56,7 +56,7 @@ function renderPopupHeader(
 function renderPopupTitle(titleHtml: string, subtitleHtml: string = ""): string {
   const marginBottom = subtitleHtml ? "4px" : "10px";
   return `
-    <div style="font-size: 15px; font-weight: 700; color: #0f172a; margin-bottom: ${marginBottom}; letter-spacing: -0.2px; line-height: 1.35; word-break: break-word;">
+    <div style="font-size: 15px; font-weight: 700; color: var(--text); margin-bottom: ${marginBottom}; letter-spacing: -0.2px; line-height: 1.35; word-break: break-word;">
       ${titleHtml}
     </div>
     ${subtitleHtml}
@@ -67,7 +67,7 @@ function renderPopupTitle(titleHtml: string, subtitleHtml: string = ""): string 
  * Helper for a subtle horizontal divider between sections inside a popup.
  */
 function renderPopupDivider(marginBottom: number = 8): string {
-  return `<div style="margin-bottom: ${marginBottom}px; border-bottom: 1px solid #f1f5f9;"></div>`;
+  return `<div style="margin-bottom: ${marginBottom}px; border-bottom: 1px solid var(--border);"></div>`;
 }
 
 /**
@@ -92,12 +92,12 @@ function renderPopupTableRow(
   isLast: boolean = false,
   fontMonospace: boolean = false,
 ): string {
-  const borderBottom = isLast ? "" : "border-bottom: 1px solid #f1f5f9;";
+  const borderBottom = isLast ? "" : "border-bottom: 1px solid var(--border);";
   const monoStyle = fontMonospace ? "font-family: monospace;" : "";
   return `
     <tr style="${borderBottom}">
-      <td style="color: #64748b; font-weight: 500; padding: 6px 0; font-size: 12px;">${label}</td>
-      <td style="color: #0f172a; font-weight: 600; text-align: right; padding: 6px 0; font-size: 12px; ${monoStyle}">${valueHtml}</td>
+      <td style="color: var(--text-muted); font-weight: 500; padding: 6px 0; font-size: 12px;">${label}</td>
+      <td style="color: var(--text); font-weight: 600; text-align: right; padding: 6px 0; font-size: 12px; ${monoStyle}">${valueHtml}</td>
     </tr>
   `;
 }
@@ -133,8 +133,8 @@ function getMiniPopupGeomLabel(geomType: SpatialResultMiniPopupParams["geomType"
 function renderSpatialRefRow(label: string, value: string): string {
   return `
     <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 10px; line-height: 1.4;">
-      <span style="color: #64748b; white-space: nowrap; flex-shrink: 0;">${escapeHtml(label)}</span>
-      <span style="font-family: monospace; color: #0f172a; text-align: right; word-break: break-all;">${escapeHtml(value)}</span>
+      <span style="color: var(--text-muted); white-space: nowrap; flex-shrink: 0;">${escapeHtml(label)}</span>
+      <span style="font-family: monospace; color: var(--text); text-align: right; word-break: break-all;">${escapeHtml(value)}</span>
     </div>
   `;
 }
@@ -162,7 +162,7 @@ export function buildSpatialResultMiniPopupHtml(params: SpatialResultMiniPopupPa
 
   const subtitleHtml =
     subParts.length > 0
-      ? `<div style="font-size: 11px; color: #64748b; margin-top: 2px; line-height: 1.35; word-break: break-word;">${subParts.map(escapeHtml).join(" · ")}</div>`
+      ? `<div style="font-size: 11px; color: var(--text-muted); margin-top: 2px; line-height: 1.35; word-break: break-word;">${subParts.map(escapeHtml).join(" · ")}</div>`
       : "";
 
   const trimmedExecId = params.executionId?.trim() || null;
@@ -190,8 +190,8 @@ export function buildSpatialResultMiniPopupHtml(params: SpatialResultMiniPopupPa
   const spatialRefSection = `
     <div style="
       margin-top: 10px;
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
       border-radius: 10px;
       padding: 8px 10px;
       display: flex;
@@ -199,7 +199,7 @@ export function buildSpatialResultMiniPopupHtml(params: SpatialResultMiniPopupPa
       gap: 4px;
       font-size: 10.5px;
     ">
-      <div style="font-weight: 700; color: #334155; text-transform: uppercase; letter-spacing: 0.4px; font-size: 9.5px; margin-bottom: 1px;">
+      <div style="font-weight: 700; color: var(--text-body); text-transform: uppercase; letter-spacing: 0.4px; font-size: 9.5px; margin-bottom: 1px;">
         ${escapeHtml(translate("m03.sp.detail.spatialInfo"))}
       </div>
       ${spatialRefRows}
@@ -211,12 +211,12 @@ export function buildSpatialResultMiniPopupHtml(params: SpatialResultMiniPopupPa
 
   const body = `
     ${header}
-    <div style="font-size: 13px; font-weight: 700; color: #0f172a; line-height: 1.35; word-break: break-word;">
+    <div style="font-size: 13px; font-weight: 700; color: var(--text); line-height: 1.35; word-break: break-word;">
       ${safeLayerName}
     </div>
     ${subtitleHtml}
     ${spatialRefSection}
-    <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #f1f5f9; display: flex; justify-content: flex-end;">
+    <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end;">
       <button
         type="button"
         data-action="open-sp-result-detail"
@@ -227,8 +227,8 @@ export function buildSpatialResultMiniPopupHtml(params: SpatialResultMiniPopupPa
           align-items: center;
           justify-content: center;
           gap: 5px;
-          background: #0f172a;
-          color: #ffffff;
+          background: var(--surface-inverse);
+          color: var(--text-inverse);
           border: none;
           padding: 5px 12px;
           border-radius: 999px;
@@ -269,7 +269,7 @@ export function buildAoiPopupHtml(aoi: AoiFeature): string {
 
   const haFormatted =
     calculated_area_sq_m >= 1000
-      ? ` <span style="font-size: 11px; color: #64748b; font-weight: 400;">(${(calculated_area_sq_m / 10000).toFixed(4)} ha)</span>`
+      ? ` <span style="font-size: 11px; color: var(--text-muted); font-weight: 400;">(${(calculated_area_sq_m / 10000).toFixed(4)} ha)</span>`
       : "";
 
   let dateFormatted = created_at;
@@ -295,12 +295,12 @@ export function buildAoiPopupHtml(aoi: AoiFeature): string {
 
   const header = renderPopupHeader(
     escapeHtml(translate("m03.aoi.title")),
-    "#0f172a",
-    `<span style="background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 6px;">${safeTypeName}</span>`,
+    "var(--text)",
+    `<span style="background: var(--surface-chip); color: var(--text-body); font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 6px;">${safeTypeName}</span>`,
   );
   const title = renderPopupTitle(
     safeName,
-    `<div style="font-size: 11px; color: #94a3b8; font-family: monospace; margin-bottom: 12px;">${safeAoiId}</div>`,
+    `<div style="font-size: 11px; color: var(--text-subtle); font-family: monospace; margin-bottom: 12px;">${safeAoiId}</div>`,
   );
   const divider = renderPopupDivider(10);
   const rows = `
@@ -396,12 +396,12 @@ export function buildAnnotationPopupHtml(annotation: AnnotationFeature): string 
 
   const header = renderPopupHeader(
     escapeHtml(translate("m03.ann.title")),
-    "#0f172a",
-    `<span style="background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 6px;">${geomLabel}</span>`,
+    "var(--text)",
+    `<span style="background: var(--surface-chip); color: var(--text-body); font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 6px;">${geomLabel}</span>`,
   );
   const title = renderPopupTitle(
     safeText,
-    `<div style="font-size: 11px; color: #94a3b8; font-family: monospace; margin-bottom: 12px;">${safeId}</div>`,
+    `<div style="font-size: 11px; color: var(--text-subtle); font-family: monospace; margin-bottom: 12px;">${safeId}</div>`,
   );
   const divider = renderPopupDivider(10);
   const rows = `
@@ -442,9 +442,9 @@ export function buildOrthoPopupHtml(img: StoredImageMetadata, isEnabled: boolean
         margin-bottom: 12px;
         border-radius: 12px;
         overflow: hidden;
-        background: #0f172a;
+        background: var(--surface-inverse);
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-        border: 1px solid rgba(0, 0, 0, 0.08);
+        border: 1px solid var(--border);
       ">
         <img
           src="${escapeHtml(displayUrl)}"
@@ -461,9 +461,9 @@ export function buildOrthoPopupHtml(img: StoredImageMetadata, isEnabled: boolean
           position: absolute;
           bottom: 6px;
           right: 6px;
-          background: rgba(15, 23, 42, 0.75);
+          background: var(--backdrop);
           backdrop-filter: blur(4px);
-          color: #ffffff;
+          color: var(--text-inverse);
           font-size: 9px;
           font-weight: 600;
           padding: 2px 7px;
@@ -479,8 +479,8 @@ export function buildOrthoPopupHtml(img: StoredImageMetadata, isEnabled: boolean
 
   const header = renderPopupHeader(
     escapeHtml(translate("m03.pop.orthoDrone")),
-    isEnabled ? "#0f172a" : "#94a3b8",
-    `<span style="background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 6px;">${escapeHtml(
+    isEnabled ? "var(--text)" : "var(--text-subtle)",
+    `<span style="background: var(--surface-chip); color: var(--text-body); font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 6px;">${escapeHtml(
       isEnabled ? translate("m03.pop.on") : translate("m03.pop.off"),
     )}</span>`,
   );
@@ -499,7 +499,7 @@ export function buildOrthoPopupHtml(img: StoredImageMetadata, isEnabled: boolean
   const resolutionWarning =
     img.display_dimensions && Math.max(img.display_dimensions[0], img.display_dimensions[1]) < 2048
       ? `
-        <div style="margin-top: 10px; font-size: 11px; color: #b45309; background: #fffbeb; border: 1px solid #fef3c7; padding: 6px 10px; border-radius: 8px; line-height: 1.4;">
+        <div style="margin-top: 10px; font-size: 11px; color: var(--warning-text); background: var(--warning-tint); border: 1px solid var(--warning-border); padding: 6px 10px; border-radius: 8px; line-height: 1.4;">
           ⚠️ <strong>${escapeHtml(translate("m03.pop.lowResTitle"))}</strong><br/>
           ${escapeHtml(translate("m03.pop.lowResBody", { w: img.display_dimensions[0], h: img.display_dimensions[1] }))}
         </div>
@@ -507,10 +507,10 @@ export function buildOrthoPopupHtml(img: StoredImageMetadata, isEnabled: boolean
       : "";
 
   const toggleControl = `
-    <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid #f1f5f9; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+    <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px;">
       <div style="display: flex; flex-direction: column;">
-        <span style="font-size: 12px; font-weight: 700; color: #0f172a;">${escapeHtml(translate("m03.pop.showImage"))}</span>
-        <span style="font-size: 10px; color: #64748b;">
+        <span style="font-size: 12px; font-weight: 700; color: var(--text);">${escapeHtml(translate("m03.pop.showImage"))}</span>
+        <span style="font-size: 10px; color: var(--text-muted);">
           ${escapeHtml(isEnabled ? translate("m03.pop.turnOff") : translate("m03.pop.turnOn"))}
         </span>
       </div>
@@ -522,8 +522,8 @@ export function buildOrthoPopupHtml(img: StoredImageMetadata, isEnabled: boolean
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          background: ${isEnabled ? "#0f172a" : "#f1f5f9"};
-          color: ${isEnabled ? "#ffffff" : "#64748b"};
+          background: ${isEnabled ? "var(--surface-inverse)" : "var(--surface-chip)"};
+          color: ${isEnabled ? "var(--text-inverse)" : "var(--text-muted)"};
           border: none;
           padding: 5px 14px;
           border-radius: 999px;
@@ -543,7 +543,7 @@ export function buildOrthoPopupHtml(img: StoredImageMetadata, isEnabled: boolean
 
   const memoryModeNote = !isEnabled
     ? `
-      <div style="margin-top: 10px; font-size: 11px; color: #475569; background: #f8fafc; padding: 8px 12px; border-radius: 10px; line-height: 1.4;">
+      <div style="margin-top: 10px; font-size: 11px; color: var(--text-body); background: var(--surface-muted); padding: 8px 12px; border-radius: 10px; line-height: 1.4;">
         💡 <strong>${escapeHtml(translate("m03.pop.saverTitle"))}</strong><br/>
         ${escapeHtml(translate("m03.pop.saverBody"))}
       </div>

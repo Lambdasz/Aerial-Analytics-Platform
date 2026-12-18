@@ -133,8 +133,8 @@ export const ImportImageModal: React.FC<ImportImageModalProps> = ({
                 onClick={workflow.handleClose}
                 style={{
                   borderRadius: "999px",
-                  background: "#f1f5f9",
-                  color: "#475569",
+                  background: "var(--surface-chip)",
+                  color: "var(--text-body)",
                   fontWeight: 600,
                   padding: "6px 16px",
                 }}
@@ -148,8 +148,8 @@ export const ImportImageModal: React.FC<ImportImageModalProps> = ({
                 onClick={handleSubmit}
                 style={{
                   borderRadius: "999px",
-                  background: isSubmitDisabled ? "#f1f5f9" : "#0f172a",
-                  color: isSubmitDisabled ? "#94a3b8" : "#ffffff",
+                  background: isSubmitDisabled ? "var(--surface-chip)" : "var(--surface-inverse)",
+                  color: isSubmitDisabled ? "var(--text-subtle)" : "var(--text-inverse)",
                   fontWeight: 600,
                   padding: "6px 18px",
                   boxShadow: isSubmitDisabled ? "none" : "0 2px 8px rgba(15,23,42,0.15)",

@@ -1,0 +1,154 @@
+/*
+ * The app's one colour and shape system. Components use only the semantic
+ * tokens below (never a raw colour), so a new palette or theme is a change to
+ * this file alone. The palette comes from the Lambdaz mark: roast browns, the
+ * green herb butter and the terracotta board.
+ *
+ * `src/lib/theme.ts` sets `data-theme="light"` or `"dark"` on <html>; the
+ * light values are also the default before it runs.
+ */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces, from the page backdrop up to dialogs */
+  --bg: #f4efe8;
+  --surface: #fffdf9;
+  --surface-raised: #ffffff;
+  --surface-muted: #f8f3ec;
+  --surface-chip: #f1eae1;
+  --surface-hover: #ebe2d7;
+  --surface-inverse: #241812;
+
+  /* Translucent fills for hover and pressed states on any surface */
+  --overlay-1: rgba(36, 24, 18, 0.04);
+  --overlay-2: rgba(36, 24, 18, 0.08);
+  --overlay-3: rgba(36, 24, 18, 0.14);
+  --backdrop: rgba(36, 24, 18, 0.45);
+
+  /* Lines */
+  --border: #e6ddd2;
+  --border-strong: #d6c9ba;
+  --border-control: #b5a494;
+
+  /* Text */
+  --text: #221610;
+  --text-body: #47372d;
+  --text-muted: #6f5b4d;
+  --text-subtle: #9a8676;
+  --text-inverse: #fbf6ef;
+
+  /* Accent: the herb butter, darkened to olive so it reads on light surfaces */
+  --accent: #4f6b1a;
+  --accent-hover: #3f5614;
+  --accent-contrast: #ffffff;
+  --accent-text: #4a6418;
+  --accent-tint: #eef3dc;
+  --accent-tint-strong: #d3e0a6;
+  --focus-ring: rgba(79, 107, 26, 0.3);
+
+  /* The terracotta board, for brand highlights */
+  --highlight: #b85a30;
+
+  /* Status */
+  --success: #2e7d4f;
+  --success-text: #23633d;
+  --success-tint: #e2f1e7;
+  --success-border: #b5d9c1;
+  --success-contrast: #ffffff;
+  --warning: #b7700e;
+  --warning-text: #8a5208;
+  --warning-tint: #fbf0d9;
+  --warning-border: #ecd09a;
+  --warning-contrast: #ffffff;
+  --danger: #b8412a;
+  --danger-text: #9a3320;
+  --danger-tint: #fbe6e0;
+  --danger-border: #efbcb0;
+  --danger-contrast: #ffffff;
+
+  /* Data series (charts). Meaningful map and plugin colours stay with the data. */
+  --data-1: #5f8fc4;
+  --data-2: #d9a050;
+  --data-3: #5fa77f;
+  --data-4: #cf6a7e;
+  --data-5: #8f78bf;
+  --data-6: #4fa8b8;
+  --data-7: #d9825c;
+  --data-8: #9a8d80;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #140d0a;
+  --surface: #1c1410;
+  --surface-raised: #251a15;
+  --surface-muted: #211813;
+  --surface-chip: #2a1f19;
+  --surface-hover: #33261f;
+  --surface-inverse: #f6ede3;
+
+  --overlay-1: rgba(246, 237, 227, 0.04);
+  --overlay-2: rgba(246, 237, 227, 0.08);
+  --overlay-3: rgba(246, 237, 227, 0.14);
+  --backdrop: rgba(0, 0, 0, 0.6);
+
+  --border: #33261f;
+  --border-strong: #4a3a30;
+  --border-control: #6a5546;
+
+  --text: #f6ede3;
+  --text-body: #d9c8b8;
+  --text-muted: #a8927f;
+  --text-subtle: #806b5c;
+  --text-inverse: #1c1410;
+
+  --accent: #b9d26a;
+  --accent-hover: #cbe07f;
+  --accent-contrast: #1a2208;
+  --accent-text: #c3da78;
+  --accent-tint: #322f1d;
+  --accent-tint-strong: #51552f;
+  --focus-ring: rgba(185, 210, 106, 0.4);
+
+  --highlight: #d9774f;
+
+  --success: #8fcf8a;
+  --success-text: #a3dc9e;
+  --success-tint: #2c2e21;
+  --success-border: #45573c;
+  --success-contrast: #0f2410;
+  --warning: #e7b45a;
+  --warning-text: #f0c46e;
+  --warning-tint: #382a1a;
+  --warning-border: #654e2b;
+  --warning-contrast: #2a1a04;
+  --danger: #f08a6c;
+  --danger-text: #f4a088;
+  --danger-tint: #3a251d;
+  --danger-border: #6d4133;
+  --danger-contrast: #2a0d05;
+
+  --data-1: #7fa9d8;
+  --data-2: #e6b468;
+  --data-3: #7cc49a;
+  --data-4: #e08899;
+  --data-5: #a895d6;
+  --data-6: #6cc0ce;
+  --data-7: #e69a78;
+  --data-8: #b3a698;
+}
+
+:root {
+  /* Shape */
+  --radius-control: 10px;
+  --radius-tile: 12px;
+  --radius-panel: 16px;
+  --radius-pill: 999px;
+
+  /* Hairline rings instead of drop shadows */
+  --shadow-subtle: 0 0 0 1px var(--border);
+  --shadow-subtle-2: 0 0 0 1px var(--border-control);
+}

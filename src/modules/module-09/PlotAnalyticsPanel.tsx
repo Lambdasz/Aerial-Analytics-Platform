@@ -67,8 +67,8 @@ const geojsonFilters = () => [
 const primaryButton = (enabled: boolean, color: string): CSSProperties => ({
   flex: 1,
   borderRadius: 10,
-  background: enabled ? color : "#f1f5f9",
-  color: enabled ? "#ffffff" : "#94a3b8",
+  background: enabled ? color : "var(--surface-chip)",
+  color: enabled ? "var(--text-inverse)" : "var(--text-subtle)",
   fontWeight: 600,
   fontSize: 12,
   padding: "6px 12px",
@@ -79,8 +79,8 @@ const primaryButton = (enabled: boolean, color: string): CSSProperties => ({
 const secondaryButton = (enabled: boolean): CSSProperties => ({
   flex: 1,
   borderRadius: 10,
-  background: "#ffffff",
-  color: enabled ? "#0f172a" : "#94a3b8",
+  background: "var(--surface)",
+  color: enabled ? "var(--text)" : "var(--text-subtle)",
   fontWeight: 600,
   fontSize: 12,
   padding: "6px 12px",
@@ -267,15 +267,15 @@ export function PlotAnalyticsPanel({
           justifyContent: "space-between",
           alignItems: "center",
           paddingBottom: "8px",
-          borderBottom: "1px solid rgba(16, 22, 26, 0.08)",
+          borderBottom: "1px solid var(--border)",
           marginBottom: "2px",
         }}
       >
-        <span style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+        <span style={{ fontSize: "14px", fontWeight: 700, color: "var(--text)" }}>
           {t("m09.panel.title")}
         </span>
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-          <span style={{ fontSize: "11px", color: "#64748b", fontWeight: 500 }}>
+          <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 500 }}>
             {t("m09.panel.count", { count: plots.length })}
           </span>
           <Button
@@ -285,7 +285,7 @@ export function PlotAnalyticsPanel({
             title={t("m09.panel.refresh")}
             loading={isLoading}
             onClick={() => void reload()}
-            style={{ color: "#64748b", borderRadius: 6, outline: "none" }}
+            style={{ color: "var(--text-muted)", borderRadius: 6, outline: "none" }}
           />
         </div>
       </div>
@@ -297,7 +297,7 @@ export function PlotAnalyticsPanel({
           icon="selection"
           text={t("m09.panel.fromAoi")}
           onClick={openAoiPicker}
-          style={primaryButton(true, "#0f172a")}
+          style={primaryButton(true, "var(--surface-inverse)")}
         />
         <Button
           minimal
@@ -317,7 +317,7 @@ export function PlotAnalyticsPanel({
           text={t("m09.panel.analyse", { count: selectedPlots.length })}
           disabled={!hasSelection}
           onClick={() => setIsAnalyseOpen(true)}
-          style={primaryButton(hasSelection, "#2563eb")}
+          style={primaryButton(hasSelection, "var(--accent)")}
         />
         <Button
           minimal
@@ -333,11 +333,11 @@ export function PlotAnalyticsPanel({
       {pendingAois.length > 0 && (
         <div
           style={{
-            background: "#eff6ff",
-            border: "1px solid #dbeafe",
+            background: "var(--accent-tint)",
+            border: "1px solid var(--accent-tint-strong)",
             borderRadius: 12,
             padding: "10px 14px",
-            color: "#1e40af",
+            color: "var(--accent-text)",
             fontSize: 12,
             fontWeight: 500,
           }}
@@ -351,11 +351,11 @@ export function PlotAnalyticsPanel({
               marginBottom: 4,
             }}
           >
-            <Icon icon="info-sign" size={14} color="#2563eb" />
+            <Icon icon="info-sign" size={14} color="var(--accent-text)" />
             <span>{t("m09.panel.pendingAois", { count: pendingAois.length })}</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
-            <span style={{ flex: 1, fontSize: 11, color: "#3b82f6" }}>
+            <span style={{ flex: 1, fontSize: 11, color: "var(--accent-text)" }}>
               {t("m09.panel.pendingHint")}
             </span>
             <Button
@@ -365,8 +365,8 @@ export function PlotAnalyticsPanel({
               loading={isImportingAois}
               onClick={() => void createFromAois(pendingAois)}
               style={{
-                background: "#2563eb",
-                color: "#ffffff",
+                background: "var(--accent)",
+                color: "var(--text-inverse)",
                 borderRadius: 8,
                 fontSize: 11,
                 fontWeight: 600,
@@ -384,9 +384,9 @@ export function PlotAnalyticsPanel({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            background: "#fef2f2",
-            border: "1px solid #fecaca",
-            color: "#991b1b",
+            background: "var(--danger-tint)",
+            border: "1px solid var(--danger-border)",
+            color: "var(--danger-text)",
             borderRadius: 12,
             padding: "8px 12px",
             fontSize: 12,
@@ -395,7 +395,7 @@ export function PlotAnalyticsPanel({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1 }}>
-            <Icon icon="error" size={14} color="#dc2626" />
+            <Icon icon="error" size={14} color="var(--danger-text)" />
             <span>{error}</span>
           </div>
           <Button
@@ -403,7 +403,13 @@ export function PlotAnalyticsPanel({
             small
             icon="cross"
             onClick={() => setError(null)}
-            style={{ color: "#991b1b", padding: 2, minWidth: 20, minHeight: 20, outline: "none" }}
+            style={{
+              color: "var(--danger-text)",
+              padding: 2,
+              minWidth: 20,
+              minHeight: 20,
+              outline: "none",
+            }}
           />
         </div>
       )}
@@ -411,23 +417,29 @@ export function PlotAnalyticsPanel({
       {skipped.length > 0 && (
         <div
           style={{
-            background: "#fffbeb",
-            border: "1px solid #fde68a",
-            color: "#92400e",
+            background: "var(--warning-tint)",
+            border: "1px solid var(--warning-border)",
+            color: "var(--warning-text)",
             borderRadius: 12,
             padding: "8px 12px",
             fontSize: 12,
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
-            <Icon icon="warning-sign" size={14} color="#d97706" />
+            <Icon icon="warning-sign" size={14} color="var(--warning-text)" />
             <span style={{ flex: 1 }}>{t("m09.panel.skipped", { count: skipped.length })}</span>
             <Button
               minimal
               small
               icon="cross"
               onClick={() => setSkipped([])}
-              style={{ color: "#92400e", padding: 2, minWidth: 20, minHeight: 20, outline: "none" }}
+              style={{
+                color: "var(--warning-text)",
+                padding: 2,
+                minWidth: 20,
+                minHeight: 20,
+                outline: "none",
+              }}
             />
           </div>
           <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: 11 }}>
@@ -444,9 +456,9 @@ export function PlotAnalyticsPanel({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            background: "#f0fdf4",
-            border: "1px solid #bbf7d0",
-            color: "#166534",
+            background: "var(--success-tint)",
+            border: "1px solid var(--success-border)",
+            color: "var(--success-text)",
             borderRadius: 12,
             padding: "8px 12px",
             fontSize: 12,
@@ -455,7 +467,7 @@ export function PlotAnalyticsPanel({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1 }}>
-            <Icon icon="tick-circle" size={14} color="#16a34a" />
+            <Icon icon="tick-circle" size={14} color="var(--success-text)" />
             <span>{notice}</span>
           </div>
           <Button
@@ -463,7 +475,13 @@ export function PlotAnalyticsPanel({
             small
             icon="cross"
             onClick={() => setNotice(null)}
-            style={{ color: "#166534", padding: 2, minWidth: 20, minHeight: 20, outline: "none" }}
+            style={{
+              color: "var(--success-text)",
+              padding: 2,
+              minWidth: 20,
+              minHeight: 20,
+              outline: "none",
+            }}
           />
         </div>
       )}
@@ -492,13 +510,13 @@ export function PlotAnalyticsPanel({
             indeterminate={hasSelection && !allSelected}
             label={t("m09.panel.selectAll")}
             onChange={(event) => selectAll(event.currentTarget.checked)}
-            style={{ marginBottom: 0, paddingLeft: 42, fontSize: 12, color: "#64748b" }}
+            style={{ marginBottom: 0, paddingLeft: 42, fontSize: 12, color: "var(--text-muted)" }}
           />
           {plots.map((plot) => (
             <div
               key={plot.id}
               style={{
-                background: "var(--color-gallery-white, #ffffff)",
+                background: "var(--surface)",
                 border: "none",
                 borderRadius: 16,
                 padding: "14px 16px",
@@ -529,7 +547,7 @@ export function PlotAnalyticsPanel({
                       textAlign: "left",
                       fontSize: 13,
                       fontWeight: 600,
-                      color: "var(--color-ink, #182026)",
+                      color: "var(--text)",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
                       whiteSpace: "nowrap",
@@ -537,7 +555,7 @@ export function PlotAnalyticsPanel({
                   >
                     {plot.name}
                   </button>
-                  <div style={{ fontSize: 11, color: "var(--color-slate, #64748b)", marginTop: 2 }}>
+                  <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
                     {formatArea(plot.areaM2, plot.areaHa)} · {formatPerimeter(plot.perimeterM)}
                   </div>
                 </div>
@@ -545,7 +563,7 @@ export function PlotAnalyticsPanel({
                   minimal
                   small
                   icon="document"
-                  style={{ color: "var(--color-slate, #64748b)", borderRadius: 6 }}
+                  style={{ color: "var(--text-muted)", borderRadius: 6 }}
                   title={t("m09.panel.summary")}
                   onClick={() => setSummaryPlot(plot)}
                 />
@@ -553,7 +571,7 @@ export function PlotAnalyticsPanel({
                   minimal
                   small
                   icon="edit"
-                  style={{ color: "var(--color-slate, #64748b)", borderRadius: 6 }}
+                  style={{ color: "var(--text-muted)", borderRadius: 6 }}
                   title={t("m09.rename.title")}
                   onClick={() => setRenameTarget(plot)}
                 />
@@ -562,7 +580,7 @@ export function PlotAnalyticsPanel({
                   small
                   icon="trash"
                   style={{
-                    color: "var(--color-slate, #64748b)",
+                    color: "var(--text-muted)",
                     borderRadius: 6,
                   }}
                   title={t("m09.panel.delete")}
@@ -572,7 +590,7 @@ export function PlotAnalyticsPanel({
               <div
                 style={{
                   fontSize: 11,
-                  color: "var(--color-slate)",
+                  color: "var(--text-muted)",
                   marginTop: 4,
                   paddingLeft: 24,
                 }}
@@ -590,7 +608,7 @@ export function PlotAnalyticsPanel({
         isOpen={isAoiOpen}
         onClose={() => setIsAoiOpen(false)}
         title={t("m09.panel.addFromAois")}
-        style={{ width: 480, borderRadius: 16, background: "#ffffff" }}
+        style={{ width: 480, borderRadius: 16, background: "var(--surface)" }}
       >
         <div
           className="bp6-dialog-body"
@@ -599,11 +617,11 @@ export function PlotAnalyticsPanel({
           {savedAois.length === 0 && (
             <div
               style={{
-                background: "#f8fafc",
+                background: "var(--surface-muted)",
                 borderRadius: 12,
                 padding: "14px 16px",
                 fontSize: 12,
-                color: "#64748b",
+                color: "var(--text-muted)",
               }}
             >
               {t("m09.panel.noAois")}
@@ -616,7 +634,12 @@ export function PlotAnalyticsPanel({
                 minimal
                 text={allAoisChecked ? t("m09.panel.clearAois") : t("m09.panel.selectAll")}
                 onClick={() => setCheckedAois((previous) => toggleAll(previous, savedAoiIds))}
-                style={{ borderRadius: 8, fontSize: 12, fontWeight: 600, color: "#475569" }}
+                style={{
+                  borderRadius: 8,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: "var(--text-body)",
+                }}
               />
             </div>
           )}
@@ -634,7 +657,7 @@ export function PlotAnalyticsPanel({
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  background: isChecked ? "#f1f5f9" : "#f8fafc",
+                  background: isChecked ? "var(--surface-chip)" : "var(--surface-muted)",
                   borderRadius: 10,
                   padding: "10px 14px",
                   marginBottom: 6,
@@ -653,11 +676,11 @@ export function PlotAnalyticsPanel({
                     }}
                     style={{ marginBottom: 0 }}
                   />
-                  <span style={{ fontWeight: 600, color: "#0f172a", fontSize: 13 }}>
+                  <span style={{ fontWeight: 600, color: "var(--text)", fontSize: 13 }}>
                     {aoi.properties.name}
                   </span>
                 </div>
-                <span style={{ fontSize: 12, color: "#64748b", fontWeight: 500 }}>
+                <span style={{ fontSize: 12, color: "var(--text-muted)", fontWeight: 500 }}>
                   {aoi.properties.calculated_area_sq_m.toFixed(0)} m²
                 </span>
               </div>
@@ -672,8 +695,8 @@ export function PlotAnalyticsPanel({
               onClick={() => setIsAoiOpen(false)}
               style={{
                 borderRadius: 10,
-                background: "#f1f5f9",
-                color: "#475569",
+                background: "var(--surface-chip)",
+                color: "var(--text-body)",
                 fontWeight: 600,
                 padding: "7px 14px",
               }}
@@ -686,8 +709,9 @@ export function PlotAnalyticsPanel({
               onClick={() => void createFromAois()}
               style={{
                 borderRadius: 10,
-                background: checkedAois.size === 0 ? "#f1f5f9" : "#0f172a",
-                color: checkedAois.size === 0 ? "#94a3b8" : "#ffffff",
+                background:
+                  checkedAois.size === 0 ? "var(--surface-chip)" : "var(--surface-inverse)",
+                color: checkedAois.size === 0 ? "var(--text-subtle)" : "var(--text-inverse)",
                 fontWeight: 600,
                 padding: "7px 16px",
               }}
@@ -710,7 +734,7 @@ export function PlotAnalyticsPanel({
         isOpen={deleteTarget !== null}
         onClose={() => setDeleteTarget(null)}
         title={t("m09.panel.delete")}
-        style={{ width: 420, borderRadius: 16, background: "#ffffff" }}
+        style={{ width: 420, borderRadius: 16, background: "var(--surface)" }}
       >
         <div className="bp6-dialog-body" style={{ padding: "16px 20px", fontSize: 13 }}>
           <Rich
@@ -724,13 +748,23 @@ export function PlotAnalyticsPanel({
               minimal
               text={t("common.cancel")}
               onClick={() => setDeleteTarget(null)}
-              style={{ borderRadius: 10, background: "#f1f5f9", color: "#475569", fontWeight: 600 }}
+              style={{
+                borderRadius: 10,
+                background: "var(--surface-chip)",
+                color: "var(--text-body)",
+                fontWeight: 600,
+              }}
             />
             <Button
               minimal
               text={t("common.delete")}
               onClick={() => void (deleteTarget && removePlot(deleteTarget))}
-              style={{ borderRadius: 10, background: "#dc2626", color: "#ffffff", fontWeight: 600 }}
+              style={{
+                borderRadius: 10,
+                background: "var(--danger)",
+                color: "var(--text-inverse)",
+                fontWeight: 600,
+              }}
             />
           </div>
         </div>

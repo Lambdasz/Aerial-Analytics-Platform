@@ -80,10 +80,10 @@ export const AoiModal: React.FC<AoiModalProps> = ({
             marginBottom: "16px",
           }}
         >
-          <div style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a" }}>
+          <div style={{ fontSize: "16px", fontWeight: 700, color: "var(--text)" }}>
             {isEditing ? t("m03.aoi.edit") : t("m03.aoi.create")}
           </div>
-          <span style={{ fontSize: "11px", color: "#94a3b8", fontFamily: "monospace" }}>
+          <span style={{ fontSize: "11px", color: "var(--text-subtle)", fontFamily: "monospace" }}>
             ID: {aoiId}
           </span>
         </div>
@@ -108,19 +108,19 @@ export const AoiModal: React.FC<AoiModalProps> = ({
         {error && (
           <div
             style={{
-              background: "#fef2f2",
-              border: "1px solid #fecaca",
+              background: "var(--danger-tint)",
+              border: "1px solid var(--danger-border)",
               borderRadius: "10px",
               padding: "9px 12px",
               marginBottom: "14px",
               fontSize: "12px",
-              color: "#991b1b",
+              color: "var(--danger-text)",
               display: "flex",
               alignItems: "center",
               gap: "8px",
             }}
           >
-            <Icon icon="error" size={14} color="#991b1b" />
+            <Icon icon="error" size={14} color="var(--danger-text)" />
             <span>{error}</span>
           </div>
         )}
@@ -134,8 +134,8 @@ export const AoiModal: React.FC<AoiModalProps> = ({
             disabled={isSaving}
             onClick={onClose}
             style={{
-              background: "#f1f5f9",
-              color: "#475569",
+              background: "var(--surface-chip)",
+              color: "var(--text-body)",
               borderRadius: "999px",
               fontWeight: 600,
               padding: "8px 18px",
@@ -154,8 +154,8 @@ export const AoiModal: React.FC<AoiModalProps> = ({
             disabled={isSaveDisabled}
             onClick={onSave}
             style={{
-              background: isSaveDisabled ? "#f1f5f9" : "#0f172a",
-              color: isSaveDisabled ? "#94a3b8" : "#ffffff",
+              background: isSaveDisabled ? "var(--surface-chip)" : "var(--surface-inverse)",
+              color: isSaveDisabled ? "var(--text-subtle)" : "var(--text-inverse)",
               borderRadius: "999px",
               fontWeight: 600,
               padding: "8px 20px",

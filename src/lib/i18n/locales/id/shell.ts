@@ -13,6 +13,10 @@ export const shell: Translation<typeof en> = {
   "shell.lang.label": "Bahasa",
   "shell.lang.en": "English",
   "shell.lang.id": "Bahasa Indonesia",
+  "shell.theme.label": "Tema",
+  "shell.theme.system": "Ikuti sistem",
+  "shell.theme.light": "Terang",
+  "shell.theme.dark": "Gelap",
 
   "shell.picker.sessionsOf": "Sesi {name}",
   "shell.picker.loadingSessions": "Memuat sesi…",

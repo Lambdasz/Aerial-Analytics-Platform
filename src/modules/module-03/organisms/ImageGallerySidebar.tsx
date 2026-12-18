@@ -56,15 +56,15 @@ export const ImageGallerySidebar: React.FC<ImageGallerySidebarProps> = ({
           justifyContent: "space-between",
           alignItems: "center",
           paddingBottom: "8px",
-          borderBottom: "1px solid rgba(16, 22, 26, 0.08)",
+          borderBottom: "1px solid var(--border)",
           marginBottom: "12px",
         }}
       >
         <div>
-          <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+          <div style={{ fontSize: "14px", fontWeight: 700, color: "var(--text)" }}>
             {t("m03.gallery.title")}
           </div>
-          <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 500 }}>
+          <div style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 500 }}>
             {t("m03.gallery.storedCount", { count: gallery.totalCount })}
           </div>
         </div>
@@ -76,8 +76,8 @@ export const ImageGallerySidebar: React.FC<ImageGallerySidebarProps> = ({
           onClick={() => gallery.setIsImportModalOpen(true)}
           style={{
             borderRadius: "8px",
-            background: "#0f172a",
-            color: "#ffffff",
+            background: "var(--surface-inverse)",
+            color: "var(--text-inverse)",
             fontWeight: 600,
             padding: "5px 12px",
             fontSize: "11px",
@@ -185,7 +185,7 @@ export const ImageGallerySidebar: React.FC<ImageGallerySidebarProps> = ({
                         style={{
                           background: group.sessionId
                             ? sessionAccentColor(group.sessionId)
-                            : "#94a3b8",
+                            : "var(--text-subtle)",
                         }}
                       />
                       <span className="gallery-session-name">

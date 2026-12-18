@@ -1265,23 +1265,30 @@ class Module01ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryS
         <main className="m1-page" style={{ padding: 32 }}>
           <div
             style={{
-              background: "#ffffff",
-              border: "1px solid #fee2e2",
+              background: "var(--surface)",
+              border: "1px solid var(--danger-border)",
               borderRadius: 16,
               padding: 28,
               boxShadow: "0 10px 25px -5px rgba(0,0,0,0.05)",
             }}
           >
-            <h2 style={{ color: "#dc2626", margin: "0 0 12px 0", fontSize: 18, fontWeight: 700 }}>
+            <h2
+              style={{
+                color: "var(--danger-text)",
+                margin: "0 0 12px 0",
+                fontSize: 18,
+                fontWeight: 700,
+              }}
+            >
               {translate("m01.crash.title")}
             </h2>
-            <p style={{ color: "#475569", fontSize: 14, margin: "0 0 16px 0" }}>
+            <p style={{ color: "var(--text-body)", fontSize: 14, margin: "0 0 16px 0" }}>
               {translate("m01.crash.body")}
             </p>
             <pre
               style={{
-                background: "#fef2f2",
-                color: "#991b1b",
+                background: "var(--danger-tint)",
+                color: "var(--danger-text)",
                 padding: 14,
                 borderRadius: 8,
                 fontSize: 12,
@@ -1298,8 +1305,8 @@ class Module01ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryS
                 window.location.reload();
               }}
               style={{
-                background: "#2563eb",
-                color: "#ffffff",
+                background: "var(--accent)",
+                color: "var(--text-inverse)",
                 border: "none",
                 borderRadius: 8,
                 padding: "10px 20px",

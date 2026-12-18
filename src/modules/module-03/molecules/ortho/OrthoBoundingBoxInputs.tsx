@@ -61,7 +61,9 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
             marginBottom: "8px",
           }}
         >
-          <div style={{ fontSize: "12px", fontWeight: 600, color: "#64748b" }}>{title}</div>
+          <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-muted)" }}>
+            {title}
+          </div>
           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
             {headerRightActions}
             {onUseCurrentView && (
@@ -75,15 +77,15 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
                   fontWeight: 600,
                   borderRadius: "999px",
                   border: "none",
-                  background: "#f1f5f9",
-                  color: "#0f172a",
+                  background: "var(--surface-chip)",
+                  color: "var(--text)",
                   cursor: disabled ? "not-allowed" : "pointer",
                   display: "flex",
                   alignItems: "center",
                   gap: "4px",
                 }}
               >
-                <Icon icon="locate" size={12} color="#0f172a" />
+                <Icon icon="locate" size={12} color="var(--text)" />
                 <span>{useCurrentViewLabel}</span>
               </button>
             )}
@@ -103,7 +105,7 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
             style={{
               fontSize: "11px",
               fontWeight: 600,
-              color: southError ? "#ef4444" : "#64748b",
+              color: southError ? "var(--danger-text)" : "var(--text-muted)",
               marginBottom: "4px",
             }}
           >
@@ -121,16 +123,18 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
               width: "100%",
               padding: "8px 12px",
               fontSize: "12px",
-              background: "#f8fafc",
-              border: southError ? "1px solid #fca5a5" : "none",
+              background: "var(--surface-muted)",
+              border: southError ? "1px solid var(--danger-border)" : "none",
               borderRadius: "10px",
               outline: "none",
-              color: "#0f172a",
+              color: "var(--text)",
               boxSizing: "border-box",
             }}
           />
           {southError && (
-            <div style={{ fontSize: "10px", color: "#ef4444", marginTop: "3px" }}>{southError}</div>
+            <div style={{ fontSize: "10px", color: "var(--danger-text)", marginTop: "3px" }}>
+              {southError}
+            </div>
           )}
         </div>
 
@@ -139,7 +143,7 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
             style={{
               fontSize: "11px",
               fontWeight: 600,
-              color: northError ? "#ef4444" : "#64748b",
+              color: northError ? "var(--danger-text)" : "var(--text-muted)",
               marginBottom: "4px",
             }}
           >
@@ -157,16 +161,18 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
               width: "100%",
               padding: "8px 12px",
               fontSize: "12px",
-              background: "#f8fafc",
-              border: northError ? "1px solid #fca5a5" : "none",
+              background: "var(--surface-muted)",
+              border: northError ? "1px solid var(--danger-border)" : "none",
               borderRadius: "10px",
               outline: "none",
-              color: "#0f172a",
+              color: "var(--text)",
               boxSizing: "border-box",
             }}
           />
           {northError && (
-            <div style={{ fontSize: "10px", color: "#ef4444", marginTop: "3px" }}>{northError}</div>
+            <div style={{ fontSize: "10px", color: "var(--danger-text)", marginTop: "3px" }}>
+              {northError}
+            </div>
           )}
         </div>
 
@@ -175,7 +181,7 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
             style={{
               fontSize: "11px",
               fontWeight: 600,
-              color: westError ? "#ef4444" : "#64748b",
+              color: westError ? "var(--danger-text)" : "var(--text-muted)",
               marginBottom: "4px",
             }}
           >
@@ -193,16 +199,18 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
               width: "100%",
               padding: "8px 12px",
               fontSize: "12px",
-              background: "#f8fafc",
-              border: westError ? "1px solid #fca5a5" : "none",
+              background: "var(--surface-muted)",
+              border: westError ? "1px solid var(--danger-border)" : "none",
               borderRadius: "10px",
               outline: "none",
-              color: "#0f172a",
+              color: "var(--text)",
               boxSizing: "border-box",
             }}
           />
           {westError && (
-            <div style={{ fontSize: "10px", color: "#ef4444", marginTop: "3px" }}>{westError}</div>
+            <div style={{ fontSize: "10px", color: "var(--danger-text)", marginTop: "3px" }}>
+              {westError}
+            </div>
           )}
         </div>
 
@@ -211,7 +219,7 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
             style={{
               fontSize: "11px",
               fontWeight: 600,
-              color: eastError ? "#ef4444" : "#64748b",
+              color: eastError ? "var(--danger-text)" : "var(--text-muted)",
               marginBottom: "4px",
             }}
           >
@@ -229,16 +237,18 @@ export const OrthoBoundingBoxInputs: React.FC<OrthoBoundingBoxInputsProps> = ({
               width: "100%",
               padding: "8px 12px",
               fontSize: "12px",
-              background: "#f8fafc",
-              border: eastError ? "1px solid #fca5a5" : "none",
+              background: "var(--surface-muted)",
+              border: eastError ? "1px solid var(--danger-border)" : "none",
               borderRadius: "10px",
               outline: "none",
-              color: "#0f172a",
+              color: "var(--text)",
               boxSizing: "border-box",
             }}
           />
           {eastError && (
-            <div style={{ fontSize: "10px", color: "#ef4444", marginTop: "3px" }}>{eastError}</div>
+            <div style={{ fontSize: "10px", color: "var(--danger-text)", marginTop: "3px" }}>
+              {eastError}
+            </div>
           )}
         </div>
 

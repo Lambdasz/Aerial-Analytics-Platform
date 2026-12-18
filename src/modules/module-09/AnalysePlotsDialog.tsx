@@ -684,7 +684,7 @@ export function AnalysePlotsDialog({
                 style={{
                   fontSize: 12,
                   fontWeight: 600,
-                  color: "#64748b",
+                  color: "var(--text-muted)",
                   marginBottom: 6,
                 }}
               >
@@ -783,7 +783,7 @@ export function AnalysePlotsDialog({
                   style={{
                     marginTop: 6,
                     fontSize: 11,
-                    color: "var(--color-slate)",
+                    color: "var(--text-muted)",
                     lineHeight: 1.4,
                   }}
                 >
@@ -822,7 +822,7 @@ export function AnalysePlotsDialog({
                   }
                 />
                 {!matchesLoading && sessionId !== "" && images.length === 0 && (
-                  <div style={{ marginTop: 6, fontSize: 11, color: "var(--color-slate)" }}>
+                  <div style={{ marginTop: 6, fontSize: 11, color: "var(--text-muted)" }}>
                     {t("m09.analyse.noImage")}
                   </div>
                 )}
@@ -849,7 +849,7 @@ export function AnalysePlotsDialog({
                   style={{
                     marginTop: 6,
                     fontSize: 12,
-                    color: "var(--color-slate)",
+                    color: "var(--text-muted)",
                   }}
                 >
                   {progressMessage ??
@@ -888,7 +888,7 @@ export function AnalysePlotsDialog({
                 marginTop: 16,
                 marginBottom: 0,
                 fontSize: 11,
-                color: "#64748b",
+                color: "var(--text-muted)",
               }}
             >
               {t(SOURCE_NOTES[sourceType])} {t("m09.analyse.replaced")}
@@ -907,8 +907,8 @@ export function AnalysePlotsDialog({
               onClick={() => void cancel()}
               style={{
                 borderRadius: 999,
-                background: "#ef4444",
-                color: "#ffffff",
+                background: "var(--danger)",
+                color: "var(--text-inverse)",
                 fontWeight: 600,
                 padding: "6px 16px",
                 boxShadow: "none",
@@ -923,8 +923,8 @@ export function AnalysePlotsDialog({
                 onClick={onClose}
                 style={{
                   borderRadius: 999,
-                  background: "#f1f5f9",
-                  color: "#475569",
+                  background: "var(--surface-chip)",
+                  color: "var(--text-body)",
                   fontWeight: 600,
                   padding: "6px 16px",
                   boxShadow: "none",
@@ -938,8 +938,8 @@ export function AnalysePlotsDialog({
                 onClick={() => void (canRun ? run() : undefined)}
                 style={{
                   borderRadius: 999,
-                  background: !canRun ? "#f1f5f9" : "#0f172a",
-                  color: !canRun ? "#94a3b8" : "#ffffff",
+                  background: !canRun ? "var(--surface-chip)" : "var(--surface-inverse)",
+                  color: !canRun ? "var(--text-subtle)" : "var(--text-inverse)",
                   fontWeight: 600,
                   padding: "6px 18px",
                   boxShadow: !canRun ? "none" : "0 2px 8px rgba(15,23,42,0.15)",

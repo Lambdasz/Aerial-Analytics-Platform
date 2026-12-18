@@ -208,12 +208,12 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
         {
           name: t("m11.chart.withGps"),
           values: stats.map((session) => session.geotaggedImages),
-          color: "var(--chart-1)",
+          color: "var(--data-1)",
         },
         {
           name: t("m11.chart.withoutGps"),
           values: stats.map((session) => Math.max(0, session.images - session.geotaggedImages)),
-          color: "var(--chart-4)",
+          color: "var(--data-4)",
         },
       ],
     };
@@ -225,10 +225,10 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
     const withoutGps = Math.max(0, dashboard.images - withGps);
     const slices = [];
     if (withGps > 0) {
-      slices.push({ label: t("m11.chart.withGps"), value: withGps, color: "var(--chart-1)" });
+      slices.push({ label: t("m11.chart.withGps"), value: withGps, color: "var(--data-1)" });
     }
     if (withoutGps > 0) {
-      slices.push({ label: t("m11.chart.withoutGps"), value: withoutGps, color: "var(--chart-4)" });
+      slices.push({ label: t("m11.chart.withoutGps"), value: withoutGps, color: "var(--data-4)" });
     }
     return slices;
   }, [dashboard.images, dashboard.geotaggedImages, t]);
@@ -262,12 +262,12 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
         {
           name: t("m10.vis.before"),
           values: list.map((item) => Number(item.beforeValue.toFixed(2))),
-          color: "var(--chart-4)",
+          color: "var(--data-4)",
         },
         {
           name: t("m10.vis.after"),
           values: list.map((item) => Number(item.afterValue.toFixed(2))),
-          color: "var(--chart-1)",
+          color: "var(--data-1)",
         },
       ],
     };
@@ -365,7 +365,7 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
                   <tbody>
                     {dashboard.indicatorAggregates.map((agg) => (
                       <tr key={`${agg.indicator}-${agg.unit ?? ""}`}>
-                        <td style={{ color: "var(--m11-ink)", fontWeight: 500 }}>
+                        <td style={{ color: "var(--text)", fontWeight: 500 }}>
                           {agg.indicator.replace(/_/g, " ")}
                         </td>
                         <td>{agg.min.toFixed(2)}</td>
@@ -423,7 +423,7 @@ const AnalyticsChartsGrid = memo(function AnalyticsChartsGrid({
                         <td
                           style={{
                             fontWeight: 600,
-                            color: comp.delta >= 0 ? "var(--m11-success)" : "var(--m11-danger)",
+                            color: comp.delta >= 0 ? "var(--success)" : "var(--danger)",
                           }}
                         >
                           {comp.delta >= 0 ? "+" : ""}
@@ -665,13 +665,13 @@ const PluginResultExplorer = memo(function PluginResultExplorer({
                   key={`${row.imageId}-${row.pluginId}-${row.metric}-${index}`}
                   onClick={() => onSelectRow(row)}
                 >
-                  <td style={{ color: "var(--m11-ink)", fontWeight: 500 }}>
+                  <td style={{ color: "var(--text)", fontWeight: 500 }}>
                     {fileName(row.filePath)}
                   </td>
                   <td>{row.pluginId}</td>
                   <td>{row.metric.replace(/_/g, " ")}</td>
                   <td style={{ fontWeight: 500 }}>{formatMetric(row)}</td>
-                  <td style={{ fontSize: 11, color: "var(--m11-muted)" }}>
+                  <td style={{ fontSize: 11, color: "var(--text-muted)" }}>
                     {formatDateTime(row.createdAt)}
                   </td>
                 </tr>
@@ -729,7 +729,7 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  background: "var(--color-studio-mist, #f5f5f7)",
+                  background: "var(--surface-muted)",
                   borderRadius: 12,
                   overflow: "hidden",
                   marginBottom: 12,
@@ -742,7 +742,7 @@ function ResultRowDialog({ row, onClose }: { row: PluginResultRow | null; onClos
                     style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }}
                   />
                 ) : failed ? (
-                  <span style={{ fontSize: 11, color: "var(--color-slate)" }}>
+                  <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
                     {t("m11.detail.noPreview")}
                   </span>
                 ) : (
@@ -1110,7 +1110,7 @@ export function Module11Page() {
               flexWrap: "wrap",
             }}
           >
-            <div style={{ fontSize: 12, color: "var(--color-slate)" }}>
+            <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
               <strong>{t(activeExportConfig.title)}</strong>
               {exportKind === "csv" && previewCsvRows
                 ? ` (${t("m11.export.csvRows", { count: previewCsvRows.rows.length })})`
@@ -1159,9 +1159,9 @@ export function Module11Page() {
                 style={{
                   width: "100%",
                   height: "58vh",
-                  border: "1px solid #d6d6d6",
+                  border: "1px solid var(--border-strong)",
                   borderRadius: 8,
-                  background: "#ffffff",
+                  background: "var(--surface)",
                 }}
               />
             ) : isCsvExport && previewCsvRows && previewContent !== null ? (
@@ -1171,8 +1171,8 @@ export function Module11Page() {
                     margin: 0,
                     padding: 12,
                     borderRadius: 8,
-                    background: "#f8fafc",
-                    border: "1px solid #e2e8f0",
+                    background: "var(--surface-muted)",
+                    border: "1px solid var(--border)",
                     fontSize: 12,
                     overflowX: "auto",
                   }}
@@ -1214,7 +1214,10 @@ export function Module11Page() {
                           ? (Number(cells[execColIdx]) || 0) % 2 === 0
                           : rowIdx % 2 === 1;
                       return (
-                        <tr key={rowIdx} style={{ background: tinted ? "#f1f5f9" : "#ffffff" }}>
+                        <tr
+                          key={rowIdx}
+                          style={{ background: tinted ? "var(--surface-chip)" : "var(--surface)" }}
+                        >
                           {cells.map((cell, cellIdx) => {
                             const header = previewCsvRows.headers[cellIdx];
                             const included = selectedColumns[exportKind].includes(header);
@@ -1245,8 +1248,8 @@ export function Module11Page() {
                   margin: 0,
                   padding: 12,
                   borderRadius: 8,
-                  background: "#f8fafc",
-                  border: "1px solid #e2e8f0",
+                  background: "var(--surface-muted)",
+                  border: "1px solid var(--border)",
                   fontSize: 12,
                   overflowX: "auto",
                 }}

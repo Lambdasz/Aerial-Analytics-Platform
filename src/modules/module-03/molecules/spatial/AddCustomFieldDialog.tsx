@@ -131,8 +131,8 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
         {addError && (
           <div
             style={{
-              background: "#fee2e2",
-              color: "#991b1b",
+              background: "var(--danger-tint)",
+              color: "var(--danger-text)",
               padding: "8px 12px",
               borderRadius: "8px",
               fontSize: "12px",
@@ -148,7 +148,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
             style={{
               fontSize: "12px",
               fontWeight: 600,
-              color: "#64748b",
+              color: "var(--text-muted)",
               marginBottom: "4px",
             }}
           >
@@ -164,11 +164,11 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
               width: "100%",
               padding: "9px 12px",
               fontSize: "13px",
-              background: "#f8fafc",
+              background: "var(--surface-muted)",
               border: "none",
               borderRadius: "10px",
               outline: "none",
-              color: "#0f172a",
+              color: "var(--text)",
               boxSizing: "border-box",
             }}
           />
@@ -179,7 +179,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
             style={{
               fontSize: "12px",
               fontWeight: 600,
-              color: "#64748b",
+              color: "var(--text-muted)",
               marginBottom: "4px",
             }}
           >
@@ -195,15 +195,15 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
               width: "100%",
               padding: "9px 12px",
               fontSize: "13px",
-              background: "#f8fafc",
+              background: "var(--surface-muted)",
               border: "none",
               borderRadius: "10px",
               outline: "none",
-              color: "#0f172a",
+              color: "var(--text)",
               boxSizing: "border-box",
             }}
           />
-          <div style={{ fontSize: "11px", color: "#64748b", marginTop: "3px" }}>
+          <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "3px" }}>
             {t("m03.af.keyHelp")}
           </div>
         </div>
@@ -214,7 +214,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
               style={{
                 fontSize: "12px",
                 fontWeight: 600,
-                color: "#64748b",
+                color: "var(--text-muted)",
                 marginBottom: "4px",
               }}
             >
@@ -230,8 +230,8 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
                 fontSize: "13px",
                 borderRadius: "10px",
                 border: "none",
-                background: "#f8fafc",
-                color: "#0f172a",
+                background: "var(--surface-muted)",
+                color: "var(--text)",
                 outline: "none",
                 boxSizing: "border-box",
                 cursor: "pointer",
@@ -248,7 +248,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
               style={{
                 fontSize: "12px",
                 fontWeight: 600,
-                color: "#64748b",
+                color: "var(--text-muted)",
                 marginBottom: "4px",
               }}
             >
@@ -264,11 +264,11 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
                 width: "100%",
                 padding: "9px 12px",
                 fontSize: "13px",
-                background: "#f8fafc",
+                background: "var(--surface-muted)",
                 border: "none",
                 borderRadius: "10px",
                 outline: "none",
-                color: "#0f172a",
+                color: "var(--text)",
                 boxSizing: "border-box",
               }}
             />
@@ -280,7 +280,7 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
             style={{
               fontSize: "12px",
               fontWeight: 600,
-              color: "#64748b",
+              color: "var(--text-muted)",
               marginBottom: "4px",
             }}
           >
@@ -297,8 +297,8 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
                 fontSize: "13px",
                 borderRadius: "10px",
                 border: "none",
-                background: "#f8fafc",
-                color: "#0f172a",
+                background: "var(--surface-muted)",
+                color: "var(--text)",
                 outline: "none",
                 boxSizing: "border-box",
                 cursor: "pointer",
@@ -319,16 +319,16 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
                 width: "100%",
                 padding: "9px 12px",
                 fontSize: "13px",
-                background: "#f8fafc",
+                background: "var(--surface-muted)",
                 border: "none",
                 borderRadius: "10px",
                 outline: "none",
-                color: "#0f172a",
+                color: "var(--text)",
                 boxSizing: "border-box",
               }}
             />
           )}
-          <div style={{ fontSize: "11px", color: "#64748b", marginTop: "3px" }}>
+          <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "3px" }}>
             {t("m03.af.initialHelp")}
           </div>
         </div>
@@ -347,8 +347,8 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
             onClick={handleResetAndClose}
             style={{
               borderRadius: "8px",
-              background: "#f1f5f9",
-              color: "#475569",
+              background: "var(--surface-chip)",
+              color: "var(--text-body)",
               fontWeight: 600,
               padding: "6px 14px",
             }}
@@ -359,8 +359,8 @@ export const AddCustomFieldDialog: React.FC<AddCustomFieldDialogProps> = ({
             onClick={handleSave}
             style={{
               borderRadius: "8px",
-              background: "#0f172a",
-              color: "#ffffff",
+              background: "var(--surface-inverse)",
+              color: "var(--text-inverse)",
               fontWeight: 600,
               padding: "6px 16px",
             }}

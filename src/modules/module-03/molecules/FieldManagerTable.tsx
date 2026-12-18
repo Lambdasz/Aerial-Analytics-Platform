@@ -75,10 +75,10 @@ export const FieldManagerTable: React.FC<FieldManagerTableProps> = ({
         }}
       >
         <div>
-          <span style={{ fontWeight: 600, fontSize: "13px", color: "#0f172a" }}>
+          <span style={{ fontWeight: 600, fontSize: "13px", color: "var(--text)" }}>
             {t("m03.fm.title")}
           </span>
-          <div style={{ fontSize: "11px", color: "#64748b" }}>{t("m03.fm.subtitle")}</div>
+          <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>{t("m03.fm.subtitle")}</div>
         </div>
         <Button
           icon="plus"
@@ -87,8 +87,8 @@ export const FieldManagerTable: React.FC<FieldManagerTableProps> = ({
           text={t("m03.fm.addField")}
           onClick={() => setIsAddOpen(true)}
           style={{
-            background: "#0f172a",
-            color: "#ffffff",
+            background: "var(--surface-inverse)",
+            color: "var(--text-inverse)",
             borderRadius: "8px",
             padding: "5px 12px",
             fontSize: "11px",
@@ -100,7 +100,7 @@ export const FieldManagerTable: React.FC<FieldManagerTableProps> = ({
       <div style={{ maxHeight: "260px", overflowY: "auto", borderRadius: "10px" }}>
         <table style={{ width: "100%", fontSize: "12px", borderCollapse: "collapse" }}>
           <thead>
-            <tr style={{ background: "#f8fafc" }}>
+            <tr style={{ background: "var(--surface-muted)" }}>
               {TABLE_HEADERS.map((th) => (
                 <th
                   key={th.label}
@@ -108,7 +108,7 @@ export const FieldManagerTable: React.FC<FieldManagerTableProps> = ({
                     width: th.width,
                     textAlign: th.align,
                     padding: "8px 6px",
-                    color: "#64748b",
+                    color: "var(--text-muted)",
                     fontSize: "11px",
                     fontWeight: 600,
                   }}

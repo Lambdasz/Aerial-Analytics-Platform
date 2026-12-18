@@ -28,8 +28,8 @@ export const SafeThumbnail: React.FC<SafeThumbnailProps> = ({
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          background: "rgba(143, 153, 168, 0.12)",
-          color: "#8a9ba8",
+          background: "var(--overlay-3)",
+          color: "var(--text-subtle)",
         }}
         title={t("m03.thumb.noPreview")}
       >

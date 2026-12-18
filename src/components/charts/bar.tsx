@@ -29,7 +29,7 @@ const flightsColored = [
   { label: "Jan", value: 12 },
   { label: "Feb", value: 19, color: "#d9768a" },
   { label: "Mar", value: 14 },
-  { label: "Apr", value: 22, color: "var(--chart-3)" },
+  { label: "Apr", value: 22, color: "var(--data-3)" },
 ];
 
 export function FlightsPanel() {

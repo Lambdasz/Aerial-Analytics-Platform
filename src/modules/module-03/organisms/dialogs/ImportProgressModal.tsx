@@ -161,7 +161,7 @@ export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
               <span style={{ fontWeight: 600, fontSize: "13px" }}>
                 {jobRecord ? stageDisplayLabel(jobRecord.stage) : t("plugins.exec.initializing")}
               </span>
-              <span style={{ fontWeight: 600, fontSize: "13px", color: "#5c7080" }}>
+              <span style={{ fontWeight: 600, fontSize: "13px", color: "var(--text-muted)" }}>
                 {Math.round(progressVal * 100)}%
               </span>
             </div>
@@ -183,8 +183,8 @@ export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
             <div
               style={{
                 fontSize: "12px",
-                color: "#5c7080",
-                background: "#f5f8fa",
+                color: "var(--text-muted)",
+                background: "var(--surface-muted)",
                 padding: "8px 12px",
                 borderRadius: "4px",
                 fontFamily: "monospace",
@@ -201,7 +201,7 @@ export const ImportProgressModal: React.FC<ImportProgressModalProps> = ({
           )}
 
           {isPointOfNoReturn && !isFinished && (
-            <div style={{ fontSize: "11px", color: "#8a9ba8", fontStyle: "italic" }}>
+            <div style={{ fontSize: "11px", color: "var(--text-subtle)", fontStyle: "italic" }}>
               * Pekerjaan telah mencapai tahap pendaftaran akhir dan tidak dapat dibatalkan.
             </div>
           )}

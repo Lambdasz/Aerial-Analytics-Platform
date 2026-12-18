@@ -49,7 +49,7 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
         alignItems: "center",
         justifyContent: "space-between",
         gap: "10px",
-        borderColor: isCorrupted ? "rgba(217, 56, 56, 0.4)" : undefined,
+        borderColor: isCorrupted ? "var(--danger-border)" : undefined,
       }}
     >
       {/* Left: Thumbnail & Main Info */}
@@ -84,8 +84,8 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
                 flexDirection: "column",
                 alignItems: "center",
                 justifyContent: "center",
-                background: "rgba(217, 56, 56, 0.08)",
-                color: "#d93838",
+                background: "var(--danger-tint)",
+                color: "var(--danger-text)",
               }}
             >
               <Icon icon="warning-sign" size={24} />
@@ -99,8 +99,8 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
                 flexDirection: "column",
                 alignItems: "center",
                 justifyContent: "center",
-                background: "rgba(143, 153, 168, 0.12)",
-                color: "#8a9ba8",
+                background: "var(--overlay-3)",
+                color: "var(--text-subtle)",
               }}
               title={t("m03.thumb.noPreview")}
             >
@@ -127,7 +127,7 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
             className="gallery-card-title"
             title={img.filename}
             style={{
-              color: isCorrupted ? "var(--color-danger, #d93838)" : undefined,
+              color: isCorrupted ? "var(--danger)" : undefined,
               fontWeight: 600,
             }}
           >
@@ -159,7 +159,7 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
           {isOversized && (
             <div
               style={{
-                color: "var(--color-danger, #d93838)",
+                color: "var(--danger)",
                 fontSize: "10px",
                 fontWeight: 600,
               }}
@@ -172,9 +172,9 @@ export const OrthoCardItem: React.FC<OrthoCardItemProps> = ({
             Math.max(img.display_dimensions[0], img.display_dimensions[1]) < 2048 && (
               <div
                 style={{
-                  color: "#b45309",
-                  backgroundColor: "rgba(245, 158, 11, 0.12)",
-                  border: "1px solid rgba(245, 158, 11, 0.35)",
+                  color: "var(--warning-text)",
+                  backgroundColor: "var(--warning-tint)",
+                  border: "1px solid var(--warning-border)",
                   padding: "2px 6px",
                   borderRadius: "4px",
                   fontSize: "10px",

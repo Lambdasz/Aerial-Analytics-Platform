@@ -165,11 +165,11 @@ export const ImportDropzone: React.FC<ImportDropzoneProps> = ({
         alignItems: "center",
         justifyContent: "center",
         gap: "6px",
-        background: isDragOver ? "#f1f5f9" : "#f8fafc",
-        border: isDragOver ? "2px dashed #0f172a" : "1px dashed #cbd5e1",
+        background: isDragOver ? "var(--surface-chip)" : "var(--surface-muted)",
+        border: isDragOver ? "2px dashed var(--text)" : "1px dashed var(--border-strong)",
         borderRadius: "12px",
         cursor: disabled ? "not-allowed" : "pointer",
-        color: "#0f172a",
+        color: "var(--text)",
         outline: "none",
         transition: "all 0.15s ease",
         boxSizing: "border-box",
@@ -181,20 +181,22 @@ export const ImportDropzone: React.FC<ImportDropzoneProps> = ({
           width: "36px",
           height: "36px",
           borderRadius: "50%",
-          background: "#ffffff",
+          background: "var(--surface)",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           boxShadow: "0 1px 3px rgba(0,0,0,0.06)",
         }}
       >
-        <Icon icon="folder-open" size={18} color="#475569" />
+        <Icon icon="folder-open" size={18} color="var(--text-body)" />
       </div>
-      <div style={{ fontSize: "13px", fontWeight: 600, color: "#0f172a", textAlign: "center" }}>
+      <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text)", textAlign: "center" }}>
         {label}
       </div>
       {sublabel && (
-        <div style={{ fontSize: "11px", color: "#64748b", textAlign: "center" }}>{sublabel}</div>
+        <div style={{ fontSize: "11px", color: "var(--text-muted)", textAlign: "center" }}>
+          {sublabel}
+        </div>
       )}
     </div>
   );

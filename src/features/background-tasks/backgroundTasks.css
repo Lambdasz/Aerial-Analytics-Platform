@@ -1,27 +1,7 @@
 /*
  * Background tasks, as a section at the bottom of the sidebar.
- * Colours and spacing follow the "Sesi Penerbangan Redesign" design.
+ * Colours come from src/styles/tokens.css.
  */
-
-:root {
-  --bt-accent: #1d4ed8;
-  --bt-accent-soft: #e6edff;
-  --bt-accent-track: #bfcdf5;
-  --bt-ok: #15803d;
-  --bt-ok-soft: #dcfce7;
-  --bt-warn: #b45309;
-  --bt-warn-soft: #ffefe0;
-  --bt-danger: #b91c1c;
-  --bt-danger-soft: #fee2e2;
-  /* Dark slate, not pure black; all pass 4.5:1 on white and on the sidebar grey. */
-  --bt-ink: #2b3240;
-  --bt-ink-2: #4a5361;
-  --bt-muted: #5b6472;
-  --bt-line: #e3e7ee;
-  --bt-line-strong: #d5dbe5;
-  --bt-surface: #ffffff;
-  --bt-surface-2: #f5f7fa;
-}
 
 @keyframes bt-spin {
   to {
@@ -35,8 +15,8 @@
   width: 14px;
   height: 14px;
   border-radius: 999px;
-  border: 2px solid var(--bt-accent-track);
-  border-top-color: var(--bt-accent);
+  border: 2px solid var(--accent-tint-strong);
+  border-top-color: var(--accent);
   animation: bt-spin 0.8s linear infinite;
 }
 
@@ -74,7 +54,7 @@
  * is drawn inside the element so the card's rounded clipping never cuts it.
  */
 .bt-section button:focus-visible {
-  outline: 2px solid var(--bt-accent);
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
@@ -96,14 +76,14 @@
   display: flex;
   flex-direction: column;
   margin-top: auto;
-  border-top: 1px solid var(--bt-line-strong);
+  border-top: 1px solid var(--border-strong);
   font-family:
     "Plus Jakarta Sans",
     system-ui,
     -apple-system,
     "Segoe UI",
     sans-serif;
-  color: var(--bt-ink);
+  color: var(--text-body);
 }
 
 .bt-section__head {
@@ -138,11 +118,11 @@
   box-sizing: border-box;
   width: 14px;
   height: 14px;
-  border: 2px solid #7d8696;
+  border: 2px solid var(--border-control);
   font-weight: 900;
   border-radius: 999px;
   background: transparent;
-  color: var(--bt-muted);
+  color: var(--text-muted);
   font-family:
     "Plus Jakarta Sans",
     system-ui,
@@ -160,8 +140,8 @@
 .bt-info:hover .bt-info__badge,
 .bt-info:focus-within .bt-info__badge {
   opacity: 1;
-  border-color: var(--bt-ink-2);
-  color: var(--bt-ink-2);
+  border-color: var(--text-body);
+  color: var(--text-body);
 }
 
 /* Hover or keyboard focus on the badge shows the explanation. */
@@ -174,8 +154,8 @@
   width: min(210px, 100%);
   padding: 8px 10px;
   border-radius: 8px;
-  background: var(--bt-ink);
-  color: #ffffff;
+  background: var(--text-body);
+  color: var(--accent-contrast);
   font-size: 11.5px;
   font-weight: 500;
   line-height: 1.4;
@@ -230,18 +210,18 @@
   font-weight: 700;
   padding: 1px 7px;
   border-radius: 999px;
-  color: var(--bt-ink-2);
-  background: #edf0f5;
+  color: var(--text-body);
+  background: var(--surface-chip);
 }
 
 .bt-pill--accent {
-  color: var(--bt-accent);
-  background: var(--bt-accent-soft);
+  color: var(--accent-text);
+  background: var(--accent-tint);
 }
 
 .bt-pill--danger {
-  color: var(--bt-danger);
-  background: var(--bt-danger-soft);
+  color: var(--danger-text);
+  background: var(--danger-tint);
 }
 
 .bt-ghost {
@@ -252,11 +232,11 @@
   border-radius: 8px;
   background: transparent;
   cursor: pointer;
-  color: var(--bt-ink-2);
+  color: var(--text-body);
 }
 
 .bt-ghost:hover {
-  background: #edf0f5;
+  background: var(--surface-chip);
 }
 
 .bt-ghost--icon {
@@ -270,7 +250,7 @@
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  color: var(--bt-muted);
+  color: var(--text-muted);
 }
 
 /* Task card: header and detail live inside one bordered surface */
@@ -278,8 +258,8 @@
 .bt-card {
   margin-bottom: 8px;
   overflow: hidden;
-  background: var(--bt-surface);
-  border: 1px solid var(--bt-line-strong);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
   border-radius: 12px;
   box-shadow: 0 1px 2px rgba(17, 24, 39, 0.05);
   transition:
@@ -292,16 +272,16 @@
 
 /* An open card lifts slightly, so it is clear which one changed. */
 .bt-card--open {
-  border-color: #b9c4d6;
+  border-color: var(--border-strong);
   box-shadow: 0 4px 14px rgba(17, 24, 39, 0.1);
 }
 
 .bt-card--failed {
-  border-color: #f0b3b3;
+  border-color: var(--danger-border);
 }
 
 .bt-card--warn {
-  border-color: #f0cfa8;
+  border-color: var(--warning-border);
 }
 
 .bt-card__head {
@@ -310,7 +290,7 @@
 }
 
 .bt-card__head:hover {
-  background: var(--bt-surface-2);
+  background: var(--surface-muted);
 }
 
 .bt-row {
@@ -326,7 +306,7 @@
   background: transparent;
   text-align: left;
   font: inherit;
-  color: var(--bt-ink);
+  color: var(--text-body);
   cursor: pointer;
 }
 
@@ -345,7 +325,7 @@
 
 .bt-row__scope {
   font-size: 12px;
-  color: var(--bt-muted);
+  color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -355,16 +335,16 @@
   font-size: 11.5px;
   font-weight: 600;
   line-height: 1.35;
-  color: var(--bt-ink-2);
+  color: var(--text-body);
 }
 
 .bt-row__meta--warn {
-  color: var(--bt-warn);
+  color: var(--warning-text);
 }
 
 .bt-chev {
   margin-top: 5px;
-  color: var(--bt-muted);
+  color: var(--text-muted);
   transition: transform 0.15s;
 }
 
@@ -383,29 +363,29 @@
   width: 24px;
   height: 24px;
   border-radius: 999px;
-  color: var(--bt-accent);
-  background: var(--bt-accent-soft);
+  color: var(--accent-text);
+  background: var(--accent-tint);
 }
 
 .bt-icon--done {
-  color: var(--bt-ok);
-  background: var(--bt-ok-soft);
+  color: var(--success-text);
+  background: var(--success-tint);
 }
 
 .bt-icon--warn {
-  color: var(--bt-warn);
-  background: var(--bt-warn-soft);
+  color: var(--warning-text);
+  background: var(--warning-tint);
 }
 
 .bt-icon--queued,
 .bt-icon--cancelled {
-  color: var(--bt-muted);
-  background: #edf0f5;
+  color: var(--text-muted);
+  background: var(--surface-chip);
 }
 
 .bt-icon--failed {
-  color: var(--bt-danger);
-  background: var(--bt-danger-soft);
+  color: var(--danger-text);
+  background: var(--danger-tint);
 }
 
 .bt-track {
@@ -413,7 +393,7 @@
   height: 6px;
   margin: 4px 0 2px;
   border-radius: 999px;
-  background: var(--bt-line);
+  background: var(--border);
   overflow: hidden;
 }
 
@@ -427,7 +407,7 @@
   display: block;
   width: 100%;
   height: 100%;
-  background: var(--bt-accent);
+  background: var(--accent);
   transform-origin: left center;
   transition: transform 0.45s ease;
 }
@@ -455,8 +435,8 @@
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px 12px;
-  border-top: 1px solid var(--bt-line);
-  background: var(--bt-surface-2);
+  border-top: 1px solid var(--border);
+  background: var(--surface-muted);
 }
 
 /* On open the content also fades and slides in a little. */
@@ -479,7 +459,7 @@
 .bt-detail__label {
   font-size: 11px;
   font-weight: 700;
-  color: var(--bt-muted);
+  color: var(--text-muted);
 }
 
 .bt-detail__line {
@@ -501,13 +481,13 @@
   flex: none;
   font-size: 12px;
   font-weight: 700;
-  color: var(--bt-accent);
+  color: var(--accent-text);
 }
 
 .bt-detail__sub {
   font-size: 11.5px;
   line-height: 1.35;
-  color: var(--bt-muted);
+  color: var(--text-muted);
 }
 
 /* Empty state */
@@ -535,7 +515,7 @@
     sans-serif;
   font-weight: 600;
   line-height: 1;
-  color: var(--bt-muted);
+  color: var(--text-muted);
 }
 
 .bt-zzz > span {
@@ -588,5 +568,5 @@
 
 .bt-empty__sub {
   font-size: 12px;
-  color: var(--bt-muted);
+  color: var(--text-muted);
 }

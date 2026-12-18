@@ -161,14 +161,14 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
           justifyContent: "space-between",
           alignItems: "center",
           paddingBottom: "8px",
-          borderBottom: "1px solid rgba(16, 22, 26, 0.08)",
+          borderBottom: "1px solid var(--border)",
           marginBottom: "12px",
         }}
       >
-        <span style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+        <span style={{ fontSize: "14px", fontWeight: 700, color: "var(--text)" }}>
           {t("m03.layer.listTitle")}
         </span>
-        <span style={{ fontSize: "11px", color: "#64748b", fontWeight: 500 }}>
+        <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 500 }}>
           {t("m03.layer.count", { count: visibleLayers.length })}
         </span>
       </div>
@@ -188,14 +188,15 @@ export const LayerManager: React.FC<LayerManagerProps> = ({
             borderRadius: "8px",
             fontSize: "11px",
             lineHeight: 1.4,
-            background: gsdSummary.totalFlagged > 0 ? "#fffbeb" : "#f8fafc",
+            background:
+              gsdSummary.totalFlagged > 0 ? "var(--warning-tint)" : "var(--surface-muted)",
             border:
               gsdSummary.mslCount > 0
-                ? "1px solid #f59e0b"
+                ? "1px solid var(--warning)"
                 : gsdSummary.hfovCount > 0
-                  ? "1px solid #fde68a"
-                  : "1px solid #e2e8f0",
-            color: gsdSummary.totalFlagged > 0 ? "#92400e" : "#475569",
+                  ? "1px solid var(--warning-border)"
+                  : "1px solid var(--border)",
+            color: gsdSummary.totalFlagged > 0 ? "var(--warning-text)" : "var(--text-body)",
           }}
         >
           <div>{t("m03.layer.photoEstimateNote")}</div>

@@ -33,7 +33,7 @@ export const SessionPhotoSublist: React.FC<SessionPhotoSublistProps> = ({
       style={{
         marginTop: "12px",
         paddingTop: "10px",
-        borderTop: "1px solid rgba(15, 23, 42, 0.08)",
+        borderTop: "1px solid var(--border)",
       }}
     >
       <InputGroup
@@ -64,7 +64,7 @@ export const SessionPhotoSublist: React.FC<SessionPhotoSublistProps> = ({
 
       <div style={{ maxHeight: "240px", overflowY: "auto" }}>
         {filteredPhotos.length === 0 ? (
-          <div style={{ fontSize: "11px", color: "var(--color-slate, #64748b)" }}>
+          <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>
             {t("m03.raster.noMatch")}
           </div>
         ) : (
@@ -79,7 +79,7 @@ export const SessionPhotoSublist: React.FC<SessionPhotoSublistProps> = ({
                   justifyContent: "space-between",
                   gap: "8px",
                   padding: "4px 0",
-                  borderBottom: "1px solid var(--color-hairline-silver, rgba(15, 23, 42, 0.06))",
+                  borderBottom: "1px solid var(--border)",
                 }}
               >
                 <span
@@ -91,7 +91,7 @@ export const SessionPhotoSublist: React.FC<SessionPhotoSublistProps> = ({
                     whiteSpace: "nowrap",
                     fontSize: "11px",
                     fontFamily: "monospace",
-                    color: isHidden ? "var(--color-slate, #94a3b8)" : "var(--color-ink, #0f172a)",
+                    color: isHidden ? "var(--text-muted)" : "var(--text)",
                   }}
                 >
                   {photo.file_name}
@@ -105,9 +105,7 @@ export const SessionPhotoSublist: React.FC<SessionPhotoSublistProps> = ({
                     small
                     icon={isHidden ? "eye-off" : "eye-open"}
                     style={{
-                      color: isHidden
-                        ? "var(--color-slate, #94a3b8)"
-                        : "var(--color-apple-blue, #007aff)",
+                      color: isHidden ? "var(--text-muted)" : "var(--accent)",
                     }}
                     onClick={() => onTogglePhotoHidden?.(photo.image_id)}
                   />

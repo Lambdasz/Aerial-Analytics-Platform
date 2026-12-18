@@ -71,16 +71,25 @@ export const AnnotationForm: React.FC<AnnotationFormProps> = ({
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", marginBottom: "14px" }}>
-        <span style={{ fontWeight: 700, fontSize: "14px", color: "#0f172a" }}>
+        <span style={{ fontWeight: 700, fontSize: "14px", color: "var(--text)" }}>
           {isEditing ? t("m03.ann.editTitle") : t("m03.ann.createTitle")}
         </span>
       </div>
 
       <div style={{ marginBottom: "14px" }}>
-        <div style={{ fontSize: "12px", fontWeight: 600, color: "#64748b", marginBottom: "6px" }}>
-          {t("m03.ann.noteLabel")} <span style={{ color: "#ef4444" }}>*</span>
+        <div
+          style={{
+            fontSize: "12px",
+            fontWeight: 600,
+            color: "var(--text-muted)",
+            marginBottom: "6px",
+          }}
+        >
+          {t("m03.ann.noteLabel")} <span style={{ color: "var(--danger-text)" }}>*</span>
         </div>
-        <div style={{ background: "#f8fafc", borderRadius: "10px", padding: "10px 12px" }}>
+        <div
+          style={{ background: "var(--surface-muted)", borderRadius: "10px", padding: "10px 12px" }}
+        >
           <textarea
             placeholder={t("m03.ann.notePlaceholder")}
             value={annotationText}
@@ -92,7 +101,7 @@ export const AnnotationForm: React.FC<AnnotationFormProps> = ({
               border: "none",
               outline: "none",
               background: "transparent",
-              color: "#0f172a",
+              color: "var(--text)",
               fontSize: "13px",
               fontFamily: "var(--font-sf-pro-text)",
               resize: "vertical",
@@ -143,8 +152,8 @@ export const AnnotationForm: React.FC<AnnotationFormProps> = ({
         <div
           style={{
             marginBottom: "12px",
-            background: "#fef2f2",
-            color: "#dc2626",
+            background: "var(--danger-tint)",
+            color: "var(--danger-text)",
             borderRadius: "10px",
             padding: "10px 12px",
             fontSize: "12px",
@@ -164,8 +173,8 @@ export const AnnotationForm: React.FC<AnnotationFormProps> = ({
             disabled={isSubmitting}
             style={{
               borderRadius: "10px",
-              background: "#f1f5f9",
-              color: "#475569",
+              background: "var(--surface-chip)",
+              color: "var(--text-body)",
               fontWeight: 600,
               padding: "8px 14px",
               fontSize: "12px",
@@ -190,8 +199,8 @@ export const AnnotationForm: React.FC<AnnotationFormProps> = ({
           style={{
             flex: 1,
             borderRadius: "10px",
-            background: isSubmitDisabled ? "#f1f5f9" : "#0f172a",
-            color: isSubmitDisabled ? "#94a3b8" : "#ffffff",
+            background: isSubmitDisabled ? "var(--surface-chip)" : "var(--surface-inverse)",
+            color: isSubmitDisabled ? "var(--text-subtle)" : "var(--text-inverse)",
             fontWeight: 600,
             padding: "8px 14px",
             fontSize: "12px",
