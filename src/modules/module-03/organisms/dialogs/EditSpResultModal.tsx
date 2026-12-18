@@ -69,7 +69,9 @@ const EditSpResultForm: React.FC<EditSpResultFormProps> = ({
             }}
           >
             <Spinner size={30} />
-            <span style={{ fontSize: "12px", color: "#64748b" }}>{t("m03.sp.loadingDetail")}</span>
+            <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+              {t("m03.sp.loadingDetail")}
+            </span>
           </div>
         ) : (
           <>
@@ -132,8 +134,8 @@ const EditSpResultForm: React.FC<EditSpResultFormProps> = ({
             disabled={isSubmitting}
             style={{
               borderRadius: "999px",
-              background: "#f1f5f9",
-              color: "#475569",
+              background: "var(--surface-chip)",
+              color: "var(--text-body)",
               fontWeight: 600,
               padding: "6px 16px",
             }}
@@ -146,8 +148,8 @@ const EditSpResultForm: React.FC<EditSpResultFormProps> = ({
             disabled={isSaveDisabled}
             style={{
               borderRadius: "999px",
-              background: isSaveDisabled ? "#f1f5f9" : "#0f172a",
-              color: isSaveDisabled ? "#94a3b8" : "#ffffff",
+              background: isSaveDisabled ? "var(--surface-chip)" : "var(--surface-inverse)",
+              color: isSaveDisabled ? "var(--text-subtle)" : "var(--text-inverse)",
               fontWeight: 600,
               padding: "6px 18px",
               boxShadow: isSaveDisabled ? "none" : "0 2px 8px rgba(15,23,42,0.15)",

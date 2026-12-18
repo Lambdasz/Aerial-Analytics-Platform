@@ -34,10 +34,10 @@ export const AnnotationInteractiveBanner: React.FC<AnnotationInteractiveBannerPr
   return (
     <div
       style={{
-        background: "#0f172a",
+        background: "var(--surface-inverse)",
         borderRadius: "12px",
         padding: "12px 14px",
-        color: "#ffffff",
+        color: "var(--text-inverse)",
         boxShadow: "0 4px 12px rgba(15, 23, 42, 0.25)",
         display: "flex",
         flexDirection: "column",
@@ -46,10 +46,10 @@ export const AnnotationInteractiveBanner: React.FC<AnnotationInteractiveBannerPr
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-        <Icon icon="locate" color="#38bdf8" size={16} />
+        <Icon icon="locate" color="var(--accent-text)" size={16} />
         <span style={{ fontSize: "12px", fontWeight: 600 }}>{t("m03.ann.banner.title")}</span>
       </div>
-      <p style={{ fontSize: "11px", color: "#94a3b8", margin: 0, lineHeight: 1.4 }}>
+      <p style={{ fontSize: "11px", color: "var(--text-subtle)", margin: 0, lineHeight: 1.4 }}>
         {pickingGeomType === "Point"
           ? t("m03.ann.banner.point")
           : pickingGeomType === "LineString"
@@ -63,8 +63,8 @@ export const AnnotationInteractiveBanner: React.FC<AnnotationInteractiveBannerPr
           onClick={handleCancel}
           style={{
             flex: 1,
-            background: "#334155",
-            color: "#ffffff",
+            background: "var(--surface-inverse)",
+            color: "var(--text-inverse)",
             border: "none",
             borderRadius: "6px",
             fontSize: "11px",
@@ -76,8 +76,8 @@ export const AnnotationInteractiveBanner: React.FC<AnnotationInteractiveBannerPr
           onClick={handleFinish}
           style={{
             flex: 1,
-            background: "#38bdf8",
-            color: "#0f172a",
+            background: "var(--accent)",
+            color: "var(--text)",
             border: "none",
             fontWeight: 600,
             borderRadius: "6px",

@@ -18,7 +18,7 @@ export const LayerOpacitySlider: React.FC<LayerOpacitySliderProps> = ({
       style={{
         marginTop: "12px",
         paddingTop: "10px",
-        borderTop: "1px solid #f1f5f9",
+        borderTop: "1px solid var(--border)",
         opacity: isVisible ? 1 : 0.55,
         transition: "opacity 0.2s ease",
       }}
@@ -30,7 +30,7 @@ export const LayerOpacitySlider: React.FC<LayerOpacitySliderProps> = ({
           alignItems: "center",
           marginBottom: "6px",
           fontSize: "11px",
-          color: "#64748b",
+          color: "var(--text-muted)",
         }}
       >
         <span style={{ fontWeight: 500 }}>{t("m03.layer.opacity")}</span>
@@ -38,8 +38,8 @@ export const LayerOpacitySlider: React.FC<LayerOpacitySliderProps> = ({
           style={{
             fontSize: "11px",
             fontWeight: 600,
-            color: "#0f172a",
-            background: "#f1f5f9",
+            color: "var(--text)",
+            background: "var(--surface-chip)",
             padding: "2px 6px",
             borderRadius: "6px",
           }}
@@ -62,12 +62,12 @@ export const LayerOpacitySlider: React.FC<LayerOpacitySliderProps> = ({
             width: "100%",
             height: "4px",
             borderRadius: "999px",
-            background: `linear-gradient(to right, #0f172a ${opacity * 100}%, #e2e8f0 ${opacity * 100}%)`,
+            background: `linear-gradient(to right, var(--surface-inverse) ${opacity * 100}%, var(--surface-hover) ${opacity * 100}%)`,
             outline: "none",
             cursor: "pointer",
             appearance: "none",
             WebkitAppearance: "none",
-            accentColor: "#0f172a",
+            accentColor: "var(--accent)",
           }}
         />
       </div>

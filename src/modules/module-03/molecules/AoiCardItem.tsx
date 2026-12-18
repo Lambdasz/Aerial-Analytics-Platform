@@ -29,10 +29,10 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       style={{
-        background: "#ffffff",
+        background: "var(--surface)",
         borderRadius: "16px",
         padding: "14px 16px",
-        border: isEditing ? "1.5px solid #0f172a" : "1px solid rgba(226, 232, 240, 0.8)",
+        border: isEditing ? "1.5px solid var(--text)" : "1px solid var(--border)",
         boxShadow: isEditing
           ? "0 4px 20px -2px rgba(15, 23, 42, 0.12)"
           : isHovered
@@ -60,9 +60,9 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              background: "rgba(99, 102, 241, 0.12)",
-              color: "#4f46e5",
-              border: "1px solid rgba(99, 102, 241, 0.22)",
+              background: "var(--accent-tint)",
+              color: "var(--accent-text)",
+              border: "1px solid var(--accent-tint-strong)",
               flexShrink: 0,
             }}
           >
@@ -85,7 +85,7 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
               style={{
                 fontWeight: 600,
                 fontSize: "13.5px",
-                color: "#0f172a",
+                color: "var(--text)",
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -99,7 +99,7 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
             <div
               style={{
                 fontSize: "11px",
-                color: "#64748b",
+                color: "var(--text-muted)",
                 fontFamily: "monospace",
               }}
             >
@@ -110,9 +110,9 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
 
         <span
           style={{
-            background: "rgba(99, 102, 241, 0.1)",
-            color: "#4f46e5",
-            border: "1px solid rgba(99, 102, 241, 0.22)",
+            background: "var(--accent-tint)",
+            color: "var(--accent-text)",
+            border: "1px solid var(--accent-tint-strong)",
             fontSize: "10px",
             fontWeight: 600,
             padding: "2px 8px",
@@ -130,24 +130,24 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
           display: "flex",
           gap: "12px",
           fontSize: "11.5px",
-          color: "#64748b",
+          color: "var(--text-muted)",
           marginTop: "10px",
           padding: "8px 10px",
-          background: "#f8fafc",
+          background: "var(--surface-muted)",
           borderRadius: "8px",
-          border: "1px solid rgba(226, 232, 240, 0.6)",
+          border: "1px solid var(--border)",
         }}
       >
         <span>
           {t("m03.aoi.card.area")}{" "}
-          <strong style={{ color: "#334155" }}>
+          <strong style={{ color: "var(--text-body)" }}>
             {formatArea(item.properties.calculated_area_sq_m)}
           </strong>
         </span>
-        <span style={{ color: "#cbd5e1" }}>•</span>
+        <span style={{ color: "var(--text-subtle)" }}>•</span>
         <span>
           {t("m03.aoi.card.perimeter")}{" "}
-          <strong style={{ color: "#334155" }}>
+          <strong style={{ color: "var(--text-body)" }}>
             {formatPerimeter(item.properties.perimeter_m)}
           </strong>
         </span>
@@ -171,8 +171,8 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
               icon="play"
               text={t("m03.aoi.analyze")}
               style={{
-                color: "#1d4ed8",
-                background: "#eff6ff",
+                color: "var(--accent-text)",
+                background: "var(--accent-tint)",
                 fontSize: "11px",
                 fontWeight: 600,
                 borderRadius: "8px",
@@ -190,7 +190,7 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
             icon="locate"
             text={t("m03.popup.focus")}
             style={{
-              color: "#475569",
+              color: "var(--text-body)",
               fontSize: "11px",
               fontWeight: 500,
               borderRadius: "8px",
@@ -207,12 +207,12 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
             icon="edit"
             text={t("common.edit")}
             style={{
-              color: isEditing ? "#0f172a" : "#475569",
+              color: isEditing ? "var(--text)" : "var(--text-body)",
               fontSize: "11px",
               fontWeight: isEditing ? 700 : 500,
               borderRadius: "8px",
               outline: "none",
-              background: isEditing ? "#f1f5f9" : "transparent",
+              background: isEditing ? "var(--surface-chip)" : "transparent",
             }}
             onClick={() => onEdit(item)}
           />
@@ -224,7 +224,7 @@ export const AoiCardItem: React.FC<AoiCardItemProps> = ({
             small
             icon="trash"
             style={{
-              color: "#475569",
+              color: "var(--text-body)",
               fontSize: "11px",
               fontWeight: 500,
               borderRadius: "8px",

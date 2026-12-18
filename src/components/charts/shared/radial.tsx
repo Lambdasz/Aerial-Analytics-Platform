@@ -70,7 +70,7 @@ function RadialPlot({
               <path
                 d={sectorPath(cx, cy, outer, innerRadius, arc.start, arc.end)}
                 fill={colorAt(arc.index, arc.slice.color)}
-                stroke="var(--chart-surface)"
+                stroke="var(--surface)"
                 strokeWidth={2}
                 opacity={hover && hover.index !== arc.index ? 0.55 : 1}
                 onMouseMove={(event) => {

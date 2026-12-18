@@ -56,7 +56,7 @@ export const LayerItem: React.FC<LayerItemProps> = ({
       style={{
         marginBottom: "12px",
         padding: "16px",
-        background: "#ffffff",
+        background: "var(--surface)",
         borderRadius: "16px",
         border: "none",
         boxShadow: isDragging
@@ -92,7 +92,7 @@ export const LayerItem: React.FC<LayerItemProps> = ({
               border: "none",
               borderRadius: "6px",
               background: "transparent",
-              color: "#94a3b8",
+              color: "var(--text-subtle)",
               cursor: isDragging ? "grabbing" : "grab",
               touchAction: "none",
               ...dragHandleProps.style,
@@ -109,7 +109,7 @@ export const LayerItem: React.FC<LayerItemProps> = ({
               gap: "6px",
               fontWeight: 600,
               fontSize: "14px",
-              color: "#0f172a",
+              color: "var(--text)",
               lineHeight: 1.35,
               whiteSpace: "normal",
               overflowWrap: "anywhere",
@@ -140,7 +140,7 @@ export const LayerItem: React.FC<LayerItemProps> = ({
               gap: "6px",
               fontSize: "11px",
               fontWeight: 500,
-              color: "#64748b",
+              color: "var(--text-muted)",
             }}
           >
             <span>{formatCategoryLabel(layer.category, t)}</span>
@@ -165,9 +165,9 @@ export const LayerItem: React.FC<LayerItemProps> = ({
                 width: "26px",
                 height: "26px",
                 borderRadius: "8px",
-                border: "1px solid #e2e8f0",
-                background: "#f8fafc",
-                color: "#0f172a",
+                border: "1px solid var(--border)",
+                background: "var(--surface-muted)",
+                color: "var(--text)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",

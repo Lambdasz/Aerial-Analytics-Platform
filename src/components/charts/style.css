@@ -1,28 +1,6 @@
 /* style.css */
 
-/* Colors */
-
-.chart {
-  --chart-1: #6b9bd1;
-  --chart-2: #e0a95f;
-  --chart-3: #6fb78f;
-  --chart-4: #d9768a;
-  --chart-5: #9a82c9;
-  --chart-6: #62b5c4;
-  --chart-7: #e08f6a;
-  --chart-8: #9aa5b5;
-
-  --chart-surface: #ffffff;
-  --chart-ink: #252a31;
-  --chart-text: #5f6b7c;
-  --chart-text-strong: #3b4350;
-  --chart-text-muted: #8b95a5;
-  --chart-grid: rgba(17, 20, 24, 0.08);
-  --chart-axis: rgba(17, 20, 24, 0.25);
-  --chart-hover: rgba(107, 155, 209, 0.14);
-  --chart-slice-label: #1f242b;
-  --chart-tooltip-text: #e5e9f9;
-}
+/* Series colours are --data-1 … --data-8 in src/styles/tokens.css. */
 
 /* Chart */
 
@@ -51,17 +29,17 @@
 }
 
 .chart_grid {
-  stroke: var(--chart-grid);
+  stroke: var(--border);
   stroke-width: 1;
 }
 
 .chart_axis {
-  stroke: var(--chart-axis);
+  stroke: var(--border-control);
   stroke-width: 1;
 }
 
 .chart_tick {
-  fill: var(--chart-text);
+  fill: var(--text-body);
   font-family:
     "Plus Jakarta Sans",
     system-ui,
@@ -72,16 +50,16 @@
 }
 
 .chart_hover-band {
-  fill: var(--chart-hover);
+  fill: var(--accent-tint);
 }
 
 .chart_guide {
-  stroke: var(--chart-axis);
+  stroke: var(--border-control);
   stroke-dasharray: 3 3;
 }
 
 .chart_slice-label {
-  fill: var(--chart-slice-label);
+  fill: var(--text);
   font-family:
     "Plus Jakarta Sans",
     system-ui,
@@ -94,7 +72,7 @@
 }
 
 .chart_total-value {
-  fill: var(--chart-ink);
+  fill: var(--text);
   font-family:
     "Plus Jakarta Sans",
     system-ui,
@@ -106,7 +84,7 @@
 }
 
 .chart_total-label {
-  fill: var(--chart-text-muted);
+  fill: var(--text-muted);
   font-family:
     "Plus Jakarta Sans",
     system-ui,
@@ -123,7 +101,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  color: var(--chart-text-strong);
+  color: var(--text-body);
   font-size: 12px;
 }
 
@@ -134,7 +112,7 @@
 }
 
 .chart_legend-detail {
-  color: var(--chart-text-muted);
+  color: var(--text-muted);
 }
 
 .chart_swatch {
@@ -149,8 +127,8 @@
   z-index: 2;
   padding: 8px 10px;
   border-radius: 6px;
-  background: var(--chart-ink);
-  color: var(--chart-tooltip-text);
+  background: var(--text);
+  color: var(--text-inverse);
   font-family:
     "Plus Jakarta Sans",
     system-ui,
@@ -190,6 +168,6 @@
   align-items: center;
   justify-content: center;
   min-height: 160px;
-  color: var(--chart-text-muted);
+  color: var(--text-muted);
   font-size: 13px;
 }

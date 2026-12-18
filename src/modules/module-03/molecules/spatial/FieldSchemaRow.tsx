@@ -34,9 +34,9 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
   return (
     <tr
       style={{
-        backgroundColor: field.visible ? "inherit" : "#fbfbfc",
+        backgroundColor: field.visible ? "inherit" : "var(--surface)",
         opacity: field.visible ? 1 : 0.65,
-        borderBottom: "1px solid #f1f5f9",
+        borderBottom: "1px solid var(--border)",
       }}
     >
       {/* Order */}
@@ -53,7 +53,7 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
           icon={field.visible ? "eye-open" : "eye-off"}
           minimal
           small
-          style={{ color: field.visible ? "#0f172a" : "#94a3b8" }}
+          style={{ color: field.visible ? "var(--text)" : "var(--text-subtle)" }}
           onClick={() => onToggleVisible(index)}
           title={field.visible ? t("m03.fs.hide") : t("m03.fs.show")}
         />
@@ -70,15 +70,15 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
             width: "100%",
             padding: "6px 10px",
             fontSize: "12px",
-            background: "#f8fafc",
-            border: labelErr ? "1px solid #ef4444" : "none",
+            background: "var(--surface-muted)",
+            border: labelErr ? "1px solid var(--danger)" : "none",
             borderRadius: "8px",
-            color: "#0f172a",
+            color: "var(--text)",
             outline: "none",
             boxSizing: "border-box",
           }}
         />
-        <div style={{ fontSize: "10px", color: "#94a3b8", marginTop: "2px" }}>
+        <div style={{ fontSize: "10px", color: "var(--text-subtle)", marginTop: "2px" }}>
           Key: <code>{field.key}</code>
         </div>
       </td>
@@ -94,10 +94,10 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
             width: "100%",
             padding: "6px 8px",
             fontSize: "12px",
-            background: "#f8fafc",
+            background: "var(--surface-muted)",
             border: "none",
             borderRadius: "8px",
-            color: "#0f172a",
+            color: "var(--text)",
             outline: "none",
             boxSizing: "border-box",
           }}
@@ -113,8 +113,8 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
             borderRadius: "6px",
             fontSize: "10px",
             fontWeight: 600,
-            background: "#f1f5f9",
-            color: "#475569",
+            background: "var(--surface-chip)",
+            color: "var(--text-body)",
           }}
         >
           {field.kind === "number"
@@ -132,7 +132,7 @@ export const FieldSchemaRow: React.FC<FieldSchemaRowProps> = ({
             icon="trash"
             minimal
             small
-            style={{ color: "#64748b" }}
+            style={{ color: "var(--text-muted)" }}
             title={t("m03.fs.delete")}
             onClick={() => onRequestDelete(field)}
           />

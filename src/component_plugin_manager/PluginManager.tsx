@@ -684,9 +684,9 @@ export function PluginManager() {
                         elevation={isSelected ? Elevation.TWO : Elevation.ZERO}
                         style={{
                           borderLeft: isSelected
-                            ? "4px solid var(--color-apple-blue, #0066cc)"
+                            ? "4px solid var(--accent)"
                             : "4px solid transparent",
-                          backgroundColor: isSelected ? "rgba(19, 124, 189, 0.05)" : undefined,
+                          backgroundColor: isSelected ? "var(--accent-tint)" : undefined,
                         }}
                         onClick={() => setSelectedPluginId(plugin.id)}
                       >

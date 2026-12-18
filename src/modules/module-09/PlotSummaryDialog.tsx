@@ -43,7 +43,7 @@ export function PlotSummaryDialog({
       isOpen={plot !== null}
       onClose={onClose}
       title={t("m09.summary.title", { name: plot?.name ?? "" })}
-      style={{ width: 480, borderRadius: 16, background: "#ffffff" }}
+      style={{ width: 480, borderRadius: 16, background: "var(--surface)" }}
     >
       <div
         className="bp6-dialog-body"
@@ -54,23 +54,23 @@ export function PlotSummaryDialog({
             <HTMLTable compact style={{ width: "100%", marginBottom: 14, fontSize: 12 }}>
               <tbody>
                 <tr>
-                  <td style={{ color: "#64748b" }}>{t("m01.picker.name")}</td>
+                  <td style={{ color: "var(--text-muted)" }}>{t("m01.picker.name")}</td>
                   <td style={{ textAlign: "right", fontWeight: 600 }}>{plot.name}</td>
                 </tr>
                 <tr>
-                  <td style={{ color: "#64748b" }}>{t("m03.measure.area")}</td>
+                  <td style={{ color: "var(--text-muted)" }}>{t("m03.measure.area")}</td>
                   <td style={{ textAlign: "right", fontWeight: 600 }}>
                     {formatArea(plot.areaM2, plot.areaHa)}
                   </td>
                 </tr>
                 <tr>
-                  <td style={{ color: "#64748b" }}>{t("m03.measure.perimeter")}</td>
+                  <td style={{ color: "var(--text-muted)" }}>{t("m03.measure.perimeter")}</td>
                   <td style={{ textAlign: "right", fontWeight: 600 }}>
                     {formatPerimeter(plot.perimeterM)}
                   </td>
                 </tr>
                 <tr>
-                  <td style={{ color: "#64748b" }}>{t("m03.pop.created")}</td>
+                  <td style={{ color: "var(--text-muted)" }}>{t("m03.pop.created")}</td>
                   <td style={{ textAlign: "right" }}>{formatDateTime(plot.createdAt)}</td>
                 </tr>
               </tbody>
@@ -81,7 +81,14 @@ export function PlotSummaryDialog({
             ) : (
               groups.map((group) => (
                 <div key={group.pluginId} style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 11, fontWeight: 600, color: "#64748b", marginBottom: 4 }}>
+                  <div
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: "var(--text-muted)",
+                      marginBottom: 4,
+                    }}
+                  >
                     {group.pluginId}
                   </div>
                   <HTMLTable compact striped style={{ width: "100%", fontSize: 12 }}>
@@ -110,7 +117,12 @@ export function PlotSummaryDialog({
             minimal
             text={t("common.close")}
             onClick={onClose}
-            style={{ borderRadius: 10, background: "#f1f5f9", color: "#475569", fontWeight: 600 }}
+            style={{
+              borderRadius: 10,
+              background: "var(--surface-chip)",
+              color: "var(--text-body)",
+              fontWeight: 600,
+            }}
           />
         </div>
       </div>

@@ -126,7 +126,7 @@ export const PlotComparisonCard = memo(function PlotComparisonCard({
     const maxVal = Math.max(...points.map((point) => point.value));
     return points.map((point) => ({
       ...point,
-      color: point.value === maxVal && points.length > 1 ? "#16a34a" : "var(--chart-1)",
+      color: point.value === maxVal && points.length > 1 ? "var(--success-text)" : "var(--data-1)",
     }));
   }, [activeIndicator, activePlots, latestByPlotIndicator]);
 
@@ -176,7 +176,7 @@ export const PlotComparisonCard = memo(function PlotComparisonCard({
               {plotMenuOpen && (
                 <div className="m11-plot-menu">
                   <div className="m11-plot-menu__top">
-                    <span style={{ fontSize: 12, color: "var(--m11-muted)" }}>
+                    <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
                       {t("m11.pc.shown", { active: activePlots.length, total: allPlots.length })}
                     </span>
                     <div style={{ display: "flex", gap: 4 }}>
@@ -291,7 +291,7 @@ export const PlotComparisonCard = memo(function PlotComparisonCard({
               )}
             </div>
             {activeIndicator && chartData.length > 0 && (
-              <div style={{ fontSize: 11, color: "var(--m11-muted)", marginTop: 6 }}>
+              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 6 }}>
                 <strong>{activeIndicator.replace(/_/g, " ")}</strong>
                 {activeUnit ? ` (${activeUnit})` : ""} · {t("m11.pc.greenBar")}
               </div>
@@ -311,7 +311,7 @@ export const PlotComparisonCard = memo(function PlotComparisonCard({
               <tbody>
                 {allIndicators.map((indicator) => (
                   <tr key={indicator}>
-                    <td style={{ fontWeight: 500, color: "var(--m11-ink)" }}>
+                    <td style={{ fontWeight: 500, color: "var(--text)" }}>
                       {indicator.replace(/_/g, " ")}
                     </td>
                     {activePlots.map((plotName) => {

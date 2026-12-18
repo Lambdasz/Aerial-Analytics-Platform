@@ -1,11 +1,6 @@
 .m1-dialog-portal .m1-meta-dialog {
   width: 560px;
   max-width: 92vw;
-  /* The dialog portals out of `.m1-page`, so page-scoped tokens are re-declared here for the
-     panel content (facts, notes, section borders) that is styled against them. */
-  --m1-text-main: #111827;
-  --m1-text-muted: #5b6472;
-  --m1-border: #e3e7ee;
 }
 
 .m1-meta-content {
@@ -24,12 +19,12 @@
 .m1-meta-note {
   margin: 6px 0 0;
   font-size: 12px;
-  color: var(--m1-text-muted);
+  color: var(--text-muted);
 }
 
 .m1-meta-group {
   padding-top: 12px;
-  border-top: 1px solid var(--m1-border);
+  border-top: 1px solid var(--border);
 }
 
 .m1-meta-group:first-of-type {
@@ -41,7 +36,7 @@
   margin: 0 0 8px;
   font-size: 13px;
   font-weight: 800;
-  color: var(--m1-text-main);
+  color: var(--text);
 }
 
 .m1-meta-group .m1-sd-facts {

@@ -36,7 +36,7 @@
   gap: 2px 12px;
   padding: 8px 12px;
   text-align: left;
-  border: 1px solid rgba(128, 128, 128, 0.35);
+  border: 1px solid var(--border-control);
   border-radius: 6px;
   background: transparent;
   color: inherit;
@@ -44,8 +44,8 @@
 }
 
 .m1-drone__item.is-selected {
-  border-color: #2d72d2;
-  box-shadow: inset 0 0 0 1px #2d72d2;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .m1-drone__item:disabled {
@@ -98,7 +98,7 @@
   font-size: 12px;
   white-space: pre;
   border-radius: 4px;
-  background: rgba(128, 128, 128, 0.12);
+  background: var(--overlay-3);
 }
 
 .m1-drone__recipe {
@@ -140,23 +140,23 @@
   align-self: stretch;
   height: 260px;
   border-radius: 4px;
-  background: rgba(128, 128, 128, 0.08);
+  background: var(--overlay-2);
 }
 
 .m1-drone-map__before {
   fill: none;
-  stroke: #8f99a8;
+  stroke: var(--text-subtle);
   stroke-width: 1;
   stroke-dasharray: 4 3;
 }
 
 .m1-drone-map__after {
   fill: rgba(45, 114, 210, 0.12);
-  stroke: #2d72d2;
+  stroke: var(--accent-text);
   stroke-width: 1.5;
 }
 
 .m1-drone-map__camera {
-  fill: #c87619;
+  fill: var(--warning-text);
   stroke: none;
 }

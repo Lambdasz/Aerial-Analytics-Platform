@@ -41,16 +41,16 @@ export const AoiListSection: React.FC<AoiListSectionProps> = ({
           alignItems: "center",
           justifyContent: "space-between",
           paddingBottom: "8px",
-          borderBottom: "1px solid rgba(16, 22, 26, 0.08)",
+          borderBottom: "1px solid var(--border)",
           marginBottom: "12px",
         }}
       >
-        <span style={{ fontSize: "13px", fontWeight: 600, color: "#334155" }}>
+        <span style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-body)" }}>
           {t("m03.aoi.savedList")}
         </span>
         <span
           style={{
-            color: "#64748b",
+            color: "var(--text-muted)",
             fontSize: "11px",
             fontWeight: 500,
           }}
@@ -70,16 +70,16 @@ export const AoiListSection: React.FC<AoiListSectionProps> = ({
           style={{
             textAlign: "center",
             padding: "24px 16px",
-            color: "var(--color-slate, #64748b)",
+            color: "var(--text-muted)",
             fontSize: "13px",
-            background: "#ffffff",
+            background: "var(--surface)",
             borderRadius: "16px",
             boxShadow: "0 2px 12px -2px rgba(0, 0, 0, 0.05)",
           }}
         >
-          <Icon icon="draw" size={24} color="#94a3b8" style={{ marginBottom: 6 }} />
-          <div style={{ fontWeight: 600, color: "#0f172a" }}>{t("m03.aoi.emptyTitle")}</div>
-          <div style={{ fontSize: "11px", marginTop: 4, color: "#94a3b8" }}>
+          <Icon icon="draw" size={24} color="var(--text-subtle)" style={{ marginBottom: 6 }} />
+          <div style={{ fontWeight: 600, color: "var(--text)" }}>{t("m03.aoi.emptyTitle")}</div>
+          <div style={{ fontSize: "11px", marginTop: 4, color: "var(--text-subtle)" }}>
             <Rich
               text={t("m03.aoi.emptyHint")}
               values={{ button: <strong>{t("m03.aoi.create")}</strong> }}

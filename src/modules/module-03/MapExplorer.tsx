@@ -81,14 +81,14 @@ class ExplorerErrorBoundary extends Component<{ children: ReactNode }, ExplorerB
             padding: 24,
             margin: 24,
             borderRadius: 14,
-            border: "1px solid var(--color-hairline-silver, #d6d6d6)",
-            background: "var(--color-gallery-white, #fff)",
-            color: "var(--color-ink, #1d1d1f)",
+            border: "1px solid var(--border)",
+            background: "var(--surface)",
+            color: "var(--text)",
             fontFamily: "var(--font-sf-pro-text, sans-serif)",
           }}
         >
           <strong>{translate("m03.crash.title")}</strong>
-          <p style={{ margin: "8px 0", fontSize: 13, color: "var(--color-slate, #707070)" }}>
+          <p style={{ margin: "8px 0", fontSize: 13, color: "var(--text-muted)" }}>
             {this.state.error.message}
           </p>
           <button type="button" onClick={() => this.setState({ error: null })}>
@@ -349,9 +349,9 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
             left: "50%",
             transform: "translateX(-50%)",
             zIndex: 2000,
-            backgroundColor: "#fff3cd",
-            color: "#856404",
-            border: "1px solid #ffeeba",
+            backgroundColor: "var(--warning-tint)",
+            color: "var(--warning-text)",
+            border: "1px solid var(--warning-border)",
             borderRadius: 6,
             padding: "8px 16px",
             boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
@@ -377,9 +377,9 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
             left: "50%",
             transform: "translateX(-50%)",
             zIndex: 2000,
-            backgroundColor: "#fffbe6",
-            color: "#d48806",
-            border: "1px solid #ffe58f",
+            backgroundColor: "var(--warning-tint)",
+            color: "var(--warning-text)",
+            border: "1px solid var(--warning-border)",
             borderRadius: 6,
             padding: "8px 16px",
             boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
@@ -401,7 +401,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
               border: "none",
               cursor: "pointer",
               fontSize: 16,
-              color: "#8c8c8c",
+              color: "var(--text-muted)",
               padding: 0,
               lineHeight: 1,
             }}
@@ -486,8 +486,8 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
               left: "50%",
               transform: "translateX(-50%)",
               zIndex: 2600,
-              background: "#0f172a",
-              color: "#ffffff",
+              background: "var(--surface-inverse)",
+              color: "var(--text-inverse)",
               padding: "10px 18px",
               borderRadius: 999,
               fontSize: 12.5,

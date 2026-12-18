@@ -102,6 +102,15 @@ All app-owned UI text goes through `src/lib/i18n/` (a small typed dictionary, no
 - The language is chosen in the top bar (`src/shell/LanguageSwitcher.tsx`) and persisted in `localStorage` (`aap_locale`). Backend errors, task titles sent by Rust (mapped in `backgroundTaskFormat.ts`), and plugin-supplied texts from `plugin.yaml` are not translated.
 - Rust: only Module 11's HTML report has UI wording; it takes `lang` (`"en"` / `"id"`, default English) and reads its phrases from `modules/module_11/report_text.rs`. Keep both tables complete when adding report text.
 
+### Colours and theme (light, dark, system)
+
+Every colour and radius comes from `src/styles/tokens.css`; never write a raw hex/rgb colour or a module-specific colour variable in a component, a CSS file or an inline style.
+
+- Use the semantic tokens only: `--bg`, `--surface`, `--surface-raised`, `--surface-muted`, `--surface-chip`, `--surface-hover`, `--surface-inverse`, `--overlay-1..3`, `--backdrop`, `--border`, `--border-strong`, `--border-control`, `--text`, `--text-body`, `--text-muted`, `--text-subtle`, `--text-inverse`, `--accent` (+ `-hover`, `-contrast`, `-text`, `-tint`, `-tint-strong`), `--focus-ring`, `--highlight`, `--success`/`--warning`/`--danger` (+ `-text`, `-tint`, `-border`, `-contrast`), `--data-1..8` (chart series) and `--radius-control|tile|panel|pill`. Text on a filled `--accent` uses `--accent-contrast`; on `--surface-inverse` it uses `--text-inverse`.
+- Each token has a light and a dark value. `src/lib/theme.ts` sets `data-theme` on `<html>` and `bp6-dark` on `<body>`; the choice (System / Light / Dark, default System) is made in the top bar (`src/shell/ThemeSwitcher.tsx`) and stored in `localStorage` (`aap_theme`). A new palette is a change to `tokens.css` alone.
+- Blueprint and Leaflet are re-coloured in `src/styles/vendor-theme.css` (Blueprint 6 `--bp-*` variables plus a few component rules); add Blueprint overrides there, not in feature CSS.
+- Inline styles in TSX and HTML strings (Leaflet popups) use `var(--token)` strings too. Exceptions that keep literal colours: map overlays drawn on imagery (Leaflet path/marker options, layer and session palettes) and user-chosen data colours (`display_color`).
+
 ### Adding new Tauri commands (2 required steps)
 
 1. Implement the `#[tauri::command]` function in `src-tauri/src/commands/` — never in `modules/`, `plugin_manager/`, or `lib.rs` (thin — parse/validate, delegate to the module's logic in `modules/module_NN/`, map errors). Stateful commands take `tauri::State<AppState>` (`AppState` in `lib.rs` holds the plugin registry, the plugin job tracker, the shared SQLite connection and `library_root`; `BackgroundTasks`, `SessionStore`, `MapStore`, and `ResultStore` are separate managed states).

@@ -25,7 +25,7 @@ const landCover = [
 
 const landCoverColored = [
   { label: "Forest", value: 4200, color: "#4f9d69" },
-  { label: "Cropland", value: 3100, color: "var(--chart-2)" },
+  { label: "Cropland", value: 3100, color: "var(--data-2)" },
   { label: "Water", value: 1800, color: "#4a90c2" },
 ];
 

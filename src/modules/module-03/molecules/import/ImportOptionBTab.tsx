@@ -84,7 +84,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
           style={{
             fontSize: "12px",
             fontWeight: 600,
-            color: "#64748b",
+            color: "var(--text-muted)",
             marginBottom: "6px",
           }}
         >
@@ -98,12 +98,14 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
               alignItems: "center",
               gap: "12px",
               padding: "14px",
-              background: "#f8fafc",
+              background: "var(--surface-muted)",
               borderRadius: "12px",
             }}
           >
             <Spinner size={20} intent="primary" />
-            <span style={{ fontSize: "12px", color: "#64748b" }}>{t("m03.imp.b.reading")}</span>
+            <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+              {t("m03.imp.b.reading")}
+            </span>
           </div>
         ) : selectedTiffFile ? (
           <ImportMetadataCard
@@ -137,7 +139,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
           style={{
             fontSize: "12px",
             fontWeight: 600,
-            color: "#64748b",
+            color: "var(--text-muted)",
             marginBottom: "6px",
           }}
         >
@@ -153,11 +155,11 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
             width: "100%",
             padding: "9px 12px",
             fontSize: "13px",
-            background: "#f8fafc",
+            background: "var(--surface-muted)",
             border: "none",
             borderRadius: "10px",
             outline: "none",
-            color: "#0f172a",
+            color: "var(--text)",
             boxSizing: "border-box",
           }}
         />
@@ -166,7 +168,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
       {/* 3. "Keep original TIFF file" CHECKBOX */}
       <div
         style={{
-          background: saveOriginalTiff ? "#fef3c7" : "#f8fafc",
+          background: saveOriginalTiff ? "var(--warning-tint)" : "var(--surface-muted)",
           padding: "12px",
           borderRadius: "12px",
         }}
@@ -181,7 +183,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
         <div
           style={{
             fontSize: "11px",
-            color: saveOriginalTiff ? "#92400e" : "#64748b",
+            color: saveOriginalTiff ? "var(--warning-text)" : "var(--text-muted)",
             marginLeft: "24px",
             lineHeight: 1.4,
           }}
@@ -200,7 +202,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
 
       {/* 4. GEOREFERENCING, DETECTED BBOX ADJUSTMENT, & MANUAL FALLBACK */}
       {selectedTiffFile && !isInspectingTiff && (
-        <div style={{ borderTop: "1px solid #f1f5f9", paddingTop: "12px" }}>
+        <div style={{ borderTop: "1px solid var(--border)", paddingTop: "12px" }}>
           <div
             style={{
               display: "flex",
@@ -210,7 +212,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span style={{ fontSize: "12px", fontWeight: 600, color: "#64748b" }}>
+              <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-muted)" }}>
                 {t("m03.imp.b.step2")}
               </span>
               {tiffInspection?.is_crs_supported && (
@@ -238,15 +240,15 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
                     fontWeight: 600,
                     borderRadius: "999px",
                     border: "none",
-                    background: "#f1f5f9",
-                    color: "#0f172a",
+                    background: "var(--surface-chip)",
+                    color: "var(--text)",
                     cursor: "pointer",
                     display: "flex",
                     alignItems: "center",
                     gap: "4px",
                   }}
                 >
-                  <Icon icon="reset" size={12} color="#0f172a" />
+                  <Icon icon="reset" size={12} color="var(--text)" />
                   <span>{t("m03.imp.b.reset")}</span>
                 </button>
               )}
@@ -261,15 +263,15 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
                     fontWeight: 600,
                     borderRadius: "999px",
                     border: "none",
-                    background: "#f1f5f9",
-                    color: "#0f172a",
+                    background: "var(--surface-chip)",
+                    color: "var(--text)",
                     cursor: "pointer",
                     display: "flex",
                     alignItems: "center",
                     gap: "4px",
                   }}
                 >
-                  <Icon icon="locate" size={12} color="#0f172a" />
+                  <Icon icon="locate" size={12} color="var(--text)" />
                   <span>{t("m03.imp.fromViewport")}</span>
                 </button>
               )}
@@ -303,7 +305,7 @@ export const ImportOptionBTab: React.FC<ImportOptionBTabProps> = ({
             <div
               style={{
                 fontSize: "11px",
-                color: "#64748b",
+                color: "var(--text-muted)",
                 marginBottom: "8px",
                 lineHeight: 1.35,
               }}

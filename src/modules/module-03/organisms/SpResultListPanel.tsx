@@ -360,16 +360,16 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({
           justifyContent: "space-between",
           alignItems: "center",
           paddingBottom: "8px",
-          borderBottom: "1px solid rgba(16, 22, 26, 0.08)",
+          borderBottom: "1px solid var(--border)",
         }}
       >
-        <span style={{ fontSize: "14px", fontWeight: 700, color: "var(--color-ink, #182026)" }}>
+        <span style={{ fontSize: "14px", fontWeight: 700, color: "var(--text)" }}>
           {t("m03.category.spatialResult")}
         </span>
         <span
           style={{
             fontSize: "11px",
-            color: "var(--color-slate, #64748b)",
+            color: "var(--text-muted)",
             fontWeight: 500,
           }}
         >
@@ -383,13 +383,13 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({
           display: "flex",
           alignItems: "center",
           gap: "8px",
-          background: "#ffffff",
+          background: "var(--surface)",
           borderRadius: "12px",
           padding: "8px 12px",
           boxShadow: "0 2px 10px -2px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.03)",
         }}
       >
-        <Icon icon="search" size={14} color="#94a3b8" />
+        <Icon icon="search" size={14} color="var(--text-subtle)" />
         <input
           type="text"
           placeholder={t("m03.sp.searchPlaceholder")}
@@ -401,7 +401,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({
             background: "transparent",
             width: "100%",
             fontSize: "13px",
-            color: "#0f172a",
+            color: "var(--text)",
           }}
         />
         {searchQuery ? (
@@ -409,7 +409,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({
             icon="cross"
             minimal
             small
-            style={{ color: "#94a3b8" }}
+            style={{ color: "var(--text-subtle)" }}
             onClick={() => setSearchQuery("")}
           />
         ) : null}
@@ -420,7 +420,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({
         style={{
           display: "flex",
           gap: "3px",
-          background: "#f1f5f9",
+          background: "var(--surface-chip)",
           padding: "3px",
           borderRadius: "8px",
           marginBottom: "12px",
@@ -443,8 +443,8 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({
               borderRadius: "6px",
               fontSize: "11px",
               fontWeight: typeFilter === btn.id ? 600 : 500,
-              color: typeFilter === btn.id ? "#0f172a" : "#64748b",
-              background: typeFilter === btn.id ? "#ffffff" : "transparent",
+              color: typeFilter === btn.id ? "var(--text)" : "var(--text-muted)",
+              background: typeFilter === btn.id ? "var(--surface)" : "transparent",
               boxShadow: typeFilter === btn.id ? "0 1px 3px rgba(0, 0, 0, 0.08)" : "none",
               border: "none",
               outline: "none",
@@ -464,7 +464,7 @@ export const SpResultListPanel: React.FC<SpResultListPanelProps> = ({
         {isLoading ? (
           <div style={{ textAlign: "center", padding: "40px 0" }}>
             <Spinner size={24} />
-            <div style={{ marginTop: "10px", fontSize: "12px", color: "#8a9ba8" }}>
+            <div style={{ marginTop: "10px", fontSize: "12px", color: "var(--text-subtle)" }}>
               {t("m03.sp.loading")}
             </div>
           </div>

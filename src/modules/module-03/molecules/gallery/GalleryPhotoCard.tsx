@@ -153,7 +153,7 @@ export const GalleryPhotoCard: React.FC<GalleryPhotoCardProps> = (props) => {
           </span>
         </div>
         {isResultImage ? (
-          <div className="gallery-focus-hint" style={{ color: "#007aff" }}>
+          <div className="gallery-focus-hint" style={{ color: "var(--accent-text)" }}>
             {t("m03.gallery.openResult")}
           </div>
         ) : hasValidBounds ? (

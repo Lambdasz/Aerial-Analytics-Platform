@@ -23,7 +23,7 @@ const series = [
 
 const seriesColored = [
   { name: "Processed", values: [120, 150, 170, 140], color: "#4f9d69" },
-  { name: "Queued", values: [40, 30, 55, 45], color: "var(--chart-2)" },
+  { name: "Queued", values: [40, 30, 55, 45], color: "var(--data-2)" },
   { name: "Failed", values: [8, 12, 6, 10], color: "#d9768a" },
 ];
 

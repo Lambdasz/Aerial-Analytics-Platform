@@ -22,7 +22,7 @@ export const AnnotationCoordModeSelector: React.FC<AnnotationCoordModeSelectorPr
         style={{
           fontSize: "12px",
           fontWeight: 600,
-          color: "#64748b",
+          color: "var(--text-muted)",
           marginBottom: "6px",
         }}
       >
@@ -33,7 +33,7 @@ export const AnnotationCoordModeSelector: React.FC<AnnotationCoordModeSelectorPr
         style={{
           display: "flex",
           gap: "3px",
-          background: "#f1f5f9",
+          background: "var(--surface-chip)",
           padding: "3px",
           borderRadius: "8px",
         }}
@@ -52,9 +52,9 @@ export const AnnotationCoordModeSelector: React.FC<AnnotationCoordModeSelectorPr
             borderRadius: "6px",
             border: "none",
             outline: "none",
-            background: coordMode === "map" ? "#ffffff" : "transparent",
+            background: coordMode === "map" ? "var(--surface)" : "transparent",
             boxShadow: coordMode === "map" ? "0 1px 3px rgba(0, 0, 0, 0.08)" : "none",
-            color: coordMode === "map" ? "#0f172a" : "#64748b",
+            color: coordMode === "map" ? "var(--text)" : "var(--text-muted)",
             fontWeight: coordMode === "map" ? 600 : 500,
             fontSize: "11px",
             cursor: disabled ? "not-allowed" : "pointer",
@@ -62,7 +62,11 @@ export const AnnotationCoordModeSelector: React.FC<AnnotationCoordModeSelectorPr
             userSelect: "none",
           }}
         >
-          <Icon icon="locate" size={13} color={coordMode === "map" ? "#0f172a" : "#64748b"} />
+          <Icon
+            icon="locate"
+            size={13}
+            color={coordMode === "map" ? "var(--text)" : "var(--text-muted)"}
+          />
           {t("m03.ann.drawOnMap")}
         </button>
 
@@ -80,9 +84,9 @@ export const AnnotationCoordModeSelector: React.FC<AnnotationCoordModeSelectorPr
             borderRadius: "6px",
             border: "none",
             outline: "none",
-            background: coordMode === "manual" ? "#ffffff" : "transparent",
+            background: coordMode === "manual" ? "var(--surface)" : "transparent",
             boxShadow: coordMode === "manual" ? "0 1px 3px rgba(0, 0, 0, 0.08)" : "none",
-            color: coordMode === "manual" ? "#0f172a" : "#64748b",
+            color: coordMode === "manual" ? "var(--text)" : "var(--text-muted)",
             fontWeight: coordMode === "manual" ? 600 : 500,
             fontSize: "11px",
             cursor: disabled ? "not-allowed" : "pointer",
@@ -90,7 +94,11 @@ export const AnnotationCoordModeSelector: React.FC<AnnotationCoordModeSelectorPr
             userSelect: "none",
           }}
         >
-          <Icon icon="edit" size={13} color={coordMode === "manual" ? "#0f172a" : "#64748b"} />
+          <Icon
+            icon="edit"
+            size={13}
+            color={coordMode === "manual" ? "var(--text)" : "var(--text-muted)"}
+          />
           {t("m03.ann.manualInput")}
         </button>
       </div>

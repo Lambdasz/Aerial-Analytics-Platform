@@ -92,7 +92,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
           style={{
             fontSize: "12px",
             fontWeight: 600,
-            color: "#64748b",
+            color: "var(--text-muted)",
             marginBottom: "6px",
           }}
         >
@@ -124,7 +124,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
       {/* IDCT COMPRESSION SLIDER */}
       <div
         style={{
-          background: "#f8fafc",
+          background: "var(--surface-muted)",
           padding: "12px 14px",
           borderRadius: "12px",
         }}
@@ -137,15 +137,15 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
             marginBottom: "6px",
           }}
         >
-          <span style={{ fontSize: "12px", fontWeight: 600, color: "#475569" }}>
+          <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-body)" }}>
             {t("m03.imp.a.quality")}
           </span>
           <span
             style={{
               fontSize: "12px",
               fontWeight: 700,
-              color: "#0f172a",
-              background: "#e2e8f0",
+              color: "var(--text)",
+              background: "var(--surface-hover)",
               padding: "2px 8px",
               borderRadius: "6px",
             }}
@@ -163,11 +163,11 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
           disabled={disabled}
           style={{
             width: "100%",
-            accentColor: "#0f172a",
+            accentColor: "var(--accent)",
             cursor: disabled ? "not-allowed" : "pointer",
           }}
         />
-        <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px" }}>
+        <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
           {t("m03.imp.a.qualityHelp")}
         </div>
       </div>
@@ -178,7 +178,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
           style={{
             fontSize: "12px",
             fontWeight: 600,
-            color: "#64748b",
+            color: "var(--text-muted)",
             marginBottom: "6px",
           }}
         >
@@ -194,11 +194,11 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
             width: "100%",
             padding: "9px 12px",
             fontSize: "13px",
-            background: "#f8fafc",
+            background: "var(--surface-muted)",
             border: "none",
             borderRadius: "10px",
             outline: "none",
-            color: "#0f172a",
+            color: "var(--text)",
             boxSizing: "border-box",
           }}
         />
@@ -207,7 +207,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
       {/* 3. KEEP ORIGINAL CHECKBOX */}
       <div
         style={{
-          background: "#f8fafc",
+          background: "var(--surface-muted)",
           padding: "12px",
           borderRadius: "12px",
         }}
@@ -219,13 +219,13 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
           disabled={disabled}
           style={{ marginBottom: "2px", fontWeight: 600 }}
         />
-        <div style={{ fontSize: "11px", color: "#64748b", marginLeft: "24px" }}>
+        <div style={{ fontSize: "11px", color: "var(--text-muted)", marginLeft: "24px" }}>
           {saveOriginal ? t("m03.imp.a.keepOriginalOn") : t("m03.imp.a.keepOriginalOff")}
         </div>
       </div>
 
       {/* 4. COORDINATE DETECTION & MANUAL BOUNDS */}
-      <div style={{ borderTop: "1px solid #f1f5f9", paddingTop: "12px" }}>
+      <div style={{ borderTop: "1px solid var(--border)", paddingTop: "12px" }}>
         <div
           style={{
             display: "flex",
@@ -234,7 +234,7 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
             marginBottom: "8px",
           }}
         >
-          <div style={{ fontSize: "12px", fontWeight: 600, color: "#64748b" }}>
+          <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-muted)" }}>
             {t("m03.imp.a.step2")}
           </div>
           {hasMap && (
@@ -248,15 +248,15 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
                 fontWeight: 600,
                 borderRadius: "999px",
                 border: "none",
-                background: "#f1f5f9",
-                color: "#0f172a",
+                background: "var(--surface-chip)",
+                color: "var(--text)",
                 cursor: "pointer",
                 display: "flex",
                 alignItems: "center",
                 gap: "4px",
               }}
             >
-              <Icon icon="locate" size={12} color="#0f172a" />
+              <Icon icon="locate" size={12} color="var(--text)" />
               <span>{t("m03.imp.fromViewport")}</span>
             </button>
           )}
@@ -274,9 +274,9 @@ export const ImportOptionATab: React.FC<ImportOptionATabProps> = ({
           <div
             style={{
               fontSize: "11px",
-              color: "#64748b",
+              color: "var(--text-muted)",
               fontStyle: "italic",
-              background: "#f8fafc",
+              background: "var(--surface-muted)",
               padding: "10px 12px",
               borderRadius: "10px",
             }}

@@ -23,7 +23,7 @@ export const SessionFeatureSublist: React.FC<SessionFeatureSublistProps> = ({
   items,
   hiddenIds,
   onToggleHidden,
-  accentColor = "var(--color-apple-blue, #007aff)",
+  accentColor = "var(--accent)",
 }) => {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
@@ -48,7 +48,7 @@ export const SessionFeatureSublist: React.FC<SessionFeatureSublistProps> = ({
       style={{
         marginTop: "12px",
         paddingTop: "10px",
-        borderTop: "1px solid rgba(15, 23, 42, 0.08)",
+        borderTop: "1px solid var(--border)",
       }}
     >
       {items.length > 4 && (
@@ -79,7 +79,7 @@ export const SessionFeatureSublist: React.FC<SessionFeatureSublistProps> = ({
 
       <div style={{ maxHeight: "220px", overflowY: "auto" }}>
         {filteredItems.length === 0 ? (
-          <div style={{ fontSize: "11px", color: "var(--color-slate, #64748b)" }}>
+          <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>
             {t("m03.raster.noMatch")}
           </div>
         ) : (
@@ -94,7 +94,7 @@ export const SessionFeatureSublist: React.FC<SessionFeatureSublistProps> = ({
                   justifyContent: "space-between",
                   gap: "8px",
                   padding: "4px 0",
-                  borderBottom: "1px solid var(--color-hairline-silver, rgba(15, 23, 42, 0.06))",
+                  borderBottom: "1px solid var(--border)",
                 }}
               >
                 <span
@@ -105,7 +105,7 @@ export const SessionFeatureSublist: React.FC<SessionFeatureSublistProps> = ({
                     textOverflow: "ellipsis",
                     whiteSpace: "nowrap",
                     fontSize: "11.5px",
-                    color: isHidden ? "var(--color-slate, #94a3b8)" : "var(--color-ink, #0f172a)",
+                    color: isHidden ? "var(--text-muted)" : "var(--text)",
                   }}
                 >
                   {item.label}
@@ -114,8 +114,8 @@ export const SessionFeatureSublist: React.FC<SessionFeatureSublistProps> = ({
                   <span
                     style={{
                       fontSize: "10px",
-                      color: "#64748b",
-                      background: "rgba(15, 23, 42, 0.05)",
+                      color: "var(--text-muted)",
+                      background: "var(--overlay-2)",
                       padding: "1px 6px",
                       borderRadius: "999px",
                       flexShrink: 0,
@@ -133,7 +133,7 @@ export const SessionFeatureSublist: React.FC<SessionFeatureSublistProps> = ({
                     small
                     icon={isHidden ? "eye-off" : "eye-open"}
                     style={{
-                      color: isHidden ? "var(--color-slate, #94a3b8)" : accentColor,
+                      color: isHidden ? "var(--text-muted)" : accentColor,
                     }}
                     onClick={() => onToggleHidden?.(item.id)}
                   />

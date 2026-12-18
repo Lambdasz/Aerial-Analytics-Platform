@@ -72,7 +72,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
       {/* Immutable Metadata Summary */}
       <div
         style={{
-          background: "#f8fafc",
+          background: "var(--surface-muted)",
           borderRadius: "12px",
           padding: "12px 16px",
           display: "grid",
@@ -82,16 +82,16 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
         }}
       >
         <div>
-          <span style={{ color: "#64748b" }}>{t("m03.sp.info.layerId")}</span>{" "}
-          <code style={{ fontSize: "11px", color: "#0f172a" }}>{item.id}</code>
+          <span style={{ color: "var(--text-muted)" }}>{t("m03.sp.info.layerId")}</span>{" "}
+          <code style={{ fontSize: "11px", color: "var(--text)" }}>{item.id}</code>
         </div>
         <div>
-          <span style={{ color: "#64748b" }}>{t("m03.sp.info.geometry")}</span>{" "}
+          <span style={{ color: "var(--text-muted)" }}>{t("m03.sp.info.geometry")}</span>{" "}
           <GeomTypePill geomType={item.geom_type} />
         </div>
         <div>
-          <span style={{ color: "#64748b" }}>{t("m03.sp.info.featureCount")}</span>{" "}
-          <strong style={{ color: "#0f172a" }}>
+          <span style={{ color: "var(--text-muted)" }}>{t("m03.sp.info.featureCount")}</span>{" "}
+          <strong style={{ color: "var(--text)" }}>
             {t("m03.sp.features", { count: item.feature_count })}
           </strong>
         </div>
@@ -103,7 +103,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
           style={{
             fontSize: "12px",
             fontWeight: 600,
-            color: "#64748b",
+            color: "var(--text-muted)",
             marginBottom: "6px",
           }}
         >
@@ -120,15 +120,15 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
             width: "100%",
             padding: "9px 12px",
             fontSize: "13px",
-            background: "#f8fafc",
+            background: "var(--surface-muted)",
             border: "none",
             borderRadius: "10px",
             outline: "none",
-            color: "#0f172a",
+            color: "var(--text)",
             boxSizing: "border-box",
           }}
         />
-        <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px" }}>
+        <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
           {t("m03.sp.info.nameHelp")}
         </div>
       </div>
@@ -140,7 +140,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
             style={{
               fontSize: "12px",
               fontWeight: 600,
-              color: "#64748b",
+              color: "var(--text-muted)",
               marginBottom: "6px",
             }}
           >
@@ -157,8 +157,8 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
               fontSize: "13px",
               borderRadius: "10px",
               border: "none",
-              background: "#f8fafc",
-              color: "#0f172a",
+              background: "var(--surface-muted)",
+              color: "var(--text)",
               outline: "none",
               boxSizing: "border-box",
               cursor: "pointer",
@@ -170,7 +170,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
               </option>
             ))}
           </select>
-          <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px" }}>
+          <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
             {t("m03.sp.info.iconHelp")}
           </div>
         </div>
@@ -182,7 +182,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
           style={{
             fontSize: "12px",
             fontWeight: 600,
-            color: "#64748b",
+            color: "var(--text-muted)",
             marginBottom: "6px",
           }}
         >
@@ -194,7 +194,9 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
               width: "34px",
               height: "34px",
               borderRadius: "8px",
-              backgroundColor: isValidHexColor(displayColor) ? displayColor : "#e2e8f0",
+              backgroundColor: isValidHexColor(displayColor)
+                ? displayColor
+                : "var(--surface-hover)",
               border: "none",
               boxShadow: "0 1px 3px rgba(0,0,0,0.1)",
               flexShrink: 0,
@@ -211,11 +213,11 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
               width: "110px",
               padding: "8px 12px",
               fontSize: "13px",
-              background: "#f8fafc",
+              background: "var(--surface-muted)",
               border: "none",
               borderRadius: "10px",
               outline: "none",
-              color: "#0f172a",
+              color: "var(--text)",
               boxSizing: "border-box",
             }}
           />
@@ -239,7 +241,9 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
                   borderRadius: "6px",
                   backgroundColor: c,
                   border:
-                    displayColor.toLowerCase() === c.toLowerCase() ? "2px solid #0f172a" : "none",
+                    displayColor.toLowerCase() === c.toLowerCase()
+                      ? "2px solid var(--text)"
+                      : "none",
                   cursor: "pointer",
                   padding: 0,
                 }}
@@ -247,7 +251,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
             ))}
           </div>
         </div>
-        <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px" }}>
+        <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
           {t("m03.sp.info.colorHelp")}
         </div>
       </div>
@@ -258,7 +262,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
           style={{
             fontSize: "12px",
             fontWeight: 600,
-            color: "#64748b",
+            color: "var(--text-muted)",
             marginBottom: "6px",
           }}
         >
@@ -271,7 +275,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
             gap: "14px",
             padding: "14px",
             borderRadius: "12px",
-            background: "#f8fafc",
+            background: "var(--surface-muted)",
           }}
         >
           <div style={{ flexShrink: 0 }}>
@@ -281,13 +285,13 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
                   width: 72,
                   height: 56,
                   borderRadius: 8,
-                  background: "#f1f5f9",
-                  border: "1px dashed #cbd5e1",
+                  background: "var(--surface-chip)",
+                  border: "1px dashed var(--border-strong)",
                   display: "flex",
                   flexDirection: "column",
                   alignItems: "center",
                   justifyContent: "center",
-                  color: "#94a3b8",
+                  color: "var(--text-subtle)",
                 }}
               >
                 <Icon icon="media" size={20} />
@@ -318,7 +322,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
                 </Tag>
               )}
               {imageAction === "keep" && (
-                <span style={{ color: "#64748b" }}>
+                <span style={{ color: "var(--text-muted)" }}>
                   {previewUrl ? t("m03.sp.info.photoActive") : t("m03.sp.info.noPhoto")}
                 </span>
               )}
@@ -333,8 +337,8 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
                 onClick={onSelectFile}
                 disabled={isSubmitting}
                 style={{
-                  background: "#ffffff",
-                  color: "#0f172a",
+                  background: "var(--surface)",
+                  color: "var(--text)",
                   borderRadius: "999px",
                   padding: "4px 12px",
                   boxShadow: "0 1px 3px rgba(0,0,0,0.06)",
@@ -350,8 +354,8 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
                   onClick={onDeletePhoto}
                   disabled={isSubmitting}
                   style={{
-                    background: "#f1f5f9",
-                    color: "#475569",
+                    background: "var(--surface-chip)",
+                    color: "var(--text-body)",
                     borderRadius: "999px",
                     padding: "4px 12px",
                     fontWeight: 600,
@@ -367,8 +371,8 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
                   onClick={onResetPhoto}
                   disabled={isSubmitting}
                   style={{
-                    background: "#f1f5f9",
-                    color: "#475569",
+                    background: "var(--surface-chip)",
+                    color: "var(--text-body)",
                     borderRadius: "999px",
                     padding: "4px 12px",
                     fontWeight: 600,
@@ -386,7 +390,7 @@ export const SpResultInfoTab: React.FC<SpResultInfoTabProps> = ({
             onChange={onFileInputChange}
           />
         </div>
-        <div style={{ fontSize: "11px", color: "#64748b", marginTop: "4px" }}>
+        <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
           {t("m03.sp.info.photoHelp")}
         </div>
       </div>

@@ -10,6 +10,10 @@ export const shell = {
   "shell.lang.label": "Language",
   "shell.lang.en": "English",
   "shell.lang.id": "Bahasa Indonesia",
+  "shell.theme.label": "Theme",
+  "shell.theme.system": "System",
+  "shell.theme.light": "Light",
+  "shell.theme.dark": "Dark",
 
   "shell.picker.sessionsOf": "Sessions of {name}",
   "shell.picker.loadingSessions": "Loading sessions…",

@@ -187,8 +187,10 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
       {matchedImagery.length === 0 ? (
         <div className="aoi-context-menu__section">
           <div className="aoi-context-menu__empty">
-            <Icon icon="media" size={18} color="#94a3b8" style={{ marginBottom: 6 }} />
-            <div style={{ fontWeight: 600, color: "#334155" }}>{t("m03.ctx.noImagery")}</div>
+            <Icon icon="media" size={18} color="var(--text-subtle)" style={{ marginBottom: 6 }} />
+            <div style={{ fontWeight: 600, color: "var(--text-body)" }}>
+              {t("m03.ctx.noImagery")}
+            </div>
             <div style={{ marginTop: 3, fontSize: 11 }}>{t("m03.ctx.noImageryHint")}</div>
           </div>
         </div>
@@ -250,10 +252,15 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
                       borderRadius: "8px",
                       fontSize: "11px",
                       lineHeight: 1.35,
-                      background: warning === "gps_altitude_msl" ? "#fef3c7" : "#fffbeb",
+                      background:
+                        warning === "gps_altitude_msl"
+                          ? "var(--warning-tint)"
+                          : "var(--warning-tint)",
                       border:
-                        warning === "gps_altitude_msl" ? "1px solid #f59e0b" : "1px solid #fde68a",
-                      color: "#92400e",
+                        warning === "gps_altitude_msl"
+                          ? "1px solid var(--warning)"
+                          : "1px solid var(--warning-border)",
+                      color: "var(--warning-text)",
                     }}
                   >
                     {t(warning === "gps_altitude_msl" ? "m03.gsd.warnMsl" : "m03.gsd.warnHfov")}
@@ -281,7 +288,7 @@ export const AoiContextMenu: React.FC<AoiContextMenuProps> = ({
             )}
 
             {!isLoadingPlugins && pluginError && (
-              <div className="aoi-context-menu__empty" style={{ color: "#b91c1c" }}>
+              <div className="aoi-context-menu__empty" style={{ color: "var(--danger-text)" }}>
                 {pluginError}
               </div>
             )}

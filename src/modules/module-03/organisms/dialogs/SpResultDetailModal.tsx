@@ -182,8 +182,8 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
               justifyContent: "space-between",
               gap: "12px",
               padding: "16px 20px 14px 20px",
-              borderBottom: "1px solid #e2e8f0",
-              background: "#ffffff",
+              borderBottom: "1px solid var(--border)",
+              background: "var(--surface)",
               flexShrink: 0,
             }}
           >
@@ -194,8 +194,8 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "5px",
-                    background: "#f1f5f9",
-                    color: "#334155",
+                    background: "var(--surface-chip)",
+                    color: "var(--text-body)",
                     fontSize: "11px",
                     fontWeight: 600,
                     padding: "2px 8px",
@@ -218,8 +218,8 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                     style={{
                       fontSize: "11px",
                       fontWeight: 600,
-                      color: "#0369a1",
-                      background: "#e0f2fe",
+                      color: "var(--accent-text)",
+                      background: "var(--accent-tint)",
                       padding: "2px 8px",
                       borderRadius: "999px",
                     }}
@@ -233,8 +233,8 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                     style={{
                       fontSize: "11px",
                       fontWeight: 600,
-                      color: "#b45309",
-                      background: "#fef3c7",
+                      color: "var(--warning-text)",
+                      background: "var(--warning-tint)",
                       padding: "2px 8px",
                       borderRadius: "999px",
                     }}
@@ -249,7 +249,7 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                   margin: "8px 0 4px 0",
                   fontSize: "17px",
                   fontWeight: 700,
-                  color: "#0f172a",
+                  color: "var(--text)",
                   lineHeight: 1.3,
                   wordBreak: "break-word",
                 }}
@@ -263,7 +263,7 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                   flexWrap: "wrap",
                   gap: "10px",
                   fontSize: "12px",
-                  color: "#64748b",
+                  color: "var(--text-muted)",
                 }}
               >
                 <span>
@@ -306,7 +306,7 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
           {isLoading ? (
             <div style={{ textAlign: "center", padding: "36px 0" }}>
               <Spinner size={26} />
-              <div style={{ marginTop: "10px", fontSize: "12px", color: "#64748b" }}>
+              <div style={{ marginTop: "10px", fontSize: "12px", color: "var(--text-muted)" }}>
                 {t("m03.sp.loadingDetail")}
               </div>
             </div>
@@ -323,8 +323,8 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                     position: "relative",
                     borderRadius: "12px",
                     overflow: "hidden",
-                    background: "#0f172a",
-                    border: "1px solid rgba(15, 23, 42, 0.1)",
+                    background: "var(--surface-inverse)",
+                    border: "1px solid var(--border)",
                     boxShadow: "0 4px 12px rgba(15, 23, 42, 0.08)",
                   }}
                 >
@@ -336,7 +336,7 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                       maxHeight: "240px",
                       objectFit: "contain",
                       display: "block",
-                      background: "#0f172a",
+                      background: "var(--surface-inverse)",
                     }}
                     onError={() => setFailedImageUrl(resolvedImageUrl)}
                   />
@@ -355,12 +355,12 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                     }}
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <Icon icon="chart" size={14} color="#475569" />
+                      <Icon icon="chart" size={14} color="var(--text-body)" />
                       <span
                         style={{
                           fontSize: "12px",
                           fontWeight: 700,
-                          color: "#334155",
+                          color: "var(--text-body)",
                           textTransform: "uppercase",
                           letterSpacing: "0.4px",
                         }}
@@ -368,7 +368,7 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                         {t("m03.sp.detail.metricsSection")}
                       </span>
                     </div>
-                    <span style={{ fontSize: "11px", color: "#64748b" }}>
+                    <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
                       {t("m03.sp.metricsBadge", { count: metrics.length })}
                     </span>
                   </div>
@@ -384,8 +384,8 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                       <div
                         key={metric.key}
                         style={{
-                          background: "#f8fafc",
-                          border: "1px solid #e2e8f0",
+                          background: "var(--surface-muted)",
+                          border: "1px solid var(--border)",
                           borderRadius: "10px",
                           padding: "10px 12px",
                           display: "flex",
@@ -393,21 +393,27 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                           gap: "4px",
                         }}
                       >
-                        <span style={{ fontSize: "11px", fontWeight: 600, color: "#64748b" }}>
+                        <span
+                          style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-muted)" }}
+                        >
                           {metric.label}
                         </span>
                         <span
                           style={{
                             fontSize: "15px",
                             fontWeight: 700,
-                            color: "#0f172a",
+                            color: "var(--text)",
                             wordBreak: "break-word",
                           }}
                         >
                           {metric.formattedValue}
                         </span>
                         <span
-                          style={{ fontSize: "10px", fontFamily: "monospace", color: "#94a3b8" }}
+                          style={{
+                            fontSize: "10px",
+                            fontFamily: "monospace",
+                            color: "var(--text-subtle)",
+                          }}
                         >
                           {metric.key}
                         </span>
@@ -431,12 +437,12 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                     }}
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                      <Icon icon="th-list" size={14} color="#475569" />
+                      <Icon icon="th-list" size={14} color="var(--text-body)" />
                       <span
                         style={{
                           fontSize: "12px",
                           fontWeight: 700,
-                          color: "#334155",
+                          color: "var(--text-body)",
                           textTransform: "uppercase",
                           letterSpacing: "0.4px",
                         }}
@@ -446,8 +452,8 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                       <span
                         style={{
                           fontSize: "11px",
-                          color: "#64748b",
-                          background: "#f1f5f9",
+                          color: "var(--text-muted)",
+                          background: "var(--surface-chip)",
                           padding: "1px 7px",
                           borderRadius: "999px",
                         }}
@@ -492,9 +498,9 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                   style={{
                     padding: "16px",
                     borderRadius: "10px",
-                    background: "#f8fafc",
-                    border: "1px solid #e2e8f0",
-                    color: "#64748b",
+                    background: "var(--surface-muted)",
+                    border: "1px solid var(--border)",
+                    color: "var(--text-muted)",
                     fontSize: "12px",
                     textAlign: "center",
                   }}
@@ -506,21 +512,21 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
               {/* 4. Spatial Reference & Layer Identity Footer */}
               <section
                 style={{
-                  background: "#f8fafc",
-                  border: "1px solid #e2e8f0",
+                  background: "var(--surface-muted)",
+                  border: "1px solid var(--border)",
                   borderRadius: "10px",
                   padding: "10px 14px",
                   display: "flex",
                   flexDirection: "column",
                   gap: "6px",
                   fontSize: "11px",
-                  color: "#475569",
+                  color: "var(--text-body)",
                 }}
               >
                 <div
                   style={{
                     fontWeight: 700,
-                    color: "#334155",
+                    color: "var(--text-body)",
                     textTransform: "uppercase",
                     letterSpacing: "0.4px",
                     fontSize: "10px",
@@ -533,13 +539,13 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                   <>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
                       <span>{t("m03.sp.detail.centerCoords")}</span>
-                      <span style={{ fontFamily: "monospace", color: "#0f172a" }}>
+                      <span style={{ fontFamily: "monospace", color: "var(--text)" }}>
                         {spatialBounds.center[0].toFixed(6)}, {spatialBounds.center[1].toFixed(6)}
                       </span>
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
                       <span>{t("m03.sp.detail.bboxCoords")}</span>
-                      <span style={{ fontFamily: "monospace", color: "#0f172a" }}>
+                      <span style={{ fontFamily: "monospace", color: "var(--text)" }}>
                         [{spatialBounds.minLon.toFixed(5)}, {spatialBounds.minLat.toFixed(5)},{" "}
                         {spatialBounds.maxLon.toFixed(5)}, {spatialBounds.maxLat.toFixed(5)}]
                       </span>
@@ -549,7 +555,7 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
 
                 <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
                   <span>{t("m03.sp.info.layerId")}</span>
-                  <span style={{ fontFamily: "monospace", color: "#0f172a" }}>
+                  <span style={{ fontFamily: "monospace", color: "var(--text)" }}>
                     {detail.layer_id}
                   </span>
                 </div>
@@ -557,7 +563,9 @@ export const SpResultDetailModal: React.FC<SpResultDetailModalProps> = ({
                 {executionId && (
                   <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
                     <span>{t("m03.sp.detail.executionId")}</span>
-                    <span style={{ fontFamily: "monospace", color: "#0f172a" }}>{executionId}</span>
+                    <span style={{ fontFamily: "monospace", color: "var(--text)" }}>
+                      {executionId}
+                    </span>
                   </div>
                 )}
               </section>

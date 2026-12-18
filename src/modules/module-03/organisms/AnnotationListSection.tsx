@@ -40,7 +40,7 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
       style={{
         marginTop: "20px",
         paddingTop: "16px",
-        borderTop: "1px solid var(--color-hairline-silver)",
+        borderTop: "1px solid var(--border)",
       }}
     >
       {/* Annotations Section Header */}
@@ -50,7 +50,7 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
           justifyContent: "space-between",
           alignItems: "center",
           paddingBottom: "8px",
-          borderBottom: "1px solid rgba(16, 22, 26, 0.08)",
+          borderBottom: "1px solid var(--border)",
           marginBottom: "12px",
         }}
       >
@@ -59,12 +59,12 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
             style={{
               fontSize: "13px",
               fontWeight: 700,
-              color: "var(--color-ink)",
+              color: "var(--text)",
             }}
           >
             {t("m03.ann.title")}
           </div>
-          <div style={{ fontSize: "11px", color: "var(--color-slate)" }}>
+          <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>
             {t("m03.ann.count", { count: annotations.length })}
           </div>
         </div>
@@ -73,8 +73,8 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
             style={{
               fontSize: "10.5px",
               fontWeight: 600,
-              color: "#475569",
-              background: "rgba(15, 23, 42, 0.06)",
+              color: "var(--text-body)",
+              background: "var(--overlay-2)",
               padding: "3px 8px",
               borderRadius: "999px",
               maxWidth: "160px",
@@ -97,8 +97,8 @@ export const AnnotationListSection: React.FC<AnnotationListSectionProps> = ({
         onClick={onOpenCreateModal}
         style={{
           borderRadius: "12px",
-          background: "#0f172a",
-          color: "#ffffff",
+          background: "var(--surface-inverse)",
+          color: "var(--text-inverse)",
           fontWeight: 600,
           fontSize: "13px",
           padding: "10px 16px",

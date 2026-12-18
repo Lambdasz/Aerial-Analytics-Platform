@@ -139,7 +139,7 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
           top: "-8px",
           height: "3px",
           borderRadius: "2px",
-          background: "var(--color-apple-blue, #007aff)",
+          background: "var(--accent)",
         }}
       />
     </div>
@@ -156,7 +156,7 @@ export const RasterLayerListSection: React.FC<RasterLayerListSectionProps> = ({
       ) : (
         <>
           {onReorder && visibleLayers.length > 1 && (
-            <div style={{ fontSize: "11px", color: "#64748b", margin: "0 0 8px 2px" }}>
+            <div style={{ fontSize: "11px", color: "var(--text-muted)", margin: "0 0 8px 2px" }}>
               {t("m03.layer.orderHint")}
             </div>
           )}

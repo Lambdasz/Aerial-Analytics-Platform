@@ -59,17 +59,17 @@ export function PlotRankingCard({
   return plots.length === 0 ? null : (
     <div
       style={{
-        background: "#ffffff",
+        background: "var(--surface)",
         borderRadius: 16,
         padding: "14px 16px",
         boxShadow: "0 2px 12px -2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.02)",
       }}
     >
-      <div style={{ fontSize: 11, fontWeight: 600, color: "#64748b", marginBottom: 6 }}>
+      <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted)", marginBottom: 6 }}>
         {t("m09.rank.title")}
       </div>
       {options.length === 0 && (
-        <div style={{ fontSize: 12, color: "#64748b", lineHeight: 1.5 }}>
+        <div style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
           {t("m09.rank.emptyIntro")}
           <ol style={{ margin: "6px 0 0", paddingLeft: 18 }}>
             <li>{t("m09.rank.step1")}</li>
@@ -100,8 +100,8 @@ export function PlotRankingCard({
               fontSize: 12,
               borderRadius: 10,
               border: "none",
-              background: "#f8fafc",
-              color: "#0f172a",
+              background: "var(--surface-muted)",
+              color: "var(--text)",
               outline: "none",
               cursor: "pointer",
             }}
@@ -139,18 +139,18 @@ export function PlotRankingCard({
                 <div
                   key={label}
                   style={{
-                    background: "#f8fafc",
+                    background: "var(--surface-muted)",
                     borderRadius: 8,
                     padding: "6px 8px",
                     minWidth: 0,
                   }}
                 >
-                  <div style={{ fontSize: 10, color: "#64748b" }}>{label}</div>
+                  <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{label}</div>
                   <div
                     style={{
                       fontSize: 12,
                       fontWeight: 600,
-                      color: "#0f172a",
+                      color: "var(--text)",
                       fontVariantNumeric: "tabular-nums",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
@@ -180,8 +180,8 @@ export function PlotRankingCard({
                     borderRadius: 6,
                     fontSize: 11,
                     fontWeight: 600,
-                    background: index === 0 ? "#0f172a" : "#f1f5f9",
-                    color: index === 0 ? "#ffffff" : "#64748b",
+                    background: index === 0 ? "var(--surface-inverse)" : "var(--surface-chip)",
+                    color: index === 0 ? "var(--text-inverse)" : "var(--text-muted)",
                   }}
                 >
                   {index + 1}

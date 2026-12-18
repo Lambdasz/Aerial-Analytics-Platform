@@ -60,7 +60,7 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
         padding: "12px 14px",
         marginBottom: "10px",
         borderRadius: "16px",
-        backgroundColor: "#ffffff",
+        backgroundColor: "var(--surface)",
         border: "none",
         boxShadow: isSelected
           ? "0 8px 24px -4px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.04)"
@@ -107,7 +107,7 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
               whiteSpace: "nowrap",
               overflow: "hidden",
               textOverflow: "ellipsis",
-              color: isCorrupted ? "#ef4444" : "#0f172a",
+              color: isCorrupted ? "var(--danger-text)" : "var(--text)",
               marginBottom: "3px",
             }}
             title={item.layer_name}
@@ -124,16 +124,16 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
             }}
           >
             {isCorrupted ? (
-              <span style={{ fontSize: "11px", color: "#ef4444", fontWeight: 500 }}>
+              <span style={{ fontSize: "11px", color: "var(--danger-text)", fontWeight: 500 }}>
                 {t("m03.ortho.corrupted")}
               </span>
             ) : (
               <>
-                <span style={{ fontSize: "11px", fontWeight: 500, color: "#64748b" }}>
+                <span style={{ fontSize: "11px", fontWeight: 500, color: "var(--text-muted)" }}>
                   {geomLabel}
                 </span>
-                <span style={{ fontSize: "11px", color: "#cbd5e1" }}>•</span>
-                <span style={{ fontSize: "11px", color: "#94a3b8" }}>
+                <span style={{ fontSize: "11px", color: "var(--text-subtle)" }}>•</span>
+                <span style={{ fontSize: "11px", color: "var(--text-subtle)" }}>
                   {t("m03.sp.features", { count: item.feature_count })}
                 </span>
                 {item.aoi_name && (
@@ -141,8 +141,8 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
                     style={{
                       fontSize: "10px",
                       fontWeight: 600,
-                      color: "#0369a1",
-                      background: "#e0f2fe",
+                      color: "var(--accent-text)",
+                      background: "var(--accent-tint)",
                       padding: "1px 5px",
                       borderRadius: "4px",
                       maxWidth: "120px",
@@ -160,8 +160,8 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
                     style={{
                       fontSize: "10px",
                       fontWeight: 600,
-                      color: "#f59e0b",
-                      background: "rgba(245, 158, 11, 0.1)",
+                      color: "var(--warning-text)",
+                      background: "var(--warning-tint)",
                       padding: "1px 5px",
                       borderRadius: "4px",
                     }}
@@ -220,7 +220,7 @@ export const SpResultCardItem: React.FC<SpResultCardItemProps> = ({
             disabled={isProcessing}
             style={{
               borderRadius: "6px",
-              color: "var(--color-slate, #5c7080)",
+              color: "var(--text-muted)",
             }}
             onClick={() => onDelete(item)}
           />

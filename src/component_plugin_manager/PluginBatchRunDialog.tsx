@@ -959,7 +959,7 @@ export function PluginBatchRunDialog({
                   style={{
                     maxHeight: 200,
                     overflowY: "auto",
-                    border: "1px solid var(--color-hairline-silver, #d6d6d6)",
+                    border: "1px solid var(--border)",
                     borderRadius: 4,
                     marginTop: 6,
                   }}
@@ -998,7 +998,7 @@ export function PluginBatchRunDialog({
                             padding: "6px 10px",
                             fontSize: "0.84em",
                             cursor: "pointer",
-                            background: isSelected ? "rgba(19, 124, 189, 0.12)" : "transparent",
+                            background: isSelected ? "var(--accent-tint)" : "transparent",
                           }}
                         >
                           <span

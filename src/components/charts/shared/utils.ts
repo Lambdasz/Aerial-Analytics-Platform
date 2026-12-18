@@ -24,14 +24,14 @@ export interface Scale {
 }
 
 export const PALETTE: readonly string[] = [
-  "var(--chart-1)",
-  "var(--chart-2)",
-  "var(--chart-3)",
-  "var(--chart-4)",
-  "var(--chart-5)",
-  "var(--chart-6)",
-  "var(--chart-7)",
-  "var(--chart-8)",
+  "var(--data-1)",
+  "var(--data-2)",
+  "var(--data-3)",
+  "var(--data-4)",
+  "var(--data-5)",
+  "var(--data-6)",
+  "var(--data-7)",
+  "var(--data-8)",
 ];
 
 export function colorAt(index: number, color?: string): string {

@@ -2,6 +2,7 @@ import { LuMenu } from "react-icons/lu";
 
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { ProjectSwitcher } from "./ProjectSwitcher";
+import { ThemeSwitcher } from "./ThemeSwitcher";
 
 import "./style.css";
 
@@ -31,6 +32,7 @@ export function Navbar({ sidebarCollapsed, onToggleSidebar }: NavbarProps) {
       </div>
 
       <div className="app-shell_navbar-end">
+        <ThemeSwitcher />
         <LanguageSwitcher />
         <ProjectSwitcher />
       </div>

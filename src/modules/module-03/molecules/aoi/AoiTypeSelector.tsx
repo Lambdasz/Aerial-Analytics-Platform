@@ -25,11 +25,11 @@ export const AoiTypeSelector: React.FC<AoiTypeSelectorProps> = ({
           style={{
             fontSize: "12px",
             fontWeight: 600,
-            color: "#64748b",
+            color: "var(--text-muted)",
             marginBottom: "6px",
           }}
         >
-          {t("m03.aoi.form.name")} <span style={{ color: "#ef4444" }}>*</span>
+          {t("m03.aoi.form.name")} <span style={{ color: "var(--danger-text)" }}>*</span>
         </div>
         <input
           value={aoiName}
@@ -42,8 +42,8 @@ export const AoiTypeSelector: React.FC<AoiTypeSelectorProps> = ({
             fontSize: "13px",
             borderRadius: "10px",
             border: "none",
-            background: "#f8fafc",
-            color: "#0f172a",
+            background: "var(--surface-muted)",
+            color: "var(--text)",
             outline: "none",
             boxSizing: "border-box",
           }}
@@ -56,12 +56,12 @@ export const AoiTypeSelector: React.FC<AoiTypeSelectorProps> = ({
           style={{
             fontSize: "12px",
             fontWeight: 600,
-            color: "#64748b",
+            color: "var(--text-muted)",
             marginBottom: "6px",
           }}
         >
           {t("m03.aoi.form.type")}{" "}
-          <span style={{ fontWeight: 400, color: "#94a3b8" }}>{t("m01.optional")}</span>
+          <span style={{ fontWeight: 400, color: "var(--text-subtle)" }}>{t("m01.optional")}</span>
         </div>
         <input
           value={aoiType}
@@ -74,8 +74,8 @@ export const AoiTypeSelector: React.FC<AoiTypeSelectorProps> = ({
             fontSize: "13px",
             borderRadius: "10px",
             border: "none",
-            background: "#f8fafc",
-            color: "#0f172a",
+            background: "var(--surface-muted)",
+            color: "var(--text)",
             outline: "none",
             boxSizing: "border-box",
           }}

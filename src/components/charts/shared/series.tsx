@@ -114,7 +114,7 @@ function SeriesPlot({
                     cx={point.x}
                     cy={point.y}
                     r={3.5}
-                    fill="var(--chart-surface)"
+                    fill="var(--surface)"
                     stroke={line.color}
                     strokeWidth={2}
                   />
@@ -126,7 +126,7 @@ function SeriesPlot({
                 cy={line.points[hover.index].y}
                 r={5}
                 fill={line.color}
-                stroke="var(--chart-surface)"
+                stroke="var(--surface)"
                 strokeWidth={2}
               />
             ) : null}
