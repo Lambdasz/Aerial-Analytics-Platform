@@ -714,7 +714,8 @@
 //! **Status**: Implemented end-to-end in Rust. Consumes real stored outputs
 //! from Modules 1.4, 2, 5.1, 7, 8.1, and 9, publishes spatial change layers to
 //! Module 3.4, and persists comparison records plus `TemporalChangeResult`
-//! payloads for Module 11.5.
+//! payloads for Module 11.5. The page is hidden from the sidebar until the
+//! problems in issue #342 are fixed; its commands stay registered.
 //!
 //! ---
 //!

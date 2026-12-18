@@ -1,12 +1,11 @@
 import type { ComponentType } from "react";
 import type { IconType } from "react-icons";
-import { LuHistory, LuImages, LuLayoutDashboard, LuMap, LuPlug2 } from "react-icons/lu";
+import { LuImages, LuLayoutDashboard, LuMap, LuPlug2 } from "react-icons/lu";
 
 import type { MessageKey } from "../lib/i18n";
 import { Module01Page } from "../modules/module-01/Module01Page";
 import { Module02Page } from "../modules/module-02/Module02Page";
 import { Module03Page } from "../modules/module-03";
-import { Module10Page } from "../modules/module-10/Module10Page";
 import { Module11Page } from "../modules/module-11/Module11Page";
 
 interface ModuleEntry {
@@ -44,14 +43,8 @@ export const MODULES: readonly ModuleEntry[] = [
     icon: LuMap,
     Page: Module03Page,
   },
-  {
-    id: "module-10",
-    moduleNumber: 10,
-    slug: "temporal-change",
-    labelKey: "shell.module.temporalChange",
-    icon: LuHistory,
-    Page: Module10Page,
-  },
+  // Temporal change (Module 10) is hidden until issue #342 is fixed. Its page
+  // stays in src/modules/module-10; add its entry back here to show it again.
   {
     id: "module-11",
     moduleNumber: 11,
