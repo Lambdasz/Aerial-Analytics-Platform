@@ -96,6 +96,14 @@ Screenshots use six photographs of Aukerman Park, Ohio, from the public OpenDron
 The platform is split into eleven modules. Modules 4–8 are analysis plugins, installed separately
 as `.zip` files.
 
+> [!WARNING]
+> Vegetation Condition (6), Tree Detection (7), Land Cover (8) and Temporal Change (10) were flagged
+> in the project review (December 2026) and are not part of the published release. Treat their
+> results as unverified until the problems are fixed. Known problems:
+> [Vegetation Condition](https://github.com/Lambdasz/Aerial-Plugin-Vegetation-Condition-Analysis/issues/3),
+> [Tree Detection](https://github.com/Lambdasz/Aerial-Plugin-Tree-Detection/issues/3) and
+> [Temporal Change](https://github.com/Lambdasz/Aerial-Analytics-Platform/issues/342).
+
 | #   | Module                                 | What it does                                                         |
 | --- | -------------------------------------- | -------------------------------------------------------------------- |
 | 1   | Aerial Image & Project Manager         | Projects, flight sessions, photo import, metadata, GSD, blur scores  |
