@@ -41,6 +41,11 @@ body {
   background-color: var(--bg);
 }
 
+/* Native checkboxes, radios and range inputs (not Blueprint's) */
+:root {
+  accent-color: var(--accent);
+}
+
 .bp6-dialog,
 .bp6-dark .bp6-dialog,
 .bp6-drawer,
