@@ -128,6 +128,33 @@ The Flatpak reads photos from your Pictures and Downloads folders and from remov
 (`/media`, `/run/media`), and keeps its data under
 `~/.var/app/io.github.Lambdasz.Aerial-Analytics-Platform/`.
 
+### Windows (winget)
+
+On Windows 10 and 11, install with the Windows Package Manager:
+
+```powershell
+winget install Lambdasz.AerialAnalyticsPlatform
+winget upgrade Lambdasz.AerialAnalyticsPlatform
+winget uninstall Lambdasz.AerialAnalyticsPlatform
+```
+
+The installer is not code-signed, so Windows SmartScreen may warn on the first run: choose
+**More info → Run anyway**.
+
+### macOS (Homebrew)
+
+With [Homebrew](https://brew.sh), from the project's own tap:
+
+```bash
+brew install --cask lambdasz/tap/aerial-analytics-platform
+brew upgrade --cask aerial-analytics-platform
+brew uninstall --cask aerial-analytics-platform
+```
+
+Recent Homebrew versions ask you to trust the tap first (`brew trust lambdasz/tap`). The app is not
+notarized, so macOS blocks the first launch until you choose **Open Anyway** under System Settings →
+Privacy & Security.
+
 ### Installers
 
 Installers for every release are on the
