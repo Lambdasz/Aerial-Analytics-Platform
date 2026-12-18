@@ -68,7 +68,7 @@
     <binary>aerial-analytics-platform</binary>
   </provides>
   <releases>
-    <release version="2.12.9" date="2026-12-18">
+    <release version="2.12.10" date="2026-12-19">
       <description>
         <p>Add new application screenshot and logo</p>
       </description>
