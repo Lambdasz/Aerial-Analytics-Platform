@@ -27,7 +27,7 @@ export function Navbar({ sidebarCollapsed, onToggleSidebar }: NavbarProps) {
 
         <div className="app-shell_navbar-brand">
           <span className="app-shell_navbar-bold">Aerial</span>
-          <span>Analysis</span>
+          <span>Analytics Platform</span>
         </div>
       </div>
 
